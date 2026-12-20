@@ -9,6 +9,16 @@
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 
+## Initial software evidence
+
+The [first foundation run](https://github.com/janhavelka/LAN925x/actions/runs/50640229445)
+tested [16aac43](https://github.com/janhavelka/LAN925x/commit/16aac431ef6c43dbc7b4e79f4827a3e63162f497)
+with GNU and Clang C++17 in Release mode. The local package smoke test used
+PlatformIO Core 6.1.19 and IDF Component Manager 2.5.3. Each archive contained
+the 12 allowlisted files. Building the host example from each clean extraction
+returned 592 and 640 bytes. This evidence covers host compilation and packaging.
+Run the current checks after any change.
+
 ## Host and target checks
 
 Use [contributor commands](../CONTRIBUTING.md). Check each model including
@@ -41,7 +51,7 @@ EEPROM image and matching ESI identification. Define pass limits in advance.
 3. Record IRQ-to-CS delay, transfer completion, SYNC-to-data-ready delay,
    sampling interval, worst sample age and clock error. Repeat at peak load
    with concurrent acquisition, logging and long mailbox traffic. Include
-   cycle count and the maximum, not just the mean.
+   cycle count, maximum and mean.
 4. Trigger link interruption, upstream loss, clock loss, watchdog expiry and
    resets under controlled conditions. Check downstream continuity, stale
    command rejection, gap indication and correct reinitialization. Confirm

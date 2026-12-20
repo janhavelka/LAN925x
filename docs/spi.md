@@ -33,6 +33,9 @@ device ID. Use a single absolute deadline across all polling and transfers.
 | 3. ID_REV | 0x0050 | 0x3050 | Bits 31–16 match 0x9252, 0x9253 or 0x9254. Save the low 16-bit revision. |
 | 4. ESC capability bytes | Indirect | 0x0004–0x0006 | Compare FMMU count, SM count and RAM size with the expected part. |
 
+After initialization or wake, the SPI interface waits for a rising CS edge.
+Allow for an ignored first transaction. Use one register read per CS assertion
+when polling BYTE_TEST (52 §10.2.1.1 and 53/54 §9.2.1.1).
 Before READY, limit this probe to steps 1–2. Do not write, access the core, or
 accept a READY bit from an all-ones floating bus. Validate the part, selected PDI,
 EEPROM load and revision policy before permitting process data. Loss of readiness
@@ -63,7 +66,9 @@ are separate. In particular 0x0064 on a direct map is inside the ESC.
 | SPI WRITE 0x02 | Up to 80 MHz with two address bytes. | Up to 80 MHz. Honor configured dummy cycles and prior-write completion. |
 | SQI | Four lanes, fast read uses three dummy bytes. | Four lanes, configured length and dummy timing. |
 
-Standard READ is unavailable in SQI. For the newer parts a FASTREAD length
+SPI also supports opcodes with dual or quad data phases. For example, 1-1-4
+sends command and address serially then transfers four data bits per clock.
+SQI uses 4-4-4. Standard READ is unavailable in SQI. For the newer parts a FASTREAD length
 of 127 encodes as 7F and 128 as 80 01. The first byte contains the low seven
 bits and a continuation bit. Length excludes dummy bytes. The encoding stops
 at 16,383, while the actual RAM window and transaction constraints can be

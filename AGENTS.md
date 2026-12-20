@@ -15,7 +15,7 @@ Read [README.md](README.md), [decisions](docs/decisions.md) and the
   package shape, a family name or an all-ones register.
 - Keep source notes with register, timing and side-effect changes. Verify
   primary tables in the [index](docs/reference/README.md), including edition,
-  page and pin mux. Use other drivers as evidence, not as the specification.
+  page and pin mux. Use manufacturer specifications to verify external examples.
 - Check every range before forming an end address. Use explicit byte order,
   monotonic deadlines, finite polling and partial-operation status. Preserve
   possible hardware effects after timeouts. Do not retry side effects blindly.

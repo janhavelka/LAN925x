@@ -28,8 +28,8 @@ semantics agree.
 **Practical choice.** LAN9252 provides the widest selection of readily inspectable
 SPI examples among these Microchip parts. LAN9253 adds direct addressing in a
 compact package. ET1100 has a [Beckhoff reference kit](https://www.beckhoff.com/en-gb/products/i-o/ethercat-development-products/elxxxx-etxxxx-fbxxxx-hardware/el9820.html).
-Public project counts describe visibility, not device shipments or support
-commitments. Validate the chosen stack and board with an independent master.
+Public project counts describe visibility. Device shipments and support
+commitments require separate evidence. Validate the chosen stack and board with an independent master.
 
 See [ownership](architecture.md), [part selection](device-support.md) and the
 [PDF index](reference/README.md).

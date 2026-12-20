@@ -20,7 +20,7 @@ for DS00003614B, AN3621 and the individual data sheets.
 | Optional MII port | 1 | 1 | 1 | For a third copper cable add an external PHY and magnetics. |
 | 100BASE-FX | Yes | No | No | LAN9252 can drive a suitable external optical transceiver. |
 | Distributed clock / primary SYNC or LATCH pins | 64-bit / 2 | 64-bit / 2 | 64-bit / 2 | One route can trigger conversion and another can capture a data-ready edge. |
-| Microchip serial PDI | SPI, SQI | SPI, SQI | SPI, SQI | One or four data lines. Each command has its own timing. |
+| Microchip serial PDI | SPI, SQI | SPI, SQI | SPI, SQI | SPI data can use 1, 2 or 4 lanes by opcode. SQI uses four throughout. |
 | Normal SPI READ / FASTREAD and WRITE ceilings | 30 / 80 MHz | 30 / 80 MHz | 30 / 80 MHz | These are serial clock limits. [Internal waits still apply](spi.md). |
 | EtherCAT register and RAM path | Indirect | Indirect or direct | Indirect or direct | Direct mode removes FIFO setup for a contiguous transfer. |
 | Beckhoff SPI PDI 0x05 | No | Yes | Yes | Separate framing from Microchip SPI. |
@@ -28,6 +28,7 @@ for DS00003614B, AN3621 and the individual data sheets.
 | Direct digital mode / GPIO with SPI | 16 / 16 | 16 / 16 | 32 / 16 | Digital mode and SPI-plus-GPIO are alternative configurations. |
 | External configuration EEPROM | 1 Kbit–4 Mbit | Same | Same | 128 B–512 KiB device range. Match the size strap and actual image. |
 | MCU can emulate the EEPROM | No | Yes | Yes | Saves the part if the MCU services startup and subsequent requests reliably. |
+| Vendor non-digital-I/O cycle figure | 125 µs | 76.9 µs | 76.9 µs | Selection guide comparison only. Measure the complete path on the board. |
 | Package options | QFN64 or TQFP64 | QFN64 | TQFP80 | Matching pin counts do not guarantee PCB interchangeability. |
 
 **Example 1 — measurement node.** Assume eight channels sampled at 4 kS/s each,
@@ -50,6 +51,12 @@ measurements, a third can map mailbox availability. A fifth separately protected
 block or fourth independent mapping exceeds the LAN9252's respective limit even
 when RAM is free. Group compatible fields where their update semantics agree.
 
+For a single 8-bit status use a two-byte process block, for example status
+and sequence. The SyncManager length register describes length 1 as a
+watchdog-only case. See DS00001909A
+§12.14.60.2 and DS00003421B/DS00003422B §11.16.61.2. The budgeting helper
+counts bytes even for hypothetical sizes. It does not activate a SyncManager.
+
 **Example 2 — crossing the capacity limit.** Keep both 128-byte mailboxes and
 16-byte command block. With no padding the RAM cost is `304 + 3 × inputBytes`.
 A 1,264-byte input fills 4,096 bytes exactly. One extra byte costs three bytes,
@@ -68,7 +75,10 @@ guide's four-port expansion uses two controllers joined by MII.
 **Example 4 — timing.** A design can test a 250 µs sampling period with four
 samples per 1 ms exchange. Generate the sample schedule from the synchronized
 clock or a locally disciplined timer. Test the master's supported synchronization
-modes. An accurate SYNC pulse alone cannot establish when a filtered ADC sample
+modes. A 100 µs cycle is below the LAN9252 guide figure and above the
+LAN9253/54 figure. Even on the latter, a 46 µs serial write would consume
+almost half that interval before any reads, waits or scheduling. The guide
+figures alone do not qualify a cycle. An accurate SYNC pulse alone cannot establish when a filtered ADC sample
 was taken. See [clock and signal constraints](hardware.md).
 
 ## Alternatives outside the software profiles
