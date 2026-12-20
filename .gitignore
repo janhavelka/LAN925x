@@ -1,0 +1,22 @@
+# Local builds
+/build/
+/build-*/
+/out/
+/cmake-build-*/
+/.pio/
+**/managed_components/
+**/sdkconfig
+**/sdkconfig.old
+**/dependencies.lock
+__pycache__/
+*.py[cod]
+.venv/
+.cache/
+.DS_Store
+.vscode/
+.idea/
+
+# Official PDFs and text exports are a local, verified cache.
+/docs/reference/cache/
+/docs/reference/text/
+/bench-local/
