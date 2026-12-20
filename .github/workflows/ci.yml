@@ -1,0 +1,33 @@
+name: LAN925x foundation
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: C++17 (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check_repository.py
+      - name: Configure
+        env:
+          CXX: ${{ matrix.compiler }}
+          CXXFLAGS: -Wall -Wextra -Wpedantic -Werror -fno-rtti -fno-exceptions
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DLAN925X_BUILD_TESTS=ON -DLAN925X_BUILD_EXAMPLES=ON
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --output-on-failure --no-tests=error
+      - run: ./build/lan925x_budget

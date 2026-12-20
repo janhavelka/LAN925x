@@ -1,0 +1,46 @@
+{
+  "name": "LAN925x",
+  "version": "0.1.0-dev.1",
+  "description": "Portable C++17 LAN9252, LAN9253 and LAN9254 capability lookup and EtherCAT process RAM budgeting",
+  "keywords": ["ethercat", "lan9252", "lan9253", "lan9254", "microchip"],
+  "authors": [
+    {
+      "name": "THYMOS Solution s.r.o.",
+      "url": "https://www.thymos.cz",
+      "email": "info@thymos.cz"
+    },
+    {
+      "name": "Jan Havelka",
+      "url": "https://www.thymos.cz",
+      "maintainer": true
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/janhavelka/LAN925x.git"
+  },
+  "homepage": "https://github.com/janhavelka/LAN925x",
+  "frameworks": "*",
+  "platforms": "*",
+  "headers": ["LAN925x/LAN925x.h"],
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src"
+  },
+  "export": {
+    "include": [
+      "CHANGELOG.md",
+      "CMakeLists.txt",
+      "LICENSE",
+      "README.md",
+      "examples/host/budget.cpp",
+      "idf_component.yml",
+      "include/LAN925x/Capabilities.h",
+      "include/LAN925x/LAN925x.h",
+      "include/LAN925x/RamBudget.h",
+      "library.json",
+      "src/Capabilities.cpp",
+      "src/RamBudget.cpp"
+    ]
+  }
+}

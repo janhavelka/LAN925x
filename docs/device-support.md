@@ -1,0 +1,93 @@
+# Selecting a controller
+
+For a compact MCU-based two-port instrument start with **LAN9253**. Use
+LAN9252 to reuse an existing design, access the largest set of public examples,
+or implement a fiber link. Choose LAN9254 when its extra parallel pins solve
+a real board constraint. The software currently models resources only.
+
+## Hardware limits
+
+The values describe silicon capabilities. A particular pin configuration, EEPROM
+image and driver implement a subset. See the [primary source register](reference/README.md)
+for DS00003614B, AN3621 and the individual data sheets.
+
+| Resource | LAN9252 | LAN9253 | LAN9254 | Consequence |
+| --- | --- | --- | --- | --- |
+| Process RAM (DPRAM) | 4 KiB | 8 KiB | 8 KiB | Shared mailbox and cyclic buffers. Extra space can fit larger images. |
+| SyncManagers (SM) | 4 | 8 | 8 | Each independent protected block uses one. Many channels can share a block. |
+| Fieldbus memory management units (FMMU) | 3 | 8 | 8 | Map regions in the master's logical address space to local memory. |
+| Built-in 100BASE-TX PHYs | 2 | 2 | 2 | Two copper connections without discrete Ethernet transceivers. |
+| Optional MII port | 1 | 1 | 1 | For a third copper cable add an external PHY and magnetics. |
+| 100BASE-FX | Yes | No | No | LAN9252 can drive a suitable external optical transceiver. |
+| Distributed clock / primary SYNC or LATCH pins | 64-bit / 2 | 64-bit / 2 | 64-bit / 2 | One route can trigger conversion and another can capture a data-ready edge. |
+| Microchip serial PDI | SPI, SQI | SPI, SQI | SPI, SQI | One or four data lines. Each command has its own timing. |
+| Normal SPI READ / FASTREAD and WRITE ceilings | 30 / 80 MHz | 30 / 80 MHz | 30 / 80 MHz | These are serial clock limits. [Internal waits still apply](spi.md). |
+| EtherCAT register and RAM path | Indirect | Indirect or direct | Indirect or direct | Direct mode removes FIFO setup for a contiguous transfer. |
+| Beckhoff SPI PDI 0x05 | No | Yes | Yes | Separate framing from Microchip SPI. |
+| Parallel 8/16-bit host bus | Multiplexed or indexed | Multiplexed or indexed | Also demultiplexed | LAN9254 can keep data and address wires separate. |
+| Direct digital mode / GPIO with SPI | 16 / 16 | 16 / 16 | 32 / 16 | Digital mode and SPI-plus-GPIO are alternative configurations. |
+| External configuration EEPROM | 1 Kbit–4 Mbit | Same | Same | 128 B–512 KiB device range. Match the size strap and actual image. |
+| MCU can emulate the EEPROM | No | Yes | Yes | Saves the part if the MCU services startup and subsequent requests reliably. |
+| Package options | QFN64 or TQFP64 | QFN64 | TQFP80 | Matching pin counts do not guarantee PCB interchangeability. |
+
+**Example 1 — measurement node.** Assume eight channels sampled at 4 kS/s each,
+packed into 24-bit values, one 1 ms bus cycle and four samples per channel per
+cycle. Input and output directions below are from the master's perspective.
+This is a traffic model. Prove the analog front end can produce those samples.
+
+| Block | One image | Buffer count | Bytes |
+| --- | ---: | ---: | ---: |
+| SM0 configuration to node | 128 | 1 | 128 |
+| SM1 configuration from node | 128 | 1 | 128 |
+| SM2 cyclic commands | 16 | 3 | 48 |
+| SM3 cyclic measurements and header | 8 × 4 × 3 + 16 = 112 | 3 | 336 |
+| **Total** | | | **640** |
+
+SMs prevent torn updates. Triple buffering gives a reader the latest complete
+image. Older images can be skipped. Use sequence, sample time, count and a gap
+indicator when each measurement matters. Two FMMUs can map commands and
+measurements, a third can map mailbox availability. A fifth separately protected
+block or fourth independent mapping exceeds the LAN9252's respective limit even
+when RAM is free. Group compatible fields where their update semantics agree.
+
+**Example 2 — crossing the capacity limit.** Keep both 128-byte mailboxes and
+16-byte command block. With no padding the RAM cost is `304 + 3 × inputBytes`.
+A 1,264-byte input fills 4,096 bytes exactly. One extra byte costs three bytes,
+bringing the total to 4,099. LAN9253 and LAN9254 fit that allocation. Their
+arithmetic limit here is 2,629 input bytes. Check configured addresses, gaps,
+SyncManager rules, datagram packing, the master's frame plan and timing
+separately. A large allocation may span multiple frames.
+
+**Example 3 — I/O and branching.** Eight inputs plus eight outputs fit all
+three chips in direct digital mode. Twenty-four inputs plus eight outputs
+require LAN9254 in that mode. Direct I/O direction is assigned in pairs.
+Provide suitable external industrial signal conditioning. A third cable uses
+the MII pin configuration, which displaces other functions. The selection
+guide's four-port expansion uses two controllers joined by MII.
+
+**Example 4 — timing.** A design can test a 250 µs sampling period with four
+samples per 1 ms exchange. Generate the sample schedule from the synchronized
+clock or a locally disciplined timer. Test the master's supported synchronization
+modes. An accurate SYNC pulse alone cannot establish when a filtered ADC sample
+was taken. See [clock and signal constraints](hardware.md).
+
+## Alternatives outside the software profiles
+
+SM and FMMU counts are in that order. PHY counts refer to integrated copper PHYs.
+Every device in this table supports a 64-bit distributed clock.
+
+| Controller | RAM, SM / FMMU | PHYs / max ports | Host option | Example and limit |
+| --- | --- | --- | --- | --- |
+| [LAN9255](https://www.microchip.com/en-us/product/LAN9255) | 8 KiB, 8 / 8 | 2 / 3 | SPI/SQI, parallel | Integrated Cortex-M4F can run the application. Assess its own firmware and board interconnects before adding a second MCU. |
+| [ASIX AX58100](https://www.asix.com.tw/en/product/IndustrialEthernet/EtherCAT/AX58100) | 8 KiB + 1 KiB mirror, 8 / 8 | 2 / 3 | SPI mode 3 up to 30 MHz, parallel | Encoder or PWM node. MII competes for function pins. |
+| [ASIX AX58101](https://www.asix.com.tw/en/product/IndustrialEthernet/EtherCAT/AX58101) | 8 KiB, 8 / 8 | 2 / 4 | SPI mode 3 up to 30 MHz, parallel | One upstream and three downstream cables require two external PHYs. The extra interfaces use most GPIO pins. |
+| [ADI TMC8462A](https://www.analog.com/media/en/technical-documentation/data-sheets/TMC8462A_datasheet_rev1.1.pdf) | 16 KiB, 8 / 8 | 2 / 2 | SPI up to 30 MHz | Eight high-voltage lines for 24 V I/O. Review 100 mA per line and shared supply/ground limits, p. 193. BGA121. |
+| [Beckhoff ET1100](https://www.beckhoff.com/en-en/products/i-o/ethercat-development-products/elxxxx-etxxxx-fbxxxx-hardware/et1100.html) | 8 KiB, 8 / 8 | 0 / 4 | SPI up to 20 MHz, parallel | Industrial development reference. Two copper connections require two external PHYs. BGA128. |
+| [Beckhoff ET1150](https://www.beckhoff.com/en-en/products/i-o/ethercat-development-products/elxxxx-etxxxx-fbxxxx-hardware/et1150.html) | 15 KiB, 16 / 16 | 0 / 4 | Up to two PDIs, SPI up to eight lanes | Four sync and four latch signals for a timing module. Budget for external PHYs and verify production availability. |
+
+[AX58100 v1.09](https://www.asix.com.tw/en/support/download/file/1915), pp. 15,
+30–31 and 49, shows 8 KiB at 0x1000 and a function mirror at 0x3000–0x33FF.
+Use 8 KiB for general-purpose sizing despite the 9 KB product headline.
+[AX58101 v1.01](https://www.asix.com.tw/en/support/download/file/2048), pp. 31,
+36 and 56, describes port multiplexing and host SPI. The 50 MHz ASIX peripheral
+master rating is separate. See also [ET1100 table 68](https://download.beckhoff.com/download/document/io/ethercat-development-products/ethercat_et1100_datasheet_v2i1.pdf#page=83).

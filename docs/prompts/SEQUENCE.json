@@ -1,0 +1,152 @@
+{
+  "version": 2,
+  "scope": "LAN9252, LAN9253 and LAN9254 SPI driver",
+  "execution_order": "Use array order. Each depends_on stage must be COMPLETE. Skip blocked stages and continue independent work.",
+  "state": "See PROGRESS.md for current evidence.",
+  "prompts": [
+    {
+      "id": 1,
+      "file": "1_profile-audit.md",
+      "title": "Verify silicon profiles and host interfaces",
+      "phase": "Evidence",
+      "kind": "software",
+      "depends_on": [],
+      "produces": [
+        "profile-matrix"
+      ],
+      "consumes": []
+    },
+    {
+      "id": 2,
+      "file": "2_spi-discovery.md",
+      "title": "Add bounded SPI transport and read-only discovery",
+      "phase": "SPI",
+      "kind": "software",
+      "depends_on": [
+        1
+      ],
+      "produces": [
+        "discovery"
+      ],
+      "consumes": [
+        "profile-matrix"
+      ]
+    },
+    {
+      "id": 3,
+      "file": "3_csr-access.md",
+      "title": "Implement indirect EtherCAT register access",
+      "phase": "SPI",
+      "kind": "software",
+      "depends_on": [
+        2
+      ],
+      "produces": [
+        "indirect-csr"
+      ],
+      "consumes": [
+        "discovery"
+      ]
+    },
+    {
+      "id": 4,
+      "file": "4_pram-fifo.md",
+      "title": "Transfer complete images through the process RAM FIFOs",
+      "phase": "SPI",
+      "kind": "software",
+      "depends_on": [
+        3
+      ],
+      "produces": [
+        "fifo-images"
+      ],
+      "consumes": [
+        "indirect-csr"
+      ]
+    },
+    {
+      "id": 5,
+      "file": "5_direct-spi.md",
+      "title": "Verify direct SPI access on LAN9253 and LAN9254",
+      "phase": "SPI",
+      "kind": "software",
+      "depends_on": [
+        4
+      ],
+      "produces": [
+        "direct-access"
+      ],
+      "consumes": [
+        "fifo-images"
+      ]
+    },
+    {
+      "id": 6,
+      "file": "6_events-dc.md",
+      "title": "Handle interrupts and Distributed Clocks",
+      "phase": "Events",
+      "kind": "software",
+      "depends_on": [
+        3,
+        4
+      ],
+      "produces": [
+        "event-service"
+      ],
+      "consumes": [
+        "indirect-csr",
+        "fifo-images"
+      ]
+    },
+    {
+      "id": 7,
+      "file": "7_esp-idf.md",
+      "title": "Exercise the driver through an ESP-IDF example",
+      "phase": "Integration",
+      "kind": "software",
+      "depends_on": [
+        4,
+        6
+      ],
+      "produces": [
+        "idf-consumer"
+      ],
+      "consumes": [
+        "fifo-images",
+        "event-service"
+      ]
+    },
+    {
+      "id": 8,
+      "file": "8_bench.md",
+      "title": "Measure startup, data integrity and recovery on hardware",
+      "phase": "Qualification",
+      "kind": "hardware",
+      "depends_on": [
+        7
+      ],
+      "produces": [
+        "bench-traces"
+      ],
+      "consumes": [
+        "idf-consumer"
+      ]
+    },
+    {
+      "id": 9,
+      "file": "9_interoperability.md",
+      "title": "Check cyclic exchange with an independent master",
+      "phase": "Qualification",
+      "kind": "hardware",
+      "depends_on": [
+        8
+      ],
+      "produces": [
+        "master-evidence"
+      ],
+      "consumes": [
+        "bench-traces"
+      ]
+    }
+  ]
+}

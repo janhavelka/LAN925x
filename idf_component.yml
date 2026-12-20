@@ -1,0 +1,18 @@
+version: "0.1.0-dev.1"
+description: "Portable LAN9252, LAN9253 and LAN9254 capabilities and EtherCAT process RAM budgeting"
+url: "https://github.com/janhavelka/LAN925x"
+files:
+  exclude: ["**/*"]
+  include:
+    - "CHANGELOG.md"
+    - "CMakeLists.txt"
+    - "LICENSE"
+    - "README.md"
+    - "examples/host/budget.cpp"
+    - "idf_component.yml"
+    - "include/LAN925x/Capabilities.h"
+    - "include/LAN925x/LAN925x.h"
+    - "include/LAN925x/RamBudget.h"
+    - "library.json"
+    - "src/Capabilities.cpp"
+    - "src/RamBudget.cpp"

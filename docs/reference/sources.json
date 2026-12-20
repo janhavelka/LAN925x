@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "review_date": "2026-12-20",
+  "publisher": "Microchip Technology Inc.",
+  "sources": [
+    {
+      "id": "selection",
+      "edition": "DS00003614B",
+      "title": "EtherCAT product selection guide",
+      "use": "Both pages. Compare resources, use the four-port footnote.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/Brochures/00003614.pdf",
+      "file": "selection-DS00003614B.pdf",
+      "pages": 2,
+      "bytes": 333579,
+      "sha256": "321eef4e2e601fc81429cab55f453c0d1450b3e48b6abf7f471db51d2075d54a"
+    },
+    {
+      "id": "LAN9252",
+      "edition": "DS00001909A",
+      "title": "LAN9252 data sheet",
+      "use": "pp. 102\u2013119, 197\u2013201 and 210\u2013213. SPI framing, DC and FIFO credits.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/00001909A.pdf",
+      "file": "LAN9252-DS00001909A.pdf",
+      "pages": 329,
+      "bytes": 1903934,
+      "sha256": "f9b73097c21a1ad5e9b1a23ba10002c6bbeb7836422376c646e84313294e96c6"
+    },
+    {
+      "id": "LAN9253",
+      "edition": "DS00003421B",
+      "title": "LAN9253 data sheet",
+      "use": "pp. 41\u201347, 141\u2013178, 262\u2013268 and 279\u2013280. Reset, direct map, timing, DC and PRAM.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN9253-Data-Sheet-DS00003421.pdf",
+      "file": "LAN9253-DS00003421B.pdf",
+      "pages": 402,
+      "bytes": 4076156,
+      "sha256": "45410c2675e5e050dd5d0152151cf9edb2832ab1c589ddd29e1813bc5a05ac01"
+    },
+    {
+      "id": "LAN9254",
+      "edition": "DS00003422B",
+      "title": "LAN9254 data sheet",
+      "use": "Table 3-1, pp. 162\u2013199, 283\u2013289. Check the actual pin multiplexing and timing.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN9254-Data-Sheet-DS00003422.pdf",
+      "file": "LAN9254-DS00003422B.pdf",
+      "pages": 423,
+      "bytes": 4112242,
+      "sha256": "3c0f82d80728f3f58c33c4eecb3c579bb647fb95b12fb2703af2fad720e5df1f"
+    },
+    {
+      "id": "LAN9255",
+      "edition": "DS00003646B",
+      "title": "LAN9255 data sheet",
+      "use": "Sections 2\u20133. Integrated MCU comparison only.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/00003646B.pdf",
+      "file": "LAN9255-DS00003646B.pdf",
+      "pages": 23,
+      "bytes": 1631598,
+      "sha256": "34ede7b018a6fd9886b171eaf0852f71b89702f41e4cd11a2ea082939ff0a8af"
+    },
+    {
+      "id": "HW52",
+      "edition": "Rev B",
+      "title": "LAN9252 SQFN schematic checklist",
+      "use": "Use SQFN guidance for the matching part only. EEPROM straps on p. 23.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/Schematic%20Checklist%20LAN9252%20SQFN%20Rev%20B.pdf",
+      "file": "HW52-Rev-B.pdf",
+      "pages": 29,
+      "bytes": 343414,
+      "sha256": "957edb9ba6fc38339087de7906f59d58088a29e3275046f72636ac618c340b99"
+    },
+    {
+      "id": "HW53",
+      "edition": "DS00003644B",
+      "title": "LAN9253 hardware checklist",
+      "use": "Clock, PHY and strap review. Start from the checklist on p. 37.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/LAN9253-HW-Design-Checklist-00003644B.pdf",
+      "file": "HW53-DS00003644B.pdf",
+      "pages": 44,
+      "bytes": 1098640,
+      "sha256": "dbb714d7bb28b6123710a4c5c88e1a83275246c2f1afd3b0407435c3ac7ee67a"
+    },
+    {
+      "id": "HW54",
+      "edition": "DS00003663C",
+      "title": "LAN9254 hardware checklist",
+      "use": "Sections 8\u201311 and checklist on p. 41. Compare SPI, MII, digital I/O and EEPROM.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DesignChecklist/LAN9254-HW-Design-Checklist-00003663.pdf",
+      "file": "HW54-DS00003663C.pdf",
+      "pages": 48,
+      "bytes": 1242225,
+      "sha256": "df3fa353f8bb6404c691ec608251eb3264d26c9de36fc4a5be9464b4f8228a57"
+    },
+    {
+      "id": "AN3621",
+      "edition": "DS00003621A",
+      "title": "LAN9252 migration to LAN9253 and LAN9254",
+      "use": "Tables 1, 2 and 7. Check reused pins, strap resistors and PDI codes.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/AN3621-LAN9252-to-LAN9253-and-LAN9254-Migration-Guide-00003621A.pdf",
+      "file": "AN3621-DS00003621A.pdf",
+      "pages": 16,
+      "bytes": 701708,
+      "sha256": "a3ddb9aa1e4a009a5dfc643fd72a44f4781ecc70af256092b3a28121546c11e0"
+    },
+    {
+      "id": "AN3762",
+      "edition": "DS00003762B",
+      "title": "LAN9253 and LAN9254 connection options",
+      "use": "SPI/SQI, parallel host, direct I/O and expansion wiring.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ApplicationNotes/ApplicationNotes/AN3762-LAN9253-and-LAN9254-Connectivity-Options-Application-Note-00003762.pdf",
+      "file": "AN3762-DS00003762B.pdf",
+      "pages": 22,
+      "bytes": 739202,
+      "sha256": "6ff6014dffddaacb9cc2bb3c2fd301ce4c7c10741f7c1f57faba3f7c86e17b8b"
+    },
+    {
+      "id": "AN4311",
+      "edition": "DS00004311A",
+      "title": "EEPROM emulation on LAN9253, LAN9254 and LAN9255",
+      "use": "Bootstrapping and host responsibility for EEPROM requests.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ApplicationNotes/ApplicationNotes/AN4311-LAN925x-EtherCAT-ESI-EEPROM-Emulation-Application-Note-DS00004311.pdf",
+      "file": "AN4311-DS00004311A.pdf",
+      "pages": 24,
+      "bytes": 5166006,
+      "sha256": "d3547eaf0d0c057134028c26ea06c952ec718b18c63ffea999370daa96e7bc64"
+    },
+    {
+      "id": "AN1916",
+      "edition": "DS00001916B",
+      "title": "LAN9252 SDK integration with Beckhoff SSC",
+      "use": "Historical integration reference. Review current SDK and SSC terms separately.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/00001916B.pdf",
+      "file": "AN1916-DS00001916B.pdf",
+      "pages": 26,
+      "bytes": 1789413,
+      "sha256": "d94cf063e09b9e2e4570ca8571f485255b1c33131c2593ee5bf8c0ee86920cdb"
+    }
+  ]
+}
