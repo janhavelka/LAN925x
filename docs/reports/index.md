@@ -5,6 +5,8 @@ Keep untouched stages in the [ledger](../prompts/PROGRESS.md) only.
 
 | Stage | Report | Revision | Status |
 | --- | --- | --- | --- |
+| 1 | [report](prompt_1.md) | 8d3be307b6c8ed5cb7ce06c81a04ddee59a7d4b4 | COMPLETE |
+| 2 | [report](prompt_2.md) | 8d3be307b6c8ed5cb7ce06c81a04ddee59a7d4b4 | COMPLETE |
 
 ## Checkpoint format
 

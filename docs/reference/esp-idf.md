@@ -6,6 +6,18 @@ The [current component example](../../examples/esp_idf/main/main.cpp)
 runs the portable calculation. No peripheral is configured. These notes
 apply to the planned [driver example](../prompts/7_esp-idf.md).
 
+## First high-speed trial
+
+Use a dedicated general-purpose host. Keep clocks, pins, reset control
+and device selection with the board owner. Compare an actual 20 MHz
+READ with a 40 MHz FASTREAD before any attempt at higher rates.
+For LAN9252 at 40 MHz issue the [eight-byte probe frames](../host-probe.md)
+with both lengths set to 64 bits. Reject a clock mismatch before CS.
+The SDK reports its divider calculation. A scope at the receiver must
+still establish setup margin and the effect of routing and load.
+At 80 MHz the nominal half-period is shorter than even the fastest
+[listed worst-case output delay](../spi.md#pin-and-register-timing).
+
 ## One owner, one wire command
 
 Use the [ESP32-S3 SPI master guide for this SDK](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/peripherals/spi_master.html)
@@ -46,7 +58,7 @@ wire capacity and the **current** number of FIFO words available.
 
 For the [112-byte aligned write](../spi.md#indirect-access-on-0x80),
 15 + 13 words require two data commands of 63 + 55 bytes if credits permit.
-At an actual 20 MHz they occupy 47.2 µs of wire time. Add the separate
+At 20 MHz they occupy 47.2 µs of wire time, or 23.6 µs at 40 MHz. Add the separate
 setup, launch, credit checks, completion, CS gaps and scheduling. The
 [two-direction example](../spi.md#what-a-complete-exchange-costs) includes
 the register commands. For

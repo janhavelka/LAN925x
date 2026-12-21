@@ -7,8 +7,8 @@ Select `docs/prompts` in AgentCore. From the repository root run
 python3 scripts/check_promptset.py --next
 ```
 
-This offline command only suggests an eligible prompt. A fresh run starts with
-[stage 1](1_profile-audit.md). Check the [ledger](PROGRESS.md) and [reports](../reports/index.md)
+This offline command only suggests an eligible prompt. The [host probe](../host-probe.md)
+establishes the boundary for [stage 3](3_csr-access.md). Check the [ledger](PROGRESS.md) and [reports](../reports/index.md)
 against the actual artifacts before executing the requested work.
 Revisit blocked stages when prerequisites become available. An empty queue
 can mean that remaining stages depend on missing evidence.

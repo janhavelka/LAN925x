@@ -7,7 +7,7 @@ generator add `--config Release` to builds and `-C Release` to CTest.
 | Example | What it checks |
 | --- | --- |
 | [Budget](host/budget.cpp) | Two LAN9253 layouts use 592 and 640 bytes. Build with `LAN925X_BUILD_EXAMPLES=ON`. |
-| [Measurement consumer](consumer/src/Measurement.h) | The LAN9252 budget fits. Copy one 112-byte local image in reads of 64 and 48 bytes and publish only a complete new acquisition. |
+| [Measurement consumer](consumer/src/Measurement.h) | Check the LAN9252 budget and the eight-byte FASTREAD size at a synthetic 40 MHz. Copy one 112-byte local image in reads of 64 and 48 bytes and publish only a complete new acquisition. |
 | [ESP-IDF](esp_idf/main/main.cpp) | Link the same portable consumer into an ESP32-S3 application. |
 
 The measurement source is synthetic. One owner serializes the copy and

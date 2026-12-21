@@ -1,6 +1,7 @@
 # MCU interface and SPI limits
 
-Use these derived vectors when designing the SPI driver and scripted tests.
+The [implemented host probe](host-probe.md) uses the system read vectors.
+Core operations and process RAM commands below are design examples.
 No board captures or timing qualifications are available. The [register
 reference](reference/registers.md) gives field meanings, access effects,
 source pages and worked CSR and FIFO transactions. Throughout this guide
@@ -40,7 +41,7 @@ device ID. Use a single absolute deadline across all polling and transfers.
 | 6. ESC capability bytes | Indirect | 0x0004–0x0006 | Compare FMMU count, SM count and RAM size with the expected part. |
 
 Reject missing, inconsistent or unsupported declarations before traffic.
-The [read-only host probe](prompts/2_spi-discovery.md) ends after step 3.
+The [read-only host probe](host-probe.md) ends after step 3.
 Check the ID against the declared part and allowed revision. A host match
 alone cannot confirm the loaded PDI or authorize application writes.
 
@@ -139,6 +140,12 @@ required dummy clocks at system registers (§9.3.1, pp. 166, 187).
 | CS inactive to output disabled, maximum | 20 ns | 20 ns |
 
 See table 10-3 (52 p. 119) and table 9-4 (53 p. 178, 54 p. 199).
+Use 20 MHz READ as a reference and **40 MHz FASTREAD** as the first
+higher-rate target. At 40 MHz a half-cycle lasts 12.5 ns. A LAN9252
+at 30 pF can use 11 ns of that, leaving only 1.5 ns for all other delays
+at the nominal sampling edge. A LAN9253/54 at 1.8 V and 30 pF can take
+13 ns. Establish the sampling point and board limit before enabling I/O.
+
 At 80 MHz with 50% duty the half-cycle is 6.25 ns. Even 8.5 ns exceeds
 that interval before trace delay and MCU setup time. Check the actual
 sample point at the receiver. A serial clock ceiling alone gives no margin.
@@ -183,6 +190,17 @@ counts require shorter bursts. Count address setup, command launch,
 status polls and final completion separately. See the [owner
 contract](architecture.md#driver-contract-for-later-stages).
 
+The offline [`planFifoBurst`](../include/LAN925x/FifoPlan.h) helper takes
+a validated profile, direction, original address and length, completed
+DWORDs, current credits and total wire capacity. With a 64-byte call at
+40 MHz a read fits 15 words on 52 and 14 on 53/54. Use `imageOffset`
+and `imageBytes` for the logical slice. Skip or zero the first `firstLane`
+lanes and unused trailing lanes. An empty result allows no transfer.
+Distinguish zero credit from a bad declaration or completed range at
+the caller. Keep the start and length unchanged across bursts. The
+[regression tests](../tests/test_fifo_plan.cpp) exercise all four lanes
+and offsets beyond 255. No FIFO engine is started.
+
 ### What a complete exchange costs
 
 Take the [four-block memory map](reference/process-data.md#place-a-concrete-image)
@@ -210,6 +228,13 @@ status read adds 2.8 µs at 20 MHz. Simultaneous RX and TX share the same
 clocks. Add CS intervals, device waits, event service, stack work,
 contention and acquisition separately. The example gives a lower bound
 for this script under those assumptions. It cannot establish a cycle rate.
+
+At **40 MHz** switch all eight reads (seven status words and one FIFO
+read) to FASTREAD. Each adds one byte on LAN9252, giving **222 bytes
+in 44.4 µs**. With the same `0x80` transactions on 53/54 each adds two
+bytes, giving **230 bytes in 46.0 µs**. The six writes retain their
+three-byte headers. These calculations assume default dummy counts and
+the stated credits. They exclude every non-clocked interval.
 
 ## Direct access on 0x82
 

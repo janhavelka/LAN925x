@@ -181,7 +181,11 @@ See 52 pp. 39–41, 316–318, 320–321 (tables 18-9 through 18-12),
 Fit a dedicated serial EEPROM for the first board. Keep sensor calibration
 storage separate. Size the SII (SubDevice Information Interface) image for
 the fitted memory and keep the master-side ESI XML aligned with the actual
-firmware and image.
+firmware and image. Record the EEPROM part number, density strap, write
+protection, image revision and verified readback before setting the
+[external EEPROM declaration](host-probe.md). Retain independent reset
+control. Use 20 MHz as a reference and measure the 40 MHz FASTREAD margin
+on the selected route. See [SPI pin timing](spi.md#pin-and-register-timing).
 
 1. Check device addressing, address straps (A2…A0 low where present),
    supply, write protection and page size. E2PSIZE low selects 1–16 Kbit

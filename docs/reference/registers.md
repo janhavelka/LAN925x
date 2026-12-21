@@ -2,7 +2,8 @@
 
 Use this with the [SPI framing and timing guide](../spi.md). The tables
 describe silicon. The access restrictions and expected bytes below guide
-the planned driver and its tests. There are no measured transactions here.
+the [register catalog](register-catalog.md), [host probe](../host-probe.md)
+and planned core access. There are no measured transactions here.
 
 Page numbers refer to Microchip's [LAN9252 DS00001909A](https://ww1.microchip.com/downloads/en/DeviceDoc/00001909A.pdf),
 [LAN9253 DS00003421B](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN9253-Data-Sheet-DS00003421.pdf)

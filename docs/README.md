@@ -1,11 +1,11 @@
 # LAN925x engineering guide
 
-**Start here for a measurement node.** The current C++17 library selects
-a controller profile and budgets RAM offline. For an external MCU, the
-first driver target is **LAN9252 with Microchip SPI `0x80` and an external
-EEPROM**. The 112-byte input example fits in its lower 4 KiB. Evaluate
+**Start here for a measurement node.** The C++17 library budgets RAM and
+FIFO bursts, describes register access and [probes the SPI host](host-probe.md).
+The first target is **LAN9252 with Microchip SPI `0x80`, an external
+EEPROM and 40 MHz FASTREAD**. The 112-byte input example fits in its lower 4 KiB. Evaluate
 LAN9253 for a compact new board and LAN9254 for additional I/O. There is
-no default board, working SPI driver or qualified cycle rate.
+no default board, live process data service or qualified cycle rate.
 
 ## Find an answer
 
@@ -14,11 +14,12 @@ no default board, working SPI driver or qualified cycle rate.
 | What can I run today? | [Public API and ownership](architecture.md) | [Buildable examples](../examples/README.md) and [test evidence](verification.md) |
 | Which controller fits? | [Chip comparison](device-support.md) | [Worked buffer layout, PDO direction and master checks](reference/process-data.md) |
 | What goes on the board? | [Power, straps, reset, EEPROM and pin mux](hardware.md) | [Evaluation board schematics and connectors](reference/boards.md) |
+| Which declarations and registers work? | [Host profiles and callbacks](host-probe.md) | [Register catalog and effects](reference/register-catalog.md) |
 | Which bytes should I see on SPI? | [Probe vectors, instructions and timing](spi.md) | [Register fields, CSR examples and FIFO transfers](reference/registers.md) |
 | How much wire time does a measurement need? | [Example with command and measurement traffic](spi.md#what-a-complete-exchange-costs) | [Qualification plan](verification.md) |
 | How can a read lose an event? | [IRQ, watchdogs, SYNC and LATCH](reference/events-and-clocks.md) | [Event service tests](prompts/6_events-dc.md) |
 | How do I bind an ESP32-S3? | [SDK timeouts, DMA and CS](reference/esp-idf.md) | [Planned ESP-IDF example](prompts/7_esp-idf.md) |
-| Which software should I compare? | [Stack, driver and master options](ecosystem.md) | [Source walkthrough with test cases](reference/implementations.md) |
+| Which software should I compare? | [Stack, driver and master options](ecosystem.md) | [Source walkthrough](reference/implementations.md) and [popular projects and bug fixes](reference/issue-review.md) |
 | How does this fit the other chip libraries? | [Foundation audit](library-comparison.md) | [Design decisions](decisions.md) |
 | What should I implement next? | [Ordered stages](prompts/README.md) | [Startup procedure](../START_HERE.md) and [progress ledger](prompts/PROGRESS.md) |
 
@@ -54,6 +55,7 @@ Only a correction published by the manufacturer is vendor errata.
   observations. An independent master test and formal conformance each
   need their own evidence. See [verification](verification.md).
 
-This review leaves [stage 1](prompts/1_profile-audit.md) open. Its exit
-criteria include an explicit revision policy and profile matrix. A data
-sheet edition cannot identify the silicon fitted to a future board.
+The [profile matrix](host-probe.md) requires an expected revision for each
+probe. The software checkpoints cover the declared host path. A data sheet
+edition cannot identify the silicon fitted to a future board. Follow the
+[progress ledger](prompts/PROGRESS.md) for the next implementation work.

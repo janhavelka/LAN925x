@@ -3,4 +3,5 @@
 set(LAN925X_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../include")
 set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp")

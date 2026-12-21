@@ -5,10 +5,11 @@
 | What to check | Source guide |
 | --- | --- |
 | Controller package, reset, straps, EEPROM and SYNC/LATCH | [Pin tables and corrections](../hardware.md) and [board schematics](boards.md) |
+| Implemented register selectors and callbacks | [Typed catalog](register-catalog.md) and [SPI host probe](../host-probe.md) |
 | Probe order, command bytes and timing | [SPI](../spi.md) and [register map, access rules and conflicting FIFO limits](registers.md) |
 | Buffer placement and the master's view | [Worked process image, PDO direction, states and working counters](process-data.md) |
 | IRQ clearing, watchdogs and timestamp capture | [Events and distributed clocks](events-and-clocks.md) |
-| Stack, HAL, sensor applications and masters | [Source comparison](../ecosystem.md) and [pinned code walkthrough](implementations.md) |
+| Stack, HAL, sensor applications and masters | [Source comparison](../ecosystem.md) and [pinned code walkthrough](implementations.md). See the [GitHub survey and fixes](issue-review.md). |
 | ESP32-S3 binding | [ESP-IDF v6.1.1 driver limits](esp-idf.md) |
 
 [Controller selection and RAM example (PDF)](LAN925x-selection.pdf) · [Bring-up and timing worksheet (PDF)](LAN925x-bring-up.pdf)

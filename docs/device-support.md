@@ -3,8 +3,9 @@
 For a compact new two-port instrument evaluate **LAN9253**. The first
 [driver verification path](decisions.md) is LAN9252 in compatibility mode.
 It also suits existing SPI designs and fiber links. Choose LAN9254 when its
-extra parallel pins solve a board constraint. The software currently models
-resources only. A product still needs an explicit part and board selection.
+extra parallel pins solve a board constraint. See the [host probe matrix](host-probe.md)
+for implemented combinations. A product still needs an explicit part,
+revision, board and EEPROM declaration.
 
 ## Hardware limits
 

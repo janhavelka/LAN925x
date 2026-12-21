@@ -4,7 +4,12 @@ For an MCU-hosted instrument, start with the LAN9252 SPI examples, compare
 how the stacks hand over a complete process image, then check the result
 from a separate master. The [source walkthrough](reference/implementations.md)
 links the actual functions, version-specific pitfalls, terms and test cases.
-These are references only. The portable library has no stack dependency.
+The [GitHub survey](reference/issue-review.md) separates popular projects,
+confirmed corrections and unresolved symptoms. The portable library has
+no stack dependency. Derive wire layouts and tests from the manufacturer
+tables. Keep outside firmware, register headers, copied test fixtures and
+images out of the library and packages. Review any future dependency and
+its distribution terms independently.
 
 ## Portable library conventions
 

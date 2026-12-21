@@ -6,10 +6,13 @@ Portable C++17 foundation for Microchip LAN9252, LAN9253 and LAN9254
 EtherCAT SubDevice Controllers (ESCs). Intended for an external MCU using
 SPI, including ESP32-S3 with ESP-IDF.
 
-**Development status · 0.1.0-dev.1** — Look up the resources of a selected
-part and calculate process RAM requirements offline. The library performs
-no bus traffic. SPI, verification of the declared chip and mode, interrupts
-and clock handling are planned. No board or cycle rate has been qualified.
+**Development status · 0.1.0-dev.1** — Identify a declared controller with
+a [read-only SPI probe](https://github.com/janhavelka/LAN925x/blob/main/docs/host-probe.md),
+look up [registers and access effects](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/register-catalog.md)
+and budget process RAM and FIFO bursts offline. The first target is LAN9252
+with external serial EEPROM, Microchip SPI `0x80` and **40 MHz FASTREAD**.
+The host probe stops at ID_REV. Core validation, live process data,
+interrupts and clock services remain open. No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
 
@@ -55,6 +58,17 @@ needs 4,099 bytes, three more than LAN9252 provides. Check placement,
 timing and configuration independently. See
 [the calculation API](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md)
 and [a worked memory map](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/process-data.md).
+
+## Probe a declared controller
+
+Give `probeHost` an exclusive, synchronous SPI port, actual clock, board
+ceiling, known revision and one absolute deadline. It reads BYTE_TEST,
+HW_CFG and ID_REV. It selects READ through 30 MHz and FASTREAD above that
+up to the lesser of 80 MHz and the declared board limit. The
+[profile matrix and wire examples](https://github.com/janhavelka/LAN925x/blob/main/docs/host-probe.md)
+explain setup and errors. A match identifies the host interface only.
+Keep all general writes and image traffic disabled until the loaded PDI,
+EEPROM status and resources have also been verified.
 
 ## Run on a host
 

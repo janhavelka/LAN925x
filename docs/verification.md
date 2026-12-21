@@ -6,7 +6,10 @@
 | Native host example | [Source](../examples/host/budget.cpp) with expected 592 B and 640 B results. |
 | Measurement handoff | [Host simulation](../tests/test_handoff.cpp) covers bounded copies, stale and mixed generations, and incomplete reads. |
 | ESP-IDF and PlatformIO packages | [Isolated clients](../examples/README.md) exercise portable code. No peripheral access. |
-| SPI, reset, CSR, FIFO, direct access, IRQ and distributed clock services | Planned in the [ordered stages](prompts/README.md). |
+| Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 93 ESC and 10 integrated PHY selectors, including rejected combinations. |
+| SPI host probe | [Scripted tests](../tests/test_host_probe.cpp) for all five part/PDI combinations, cold start, READ and FASTREAD, timing, reset generation and transfer faults. |
+| Compatibility FIFO sizing | [Guarded image tests](../tests/test_fifo_plan.cpp) exercise both directions and unaligned edges. All calculations run in memory. |
+| Physical reset, CSR, live FIFO, direct core access, IRQ and distributed clock services | Planned in the [ordered stages](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 
@@ -14,7 +17,7 @@
 
 The [findings and recommended checks](README.md#findings-to-resolve)
 apply to the cited editions. This review covered selected sections, tables,
-schematics and source paths. It leaves all nine implementation stages open.
+schematics and source paths. It preceded the [host software checkpoints](reports/index.md).
 
 | Evidence checked | Scope and limit |
 | --- | --- |
@@ -60,7 +63,7 @@ Run the current checks after any change.
 Use [contributor commands](../CONTRIBUTING.md). Check each model including
 unknown IDs, multiplication and addition overflow, asymmetric mailboxes,
 padding, exact fit, a one-byte overrun and the example change of device.
-For the transport add a fake clock and transaction recorder. Cover all address
+Extend the probe's fake clock and transaction recorder for subsequent transport work. Cover all address
 alignments, illegal crossings, length 0, 1, 3, 4, 63, 64, 65, 127 and 128,
 short transfers, zero credits, a stuck busy bit, duplicate IRQ, missed edges,
 timeouts after partial writes, reset during a transfer and stale completions.

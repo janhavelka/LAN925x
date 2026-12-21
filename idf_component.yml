@@ -1,5 +1,5 @@
 version: "0.1.0-dev.1"
-description: "Portable LAN9252, LAN9253 and LAN9254 capabilities and EtherCAT process RAM budgeting"
+description: "Portable LAN9252, LAN9253 and LAN9254 register lookup, SPI host identification and EtherCAT process RAM budgeting"
 url: "https://github.com/janhavelka/LAN925x"
 files:
   exclude: ["**/*"]
@@ -20,9 +20,13 @@ files:
     - "examples/host/budget.cpp"
     - "idf_component.yml"
     - "include/LAN925x/Capabilities.h"
+    - "include/LAN925x/FifoPlan.h"
+    - "include/LAN925x/HostProbe.h"
     - "include/LAN925x/LAN925x.h"
     - "include/LAN925x/RamBudget.h"
+    - "include/LAN925x/Registers.h"
     - "include/LAN925x/Version.h"
     - "library.json"
     - "src/Capabilities.cpp"
+    - "src/HostProbe.cpp"
     - "src/RamBudget.cpp"

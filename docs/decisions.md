@@ -17,6 +17,8 @@ These are design choices for the initial development baseline. The
 | L925-D10 | Keep one portable source list, checked-in version header and opt-in consumers. | A parent may build a source snapshot, link a CMake target or register an IDF component. The [comparison](library-comparison.md) identifies which peer conventions apply now. |
 | L925-D11 | Treat the ESC as an optional, independent machine connection. | The service must wake without a sensor conversion or another fieldbus. The application owns publication, freshness, command permissions and recovery policy. |
 | L925-D12 | Preserve 8 KiB for LAN9253/54 sizing. Limit initial compatibility FIFO work to the lower 4 KiB. | [The data sheets disagree](reference/registers.md#process-ram-limits). Require revision-specific clarification and guarded boundary tests before enabling upper FIFO addresses. Direct SPI has separate evidence requirements. |
+| L925-D13 | Bring up a dedicated external configuration EEPROM and four-wire SPI. Compare 20 MHz READ with **40 MHz FASTREAD** on the first board. | Use the actual clock and a board ceiling. Check CS, SCK duty and MISO margin on the fitted route. Higher rates through 80 MHz remain [framing and timing studies](spi.md#pin-and-register-timing). |
+| L925-D14 | Require one exact host revision for each [probe](host-probe.md). Maintain independent register metadata and regression tests derived from the specifications. | No wildcard acceptance, mode guessing, external driver code or stack dependency. Revisit new silicon with its errata, board evidence and build identity. |
 
 ## Open work
 

@@ -58,9 +58,13 @@ struct SampleSource {
 };
 
 inline bool runExample() {
+    // Synthetic revision and board limit. Calculate the wire size without using SPI.
+    const lan925x::SpiProfile profile{lan925x::Device::Lan9252, lan925x::SpiPdi::Compatibility,
+                                      1, 0, 40'000'000, 40'000'000, true};
     Measurement active{};
     SampleSource source{};
-    return prepareInput(lan925x::Device::Lan9252, source, 64, active) &&
+    return lan925x::hostReadBytes(profile) == 8 &&
+           prepareInput(profile.device, source, 64, active) &&
            active.generation == 1 && active.bytes.back() == 111;
 }
 

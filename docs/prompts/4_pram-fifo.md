@@ -20,6 +20,9 @@ Validate the complete range before issuing I/O. Respect FIFO availability counts
 
 ## Verification and exit criteria
 
+Extend the [offline sizing tests](../../tests/test_fifo_plan.cpp) through
+the actual engine. Include 255, 256, 257 and 400 bytes with a distinct
+suffix beyond byte 255, and sequences of 16, zero and two credits.
 Test both directions at every byte offset, around FIFO boundaries, at the end of RAM and across successive chunks. Exercise stalls, reset, short transfers and guarded buffers.
 At `0x1FFC` exercise a four-byte transfer and reject a five-byte request
 before traffic under the initial policy. Test insufficient credits after

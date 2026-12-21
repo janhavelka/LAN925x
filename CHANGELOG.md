@@ -15,5 +15,10 @@
 - Expanded the manufacturer and software references with annotated board,
   register, process data, interrupt, clock and ESP32-S3 guides. Added offline
   checks for documentation links, pinned GitHub sources and PDF index entries.
+- Added a typed catalog of 122 register selectors and an application-owned
+  SPI host probe with exact revision checks, READ and FASTREAD framing,
+  deadline and reset handling and separate cleanup errors.
+- Added offline compatibility FIFO burst sizing and guarded image tests
+  through 4 KiB, including unaligned transfers across byte 256.
 
-This development baseline has no SPI hardware driver or hardware qualification.
+No physical profile or end-to-end EtherCAT cycle has been qualified.
