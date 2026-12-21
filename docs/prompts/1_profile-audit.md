@@ -1,14 +1,15 @@
 # 1 — Verify silicon profiles and host interfaces
 
 Apply [COMMON.md](COMMON.md) and [AGENTS.md](../../AGENTS.md).
-See [SEQUENCE.json](SEQUENCE.json) for inputs and dependencies.
+
+Prerequisites in [sequence](SEQUENCE.json) · None
 
 ## Objective and boundaries
 
 Define the supported LAN9252, LAN9253 and LAN9254 SPI modes and an
 exact-revision declaration policy with no wildcard or reply-derived value.
 Use synthetic revisions in host tests. Identifying the fitted silicon
-revision belongs to each board before physical traffic ([stage 8](8_bench.md)).
+revision belongs to each board before physical traffic ([stage 58](58_fixture-admission.md)).
 Keep the existing size calculators usable offline.
 
 ## Source audit

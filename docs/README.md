@@ -17,10 +17,11 @@ no default board, live process data service or qualified cycle rate.
 | Which declarations and registers work? | [Host profiles and callbacks](host-probe.md) | [Register catalog and effects](reference/register-catalog.md) |
 | Which bytes should I see on SPI? | [Probe vectors, instructions and timing](spi.md) | [Register fields, CSR examples and FIFO transfers](reference/registers.md) |
 | How much wire time does a measurement need? | [Example with command and measurement traffic](spi.md#what-a-complete-exchange-costs) | [Qualification plan](verification.md) |
-| How can a read lose an event? | [IRQ, watchdogs, SYNC and LATCH](reference/events-and-clocks.md) | [Event service tests](prompts/6_events-dc.md) |
-| How do I bind an ESP32-S3? | [SDK timeouts, DMA and CS](reference/esp-idf.md) | [Planned ESP-IDF example](prompts/7_esp-idf.md) |
+| How can a read lose an event? | [IRQ, watchdogs, SYNC and LATCH](reference/events-and-clocks.md) | [Event service tests](prompts/22_al-events.md) |
+| How do I bind an ESP32-S3? | [SDK timeouts, DMA and CS](reference/esp-idf.md) | [Planned ESP-IDF example](prompts/50_idf-exerciser.md) |
 | Which software should I compare? | [Stack, driver and master options](ecosystem.md) | [Source walkthrough](reference/implementations.md) and [popular projects and bug fixes](reference/issue-review.md) |
 | How does this fit the other chip libraries? | [Foundation audit](library-comparison.md) | [Design decisions](decisions.md) |
+| How do I test the chip without a product? | [Feature map](prompts/COVERAGE.md) | [Scope review](scope-prompts/README.md) and [ownership rules](architecture.md#what-belongs-in-this-repository) |
 | What should I implement next? | [Ordered stages](prompts/README.md) | [Startup procedure](../START_HERE.md) and [progress ledger](prompts/PROGRESS.md) |
 
 The [reference index](reference/README.md) has the original publisher

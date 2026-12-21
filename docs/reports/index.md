@@ -2,6 +2,7 @@
 
 Use one row per started prompt, in [sequence](../prompts/SEQUENCE.json) order.
 Keep untouched stages in the [ledger](../prompts/PROGRESS.md) only.
+The [scope review](scope/index.md) has its own reports.
 
 | Stage | Report | Revision | Status |
 | --- | --- | --- | --- |

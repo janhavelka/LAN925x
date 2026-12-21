@@ -7,7 +7,8 @@ CLAUDE.md imports it. Read [README.md](README.md), the [decisions](docs/decision
 [ownership contract](docs/architecture.md) and relevant sections of the
 [engineering guide](docs/README.md) before editing. Follow parent project
 preferences when present. For numbered work use [START_HERE.md](START_HERE.md)
-and [the execution contract](docs/prompts/COMMON.md). Inspect the actual code,
+and the [driver](docs/prompts/COMMON.md) or [scope review](docs/scope-prompts/COMMON.md)
+contract for the selected folder. Inspect the actual code,
 tests, package inputs and reports before continuing a stage.
 
 Keep one portable C++17 library for LAN9252, LAN9253 and LAN9254. The

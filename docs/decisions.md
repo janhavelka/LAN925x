@@ -20,13 +20,15 @@ These are design choices for the initial development baseline. The
 | L925-D13 | Bring up a dedicated external configuration EEPROM and four-wire SPI. Compare 20 MHz READ with **40 MHz FASTREAD** on the first board. | Use the actual clock and a board ceiling. Check CS, SCK duty and MISO margin on the fitted route. Higher rates through 80 MHz remain [framing and timing studies](spi.md#pin-and-register-timing). |
 | L925-D14 | Require one exact host revision for each [probe](host-probe.md). Maintain independent register metadata and regression tests derived from the specifications. | No wildcard acceptance, mode guessing, external driver code or stack dependency. Host tests use synthetic revisions. Identify each fitted revision from marking, order code and errata, never from the reply. Revisit new silicon with its errata, board evidence and build identity. |
 | L925-D15 | Run each driver operation synchronously to a terminal result under one absolute deadline in monotonic microseconds. Use single-attempt exchanges and document the maximum exchange count. | Matches the probe and existing ESP-IDF bindings, and keeps one result per call. A consumer that needs one exchange per owner poll can request an additive step interface returning the same result type. |
+| L925-D16 | Keep a [chip operation](architecture.md#what-belongs-in-this-repository) callable by a standalone client. Put CLI, board adapters, automated cases and alternate interface studies in optional examples or tests. | A chip can be exercised without implementing a stack, product commands or a resident service. |
+| L925-D17 | Track [feature evidence](prompts/COVERAGE.md) separately from the [scope review](scope-prompts/README.md). | Preserve diagnostics and test reachability. Change ownership only for a demonstrated violation. A host test, physical measurement and external application exchange have different limits. |
 
 ## Open work
 
 Choose the first board profile and silicon revision, verify EEPROM provisioning
-and pin multiplexing, select a stack for an integration fixture, and set
-measurable deadlines for each workload. Decide distribution terms before a
-release. The [license file](../LICENSE) records the current status.
+and pin multiplexing, and set measurable deadlines for each workload.
+Stack selection belongs to an optional external integration. Decide
+distribution terms before a release. The [license file](../LICENSE) records the current status.
 Optional SQI, 0x05, emulation, parallel
 interfaces, fiber validation and third-port boards need independent evidence
 before being advertised. LAN9255 and competing chips are comparative references.

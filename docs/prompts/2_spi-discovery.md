@@ -1,7 +1,8 @@
 # 2 — Add bounded SPI transport and read-only discovery
 
 Apply [COMMON.md](COMMON.md) and [AGENTS.md](../../AGENTS.md).
-See [SEQUENCE.json](SEQUENCE.json) for inputs and dependencies.
+
+Prerequisites in [sequence](SEQUENCE.json) · [1](1_profile-audit.md)
 
 ## Objective and boundaries
 
@@ -17,7 +18,7 @@ and test the final transmitted byte as well as received data.
 
 Specify the [per-call, per-command and operation limits](../architecture.md#driver-contract-for-later-stages), byte order and borrowed buffer lifetime. Use a typed status with native detail, known progress, possible effects and cleanup outcome. Use scripted transfers and a controllable clock.
 
-Reject unsupported declarations before traffic. Keep this probe to host reads through ID_REV. Only poll the documented pre-ready registers before READY. A host match leaves the core unverified. Defer confirmation of the loaded PDI and resources to stages 3 or 5.
+Reject unsupported declarations before traffic. Keep this probe to host reads through ID_REV. Only poll the documented pre-ready registers before READY. A host match leaves the core unverified. Defer confirmation of the loaded PDI and resources to stages 8 or 40.
 
 ## Verification and exit criteria
 

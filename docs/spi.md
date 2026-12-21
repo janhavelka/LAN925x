@@ -47,12 +47,12 @@ alone cannot confirm the loaded PDI or authorize application writes.
 
 Steps 4–6 require the mode-specific access path. In 0x80 even a core *read*
 requires a host write to ECAT_CSR_CMD. After a host match, [indirect
-validation](prompts/3_csr-access.md) may issue only the reviewed read commands
+validation](prompts/8_verify-compatibility.md) may issue only the reviewed read commands
 needed for validation. Check idle before issuing each command, poll busy
 with a bound and read the data only on completion. Use legal widths of
 1, 2 or 4 bytes with the required alignment. Read the three capability
 bytes individually or as an aligned pair and a byte. A size of 3 is invalid.
-For 0x82 use the separately reviewed [direct path](prompts/5_direct-spi.md).
+For 0x82 use the separately reviewed [direct path](prompts/40_direct-validation.md).
 Keep general writes and image transfers closed until the PDI, EEPROM load
 and resource checks pass for this reset generation. An ambiguous timeout
 leaves the outstanding command to reconcile.

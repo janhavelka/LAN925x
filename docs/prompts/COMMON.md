@@ -36,3 +36,68 @@
    Run the relevant tests, the repository checks in [AGENTS.md](../../AGENTS.md)
    and `python3 scripts/check_promptset.py`. Check the
    next candidate with `--next`. The checker validates metadata only.
+
+## One stage per checkpoint
+
+Take one eligible row and its named output. The output is an evidence
+identifier in the report. List the actual changed paths, public operations,
+test cases and remaining exclusions. For a larger matrix, take one part,
+instruction or case at a time and use `PARTIAL` until the declared work is
+covered. Keep a checklist for the rest. Never infer a pass from another
+profile. If an automated run reaches a row with unmet prerequisites,
+skip it or report the missing input. Never run its dependent work.
+
+One lead owns public contracts, integration, review and the checkpoint.
+With authorization, give one subagent the source and ownership review
+and another the independent test vectors or fault cases. Assign disjoint
+files and keep shared headers, manifests, ledgers and Git with the lead
+or runner. A solo lead performs the same reviews.
+
+## Required evidence
+
+Use the [coverage map](COVERAGE.md) and actual code. Check the original
+edition, page, figure, access column and errata for each new behavior.
+Keep an independent expected value or trace. Record precise refusals for
+unsupported devices, addresses, combinations and unsafe side effects.
+Do not silently remove a test, assume a disputed right or promote a study
+to a public interface. Do not copy a third-party implementation.
+
+Register new host behavior in CTest with Release checks active. Exercise
+the public interface where possible. For bus operations assert exact CS,
+MOSI, RX length, effect, maximum calls, reset generation and absolute
+deadline. Inject rejection, short or late return, uncertain effect and
+cleanup failure. Prove a bad request is silent and a failed effect is never
+replayed. Cover a second instance where state is involved.
+
+Keep the core usable without examples, console, SDK, task or test code.
+Use the [ownership test](../architecture.md#what-belongs-in-this-repository)
+before expanding it. Stages 45 and 47 account for all prior public operations.
+For later additions update the same inventory, scripted tests, bounded
+cases and CLI visibility or document a specific safety or fixture exclusion.
+Recheck coverage with stage 52. The coverage goal includes refusal
+and observation for actions owned by the network or external equipment.
+
+## Physical work
+
+All rules above apply. A hardware prompt describes a procedure. It never
+authorizes physical access. Require explicit fixture and case authorization,
+safe limits and recovery, or report `BLOCKED` with the missing evidence.
+Keep external outputs inhibited or connected only to approved isolated
+test loads. Stop on unexpected drive, unknown state or uncertain cleanup.
+No automatic retry, provisioning, flashing or irreversible test.
+
+Repeat [admission](58_fixture-admission.md) for every new setup. Key results
+by model, independently identified revision, board and wiring, PDI, memory
+mode and image, adapter, firmware build, clock and case. Set workload,
+sample counts, limits, pass criteria and uncertainty **before** measuring.
+Require the matching software and negative tests for each exercised path.
+An ESP-IDF board needs stages 49 and 50 for that mode and build. Another
+live port needs equivalent bounded return and retirement evidence. A
+fixture-only interface needs its matching tested equipment and vectors.
+Never use an unsupported interface to discover which PDI is present.
+
+Use the [qualification procedure](../verification.md#physical-run). Report
+observations and failures, restoration, measured limits and redacted trace
+references only. Keep raw captures private. A missing stack or peer affects
+only cases that actually require it. No external firmware development or
+conformance claim is part of this sequence.

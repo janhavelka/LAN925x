@@ -25,7 +25,7 @@ and device and revision mismatches. Only host read opcodes are issued.
 [Guarded FIFO calculations](../../tests/test_fifo_plan.cpp) also passed.
 They are offline sizing checks. No process RAM engine or direct core read
 has run. No physical speed or backend wait bound has been demonstrated.
-Next, [stage 3](../prompts/3_csr-access.md) must verify the loaded
+[Compatibility validation](../prompts/8_verify-compatibility.md) must verify the loaded
 configuration using guarded CSR read commands before general access.
 
 The work was published as `57cf49545103709a176a95f40da19b06da3f8b51`.

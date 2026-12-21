@@ -2,7 +2,7 @@
 
 A sensor can finish a conversion, receive a network command and lose clock
 synchronization in the same service interval. Preserve each fact separately.
-This is a design reference for [event service](../prompts/6_events-dc.md).
+This is a design reference for [event service](../prompts/22_al-events.md).
 The current library has no IRQ handler, clock service or stack.
 
 Page numbers refer to the [pinned Microchip data sheets](README.md).
@@ -62,7 +62,10 @@ and any recovery obligation separate from the IRQ state.
 (`0x0401`). Let the stack read AL Control once. Fail the data read just
 after opening SM2 and inject a watchdog event while the IRQ remains high.
 Require an invalid command image, a recorded possible acknowledgement and
-a bounded recheck that sees bit 6. Do not equate a cleared IRQ with success.
+a bounded recheck that sees bit 6 if access remains valid. Repeat with
+a transport failure. In that case preserve uncertainty and defer further
+event reads until fresh startup and reconciliation. A cleared IRQ alone
+cannot prove a successful transfer.
 
 ## Two hardware watchdogs and a separate application deadline
 

@@ -2,7 +2,7 @@
 
 Reviewed on 2026-12-21 against [93017de](https://github.com/janhavelka/LAN925x/commit/93017de3432392ece2a28a5e3c7a5518fae1096c).
 The baseline had two portable source files, a public umbrella header,
-seven [decisions](decisions.md) and a [nine-stage plan](prompts/README.md).
+seven [decisions](decisions.md) and a [nine-stage plan](https://github.com/janhavelka/LAN925x/tree/93017de3432392ece2a28a5e3c7a5518fae1096c/docs/prompts).
 The useful boundary is a chip library that a measurement service can select
 without inheriting a task, bus, stack or product data model.
 
@@ -10,9 +10,9 @@ without inheriting a task, bus, stack or product data model.
 
 | Priority | Finding at the reviewed revision | Resolution and remaining proof |
 | --- | --- | --- |
-| High | The startup sequence mixed read-only discovery with indirect reads that require writing the host command register. | [Separate the probe from core validation](spi.md#cold-start-and-register-spaces). Require a trace with zero writes in stage 2, then only approved validation commands in stage 3 before opening normal access. |
-| High | A process image, a FIFO credit window and an adapter call have different limits. A 64-byte call cannot hold a 64-byte payload plus its SPI header. | [Specify all three limits](architecture.md#driver-contract-for-later-stages). The local copy example exercises short reads and generation changes. Stage 4 still needs real command vectors and failure injection. |
-| High | An application can repeat an old measurement while exchange continues. A successful transfer alone gives no sample age or output authority. | Preserve source identity and expiry at the application boundary. [Test stalled acquisition and recovery](prompts/9_interoperability.md) even when the link stays up. |
+| High | The startup sequence mixed read-only discovery with indirect reads that require writing the host command register. | [Separate the probe from core validation](spi.md#cold-start-and-register-spaces). Require a trace with zero writes in stage 2, then only approved validation commands in [compatibility validation](prompts/8_verify-compatibility.md) before opening normal access. |
+| High | A process image, a FIFO credit window and an adapter call have different limits. A 64-byte call cannot hold a 64-byte payload plus its SPI header. | [Specify all three limits](architecture.md#driver-contract-for-later-stages). The local copy example exercises short reads and generation changes. The [FIFO](prompts/16_pram-engine.md) and [handoff](prompts/20_handoff-faults.md) stages need real command vectors and failure injection. |
+| High | An application can repeat an old measurement while exchange continues. A successful transfer alone gives no sample age or output authority. | Preserve source identity and expiry at the application boundary. [Test stalled acquisition and recovery](verification.md#optional-external-interoperability) even when the link stays up. |
 | Medium | A general board recommendation favored direct access. A first compatibility-mode sensor should be independently usable. | Keep LAN9252 plus external EEPROM and 0x80 first for driver verification. Leave board choice open, retain 53/54 profiles and qualify 0x82 separately. |
 | Medium | CI compiled only the checkout. Two identical lists could pass even if the IDF exclusion key disappeared. | Check the manifest structure and [real archives](../scripts/check_package.py), including deliberately unlisted files. Build an isolated consumer, with a different component directory name. |
 | Medium | Consumers lacked a supported source list, version identity and independent header checks. | Use [one source list](../cmake/LAN925xSources.cmake), [checked-in metadata](../include/LAN925x/Version.h), separate header builds and [standalone clients](../examples/README.md). |
@@ -62,6 +62,6 @@ diagnostic CLI, board-specific backend and live fixture require actual
 operations to exercise. None is needed to size RAM.
 
 The [verification record](verification.md) distinguishes host tests, target
-builds and open physical work. This audit leaves the [silicon profile
-review](prompts/1_profile-audit.md) open, including revision allowlists,
-errata, pin multiplexing and exact transaction vectors.
+builds and open physical work. The later [profile review](reports/prompt_1.md) established a declaration
+policy. The [implementation plan](prompts/README.md) tracks remaining
+work, including board evidence for exact revisions and pin multiplexing.

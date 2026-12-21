@@ -6,7 +6,7 @@ import re
 import sys
 from urllib.parse import unquote, urlsplit
 
-from check_promptset import check as check_plan
+from check_promptset import SETS, check as check_plan
 from fetch_references import read_sources
 from generate_version import check_header
 
@@ -150,8 +150,11 @@ if __name__ == "__main__":
         check_package()
         links = check_docs()
         sources = check_references()
-        _, complete, total = check_plan()
+        progress = []
+        for name, paths in SETS.items():
+            _, complete, total = check_plan(*paths)
+            progress.append(f"{complete}/{total} {name} stages complete")
     except (OSError, KeyError, TypeError, ValueError) as error:
         sys.exit(f"Check failed: {error}")
     print(f"OK: packages, {links} links, {sources} primary PDFs indexed, "
-          f"{complete}/{total} planned stages complete")
+          + ", ".join(progress))

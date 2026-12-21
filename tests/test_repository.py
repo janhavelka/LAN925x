@@ -13,6 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_package import verify
+import check_promptset
 import check_repository
 from check_repository import check_docs, check_manifests, check_reference_index
 from fetch_references import read_sources
@@ -55,6 +56,90 @@ class DocumentationTests(unittest.TestCase):
                     page.write_text(f"[Bad]({bad})", encoding="utf-8")
                     with self.assertRaises(ValueError):
                         check_docs()
+
+
+class PromptSetTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.plan = root / "scope-prompts"
+        self.reports = root / "reports" / "scope"
+        self.plan.mkdir()
+        self.reports.mkdir(parents=True)
+
+    def fixture(self, states, kinds=("software", "software", "software")):
+        # Stage 2 needs 1. Stage 3 can proceed independently.
+        index, ledger, reports, stages = [], [], [], []
+        for n, (state, kind) in enumerate(zip(states, kinds), 1):
+            name, title, output = f"{n}_test.md", f"Check {n}", f"out-{n}"
+            stages.append(dict(id=n, title=title, file=name, kind=kind, phase="Review",
+                               depends_on=[1] if n == 2 else [], produces=[output],
+                               consumes=["out-1"] if n == 2 else []))
+            inputs = "[1](1_test.md)" if n == 2 else "None"
+            body = (f"# {n} — {title}\nPrerequisites in [sequence](SEQUENCE.json) · {inputs}\n"
+                    f"`{output}` [report](../reports/scope/index.md) [ledger](PROGRESS.md)\n")
+            if kind == "hardware":
+                body += "[bench rules](COMMON.md#physical-work)\n"
+            (self.plan / name).write_text(body, encoding="utf-8")
+            prefix = f"| [{n}]({name}) | {title} | "
+            index.append(prefix + ("1" if n == 2 else "None") + " |")
+            link = ""
+            if state != "NOT_STARTED":
+                report, sha = f"prompt_{n}.md", "a" * 40
+                link = f" [report](../reports/scope/{report})"
+                reports.append(f"| {n} | [report]({report}) | {sha} | {state} |")
+                (self.reports / report).write_text(
+                    f"# Prompt {n} — {title}\nStatus: {state}\nRevision: {sha}\n"
+                    f"Output: {output}\nChecks: PASS\n\n## Evidence\nReviewed.\n",
+                    encoding="utf-8")
+            ledger.append(f"{prefix}{state}{link} |")
+        (self.plan / "SEQUENCE.json").write_text(
+            json.dumps(dict(version=2, prompts=stages)), encoding="utf-8")
+        (self.plan / "README.md").write_text("\n".join(index), encoding="utf-8")
+        (self.plan / "PROGRESS.md").write_text("\n".join(ledger), encoding="utf-8")
+        (self.reports / "index.md").write_text("\n".join(reports), encoding="utf-8")
+
+    def test_skip_blocked_and_resume_partial(self):
+        self.fixture(["BLOCKED", "NOT_STARTED", "PARTIAL"])
+        self.assertEqual(check_promptset.check(self.plan, self.reports), ("3_test.md", 0, 3))
+        self.fixture(["COMPLETE", "NOT_STARTED", "PARTIAL"])
+        self.assertEqual(check_promptset.check(self.plan, self.reports), ("2_test.md", 1, 3))
+        self.fixture(["COMPLETE"] * 3)
+        self.assertEqual(check_promptset.check(self.plan, self.reports), (None, 3, 3))
+
+    def test_select_only_the_requested_path(self):
+        self.fixture(["NOT_STARTED"] * 3)
+        self.assertEqual(check_promptset.check(self.plan, self.reports, 2)[0], "1_test.md")
+        self.assertEqual(check_promptset.check(self.plan, self.reports, 3)[0], "3_test.md")
+        with self.assertRaisesRegex(ValueError, "Unknown target"):
+            check_promptset.check(self.plan, self.reports, 4)
+        self.fixture(["BLOCKED", "NOT_STARTED", "PARTIAL"])
+        self.assertIsNone(check_promptset.check(self.plan, self.reports, 2)[0])
+
+    def test_dependencies_and_evidence(self):
+        self.fixture(["BLOCKED", "COMPLETE", "NOT_STARTED"])
+        with self.assertRaisesRegex(ValueError, "Missing prerequisite"):
+            check_promptset.check(self.plan, self.reports)
+        self.fixture(["COMPLETE"] * 3)
+        for file, old, new, error in (
+                (self.plan / "SEQUENCE.json", '"depends_on": [1]', '"depends_on": [3]', "forward"),
+                (self.plan / "2_test.md", "[1](1_test.md)", "None", "Prerequisite links"),
+                (self.plan / "2_test.md", "reports/scope/", "reports/", "checkpoint links"),
+                (self.plan / "PROGRESS.md", "reports/scope/", "reports/", "progress row"),
+                (self.reports / "prompt_1.md", "Status:", "Status: BLOCKED\nStatus:", "exactly one"),
+                (self.reports / "prompt_1.md", "PASS", "NOT RUN", "passing checks")):
+            with self.subTest(file=file, error=error):
+                original = file.read_text(encoding="utf-8")
+                file.write_text(original.replace(old, new), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    check_promptset.check(self.plan, self.reports)
+                file.write_text(original, encoding="utf-8")
+
+    def test_software_never_requires_physical_evidence(self):
+        self.fixture(["NOT_STARTED"] * 3, ("hardware", "software", "software"))
+        with self.assertRaisesRegex(ValueError, "requires hardware"):
+            check_promptset.check(self.plan, self.reports)
 
 
 class PackageTests(unittest.TestCase):

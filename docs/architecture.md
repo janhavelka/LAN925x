@@ -11,6 +11,27 @@ responsibilities below can coexist in one firmware build.
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 
+## What belongs in this repository?
+
+A public operation should make sense given the data sheet, declared board
+limits, caller-owned transport, time and opaque buffers. A caller can ask
+what happened, what may have changed and what can be accessed next.
+Preserve that visibility even when only a diagnostic tool needs it.
+
+| Question | Appropriate home |
+| --- | --- |
+| Can the caller check a register, acknowledge a specific event, move one image, read a timestamp or request a legal hardware action? | Portable driver with explicit preconditions and a bounded result |
+| Can a developer inspect that result, check the timing or reproduce a fault? | Optional CLI, examples, adapters, test equipment and host or hardware cases in this repository |
+| Which state should the node enter, what do the bytes mean, who may issue a command and when is a sample stale? | Selected stack and consuming application |
+
+For example, provide a bounded mailbox buffer transfer. Exercise it with
+known bytes in an isolated test. Let the stack decode the mailbox and
+decide how to answer. Use the same split for AL transitions, distributed
+clock control, watchdogs, reset recovery and EEPROM provisioning.
+
+Use the [feature map](prompts/COVERAGE.md) for missing chip coverage and
+the [scope review](scope-prompts/README.md) for a suspected policy leak.
+
 ## What changes with the product?
 
 - For simple hardwired I/O, an appropriately configured ESC can operate in

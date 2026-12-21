@@ -13,6 +13,22 @@
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 
+## Prompt review on 2026-12-21
+
+The [driver plan](prompts/README.md) preserves the two existing checkpoints
+and replaces the remaining work from [027334b](https://github.com/janhavelka/LAN925x/commit/027334b03e2bec4f09e2e1e1df7f1600e15f9ec5).
+The [scope review](scope-prompts/README.md) starts from its own inventory.
+Three independent reviews checked the plans.
+
+| Review | Changes made after review |
+| --- | --- |
+| Silicon and fixture tests | Added User RAM boundaries, AL mask access, model-specific EEPROM rights and emulation straps, and dual-PHY signal quality precautions. Clarified when event rechecks are safe. |
+| Ownership and usability | Account for every implemented operation in host tests and named cases, including operations that predate the CLI. Keep maintenance off the standalone path. Protect tests and examples through a scope reduction. |
+| Execution and evidence | Separate the ledgers and reports. Check prerequisite links and contradictory metadata. Allow selection of just one target and its prerequisites. |
+
+This review covers instructions and their consistency. It adds no driver
+implementation, firmware measurement, device qualification or support claim.
+
 ## Documentation audit on 2026-12-21
 
 The [findings and recommended checks](README.md#findings-to-resolve)
@@ -46,7 +62,7 @@ attributed to it.
 The target build used the SDK defaults with a minimal application. No board,
 GPIO assignment, SPI host or stack was selected. Nothing was flashed. The
 simulation uses local memory reads of 64 and 48 bytes for one acquisition.
-The [driver example](prompts/7_esp-idf.md) still needs actual SPI operations.
+The [driver example](prompts/50_idf-exerciser.md) still needs actual SPI operations.
 
 ## Earlier software evidence
 
@@ -78,8 +94,33 @@ Host builds, SDK builds and measurements have separate evidence.
 
 Use an isolated, authorized test fixture with benign I/O. Print the
 [worksheet](reference/LAN925x-bring-up.pdf). Record order code, silicon and
-board revisions, power, clock, reset, straps, master, stack, firmware revision,
-EEPROM image and matching ESI identification. Define pass limits in advance.
+board revisions, power, clock, reset, straps, firmware build, memory mode
+and exact image. Define pass limits in advance. Apply the [physical work
+rules](prompts/COMMON.md#physical-work) and [fixture admission](prompts/58_fixture-admission.md).
+Select only the [cases](prompts/COVERAGE.md) appropriate to the equipment.
+An independent reader, calibrated source or configured test peer can supply
+the reference. No product application is needed for chip qualification.
+
+1. For the compatibility baseline scope power, clock, CS and reset. Verify
+   the host and loaded configuration. Capture actual pin timing at each rate.
+2. Read and restore guarded test memory, compare opaque bytes, inject
+   faults and check revalidation and latency under declared load. Use
+   separate cases for manager handoff, interrupts, clocks and maintenance.
+3. Keep the redacted evidence tied to the exact profile. Record uncertainty,
+   failures, outstanding modes and any independent restoration. Publish
+   only the measured claims in the [profile report](prompts/78_profile-evidence.md).
+
+## Optional external interoperability
+
+This is a handoff for a consumer with an existing application, pinned
+stack and [independent master](reference/implementations.md#independent-masters).
+It is outside both promptsets. Require matching physical evidence for that
+exact board, silicon revision, PDI, EEPROM image and stack-enabled firmware
+build. A standalone example build cannot stand in for it. If inputs are
+missing, record the external check as blocked. Do not build missing firmware
+here. Identify master, stack, ESI, object dictionary, mappings and timing
+limits. Derive expected working counters for each datagram independently.
+Check the [worked mapping](reference/process-data.md) against the actual one.
 
 1. Scope power, clock, CS and reset. Verify BYTE_TEST, READY and ID_REV in
    order, then inspect EEPROM status, part capabilities and configured PDI.
@@ -95,6 +136,12 @@ EEPROM image and matching ESI identification. Define pass limits in advance.
    resets under controlled conditions. Check downstream continuity, stale
    command rejection, gap indication and correct reinitialization. Confirm
    that no old image is replayed. Capture recovery latency.
-5. Keep traces and fixture identity with the report. Record uncertainty,
+5. Stall acquisition while cycles continue. Check that repeated images
+   cannot refresh a sample or repeat an action. Verify local expiry when
+   no final command arrives. Test exit from Operational, reconnection
+   and clock restoration separately. Keep loads inhibited and require
+   valid state, timing and fresh authorized outputs after recovery.
+   Check acquisition and gap reporting during network interruption.
+6. Keep redacted trace references and fixture identity with the report. Record uncertainty,
    exceptions and untested modes. A successful exchange with one master is
    interoperability evidence for that setup only. Formal conformance is separate.
