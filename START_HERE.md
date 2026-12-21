@@ -8,5 +8,5 @@ For implementation read [AGENTS.md](AGENTS.md), then the
 AgentCore. Run `python3 scripts/check_promptset.py --next` and compare
 the result with the [ledger](docs/prompts/PROGRESS.md) and
 [reports](docs/reports/index.md). Start from the [profile matrix and read-only probe](docs/host-probe.md).
-The next driver stage is [indirect CSR access](docs/prompts/3_csr-access.md).
-Recheck the current ledger before changing the access path.
+The ledger and `--next` identify the next eligible stage. Recheck them
+before changing the access path.

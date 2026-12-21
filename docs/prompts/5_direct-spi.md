@@ -19,7 +19,7 @@ without inferring LAN9254 support from the parallel bus.
 
 ## Complete implementation work
 
-After host identification, use only approved direct reads to confirm the loaded PDI, EEPROM status and resources before general access. Implement the supported opcodes with timing checks and the shared result contract. Keep LAN9252 and unsupported mode combinations blocked before traffic.
+After host identification, run the stage 3 validation recipe, gate and result contract through approved direct reads, including DL Status and PDI Configuration `0x0150`, before general access. Implement the supported opcodes with timing checks and the shared result contract. Keep LAN9252 and unsupported mode combinations blocked before traffic.
 
 Define the supported opcode, clock, dummy-count and wait-strategy matrix.
 `SpiPort` exchanges one opaque CS session. A continuous direct READ at
@@ -29,7 +29,8 @@ extend the port with an explicit timing capability, such as WAIT_ACK
 observation or in-command gaps, and record that API change. Choose safe
 first validation reads before relying on a loaded WAIT_ACK setting.
 Changing dummy counts needs SETCFG. Figure 9-2 labels fewer
-configuration bytes than tables 9-1 and 9-3. Resolve that first. Track pending
+configuration bytes than tables 9-1 and 9-3. Resolve that before
+changing counts. Static framing at reset counts does not depend on it. Track pending
 posted writes across commands and reject unsupported timing before CS.
 
 ## Verification and exit criteria
@@ -40,6 +41,8 @@ compatibility mode only within the common authorized region below
 the `0x1FFF`/`0x2000` and `0x2FFF`/`0x3000` transitions. Keep features
 that need captures disabled. Test the 127/128 length encoder offline
 without enabling long reads. Test timing boundaries, back-to-back operations, invalid windows and reset. Keep physical timing claims open.
+State the enabled subset in the report. If no core access path can be
+enabled, record `BLOCKED` with the missing evidence.
 
 ## Documentation and delegation
 

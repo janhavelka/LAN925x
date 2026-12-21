@@ -24,5 +24,11 @@
   deadline and reset handling and separate cleanup errors.
 - Added offline compatibility FIFO burst sizing and guarded image tests
   through 4 KiB, including unaligned transfers across byte 256.
+- Re-audited the remaining stages for consumer firmware: recorded synchronous
+  bounded operations (L925-D15), kept external consumers read-only, required
+  one owner, deadline and generation across validation, a driver-owned
+  validation recipe and an additive shared result. Added read-side image
+  recovery, event and clock failure tests, an SDK retirement gate, an
+  Arduino-ESP32 build and explicit bench, watchdog and output-authority evidence.
 
 No physical profile or end-to-end EtherCAT cycle has been qualified.

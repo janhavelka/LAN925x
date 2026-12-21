@@ -17,9 +17,17 @@ and the [handoff sequence](../reference/process-data.md). Keep the initial
 ## Complete implementation work
 
 Validate the complete range before issuing I/O. Respect FIFO availability counts, unaligned boundary words, chip-select framing and completion. Bound abort and recovery. Let callers discard incomplete images and detect uncertain writes.
-Check the silicon window and any caller-declared buffer bounds. A
-budgeted 53/54 layout can fit 8 KiB yet place a block above `0x1FFF`.
-Report that block as not transferable under the initial policy.
+Check the silicon window first. A budgeted 53/54 layout can fit 8 KiB yet
+place a block above `0x1FFF`. Report that block as not transferable under
+the initial policy. An image operation takes the owner's approved window,
+direction, single-image length and configuration generation and rejects
+crossings before I/O. Keep raw access to a test region separate and
+explicitly authorized. Preserve the [first-to-last access
+order](../reference/process-data.md#open-and-close-a-buffer-exactly-once).
+Reject credits above 16. Treat loss of busy with words outstanding as an
+interrupted transfer. A failed read can open a buffer, consume FIFO data
+or clear a notification. Record that possible effect and block new work
+until the engine and affected manager are reconciled with their owner or reset.
 
 ## Verification and exit criteria
 
@@ -36,6 +44,10 @@ must not report success or publish a staged read. For a write, the ESC
 may already have accepted the final bytes and exposed the image. Record
 that possible effect and require reconciliation before any retry. Test
 accepted and unaccepted final writes against simulated ESC state.
+Run the SM3 boundary test from the handoff guide, including failure after
+the first byte and a configuration change between chunks. Exercise credits
+above 16, early loss of busy, a failed abort and an engine that never
+regains idle.
 
 ## Documentation and delegation
 

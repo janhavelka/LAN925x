@@ -23,6 +23,13 @@ Keep stack configuration and policy in the consuming application. Exercise state
 ## Verification and exit criteria
 
 Capture data and sequence continuity, sample age and clock error under load. Stall acquisition while cycles continue. Confirm that a repeated image cannot refresh a sample or retrigger a command. Inject mismatched configuration, upstream disconnect, watchdog timeout, clock loss and restart. Verify local expiry even if the master cannot send a final command. Require fresh outputs on recovery.
+Test exit from Operational, reconnection and restored timing as separate cases.
+Reconnection grants no command rights. Keep controlled outputs inhibited
+or at the fixture's declared benign state until a verified state, fresh
+authorized commands and valid timing return. Measure recovery latency and
+confirm that local acquisition and gap reporting continue. Without the
+stack-enabled build, matching stage 8 evidence or an independent master,
+record `BLOCKED`.
 
 ## Documentation and delegation
 
