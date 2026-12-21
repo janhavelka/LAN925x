@@ -9,7 +9,10 @@ Offer a separate direct access path for explicitly configured LAN9253 and LAN925
 
 ## Source audit
 
-Trace AN3621 and the [SPI guide](../spi.md) to instruction-specific clocks, dummy cycles, register offsets and minimum access intervals.
+Trace the data sheet §§9.2–9.3 and tables 9-1, 9-3 and 9-4 through the
+[SPI guide](../spi.md) to instruction-specific clocks, dummy cycles and
+minimum access intervals. AN3621 is a migration guide. Use its tables 3
+and 7 only for the moved system offsets and PDI codes.
 Check the [preliminary timing limits](../spi.md#direct-timing) against
 first-byte readiness and posted writes. Compare [LAN9253 examples](../reference/implementations.md#lan9253-spi-modes)
 without inferring LAN9254 support from the parallel bus.
@@ -18,9 +21,25 @@ without inferring LAN9254 support from the parallel bus.
 
 After host identification, use only approved direct reads to confirm the loaded PDI, EEPROM status and resources before general access. Implement the supported opcodes with timing checks and the shared result contract. Keep LAN9252 and unsupported mode combinations blocked before traffic.
 
+Define the supported opcode, clock, dummy-count and wait-strategy matrix.
+`SpiPort` exchanges one opaque CS session. A continuous direct READ at
+reset dummy counts cannot meet the first-byte bound even at 20 MHz.
+Either restrict to static framing whose clocks cover every interval or
+extend the port with an explicit timing capability, such as WAIT_ACK
+observation or in-command gaps, and record that API change. Choose safe
+first validation reads before relying on a loaded WAIT_ACK setting.
+Changing dummy counts needs SETCFG. Figure 9-2 labels fewer
+configuration bytes than tables 9-1 and 9-3. Resolve that first. Track pending
+posted writes across commands and reject unsupported timing before CS.
+
 ## Verification and exit criteria
 
-Compare legal CSR and process data operations with the corresponding compatibility-mode results. Test timing boundaries, back-to-back operations, invalid windows and reset. Keep physical timing claims open.
+Use three acceptance groups. Compare logical data and effects with
+compatibility mode only within the common authorized region below
+`0x2000`. Test direct-only behavior from the specification, including
+the `0x1FFF`/`0x2000` and `0x2FFF`/`0x3000` transitions. Keep features
+that need captures disabled. Test the 127/128 length encoder offline
+without enabling long reads. Test timing boundaries, back-to-back operations, invalid windows and reset. Keep physical timing claims open.
 
 ## Documentation and delegation
 

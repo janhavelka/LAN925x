@@ -46,12 +46,6 @@ and recheck affected sections and diagrams before changing both files.
 
 ### Controllers and hardware checklists
 
-### Controllers and hardware checklists
-
-### Controllers and hardware checklists
-
-### Controllers and hardware checklists
-
 | PDF | Revision | How to use it |
 | --- | --- | --- |
 | [selection](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/Brochures/00003614.pdf) | DS00003614B | Both pages. Compare resources, use the four-port footnote. |

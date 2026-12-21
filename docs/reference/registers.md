@@ -171,8 +171,8 @@ window and two do not. At limit `0x3000` the same test starts at `0x2FFF`.
 
 ## Indirect FIFO transfers
 
-The following pairs are host addresses for `0x80`. Each port has seven
-aliases spaced four bytes apart. Each FIFO holds **16 DWORDs**.
+The following pairs are host addresses for `0x80`. Each port spans eight
+addresses four bytes apart, the base plus seven aliases. Each FIFO holds **16 DWORDs**.
 
 | Host operation | Address and length | Command and status | FIFO ports |
 | --- | --- | --- | --- |

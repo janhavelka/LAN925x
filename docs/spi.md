@@ -36,7 +36,7 @@ device ID. Use a single absolute deadline across all polling and transfers.
 | 1. BYTE_TEST | 0x0064 | 0x3064 | 32-bit value 0x87654321. SPI payload bytes 21 43 65 87 in hex. |
 | 2. HW_CFG | 0x0074 | 0x3074 | READY bit 27 is set. Other bits have independent meanings. |
 | 3. ID_REV | 0x0050 | 0x3050 | Bits 31–16 match 0x9252, 0x9253 or 0x9254. Save the low 16-bit revision. |
-| 4. ESC PDI Control | Indirect | 0x0140 | The loaded PDI must agree with the declaration. |
+| 4. ESC PDI Control | Indirect | 0x0140 | The loaded PDI must agree with the declaration. On 53/54 also compare PDI Configuration 0x0150. |
 | 5. ESC DL and EEPROM status | Indirect | 0x0110–0x0111, 0x0502–0x0503 | Require DL bit 0 and check busy, loading, errors, expected memory and emulation. |
 | 6. ESC capability bytes | Indirect | 0x0004–0x0006 | Compare FMMU count, SM count and RAM size with the expected part. |
 
@@ -79,8 +79,9 @@ including CS setup, hold and the last transmitted byte.
 | 53 or 54 / 0x80 | 03 00 64 00 00 00 FF |
 | 53 or 54 / 0x82 | 03 30 64 00 00 00 FF |
 
-On 53/54, if enabled, separate status information can appear on MISO during
-the address and initial dummy phases (§9.2.7, 53 p. 166, 54 p. 187).
+On 53/54, if enabled, AL Event Request bits 15–0 can appear on MISO during
+the address phase and INT_STS bits during the first dummy byte of
+listed instructions (§9.2.7, 53 p. 166, 54 p. 187).
 Exclude it from the payload. On a direct map a read at 0x0064 addresses
 the ESC. Never try alternative maps as a fallback.
 
@@ -169,7 +170,7 @@ distinct from dummy clocks inside a command.
 
 The chips allow access to process RAM through CSR DATA and CMD as well as
 the FIFOs (52 p. 209, 53 p. 277, 54 p. 298). The planned driver uses CSR
-commands for registers and [FIFO transfers](reference/registers.md#indirect-fifo-transfers)
+commands for registers below `0x1000` and [FIFO transfers](reference/registers.md#indirect-fifo-transfers)
 for images, reducing repeated setup. Check the [conflicting upper address
 limits](reference/registers.md#process-ram-limits) before sizing a 53/54
 compatibility transfer. Never switch paths automatically after a timeout.

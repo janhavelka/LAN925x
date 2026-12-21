@@ -12,6 +12,10 @@
 - Separated the planned read-only host probe from ESC configuration checks
   and defined bus ownership, transfer limits and publication on failure.
 - Added independent header builds, measurement handoff tests and package checks.
+- Audited the plan and decisions against the data sheets: scoped stage 1 to
+  the revision policy, assigned the shared result, validation declaration
+  and direct timing contract to later stages, limited compatibility CSR
+  access below process RAM and recorded additional board source conflicts.
 - Expanded the manufacturer and software references with annotated board,
   register, process data, interrupt, clock and ESP32-S3 guides. Added offline
   checks for documentation links, pinned GitHub sources and PDF index entries.

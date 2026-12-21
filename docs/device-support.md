@@ -70,7 +70,8 @@ counts bytes even for hypothetical sizes. It does not activate a SyncManager.
 16-byte command block. With no padding the RAM cost is `304 + 3 × inputBytes`.
 A 1,264-byte input fills 4,096 bytes exactly. One extra byte costs three bytes,
 bringing the total to 4,099. LAN9253 and LAN9254 fit that allocation. Their
-arithmetic limit here is 2,629 input bytes. Check configured addresses, gaps,
+arithmetic limit here is 2,629 input bytes. Under the initial `0x80`
+policy any block above `0x1FFF` still cannot be transferred. Check configured addresses, gaps,
 SyncManager rules, datagram packing, the master's frame plan and timing
 separately. A large allocation may span multiple frames.
 

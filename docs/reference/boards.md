@@ -50,8 +50,10 @@ Trace reset at SW1 and TP1. Check for access to TP4 (IRQ), TP6 (SYNC0)
 and TP5 (SYNC1) even if test posts are unpopulated. J1 is IN and J2 OUT.
 Figure A-2 shows U2, a 24FC512 with 2 kΩ pull-ups R19/R20. Confirm
 E2PSIZE and the programmed image independently. Figure A-1 grounds
-LAN9252 pin 10. Review that connection before any LAN9253 substitution
-because the new device can drive WAIT_ACK or PME there.
+LAN9252 pins 9 and 10. Review both before any LAN9253 substitution
+because the new device can drive WAIT_ACK or PME on pin 10. Pin 9
+becomes ERRLED/PME. DS00003421B §11.12 p. 275 forbids enabling ERRLED
+on a pin tied to ground.
 
 For a different connector family see the
 [EVB-LAN9252-HBIPLUS](https://www.microchip.com/en-us/development-tool/EVB-LAN9252-HBIPLUS)
@@ -89,6 +91,8 @@ the baseboard cannot drive those nets against the external MCU.
 
 The SPI header lacks IRQ and SYNC. Table 2-4 refers to J202 while figure
 A-3 shows J4. Trace J4.25 for IRQ, J4.41 for SYNC0 and J4.44 for SYNC1.
+Table 2-1 p. 14 lists pin 25 as NC, 30 as SO and 32 as SI. The schematic
+routes IRQ to 25, SI to 30 and SO to 32. Confirm each by continuity.
 Check access to WAIT_ACK at TP2 (DNP). T1 is IN and T2 OUT. The schematic
 shows a 24FC512 and 2.2 kΩ pull-ups. Verify the configured image before
 issuing any `0x80`, `0x82` or `0x05` traffic. The last uses a separate

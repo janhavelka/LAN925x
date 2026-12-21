@@ -27,3 +27,11 @@ indexed register routes, unsupported combinations, effects and a scripted
 revision mismatch. The native budget example returned 592 and 640 bytes.
 All public headers compiled in isolation. No board, master or external
 firmware participated.
+
+The work was published as `57cf49545103709a176a95f40da19b06da3f8b51`.
+[Hosted CI run 50837267957](https://github.com/janhavelka/LAN925x/actions/runs/50837267957)
+passed GCC and Clang host tests, the PlatformIO and CMake package
+consumers and the ESP32-S3 component build for that commit. A later
+audit aligned the stage objective with this evidence. The stage defines
+the exact-revision policy. Each board identifies its fitted revision
+before [stage 8](../prompts/8_bench.md).

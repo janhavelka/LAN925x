@@ -32,7 +32,7 @@ throughout this guide. Page numbers refer to those editions.
 | SI / SIO0 | 17 | 17 | 21 | MCU MOSI to ESC. |
 | SO / SIO1 | 13 | 13 | 15 | ESC to MCU MISO. Check release with SCS# high before sharing. |
 | SIO2, SIO3 | 12, 35 | 12, 35 | 14, 48 | Quad transfers require four bidirectional lanes. Check emulation straps on 53/54. |
-| RST# | 11 | 11 | 11 | Bidirectional open-drain. Pull up externally. Assert low or release to high impedance. |
+| RST# | 11 | 11 | 11 | Bidirectional open-drain with an internal pull-up. Add an external pull-up when the MCU senses the net. Assert low or release to high impedance. |
 | IRQ | 44 | 44 | 57 | ESC to interrupt input. Allow for the default active-low open-drain signal. |
 | SYNC0 / LATCH0 | 34 | 34 | 43 | ESC trigger output or external timestamp input. |
 | SYNC1 / LATCH1 | 18 | 18 | 22 | Second timing channel, independently selectable. |
@@ -122,7 +122,8 @@ vias against the exact package drawing.
 - REG_EN at 3.3 V enables the internal core and oscillator regulators.
   Keep external loads off them. For the regulator at VDDCR pin 6 the data
   sheets specify 1.0 µF with 0.1 Ω ESR, and the checklists also require
-  470 pF there. With REG_EN grounded supply VDDCR and OSCVDD12 externally
+  470 pF there. The HW52 Rev B checklist p. 13 allows up to 2.0 Ω. Design
+  to the data sheet value. With REG_EN grounded supply VDDCR and OSCVDD12 externally
   at 1.2 V and retain VDD33. See §4.1 on 52 p. 31 and 53/54 p. 39.
 - Check bypass at each supply pin, the ferrite feed to the joined
   VDD12TX pins and the separate analog supply filters. Check values for
@@ -289,6 +290,8 @@ documents](reference/README.md) for the actual silicon revision.
 - **LAN9254 PHY B.** Table 3-1 on p. 15 duplicates pin 78. Figure 3-1,
   DS00003663C pp. 10, 12 and the same schematic agree on TXPB = 78 and
   TXNB = 79.
+- **LAN9254 MII_LINK.** DS00003663C p. 31 places MII_LINK on pin 36.
+  Table 3-1 places it on pin **62**. Pin 36 carries the MII_LINKPOL strap.
 - **LAN9253 timing pins.** The order in DS00003644B p. 30 conflicts with
   the pin table. Check SYNC0 on **34** and SYNC1 on **18**.
 - **LAN9253/54 regulator capacitor.** DS00003644B p. 3 and DS00003663C

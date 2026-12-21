@@ -79,6 +79,10 @@ lan925x::ProbeResult identify(lan925x::SpiPort port, std::uint16_t revision,
   `value`. A timeout or reset can coincide with a native or cleanup error.
   Interrupted reads on 53/54 can change PDI error diagnostics even though
   the probe sends only read opcodes (DS00003421B p. 176, DS00003422B p. 197).
+  The first BYTE_TEST cycle is also the documented manual wake from a
+  low-power mode (§6.3.4.2, 52 p. 46, 53 p. 55). Host interfaces stay
+  disabled until the EEPROM configuration loads (52 p. 41, 53 p. 369), so
+  `ByteOrder` can also mean a blank or invalid image.
 
 ## Exact transcripts
 

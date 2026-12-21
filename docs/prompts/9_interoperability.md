@@ -10,6 +10,8 @@ Verify an application using the driver and a pinned stack against an independent
 ## Source audit
 
 Inspect the [verification plan](../verification.md), exact EEPROM image, ESI, object dictionary, mappings and timing limits for the tested device.
+Use a profile with matching [stage 8](8_bench.md) evidence for the same
+board, silicon revision, PDI, configuration image and firmware build.
 Compare the [worked mapping and state transitions](../reference/process-data.md)
 with an [independent master](../reference/implementations.md#independent-masters).
 Derive expected working counters per datagram and check payload bytes independently.
