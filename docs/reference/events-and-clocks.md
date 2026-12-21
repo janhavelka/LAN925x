@@ -1,0 +1,127 @@
+# Interrupts, watchdogs and distributed clocks
+
+A sensor can finish a conversion, receive a network command and lose clock
+synchronization in the same service interval. Preserve each fact separately.
+This is a design reference for [event service](../prompts/6_events-dc.md).
+The current library has no IRQ handler, clock service or stack.
+
+Page numbers refer to the [pinned Microchip data sheets](README.md).
+Use [the register map](registers.md) to translate a **core** offset into
+operations for the declared PDI. The host interrupt controller has its own map.
+
+| Look up | LAN9252 DS00001909A | LAN9253 DS00003421B | LAN9254 DS00003422B |
+| --- | --- | --- | --- |
+| Host IRQ output, status and enable | 57–61 | 64–67 | 64–67 |
+| SYNC routing, event masks and requests | 247, 250–253 | 317, 321–324 | 338, 343–346 |
+| Watchdogs and counters | 257–259 | 329–330 | 351–352 |
+| SyncManager control, status and activation | 273–276 | 344–347 | 366–369 |
+| System time and control loop | 278–282 | 349–353 | 371–375 |
+| Cyclic unit, pulses, acknowledgement and cycle times | 282–286 | 353–357 | 375–379 |
+| Latch configuration, status, timestamps and buffer events | 287–291 | 358–362 | 380–384 |
+
+## Follow the interrupt to its source
+
+1. Configure the physical IRQ type, polarity and MCU input for the exact
+   [board](../hardware.md). Host `IRQ_CFG[8]` gates the output pin. Check
+   `INT_EN[0]` and `INT_STS[0]` for the EtherCAT source. That status bit
+   is read-only. Echoing the status word back can clear unrelated events.
+2. The core **AL Event Mask** at `0x0204` selects which bits of the
+   32-bit **AL Event Request** at `0x0220` contribute to the PDI interrupt.
+   Read the request, retain the raw value and dispatch the enabled sources.
+   The ECAT mask/request at `0x0200` and `0x0210` serve the network side.
+3. On 53/54 with SPI PDI configuration `0x0150[2]` set, certain commands
+   also return the low 16 AL event bits during the address phase, low byte
+   first, and selected host status bits during the first dummy byte if present.
+   See §9.2.7 pp. 166 / 187 and pp. 315 / 336. Preserve these bytes only
+   for the declared framing. Later events can make that early sample stale.
+4. Let the ISR record a wakeup. One bus owner reads, services and rechecks
+   under an elapsed-time bound and a pass limit. On exhaustion retain pending
+   work and schedule another pass even if the GPIO stays asserted. A lost
+   edge, masked source or coalesced wakeup requires a periodic fallback.
+
+### Who acknowledges each AL event
+
+| Bit in 0x0220 | Meaning | Operation that can consume it |
+| --- | --- | --- |
+| 0 | AL Control written with PDI emulation off | Stack reads AL Control at `0x0120`. Keep both bytes out of generic dumps. |
+| 1 | PDI-controlled DC latch event | Capture the corresponding edge times until the pending flags have cleared. Observe the assigned owner. |
+| 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Read the matching status at `0x098E` or `0x098F`. In acknowledge mode this also releases the signal. |
+| 4 | One or more SyncManager activations changed | Read the Activate byte at offset +6 for every changed manager. Pass the captured values to the stack. |
+| 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
+| 6 | Process data watchdog expired | Read `0x0440` once for status and preserve it with the event. |
+| 8 + n | SyncManager n interrupt | Inspect the corresponding status at +5 and perform the agreed buffer transfer. Managers 0–3 exist on 52 and 0–7 on 53/54. |
+
+For a manager at `0x0800 + 8 × n`, Control bit 5 routes the PDI interrupt.
+Status bit 0 follows a successful complete write and clears on the first
+byte read. Bit 1 follows a successful complete read and clears on the first
+byte written. A failed transfer can therefore consume a notification before
+the application has a usable image. Keep the [buffer lifecycle](process-data.md)
+and any recovery obligation separate from the IRQ state.
+
+**Failure test.** Arrange simultaneous AL Control and SM2 write events
+(`0x0401`). Let the stack read AL Control once. Fail the data read just
+after opening SM2 and inject a watchdog event while the IRQ remains high.
+Require an invalid command image, a recorded possible acknowledgement and
+a bounded recheck that sees bit 6. Do not equate a cleared IRQ with success.
+
+## Two hardware watchdogs and a separate application deadline
+
+The common tick is `(divider + 2) × 40 ns` from `0x0400`. A divider of
+2498 gives 100 µs. A programmed count of 1000 then gives 100 ms. Use
+readback from the tested configuration before assuming either interval.
+
+| Timer | What restarts it | What to record |
+| --- | --- | --- |
+| PDI, `0x0410` | PDI accesses, which can include diagnostics while the producer has stalled | DL Status `0x0110[1]`, PDI counter `0x0443` and time of last successful image |
+| Process data, `0x0420` | Writes to managers with Control bit 6 set. One timer is shared across those managers. | AL bit 6, status `0x0440[0]` and counter `0x0442` |
+
+Process data status 0 means expired. A 1 also covers the disabled case.
+Both counters saturate at 255. A network-side write to either counter
+clears both. Collect a baseline before asking the master to clear evidence.
+
+**Documentation conflict.** The process data timer notes on pp. 258 / 329 /
+351 name *Watchdog Time PDI* when describing disable by zero, although the
+two count registers are distinct. [Beckhoff section II §2.10.2–4](https://download.beckhoff.com/download/document/io/ethercat-development-products/ethercat_esc_datasheet_sec2_registers_v3.3.pdf#page=83)
+describes the timers individually. Confirm zero semantics for the exact
+silicon before depending on them. On an isolated fixture vary one timer
+at a time and independently stop master writes and local accesses.
+Observing a stopped PDI via that same PDI can restart its timer.
+
+Keep a local monotonic expiry for commands. Valid repeated bus writes can
+keep the hardware watchdog alive while a command or measurement ages.
+The application decides what expires, how to inhibit outputs and when
+a fresh command is required after recovery.
+
+## Read the right clock
+
+| Observation | Core address | Interpretation |
+| --- | --- | --- |
+| System time | `0x0910–0x0917` | PDI read latches the local copy on access to `0x0910`. Network reads have a frame-related reference instant. |
+| Cyclic unit control | `0x0980` | Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Check special conditions for PDI-controlled system time. |
+| Pulse length | `0x0982–0x0983` | Nonzero values use 10 ns units. Zero selects acknowledge mode. Separate the two one-byte status reads. |
+| Latch controls and status | `0x09A8/9`, `0x09AE/F` | Control bits 0 and 1 select rising and falling capture independently. 0 is continuous, 1 single event. Status bits 0 and 1 flag single events only. Bit 2 samples pin state. |
+| Latch 0 rising / falling | `0x09B0` / `0x09B8` | Each time is 64 bits. Reading a time may clear its event according to ownership. |
+| Latch 1 rising / falling | `0x09C0` / `0x09C8` | Same read rule. Continuous capture can overwrite a previous edge. |
+| Buffer event times | `0x09F0`, `0x09F8`, `0x09FC` | 32-bit ECAT frame start for a buffer event, PDI buffer start and PDI buffer change respectively. Several managers can contribute. |
+
+For system time through `0x80`, read the low DWORD at `0x0910` then the
+high DWORD at `0x0914` under one owner. Decode little-endian bytes and
+combine as `(uint64_t(high) << 32) | low`. Edge times also latch the upper
+bytes on the low byte read, independently for ECAT and PDI. Protect that
+sequence against another reader relatching the value. Reject the pair
+on a short read, timeout or reset. Record a possible consumed edge. Keep
+writes out of the observation API. A low-word PDI write on 53/54 can feed
+the clock control loop.
+
+**Rollover test.** Sample low `0xFFFFFFF0` with high `0x00000007`. Advance
+the live clock by 32 ns before the high read. The result must still be
+`0x00000007FFFFFFF0`. The next complete sample is `0x0000000800000010`.
+A nanosecond low word wraps every 4.294967296 s. Reconstruct differences
+only over a known interval within the wrap and the same clock generation.
+
+For a measurement record the trigger edge, conversion or filter delay,
+data-ready edge, transfer completion and publication time. Compare timestamps
+only after establishing a common time base and its uncertainty. A coherent
+64-bit read alone says nothing about synchronization quality. Test loss of
+clock lock, skipped captures, reset and reacquisition alongside the
+[qualification plan](../verification.md).

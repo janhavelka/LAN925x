@@ -7,5 +7,13 @@
 - Added a host example, boundary tests, CMake and component metadata.
 - Recorded controller selection, board requirements, SPI differences, source
   revisions and a staged implementation and qualification plan.
+- Added public version metadata, API documentation, a portable source list
+  and offline CMake, PlatformIO and ESP-IDF measurement consumers.
+- Separated the planned read-only host probe from ESC configuration checks
+  and defined bus ownership, transfer limits and publication on failure.
+- Added independent header builds, measurement handoff tests and package checks.
+- Expanded the manufacturer and software references with annotated board,
+  register, process data, interrupt, clock and ESP32-S3 guides. Added offline
+  checks for documentation links, pinned GitHub sources and PDF index entries.
 
-This development baseline has no SPI hardware driver or embedded qualification.
+This development baseline has no SPI hardware driver or hardware qualification.

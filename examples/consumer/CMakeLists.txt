@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.16)
+project(MeasurementConsumer LANGUAGES CXX)
+set(LAN925X_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." CACHE PATH "Library source or unpacked package")
+option(USE_SOURCES "Build the portable sources directly into the firmware target" OFF)
+
+add_executable(measurement src/main.cpp)
+if(USE_SOURCES)
+    include("${LAN925X_ROOT}/cmake/LAN925xSources.cmake")
+    target_sources(measurement PRIVATE ${LAN925X_SOURCES})
+    target_include_directories(measurement PRIVATE "${LAN925X_INCLUDE_DIR}")
+    target_compile_features(measurement PRIVATE cxx_std_17)
+else()
+    add_subdirectory("${LAN925X_ROOT}" lan925x EXCLUDE_FROM_ALL)
+    target_link_libraries(measurement PRIVATE LAN925x::LAN925x)
+endif()
+
+enable_testing()
+add_test(NAME consumer COMMAND measurement)

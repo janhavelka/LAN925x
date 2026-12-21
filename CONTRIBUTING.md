@@ -7,8 +7,9 @@ build command and `-C Release` to CTest.
 
 ```sh
 python3 scripts/check_repository.py
+python3 tests/test_repository.py
 python3 scripts/check_promptset.py --next
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLAN925X_BUILD_TESTS=ON -DLAN925X_BUILD_EXAMPLES=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF -DLAN925X_BUILD_TESTS=ON -DLAN925X_BUILD_EXAMPLES=ON
 cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure --no-tests=error
 ./build/lan925x_budget
@@ -16,12 +17,50 @@ git diff --check
 ```
 
 The example should report 592 B and 640 B used on the LAN9253. The host
-suite tests each model, invalid profiles, arithmetic overflow and exact
-capacity boundaries. Add regressions for changed behavior and check package
-allowlists when public headers or sources change. A successful host build
-does not exercise the MCU or wiring.
+suite checks each public header, all part selections, arithmetic overflow,
+capacity boundaries and simulated measurement handoff. Run the
+[external clients](examples/README.md) when changing the API or build.
+See [CI](.github/workflows/ci.yml) for the strict compiler flags and Clang
+sanitizer run. Generate the public API locally with `doxygen Doxyfile`.
+
+## Metadata and packages
+
+Maintain the package version in `library.json`. Match it in
+`idf_component.yml`, the README and the changelog, then run
+`python3 scripts/generate_version.py`. Check in the resulting header.
+Consumers compile without Python or a Git checkout. Keep
+[the source list](cmake/LAN925xSources.cmake) and both export lists current.
+
+The following optional checks need PlatformIO Core and the ESP-IDF Python
+environment respectively. Each creates a new directory. The script runs the
+packer on a temporary copy containing deliberately unlisted files and checks
+the archive against the intended inventory before writing the extracted files.
+On Windows with managed PlatformIO use [`scripts\pio.cmd`](scripts/pio.cmd)
+in place of `pio`. The package check prefers the same managed executable
+when installed. Keep different PlatformIO Core versions in separate tool
+directories to avoid replacing each other's build tools.
+
+```sh
+python3 scripts/check_package.py platformio build-pio
+pio run -d build-pio/examples/consumer -e native
+build-pio/examples/consumer/.pio/build/native/program
+
+# In the activated ESP-IDF v6.1.1 environment
+python scripts/check_package.py esp-idf build-component
+idf.py -C build-component/examples/esp_idf -D IDF_TARGET=esp32s3 build
+```
+
+The [verification record](docs/verification.md) separates offline calculations,
+target compilation and evidence from a physical device.
 
 For reference changes, follow the [PDF index](docs/reference/README.md).
+Keep a Microchip PDF's ID, URL, edition and usage note together in the
+manifest and index. Check the original diagrams and verify the optional
+cache with `python3 scripts/fetch_references.py --verify` after downloading
+the collection. Link external GitHub source files at a full commit SHA.
+The repository check validates local headings, source pin format and PDF
+page bounds offline. Review the external content separately.
+
 For hardware evidence, use [the verification plan](docs/verification.md).
 Describe the part, mode, affected contract, checks and remaining gaps with
 each contribution. Keep the public support matrix and changelog in sync.

@@ -1,9 +1,10 @@
 # Selecting a controller
 
-For a compact MCU-based two-port instrument start with **LAN9253**. Use
-LAN9252 to reuse an existing design, access the largest set of public examples,
-or implement a fiber link. Choose LAN9254 when its extra parallel pins solve
-a real board constraint. The software currently models resources only.
+For a compact new two-port instrument evaluate **LAN9253**. The first
+[driver verification path](decisions.md) is LAN9252 in compatibility mode.
+It also suits existing SPI designs and fiber links. Choose LAN9254 when its
+extra parallel pins solve a board constraint. The software currently models
+resources only. A product still needs an explicit part and board selection.
 
 ## Hardware limits
 
@@ -31,6 +32,12 @@ for DS00003614B, AN3621 and the individual data sheets.
 | Vendor non-digital-I/O cycle figure | 125 µs | 76.9 µs | 76.9 µs | Selection guide comparison only. Measure the complete path on the board. |
 | Package options | QFN64 or TQFP64 | QFN64 | TQFP80 | Matching pin counts do not guarantee PCB interchangeability. |
 
+**Size and access are separate checks.** The 8 KiB figure for LAN9253/54
+comes from the resource registers and selection guide. The [compatibility
+FIFO instructions disagree with the address registers](reference/registers.md#process-ram-limits).
+Restrict initial `0x80` work to `0x1000–0x1FFF`. The upper half needs
+clarification for that path. Validate direct `0x82` timing independently.
+
 **Example 1 — measurement node.** Assume eight channels sampled at 4 kS/s each,
 packed into 24-bit values, one 1 ms bus cycle and four samples per channel per
 cycle. Input and output directions below are from the master's perspective.
@@ -44,8 +51,9 @@ This is a traffic model. Prove the analog front end can produce those samples.
 | SM3 cyclic measurements and header | 8 × 4 × 3 + 16 = 112 | 3 | 336 |
 | **Total** | | | **640** |
 
-SMs prevent torn updates. Triple buffering gives a reader the latest complete
-image. Older images can be skipped. Use sequence, sample time, count and a gap
+With the correct [buffer access sequence](reference/process-data.md),
+triple buffering lets a reader take a complete image from one SM. Older
+images can be skipped. Use sequence, sample time, count and a gap
 indicator when each measurement matters. Two FMMUs can map commands and
 measurements, a third can map mailbox availability. A fifth separately protected
 block or fourth independent mapping exceeds the LAN9252's respective limit even
@@ -71,6 +79,9 @@ require LAN9254 in that mode. Direct I/O direction is assigned in pairs.
 Provide suitable external industrial signal conditioning. A third cable uses
 the MII pin configuration, which displaces other functions. The selection
 guide's four-port expansion uses two controllers joined by MII.
+Microchip's [six-port example, DS50003263A pp. 9–15](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/SupportingCollateral/6-Port-EtherCAT-Coupler-EVB-LAN9254-DIGIO-50003263.pdf#page=9)
+uses four LAN9254 evaluation boards. Count the controllers, links between
+them and externally usable ports separately.
 
 **Example 4 — timing.** A design can test a 250 µs sampling period with four
 samples per 1 ms exchange. Generate the sample schedule from the synchronized
@@ -78,8 +89,9 @@ clock or a locally disciplined timer. Test the master's supported synchronizatio
 modes. A 100 µs cycle is below the LAN9252 guide figure and above the
 LAN9253/54 figure. Even on the latter, a 46 µs serial write would consume
 almost half that interval before any reads, waits or scheduling. The guide
-figures alone do not qualify a cycle. An accurate SYNC pulse alone cannot establish when a filtered ADC sample
-was taken. See [clock and signal constraints](hardware.md).
+figures alone do not qualify a cycle. An accurate SYNC pulse alone cannot
+establish when a filtered ADC sample was taken. See [clock and signal
+constraints](hardware.md) and [timestamp capture](reference/events-and-clocks.md).
 
 ## Alternatives outside the software profiles
 

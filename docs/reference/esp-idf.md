@@ -1,0 +1,108 @@
+# ESP32-S3 SPI adapter review
+
+Scope is ESP-IDF **v6.1.1** on ESP32-S3, source
+[051e4c4e](https://github.com/espressif/esp-idf/tree/051e4c4eb20346e043cdd47bc388fde75ff8af63).
+The [current component example](../../examples/esp_idf/main/main.cpp)
+runs the portable calculation. No peripheral is configured. These notes
+apply to the planned [driver example](../prompts/7_esp-idf.md).
+
+## One owner, one wire command
+
+Use the [ESP32-S3 SPI master guide for this SDK](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/peripherals/spi_master.html)
+with the exact target source. Let one application service serialize access
+to a device, protect a whole operation on that ESC and account for other
+devices sharing the bus. A device with the wrong clock phase, pin route or
+chip select cannot stand in for the ESC. Keep any ISR to a notification.
+
+A simple candidate for four-wire SPI is one full-duplex transaction for
+each complete command. Set SDK command, address and dummy lengths to zero.
+Build all wire bytes in TX. This preserves incoming address-phase status
+and allows explicit MOSI values during reads. SDK command and address
+phases discard simultaneous input. ESP32-S3 half-duplex cannot combine
+both TX and RX data phases in one transaction. See the [transaction
+checks](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1094-L1148).
+
+For a standard LAN9253 `0x80` BYTE_TEST read with default dummy settings,
+the [seven wire bytes](../spi.md#cold-start-and-register-spaces) are
+`03 00 64 00 00 00 FF`. Set both `length` and `rxlength` to **56 bits**.
+Keep CS low throughout. Check RX bytes 3–6 against `21 43 65 87`.
+The four-byte inline fields cannot hold this frame. For LAN9252 the last
+TX byte is zero in this vector. Never use an RX-only operation that leaves
+the required last-byte value uncontrolled.
+
+## Fit the controller and the adapter
+
+The [S3 peripheral buffer](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/soc/esp32s3/include/soc/soc_caps.h#L294)
+is 64 bytes. [Bus initialization](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_common.c#L936-L951)
+sets this limit when DMA is disabled. A caller can impose a smaller limit.
+With headers included as data and a 64-byte limit, use the smaller of the
+wire capacity and the **current** number of FIFO words available.
+
+| 0x80 example with default dummy settings | Bytes before data | Maximum whole FIFO words per call |
+| --- | ---: | ---: |
+| Standard READ or WRITE | 3 | 15 |
+| LAN9252 FASTREAD | 4 | 15 |
+| LAN9253/54 FASTREAD with a one-byte length | 5 | 14 |
+
+For the [112-byte aligned write](../spi.md#indirect-access-on-0x80),
+15 + 13 words require two data commands of 63 + 55 bytes if credits permit.
+At an actual 20 MHz they occupy 47.2 µs of wire time. Add the separate
+setup, launch, credit checks, completion, CS gaps and scheduling. The
+[two-direction example](../spi.md#what-a-complete-exchange-costs) includes
+the register commands. For
+`0x82` verify [first data and inter-word waits](../spi.md#direct-timing)
+independently. A clean host ID read cannot validate direct RAM timing.
+
+If a frame spans SDK transactions, `SPI_TRANS_CS_KEEP_ACTIVE` requires
+prior acquisition for [queued](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1214-L1221) and
+[polling](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1383-L1399) calls. Manual GPIO CS also needs
+exclusive bus access across the entire frame, defined idle levels and
+a recovery plan for a delayed final clock. Prefer a legal shorter command
+where possible. Never split the middle of an operation by pulsing CS.
+
+## A timeout leaves work to finish
+
+The [portable contract](../architecture.md#driver-contract-for-later-stages)
+requires bounded calls and no retained borrowed buffers. SDK timeouts are
+specific to the operation being waited on. Inspect these functions before
+claiming a deadline.
+
+| v6.1.1 source | Consequence for the binding |
+| --- | --- |
+| [Queue and result](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1206-L1280) | Queue space and completion have different tick waits. A result timeout after successful enqueue leaves the transaction outstanding. |
+| [Transmit and acquire](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1283-L1315) | `spi_device_transmit` uses `portMAX_DELAY` twice. `spi_device_acquire_bus` rejects a finite wait. |
+| [Polling start](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1366-L1409) | Also requires `portMAX_DELAY`. Checking a deadline before the call cannot bound lock acquisition. |
+| [Polling end and polling transmit](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1413-L1459) | The timeout return precedes descriptor cleanup, clearing polling state and releasing the implicit lock. The convenience wrapper uses indefinite waits. |
+| [DMA setup](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1178-L1203) and [alignment handling](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_common.c#L429-L475) | Unsuitable buffers can cause allocation and copying. `SPI_TRANS_DMA_BUFFER_ALIGN_MANUAL` asks the driver to reject incompatible buffers. Check target, memory and cache alignment. |
+
+A possible application design uses a bounded queue and preallocated
+adapter-owned descriptors and buffers. Copy TX before acceptance. Keep
+the descriptor, both buffers and any callback context alive until completion
+is retrieved. On expiry return an uncertain result, inhibit reuse of the
+device and let the owner finish or isolate the failed path within a separate
+recovery bound. Never let a late RX write reach a returned stack frame.
+Do not start a new generation until the old hardware transaction is retired.
+A worker blocked inside an SDK call still needs an independent recovery
+mechanism. This design remains to be demonstrated.
+
+For DMA start with internal DMA-capable storage, 32-bit alignment and
+sufficient rounded storage for RX. Validate the actual alignment rules
+against the chosen configuration. Round **storage**, never add unrequested
+wire bytes. Exercise the short seven-byte case, misaligned buffers,
+allocation failure and an expired queued operation before enabling DMA.
+
+## Evidence for a target claim
+
+- Record SDK commit, target, tick rate, bus and device settings, interrupt
+  core, GPIO routing, CS ownership and load. Log the [actual frequency in
+  kHz](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L639-L648) and compare the measured clock.
+- Scope first-bit timing, last-byte MOSI, CS setup and release and any
+  inter-call pause. Include the ESC output delay, PCB, level shifters,
+  routing and receiver setup in the [timing budget](../spi.md#pin-and-register-timing).
+- Measure blocking and completion separately under other bus activity,
+  flash operations and interrupt load. Force queue saturation, lost or
+  late completion and reset during transfer. Check for stale publication,
+  retained grants, buffer reuse and unintended write replay.
+- Keep the ESC-only and no-ESC application builds separate from the
+  [offline package checks](../verification.md). Record the qualified maximum
+  command and end-to-end times only after a test on the declared hardware.

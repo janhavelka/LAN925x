@@ -10,6 +10,8 @@ Qualify one identified board, silicon revision and SPI mode at a time on an auth
 ## Source audit
 
 Use the [hardware guide](../hardware.md), [verification plan](../verification.md) and the board’s configuration image. Direct mode additionally needs the completed stage 5 evidence.
+Cross-check the [fixture schematic](../reference/boards.md), assembly options,
+power sources and any competing drivers before connecting the MCU.
 
 ## Complete implementation work
 

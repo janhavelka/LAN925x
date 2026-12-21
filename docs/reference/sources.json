@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "review_date": "2026-12-20",
+  "review_date": "2026-12-21",
   "publisher": "Microchip Technology Inc.",
   "sources": [
     {
@@ -18,7 +18,7 @@
       "id": "LAN9252",
       "edition": "DS00001909A",
       "title": "LAN9252 data sheet",
-      "use": "pp. 102\u2013119, 197\u2013201 and 210\u2013213. SPI framing, DC and FIFO credits.",
+      "use": "pp. 102\u2013119, 197\u2013201, 209\u2013213 and 278\u2013290. SPI, pin functions, FIFO credits and clock reads.",
       "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/00001909A.pdf",
       "file": "LAN9252-DS00001909A.pdf",
       "pages": 329,
@@ -29,7 +29,7 @@
       "id": "LAN9253",
       "edition": "DS00003421B",
       "title": "LAN9253 data sheet",
-      "use": "pp. 41\u201347, 141\u2013178, 262\u2013268 and 279\u2013280. Reset, direct map, timing, DC and PRAM.",
+      "use": "pp. 41\u201347, 141\u2013178, 262\u2013268, 279\u2013281, 289, 291 and 349\u2013365. Reset, timing, RAM limits and clocks.",
       "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN9253-Data-Sheet-DS00003421.pdf",
       "file": "LAN9253-DS00003421B.pdf",
       "pages": 402,
@@ -40,7 +40,7 @@
       "id": "LAN9254",
       "edition": "DS00003422B",
       "title": "LAN9254 data sheet",
-      "use": "Table 3-1, pp. 162\u2013199, 283\u2013289. Check the actual pin multiplexing and timing.",
+      "use": "Table 3-1, pp. 162\u2013199, 283\u2013289, 300\u2013302, 310, 312 and 371\u2013387. Pin mux, timing, RAM limits and clocks.",
       "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN9254-Data-Sheet-DS00003422.pdf",
       "file": "LAN9254-DS00003422B.pdf",
       "pages": 423,
@@ -134,6 +134,226 @@
       "pages": 26,
       "bytes": 1789413,
       "sha256": "d94cf063e09b9e2e4570ca8571f485255b1c33131c2593ee5bf8c0ee86920cdb"
+    },
+    {
+      "id": "AN1907",
+      "edition": "DS00001907C",
+      "title": "ET1100 to LAN9252 migration",
+      "use": "pp. 5, 11\u201317 and 21. Compare PDI selection, SPI protocols and software changes.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/00001907C.pdf",
+      "file": "AN1907-DS00001907C.pdf",
+      "pages": 29,
+      "bytes": 902623,
+      "sha256": "20337ae9982f1f4d9d7e70dfa53a427418ea121aee6f177f0e4a0bac27b4a1ac"
+    },
+    {
+      "id": "AN1911",
+      "edition": "DS00001911A",
+      "title": "LAN9252 power management",
+      "use": "pp. 2\u20135. Clock gating, disabling the EtherCAT core and power states. Check recovery assumptions.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/00001911.pdf",
+      "file": "AN1911-DS00001911A.pdf",
+      "pages": 8,
+      "bytes": 81472,
+      "sha256": "8f0ee0b77230e6cd48267caaa92dd31b4e24bd8f2777cbcf7772568fa7538dde"
+    },
+    {
+      "id": "AN1920",
+      "edition": "DS00001920B",
+      "title": "LAN9252 EEPROM configuration and programming",
+      "use": "pp. 3\u20135 and 9\u201315. Distinguish the startup bytes from the full image and the HBI/SPI workflow.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/AN1910-Application-Note-DS00001920B.pdf",
+      "file": "AN1920-DS00001920B.pdf",
+      "pages": 18,
+      "bytes": 635907,
+      "sha256": "b93b208d8fb89b3e1a95c32023c7fceaac43f172eb8da7a9ea8456c06a01ef01"
+    },
+    {
+      "id": "AN1995",
+      "edition": "DS00001995A",
+      "title": "LAN9252 SOC porting guidelines",
+      "use": "pp. 4\u20139. SSC hardware hooks, indirect register access and the interrupted CSR example.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/OTH/ApplicationNotes/ApplicationNotes/00001995A.pdf",
+      "file": "AN1995-DS00001995A.pdf",
+      "pages": 14,
+      "bytes": 477214,
+      "sha256": "cd1ca3b5f7f7cbdec40695f640bf64b1fbe12d048d62653ff23c7292c48db19b"
+    },
+    {
+      "id": "AN2189",
+      "edition": "DS00002189A",
+      "title": "LAN9252 transformerless applications",
+      "use": "pp. 2\u20139. Special link partners, isolation limits and PHY configuration. Keep outside the standard copper profile.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/00002189A.pdf",
+      "file": "AN2189-DS00002189A.pdf",
+      "pages": 12,
+      "bytes": 413349,
+      "sha256": "6c4a8be350d7c45236d37a87163b4bb120aa129f0deac157c3ec7ec568344a43"
+    },
+    {
+      "id": "AN2655",
+      "edition": "DS00002655A",
+      "title": "LAN9252 SDK firmware API guide",
+      "use": "pp. 6\u20138 and 12\u201317. Trace legacy SSC callback widths and ISR variants. Review ownership before reuse.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/AN2655-LAN9252-SDK-Firmware-API-Guide-DS00002655A.pdf",
+      "file": "AN2655-DS00002655A.pdf",
+      "pages": 32,
+      "bytes": 386730,
+      "sha256": "23d235e7673abe6b771005976effe46dbf9859e16f2c8fc957e8e1ca00e1f504"
+    },
+    {
+      "id": "AN3756",
+      "edition": "DS00003756A",
+      "title": "LAN9253 and LAN9254 cable diagnostics",
+      "use": "pp. 2\u20134. Historical TDR and link estimates. Check the subsequent documentation update before relying on any feature.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/AN3756-LAN9253-LAN9254-Cable-Diagnostics-00003756A.pdf",
+      "file": "AN3756-DS00003756A.pdf",
+      "pages": 8,
+      "bytes": 711447,
+      "sha256": "828518579bfd4fe1c0d41f8abf9e7bbeccce197b3b62ea4b4b72853694f0bdb4"
+    },
+    {
+      "id": "AN3764",
+      "edition": "DS00003764A",
+      "title": "LAN9253 and LAN9254 parallel interfaces",
+      "use": "pp. 2, 11\u201317. Compare HBI configurations and bus cycles separately from SPI.",
+      "url": "https://ww1.microchip.com/downloads/en/Appnotes/AN3764-Parallel-Interfaces-LAN9253-LAN9254-00003764A.pdf",
+      "file": "AN3764-DS00003764A.pdf",
+      "pages": 24,
+      "bytes": 875006,
+      "sha256": "4cf4fc6cc4447ac59bac05b39bbc9b7e437af0593fc5bf34ba4eaf9db32cca33"
+    },
+    {
+      "id": "SPI52",
+      "edition": "DS50002604A",
+      "title": "EVB-LAN9252-SPI quick start",
+      "use": "pp. 13\u201315 and 18. Check the connector, power source, resets and hardwired straps against the schematic.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/50002604A.pdf",
+      "file": "SPI52-DS50002604A.pdf",
+      "pages": 22,
+      "bytes": 402992,
+      "sha256": "1c46070a9feb542a7d92d11ff3606b9e786466ce364306a76a3dfc6c29528fe5"
+    },
+    {
+      "id": "HBI52",
+      "edition": "DS50002333C",
+      "title": "EVB-LAN9252-HBI+ user guide",
+      "use": "pp. 11\u201312 and 19\u201320. Switch settings select DIGIO, HBI or SPI with GPIO.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/50002333C.pdf",
+      "file": "HBI52-DS50002333C.pdf",
+      "pages": 54,
+      "bytes": 5723873,
+      "sha256": "0385f20e01cd72a510ceb12ed651325c126316afd05dbbb0190ea5a7f995fad0"
+    },
+    {
+      "id": "SAM52",
+      "edition": "DS50003012A",
+      "title": "EVB-LAN9252_SAM D51 user guide",
+      "use": "pp. 9, 15 and 18\u201320. Trace the on-board MCU, shunts and QSPI nets.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/UserGuides/EVB-LAN9252_SAM-D51-Evaluation-Board-Users-Guide-50003012A.pdf",
+      "file": "SAM52-DS50003012A.pdf",
+      "pages": 34,
+      "bytes": 4073341,
+      "sha256": "767c1d3ab043b3419b9ca4eac4d4f05b6c12bf7f65d4299bc2dcb77eaf3051d3"
+    },
+    {
+      "id": "EL53",
+      "edition": "DS50003052B",
+      "title": "EVB-LAN9253-ADD-ON for Beckhoff EL9800 user guide",
+      "use": "pp. 14\u201317 and 40. Confirm SW2, the host source and J1 routing against the standalone schematic.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/EVB-LAN9253-ADD-ON-for-Beckhoff-EL9800-UG-50003052.pdf",
+      "file": "EL53-DS50003052B.pdf",
+      "pages": 46,
+      "bytes": 7474591,
+      "sha256": "dd28bcc8c8ae5f33f4dd14178fa26dd13cb6c3acfc199dd4c629ce48273dcd12"
+    },
+    {
+      "id": "DIO52",
+      "edition": "DS50002332C",
+      "title": "EVB-LAN9252-DIGIO user guide",
+      "use": "pp. 12\u201316. Compare chip mode, fiber strap and indicator behavior on a digital I/O board.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/UserGuides/EVB-LAN9252-DIGIO-EtherCAT-Evaluation-Board-User%27s-Guide-50002332C.pdf",
+      "file": "DIO52-DS50002332C.pdf",
+      "pages": 38,
+      "bytes": 2965282,
+      "sha256": "5d0178d92fb76c16d51a770dc8fd85f3b9b1257e299f36c49f0161f621bb0086"
+    },
+    {
+      "id": "DIO54",
+      "edition": "DS50003032B",
+      "title": "EVB-LAN9254-DIGIO user guide",
+      "use": "pp. 13\u201315 and 34. Check configuration and the package pin numbers independently of the design checklist.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/UserGuides/EVB-LAN9254-DIGIO-Evaluation-Board-UG-50003032.pdf",
+      "file": "DIO54-DS50003032B.pdf",
+      "pages": 44,
+      "bytes": 6547356,
+      "sha256": "825e6bfe48c7a7a7e242bedb7c747b4c3ca8247deeb313c48bc7655a169b46b9"
+    },
+    {
+      "id": "PCB52",
+      "edition": "Rev A",
+      "title": "LAN9252 SQFN placement checklist",
+      "use": "pp. 2\u20135, 7 and 9. Magnetics, fiber, crystal placement and straps for SQFN.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/Placement%20Checklist%20for%20LAN9252%20SQFN.pdf",
+      "file": "PCB52-Rev-A.pdf",
+      "pages": 9,
+      "bytes": 50288,
+      "sha256": "f38d0a92d4cff799f7987cc7a65094289e7d83ec42f2210c4cdf4496aa7a635c"
+    },
+    {
+      "id": "ROUTE52",
+      "edition": "Rev A",
+      "title": "LAN9252 SQFN routing checklist",
+      "use": "pp. 2\u20134 and 6\u20139. Compare copper pairs, fiber, clock, strap and termination guidance for SQFN.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/Routing%20Checklist%20for%20LAN9252%20SQFN.pdf",
+      "file": "ROUTE52-Rev-A.pdf",
+      "pages": 9,
+      "bytes": 44638,
+      "sha256": "7c1e7cc7499585f9f09427f71576f393b018e5005fd4b81da2f2ca2b01ee601d"
+    },
+    {
+      "id": "E54",
+      "edition": "DS70005377A",
+      "title": "LAN9252-SAME54 EtherCAT application quick start",
+      "use": "pp. 3\u20135, 11\u201314. PICtail SPI wiring, signal integrity and matching the EEPROM for the example.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/OTH/ProductDocuments/UserGuides/LAN9252-SAME54-EtherCAT-Application-Quick-StartGuide-70005377A.pdf",
+      "file": "E54-DS70005377A.pdf",
+      "pages": 44,
+      "bytes": 5042606,
+      "sha256": "3205c132cb434a2d67b0f03d106c8cad8a71d84dfb342312c95e5b49732571a5"
+    },
+    {
+      "id": "PORT52",
+      "edition": "DS50002440A",
+      "title": "EVB-LAN9252-3PORT quick start",
+      "use": "pp. 13\u201318 and 31\u201336. PIC32 demo and historical SSC workflow. Use separate PHY and wiring evidence.",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/50002440A.pdf",
+      "file": "PORT52-DS50002440A.pdf",
+      "pages": 41,
+      "bytes": 1795476,
+      "sha256": "0e68c7a9c49c5b27b80eee0932d2f22a0685ff7370bd79388801832597e26036"
+    },
+    {
+      "id": "SCH53",
+      "edition": "03-00120 Rev 1",
+      "title": "EVB-LAN9253-ADD-ON schematic for PCB 04-11238 revision 1",
+      "use": "Sheets 2\u20133. Trace SW2 and the J1 clock and watchdog paths separately for external and baseboard hosts.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/BoardDesignFiles/EVB-LAN9253-ADD-ON_Schematic.PDF",
+      "file": "SCH53-03-00120-Rev-1.pdf",
+      "pages": 3,
+      "bytes": 843860,
+      "sha256": "19fe238edc06e4eaee4ca5f36a520da0759cbf1c35c1433583f69e33f0f8e5ab"
+    },
+    {
+      "id": "COUPLER54",
+      "edition": "DS50003263A",
+      "title": "Six-port EtherCAT coupler with EVB-LAN9254-DIGIO",
+      "use": "pp. 9\u201315. Four controllers, MII expansion, clock routing and six external ports.",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/SupportingCollateral/6-Port-EtherCAT-Coupler-EVB-LAN9254-DIGIO-50003263.pdf",
+      "file": "COUPLER54-DS50003263A.pdf",
+      "pages": 32,
+      "bytes": 4330012,
+      "sha256": "1cce0a5775939dc778f6b075a672c60a729798a7c5dfaf65ea4fbdd78fe88b0d"
     }
   ]
 }

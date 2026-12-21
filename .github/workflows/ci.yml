@@ -21,13 +21,76 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check_repository.py
+      - run: python3 tests/test_repository.py
       - name: Configure
         env:
           CXX: ${{ matrix.compiler }}
-          CXXFLAGS: -Wall -Wextra -Wpedantic -Werror -fno-rtti -fno-exceptions
+          CXXFLAGS: -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror -fno-rtti -fno-exceptions
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF
           -DLAN925X_BUILD_TESTS=ON -DLAN925X_BUILD_EXAMPLES=ON
       - run: cmake --build build --parallel 2
       - run: ctest --test-dir build --output-on-failure --no-tests=error
       - run: ./build/lan925x_budget
+      - name: Check host tests with ASan and UBSan
+        if: matrix.compiler == 'clang++'
+        env:
+          CXX: clang++
+          CXXFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-rtti -fno-exceptions
+        run: |
+          cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF -DLAN925X_BUILD_TESTS=ON
+          cmake --build build-debug --parallel 2
+          ctest --test-dir build-debug --output-on-failure --no-tests=error
+
+  packages:
+    name: PlatformIO and CMake consumers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the native package
+        env:
+          PLATFORMIO_SETTING_ENABLE_TELEMETRY: "no"
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pio"
+          . "$RUNNER_TEMP/pio/bin/activate"
+          python -m pip install platformio==6.1.19
+          python scripts/check_package.py platformio "$RUNNER_TEMP/library"
+          cd "$RUNNER_TEMP/library/examples/consumer"
+          pio run -e native
+          .pio/build/native/program
+      - name: Check exported target and source snapshot
+        run: |
+          for sources in OFF ON; do
+            cmake -S "$RUNNER_TEMP/library/examples/consumer" -B "build-$sources" -DUSE_SOURCES="$sources"
+            cmake --build "build-$sources" --parallel 2
+            ctest --test-dir "build-$sources" --output-on-failure --no-tests=error
+          done
+
+  esp-idf:
+    name: ESP32-S3 component consumer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: LAN925x
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: espressif/esp-idf
+          ref: 051e4c4eb20346e043cdd47bc388fde75ff8af63 # v6.1.1
+          path: esp-idf
+          submodules: recursive
+          persist-credentials: false
+      - run: ./esp-idf/install.sh esp32s3
+      - name: Build from a verified component outside the checkout
+        run: |
+          . esp-idf/export.sh
+          python LAN925x/scripts/check_package.py esp-idf "$RUNNER_TEMP/verified_component"
+          cp -R "$RUNNER_TEMP/verified_component/examples" "$RUNNER_TEMP/app"
+          idf.py -C "$RUNNER_TEMP/app/esp_idf" -D IDF_TARGET=esp32s3 \
+            -D "LAN925X_ROOT=$RUNNER_TEMP/verified_component" build

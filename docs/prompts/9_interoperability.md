@@ -10,6 +10,9 @@ Verify an application using the driver and a pinned stack against an independent
 ## Source audit
 
 Inspect the [verification plan](../verification.md), exact EEPROM image, ESI, object dictionary, mappings and timing limits for the tested device.
+Compare the [worked mapping and state transitions](../reference/process-data.md)
+with an [independent master](../reference/implementations.md#independent-masters).
+Derive expected working counters per datagram and check payload bytes independently.
 
 ## Complete implementation work
 
@@ -17,7 +20,7 @@ Keep stack configuration and policy in the consuming application. Exercise state
 
 ## Verification and exit criteria
 
-Capture data and sequence continuity, sample age and clock error under load. Inject mismatched configuration, upstream disconnect, watchdog timeout and restart. Require fresh outputs on recovery.
+Capture data and sequence continuity, sample age and clock error under load. Stall acquisition while cycles continue. Confirm that a repeated image cannot refresh a sample or retrigger a command. Inject mismatched configuration, upstream disconnect, watchdog timeout, clock loss and restart. Verify local expiry even if the master cannot send a final command. Require fresh outputs on recovery.
 
 ## Documentation and delegation
 

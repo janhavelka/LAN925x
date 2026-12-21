@@ -1,8 +1,11 @@
 # MCU interface and SPI limits
 
-Design notes for the driver stages. These are engineering test vectors derived
-from the specifications. They have not been captured on a board. See the
-[reference index](reference/README.md) for all cited editions.
+Use these derived vectors when designing the SPI driver and scripted tests.
+No board captures or timing qualifications are available. The [register
+reference](reference/registers.md) gives field meanings, access effects,
+source pages and worked CSR and FIFO transactions. Throughout this guide
+52, 53 and 54 refer to Microchip [DS00001909A, DS00003421B and
+DS00003422B](reference/README.md), respectively.
 
 ## Choose a host interface before issuing traffic
 
@@ -18,8 +21,9 @@ unfamiliar board by writing alternate mode selections.
 | 0x05 | 53, 54 | Beckhoff-style SPI. Requires a separate protocol implementation. |
 | 0x04 | 52, 53, 54 | Direct digital I/O. Outside the SPI driver. |
 
-AN3621 table 7 also lists parallel modes. A common map does not make command
-frames identical. Apply each part's instruction tables, including on 0x80.
+AN3621 table 7 also lists parallel modes. Select the register map by PDI
+and the command framing by part. In particular 53/54 still use their own
+read termination and length rules in 0x80.
 
 ## Cold start and register spaces
 
@@ -31,15 +35,37 @@ device ID. Use a single absolute deadline across all polling and transfers.
 | 1. BYTE_TEST | 0x0064 | 0x3064 | 32-bit value 0x87654321. SPI payload bytes 21 43 65 87 in hex. |
 | 2. HW_CFG | 0x0074 | 0x3074 | READY bit 27 is set. Other bits have independent meanings. |
 | 3. ID_REV | 0x0050 | 0x3050 | Bits 31–16 match 0x9252, 0x9253 or 0x9254. Save the low 16-bit revision. |
-| 4. ESC capability bytes | Indirect | 0x0004–0x0006 | Compare FMMU count, SM count and RAM size with the expected part. |
+| 4. ESC PDI Control | Indirect | 0x0140 | The loaded PDI must agree with the declaration. |
+| 5. ESC DL and EEPROM status | Indirect | 0x0110–0x0111, 0x0502–0x0503 | Require DL bit 0 and check busy, loading, errors, expected memory and emulation. |
+| 6. ESC capability bytes | Indirect | 0x0004–0x0006 | Compare FMMU count, SM count and RAM size with the expected part. |
+
+Reject missing, inconsistent or unsupported declarations before traffic.
+The [read-only host probe](prompts/2_spi-discovery.md) ends after step 3.
+Check the ID against the declared part and allowed revision. A host match
+alone cannot confirm the loaded PDI or authorize application writes.
+
+Steps 4–6 require the mode-specific access path. In 0x80 even a core *read*
+requires a host write to ECAT_CSR_CMD. After a host match, [indirect
+validation](prompts/3_csr-access.md) may issue only the reviewed read commands
+needed for validation. Check idle before issuing each command, poll busy
+with a bound and read the data only on completion. Use legal widths of
+1, 2 or 4 bytes with the required alignment. Read the three capability
+bytes individually or as an aligned pair and a byte. A size of 3 is invalid.
+For 0x82 use the separately reviewed [direct path](prompts/5_direct-spi.md).
+Keep general writes and image transfers closed until the PDI, EEPROM load
+and resource checks pass for this reset generation. An ambiguous timeout
+leaves the outstanding command to reconcile.
+
+See the [per-part checks](reference/registers.md#address-spaces-and-readiness)
+and [EEPROM status masks](reference/registers.md#external-eeprom-status)
+before using the [indirect example](reference/registers.md#indirect-core-registers).
 
 After initialization or wake, the SPI interface waits for a rising CS edge.
 Allow for an ignored first transaction. Use one register read per CS assertion
-when polling BYTE_TEST (52 §10.2.1.1 and 53/54 §9.2.1.1).
-Before READY, limit this probe to steps 1–2. Do not write, access the core, or
-accept a READY bit from an all-ones floating bus. Validate the part, selected PDI,
-EEPROM load and revision policy before permitting process data. Loss of readiness
-invalidates cached state. An MCU-emulated EEPROM needs its own startup procedure.
+when polling BYTE_TEST (52 §§10.2.1–2 p. 104, 53/54 §§9.2.1–2 pp. 145, 166).
+Before READY, limit this probe to steps 1–2. Reject a READY bit from an
+all-ones floating bus. Loss of readiness invalidates cached state.
+An MCU-emulated EEPROM needs its own startup procedure.
 
 For the first standard READ of BYTE_TEST with default zero dummy bytes, test
 these full-duplex MOSI vectors. Assert CS for the complete seven bytes and
@@ -52,33 +78,78 @@ including CS setup, hold and the last transmitted byte.
 | 53 or 54 / 0x80 | 03 00 64 00 00 00 FF |
 | 53 or 54 / 0x82 | 03 30 64 00 00 00 FF |
 
-Sources are DS00001909A §§5, 6, 10 and BYTE_TEST, HW_CFG and ID_REV fields,
-DS00003421B and DS00003422B §§5, 6, 9 and system register definitions.
-Host byte addresses, internal ESC addresses and EtherCAT logical addresses
-are separate. In particular 0x0064 on a direct map is inside the ESC.
+On 53/54, if enabled, separate status information can appear on MISO during
+the address and initial dummy phases (§9.2.7, 53 p. 166, 54 p. 187).
+Exclude it from the payload. On a direct map a read at 0x0064 addresses
+the ESC. Never try alternative maps as a fallback.
 
 ## Instructions
+
+For four-wire SPI, hold active-low CS through each command. The device
+samples SI on rising SCK edges and launches SO on falling edges. Send the
+opcode, then the **high address byte first**. Within each byte send the most
+significant bit first. Reconstruct multi-byte register values with the **low
+data byte first**. The address field contains a 14-bit byte address plus two
+control bits. Reject out-of-range addresses before inserting those bits.
 
 | Microchip operation | LAN9252 | LAN9253 and LAN9254 |
 | --- | --- | --- |
 | SPI READ 0x03 | Up to 30 MHz, two address bytes. | Up to 30 MHz. During data output drive SI low on earlier bytes and high for the final byte. |
 | SPI FASTREAD 0x0B | Up to 80 MHz, two address bytes, one dummy byte. | Up to 80 MHz. After address send one or two length bytes, then configured dummy bytes. |
-| SPI WRITE 0x02 | Up to 80 MHz with two address bytes. | Up to 80 MHz. Honor configured dummy cycles and prior-write completion. |
-| SQI | Four lanes, fast read uses three dummy bytes. | Four lanes, configured length and dummy timing. |
+| SPI WRITE 0x02 | Up to 80 MHz with two address bytes. | Up to 80 MHz. Two address bytes, configured dummy cycles and data. No length field. |
+| SQI | Four lanes, fast read uses three dummy bytes. | Four lanes. FASTREAD carries length and at least three initial dummy bytes. |
 
 SPI also supports opcodes with dual or quad data phases. For example, 1-1-4
 sends command and address serially then transfers four data bits per clock.
-SQI uses 4-4-4. Standard READ is unavailable in SQI. For the newer parts a FASTREAD length
-of 127 encodes as 7F and 128 as 80 01. The first byte contains the low seven
-bits and a continuation bit. Length excludes dummy bytes. The encoding stops
-at 16,383, while the actual RAM window and transaction constraints can be
-smaller. Use increment addressing only for a legal contiguous region.
+SQI uses 4-4-4. Standard READ is unavailable in SQI. See 52 §§10.2,
+10.2.4, 10.2.6 pp. 102–104, 106–108, 113 and 53/54 §§9.2, 9.2.5–6,
+pp. 141–144, 150–153, 159–160 and 162–165, 171–174, 180–181.
 
-For Microchip SPI, keep CS inactive at least 50 ns between commands and check
-the 5 ns setup and hold minima plus data timing and board delay. Check §5.2
-register-to-register access restrictions independently. At 80 MHz the clock
-period is just 12.5 ns. A valid part rating cannot qualify the MCU, cable,
-routing, driver or DMA path.
+**FASTREAD of ID_REV in 0x80.** With default dummy counts and after READY,
+clock `0B 00 50 00` then four data bytes on 52. On 53/54 clock
+`0B 00 50 04 00` then four data bytes. The extra `04` is the payload
+length. The last-byte SI rule belongs to READ alone.
+
+For 53/54, §9.2 (pp. 142, 163) pairs an MSB-first description of the
+length with the abbreviation LSB. Use the explicit field definition for
+test vectors. The first byte holds the low seven bits and bit 7 indicates
+a second byte for the high seven.
+Lengths 127, 128 and 16,383 encode as `7F`, `80 01` and `FF 7F`.
+The last is the encoding limit, independent of narrower address and
+transaction limits. Exclude padding and dummy bytes. Check the transition
+at 128 against a capture before enabling long reads.
+
+**Dummy bytes on 53/54.** Table 9-3 (pp. 146–147, 167–168) specifies
+initial, within-DWORD and between-DWORD counts per instruction. Default
+SPI counts are `0/0/0` for READ and WRITE and `1/0/0` for FASTREAD.
+Drive zero during dummy input. At a DWORD boundary use the third count
+alone. Track the actual address, especially for unaligned starts. Omit
+trailing dummies. READ and byte-buffered direct writes disallow a zero
+second count paired with a nonzero third. Extra idle time cannot replace
+required dummy clocks at system registers (§9.3.1, pp. 166, 187).
+
+## Pin and register timing
+
+| Constraint | LAN9252 | LAN9253 and LAN9254 |
+| --- | --- | --- |
+| SCK high and low, minimum each | 5.5 ns | 5.5 ns |
+| CS setup / hold / inactive minima | 5 / 5 / 50 ns | 5 / 5 / 50 ns |
+| Data input setup / hold minima | 3 / 4 ns | 3 / 4 ns |
+| SCK to output valid, maximum at 30 / 10 pF | 11 / 9 ns | 9 / 8.5 ns at 3.3 V, 13 / 12 ns at 1.8 V |
+| CS inactive to output disabled, maximum | 20 ns | 20 ns |
+
+See table 10-3 (52 p. 119) and table 9-4 (53 p. 178, 54 p. 199).
+At 80 MHz with 50% duty the half-cycle is 6.25 ns. Even 8.5 ns exceeds
+that interval before trace delay and MCU setup time. Check the actual
+sample point at the receiver. A serial clock ceiling alone gives no margin.
+
+Separately, tables 5-2 and 5-3 (52 pp. 35–36, 53/54 pp. 43–44) require
+45 ns from a system write to reading the same or an affected register
+unless a longer rule applies. Allow 50 ns from FIFO data transfer to
+reading its command register in either direction. A write to INT_STS
+needs 170 ns to read it back or 180 ns to read IRQ_CFG. Account for time
+already provided by the bus. A BYTE_TEST dummy read is a complete command,
+distinct from dummy clocks inside a command.
 
 ## Indirect access on 0x80
 
@@ -89,38 +160,113 @@ routing, driver or DMA path.
 | 0x0310 / 0x0314 | Process RAM write address and length / command and space |
 | 0x0000 / 0x0020 | Read FIFO / write FIFO bases |
 
-Check width, alignment, register side effects and busy state. A process RAM
-transfer starts with byte address and byte count. Both FIFOs hold 16 DWORDs
-(64 bytes). An aligned 96-byte image needs 24 DWORDs. With 16 credits first,
-transfer 16, then read the live count again before the final eight. Counts may
-be smaller. A base port has seven additional aliases. Do not run a linear
-increment past those aliases into another register. Use a supported fixed
-address burst or split it correctly. Keep the requested byte count separate
-from whole words clocked for partial edges. Wait for documented completion
-before publishing. On timeout, report any possible write effect and perform
-bounded recovery before accepting a new operation.
+The chips allow access to process RAM through CSR DATA and CMD as well as
+the FIFOs (52 p. 209, 53 p. 277, 54 p. 298). The planned driver uses CSR
+commands for registers and [FIFO transfers](reference/registers.md#indirect-fifo-transfers)
+for images, reducing repeated setup. Check the [conflicting upper address
+limits](reference/registers.md#process-ram-limits) before sizing a 53/54
+compatibility transfer. Never switch paths automatically after a timeout.
+
+For aligned DWORD transfers, address bits 15–14 select fixed (`00`),
+increment (`01`) or decrement (`10`). Keep `11` out of this path.
+Use fixed-address FIFO bursts or stop at the last alias. Eight consecutive
+port addresses span only 32 bytes even when 16 words are available.
+For a 96-byte aligned image, 24 DWORDs are needed. An initial count of
+16 allows at most 16 before rechecking availability for the final eight.
+
+**Worked call limit.** With one CS assertion per 64-byte full-duplex call,
+an aligned WRITE with no dummy bytes fits `floor((64 - 3) / 4) = 15`
+FIFO words. For a 112-byte image with sufficient live credits, the two
+data commands can cost 63 and 55 bytes (15 + 13 words, each with a
+three-byte header). Recheck credits before the second command. Smaller
+counts require shorter bursts. Count address setup, command launch,
+status polls and final completion separately. See the [owner
+contract](architecture.md#driver-contract-for-later-stages).
+
+### What a complete exchange costs
+
+Take the [four-block memory map](reference/process-data.md#place-a-concrete-image)
+and a LAN9252 in `0x80`. Read 16 command bytes at `0x1100` and write 112
+measurement bytes at `0x1130`. Use standard READ, zero dummy bytes, fixed
+FIFO addresses and a 64-byte call limit. Assume each status check succeeds
+on its first attempt. The read has four words available. The write has at
+least 15 free slots, then at least 13 on recheck. Every listed operation
+has its own CS assertion.
+
+| Phase | Read commands from SM2 | Write measurements to SM3 |
+| --- | --- | --- |
+| Confirm idle | Read `0x030C` | Read `0x0314` |
+| Set address and length | `02 03 08 00 11 10 00` | `02 03 10 30 11 70 00` |
+| Launch | `02 03 0C 00 00 00 80` | `02 03 14 00 00 00 80` |
+| Confirm available words | Read `0x030C` | Read `0x0314` |
+| First burst | `03 00 00` then transmit 16 zero bytes to receive the data | `02 00 20` plus 60 data bytes |
+| Recheck and finish the payload | No further burst | Read `0x0314` then `02 00 20` plus 52 data bytes |
+| Confirm completion | Read `0x030C` | Read `0x0314` |
+| Total | 6 assertions, `5 × 7 + 19 = 54` bytes | 8 assertions, `6 × 7 + 63 + 55 = 160` bytes |
+
+This script clocks **214 bytes for 128 cyclic bytes**. At 20 MHz the clocks
+alone occupy 85.6 µs. At 4 MHz they occupy 428 µs. Each extra seven-byte
+status read adds 2.8 µs at 20 MHz. Simultaneous RX and TX share the same
+clocks. Add CS intervals, device waits, event service, stack work,
+contention and acquisition separately. The example gives a lower bound
+for this script under those assumptions. It cannot establish a cycle rate.
 
 ## Direct access on 0x82
 
-LAN9253/54 expose 0x0000–0x0FFF for ESC registers and 0x1000–0x2FFF for
-process RAM. Their indirect transport registers no longer apply. LAN9252
-has only 0x1000–0x1FFF of internal process RAM, reached through its FIFO.
+Only LAN9253/54 support this path. Use aligned, complete DWORDs for
+system registers. A truncated direct-mode system write can corrupt a
+register. In compatibility mode an incomplete final DWORD is invalid,
+but prior complete writes can already have taken effect (§9.2.6.1 and
+§9.3.1.2, 53 pp. 160, 166 and 54 pp. 181, 187).
 
-For direct core transfers, use correctly wired WAIT_ACK or the worst-case
-delays for each phase. In §9.3.2.3 the vendor marks timing values preliminary.
-For example, the specified intervals include 370 ns for a READ byte, 610 ns
-between fast-read DWORDs and 490 ns between full writes in DWORD buffering
-mode. At 80 MHz a 32-bit single-lane transfer takes 400 ns, so back-to-back
-words alone cannot satisfy the latter two intervals. Include the first read,
-last partial word and outstanding write before another transaction. Recheck
-the exact waveform for every supported clock and dummy configuration.
+For the core and process RAM, §§9.3.2.1–2 (53 pp. 167–172, 54 pp. 188–193)
+change the meaning of address bits 15–14.
 
-A 96-byte single-lane payload at 20 MHz consumes 38.4 µs. A direct, aligned
-write with three command/address bytes and zero dummy bytes occupies 39.6 µs
-of clocks. A 112-byte image takes 46.0 µs with the same header. Add bus
-arbitration, CS intervals, waits, software, final completion and other traffic
-before comparing with a 250 µs or 1 ms deadline.
+| Operation | Address control and edges |
+| --- | --- |
+| READ | `00/01/10` repeat, increment or decrement **bytes**. Drive FF on the final byte, even for one byte. |
+| FASTREAD | `01` advances by DWORD and permits partial words. `00/10` require aligned full words. Discard `address & 3` initial pad bytes on an unaligned start. |
+| WRITE | `00/01/10` select byte buffering with fixed, increasing or decreasing addresses. `11` selects incrementing DWORD buffering. CS release can commit a partial word. |
 
-Detailed evidence comes from DS00001909A pp. 102–119 and 210–213,
-DS00003421B pp. 141–178 and 279–280, DS00003422B pp. 162–199 and §11,
-and AN3621 tables 1 and 7.
+For example, FASTREAD of five bytes from `0x1001` starts with
+`0B 50 01 05`. Account for the initial dummy clocks, one alignment byte,
+five data bytes and any configured spacing. The alignment byte is absent
+from the length field. A DWORD-buffered write starting at `0x1000` has the
+header `02 D0 00`. These are framing vectors. Both require timing review.
+
+### Direct timing
+
+Microchip labels the §9.3.2.3 timing values **preliminary** (53 pp. 172–175,
+54 pp. 193–196). Use verified WAIT_ACK handling or cover the full worst
+case at each boundary. Count any overlap with serial shifts only once.
+
+| Interval | Timing requirement |
+| --- | --- |
+| Last address or length bit sampled to first read data ready | 370 ns for READ, 610 ns for FASTREAD |
+| Rising edge after the first bit of the present unit launches to next unit ready | 370 ns per READ byte, 610 ns per FASTREAD DWORD |
+| Last bit sampled to next last bit sampled | 250 ns between byte writes, 490 ns between full buffered DWORD writes |
+| End of preceding DWORD to CS rising for a final partial DWORD | 490 ns |
+| Pending core write before **any** new command | Allow 250 ns for the first byte plus 80 ns for each additional byte in that internal write |
+
+WAIT_ACK must match the EEPROM setting, pin mux, polarity and drive.
+Check pin 10 against PME and the emulation strap (53/54 tables 3-1 and
+3-7 pp. 13, 24). Both configuration bits low disable it. On a reused
+52 design check for a ground connection before enabling it. Allow up to
+15 ns for a valid level after CS assertion or a wait assertion after SCK.
+For a paused clock, the first data bit can appear asynchronously. Check
+the actual sampling edge even with WAIT_ACK. CS release removes the drive,
+so a level between commands cannot prove completion. See §§9.2.3, 9.3.2.1,
+9.5 (53 pp. 145, 167–168, 177–178, 54 pp. 166, 188–189, 198–199).
+
+At 80 MHz a single-lane DWORD takes 400 ns. Consecutive words alone
+cannot cover either 610 ns or 490 ns. Slowing to 20 MHz still leaves
+only 50 ns between sampling the final address bit and the next rising
+edge. A continuous direct core READ with zero dummy bytes would sample
+too soon for the 370 ns first-byte bound. The system-register BYTE_TEST
+vector exercises a different path.
+
+At 20 MHz a 96-byte payload takes 38.4 µs. An aligned write with a
+three-byte header and zero dummies takes 39.6 µs of clocks, or 46.0 µs
+for 112 bytes. Include arbitration, CS, waits, software, posted write
+completion and other traffic in the deadline.
+On failure preserve [possible effects and diagnostics](reference/registers.md#side-effects-and-diagnostics).

@@ -10,14 +10,18 @@ Implement a caller-owned SPI service contract and a bounded probe for the declar
 ## Source audit
 
 Check [SPI rules](../spi.md), hardware reset completion and the mode-specific locations of BYTE_TEST, HW_CFG and ID_REV.
+Compare the [host and core maps](../reference/registers.md#address-spaces-and-readiness)
+and test the final transmitted byte as well as received data.
 
 ## Complete implementation work
 
-Specify chip-select lifetime, transfer limits, byte order, timeouts and buffer ownership. Use scripted transfers and a controllable clock. Poll only allowed registers before readiness. Report mismatches without attempting writes.
+Specify the [per-call, per-command and operation limits](../architecture.md#driver-contract-for-later-stages), byte order and borrowed buffer lifetime. Use a typed status with native detail, known progress, possible effects and cleanup outcome. Use scripted transfers and a controllable clock.
+
+Reject unsupported declarations before traffic. Keep this probe to host reads through ID_REV. Only poll the documented pre-ready registers before READY. A host match leaves the core unverified. Defer confirmation of the loaded PDI and resources to stages 3 or 5.
 
 ## Verification and exit criteria
 
-Exercise cold start, deadlines, wrong byte order, stuck lines, mode mismatch and reset during probe. Assert bounded traffic and a failed probe that leaves writes disabled.
+Exercise cold start, deadlines, a stalled clock, wrong byte order, stuck lines, incompatible host signatures, reset, short and late returns and CS release failure. Assert bounded traffic and zero writes even on a host match. Test two independent instances.
 
 ## Documentation and delegation
 

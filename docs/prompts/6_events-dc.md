@@ -10,6 +10,9 @@ Expose bounded event service and clock observations through the portable API.
 ## Source audit
 
 Check event masks, acknowledgement side effects, time-read coherence, SYNC and LATCH multiplexing in the data sheets and [hardware guide](../hardware.md).
+Use the [event and clock tables](../reference/events-and-clocks.md) to assign
+each acknowledgement to one owner. Check both timer settings and the
+conflicting watchdog disable note before assuming zero-count behavior.
 
 ## Complete implementation work
 

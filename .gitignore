@@ -3,7 +3,8 @@
 /build-*/
 /out/
 /cmake-build-*/
-/.pio/
+**/.pio/
+/examples/esp_idf/build*/
 **/managed_components/
 **/sdkconfig
 **/sdkconfig.old

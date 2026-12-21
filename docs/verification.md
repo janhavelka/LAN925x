@@ -4,12 +4,48 @@
 | --- | --- |
 | Part resource profiles and four-block memory calculations | Implemented and covered by [host tests](../tests/test_foundation.cpp). |
 | Native host example | [Source](../examples/host/budget.cpp) with expected 592 B and 640 B results. |
-| ESP-IDF and PlatformIO manifests | Package metadata. A packaged library alone establishes no board support. |
+| Measurement handoff | [Host simulation](../tests/test_handoff.cpp) covers bounded copies, stale and mixed generations, and incomplete reads. |
+| ESP-IDF and PlatformIO packages | [Isolated clients](../examples/README.md) exercise portable code. No peripheral access. |
 | SPI, reset, CSR, FIFO, direct access, IRQ and distributed clock services | Planned in the [ordered stages](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 
-## Initial software evidence
+## Documentation audit on 2026-12-21
+
+The [findings and recommended checks](README.md#findings-to-resolve)
+apply to the cited editions. This review covered selected sections, tables,
+schematics and source paths. It leaves all nine implementation stages open.
+
+| Evidence checked | Scope and limit |
+| --- | --- |
+| [Manufacturer index](reference/README.md) | Verified all 32 Microchip files by byte count, SHA-256 and parsed PDF page count. The 1,909 pages describe the collection size. The original files and extracted text stay local. |
+| [GitHub comparisons](reference/implementations.md) | Resolved the pinned paths for 72 distinct files in 24 repositories across the documentation, including the [peer comparison](library-comparison.md) and [ESP-IDF](reference/esp-idf.md). This was source review. No external EtherCAT stack or board firmware was run. |
+| [SPI and process data](spi.md#what-a-complete-exchange-costs) | Checked the worked layout, command encoding, transfer lengths and wire-time arithmetic. The example assumes sufficient credits and prompt completion. The [upper FIFO window](reference/registers.md#process-ram-limits) remains unresolved on 53/54. |
+| Local regression checks | Repository checks, six Python tests, C++ Release and Debug host tests and the budget example passed. Both package tools exported 22 files each. The native CMake client ran from the PlatformIO extraction. |
+
+This records a local documentation review. The previous firmware build
+evidence below has its own scope. No hosted CI or physical measurements
+are attributed to these changes.
+
+## Foundation audit on 2026-12-21
+
+Local checks covered the [foundation changes](library-comparison.md) relative
+to `93017de`. This record covers the working tree, with no hosted CI result
+attributed to it.
+
+| Environment | Result |
+| --- | --- |
+| MinGW GCC 15.1.0, CMake 4.0.1, Ninja, C++17 Release | The four public headers compiled independently with extensions, exceptions and RTTI disabled. Both host tests passed. The budget example returned 592 and 640 bytes. |
+| GCC Debug with `-fanalyzer` and Clang 10.0.0 with the MinGW headers and linker | Both suites passed under each compiler and with Clang undefined behavior traps enabled. Header checks stayed independent with CMake unity builds enabled. |
+| PlatformIO Core 6.1.19 and 6.2.0, Native 1.2.1 | Each packed library contained 22 files. The extracted native client ran with both versions. The 6.2.0 extraction also passed both CMake integration paths. |
+| IDF Component Manager 3.1.3, [ESP-IDF v6.1.1](https://github.com/espressif/esp-idf/tree/051e4c4eb20346e043cdd47bc388fde75ff8af63), Xtensa GCC 15.2.0 | The packed component contained 22 files. Both the checkout and a separate application using a renamed extraction built and linked for ESP32-S3. |
+
+The target build used the SDK defaults with a minimal application. No board,
+GPIO assignment, SPI host or stack was selected. Nothing was flashed. The
+simulation uses local memory reads of 64 and 48 bytes for one acquisition.
+The [driver example](prompts/7_esp-idf.md) still needs actual SPI operations.
+
+## Earlier software evidence
 
 The [first foundation run](https://github.com/janhavelka/LAN925x/actions/runs/50640229445)
 tested [16aac43](https://github.com/janhavelka/LAN925x/commit/16aac431ef6c43dbc7b4e79f4827a3e63162f497)

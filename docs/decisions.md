@@ -6,17 +6,24 @@ These are design choices for the initial development baseline. The
 | ID | Choice | Reason and review condition |
 | --- | --- | --- |
 | L925-D01 | One LAN925x repository with explicit LAN9252, LAN9253 and LAN9254 profiles. | Common controller model with real differences in access and pin use. An unknown part stays unsupported. |
-| L925-D02 | Prefer LAN9253 for new two-port sensor prototypes and LAN9252 for reference tests. | Direct SPI on 53 and a strong example ecosystem on 52. Reconsider 54 for parallel I/O. |
+| L925-D02 | Verify LAN9252 in 0x80 first for the external-MCU sensor path. Evaluate LAN9253 for a new compact board. | The compatibility path can stand alone. Direct SPI on 53 needs independent timing evidence. Reconsider 54 for parallel I/O. No default part or board is selected. |
 | L925-D03 | Start with Microchip four-wire SPI and external EEPROM. | Simplifies startup and observation. Qualify 0x80 on each part. Enable 0x82 separately on 53/54. |
 | L925-D04 | Use a portable C++17 core, explicit transactions and application-owned scheduling. | Host tests and ESP-IDF share behavior. Board pins, clocks and DMA allocation stay outside the core. |
 | L925-D05 | Integrate the selected stack in the consuming firmware. | Avoid an extra dependency until multiple applications need the same integration. Protocol services remain necessary for a smart node. |
 | L925-D06 | Treat SYNC as a timing reference and measure sample age. | Conversion and filter delay remain part of the end-to-end budget. |
 | L925-D07 | Keep sources pinned, examples separate and hardware claims traceable. | Reference software and manufacturer literature have separate publication terms. |
+| L925-D08 | [Separate host identification from ESC validation](spi.md#cold-start-and-register-spaces). | In 0x80, reading core identity fields requires a host command write. A successful read-only probe alone never opens the data path. |
+| L925-D09 | [Bound each bus call, CS session and complete operation](architecture.md#driver-contract-for-later-stages) independently. | A frame may exceed the adapter limit and an image can require many commands. Require continuous CS within a command and preserve uncertain effects on late return. |
+| L925-D10 | Keep one portable source list, checked-in version header and opt-in consumers. | A parent may build a source snapshot, link a CMake target or register an IDF component. The [comparison](library-comparison.md) identifies which peer conventions apply now. |
+| L925-D11 | Treat the ESC as an optional, independent machine connection. | The service must wake without a sensor conversion or another fieldbus. The application owns publication, freshness, command permissions and recovery policy. |
+| L925-D12 | Preserve 8 KiB for LAN9253/54 sizing. Limit initial compatibility FIFO work to the lower 4 KiB. | [The data sheets disagree](reference/registers.md#process-ram-limits). Require revision-specific clarification and guarded boundary tests before enabling upper FIFO addresses. Direct SPI has separate evidence requirements. |
 
 ## Open work
 
 Choose the first board profile and silicon revision, verify EEPROM provisioning
 and pin multiplexing, select a stack for an integration fixture, and set
-measurable deadlines for each workload. Optional SQI, 0x05, emulation, parallel
+measurable deadlines for each workload. Decide distribution terms before a
+release. The [license file](../LICENSE) records the current status.
+Optional SQI, 0x05, emulation, parallel
 interfaces, fiber validation and third-port boards need independent evidence
 before being advertised. LAN9255 and competing chips are comparative references.

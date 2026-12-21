@@ -28,6 +28,9 @@ responsibilities below can coexist in one firmware build.
 Include `<LAN925x/LAN925x.h>` and link `LAN925x::LAN925x` from CMake.
 The library has no initialization step or side effects.
 
+- `VERSION` is the package version including any prerelease suffix.
+  `VERSION_MAJOR`, `VERSION_MINOR` and `VERSION_PATCH` are numeric components.
+  Identify the exact source snapshot and firmware build separately.
 - `capabilities(Device)` returns a static record, or null for an unknown part.
   `Device` is a software selection. Its integer value is unrelated to ID_REV.
 - `processImageBytes(channels, samplesPerChannel, bytesPerSample, overheadBytes, result)`
@@ -42,9 +45,31 @@ The library has no initialization step or side effects.
 `UnknownDevice` and `Overflow` return no counts. `OverCapacity` reports the
 required bytes and SM count. `Fits` applies only to this four-block model.
 The helper cannot validate fragment placement, FMMU assignment, bus throughput
-or a complete device description. See the [host example](../examples/host/budget.cpp).
+or a complete device description. See the [host example](../examples/host/budget.cpp)
+and [physical placement of its four blocks](reference/process-data.md).
+
+## Integrating a measurement node
+
+Only a fitted controller on an enabled product needs an ESC binding. Omitting
+it removes the library and stack dependency. Other devices can still require
+the SPI service. A fitted node can use EtherCAT as its only machine connection.
+It can also publish data gathered by another service. The ESC owner takes
+complete snapshots without waiting for a conversion or another fieldbus.
+Wake it on ESC notifications and deadlines even when there is no local ADC.
+
+The [offline consumer](../examples/README.md) builds the same calculation
+via a library target, a source snapshot or an ESP-IDF component. Its simulated
+source supplies 112 bytes in two local copies. The example tests publication
+under a single owner. Real firmware must synchronize readers, retain the
+original sample time, time basis, uncertainty, configuration and calibration
+generation, and handle expiry independently of link health.
 
 ## Driver contract for later stages
+
+Validate a declared profile without traffic. Then [identify the host interface
+and verify the loaded configuration](spi.md#cold-start-and-register-spaces).
+Keep a separate readiness state per instance. Reset or bus invalidation closes
+access and invalidates outstanding work. Only a fresh validation can reopen it.
 
 One application-owned service serializes SPI per bus. Give it borrowed
 buffers, monotonic time and an absolute deadline. An interrupt handler records
@@ -53,13 +78,37 @@ clearing them. Bound every poll, FIFO chunk, retry and recovery action. One
 physical SPI command holds CS throughout. Preserve logical operation ownership
 across commands so another caller cannot replace an outstanding CSR request.
 
+| Limit | What the driver and adapter must agree on |
+| --- | --- |
+| One synchronous call | Exact full-duplex byte count, caller-owned TX and RX, maximum bytes per call and remaining time. No retained buffers, grant or hidden retry. |
+| One physical command | Include opcode, address, length, dummy and edge bytes as applicable. If several calls are needed, prove continuous CS and allowed inter-call timing. Otherwise use a legal shorter command or reject before CS. |
+| Complete operation | Preflight the full range and known limits. Include arbitration, polls, every command, completion and cleanup. Bound both elapsed time and work even if the clock stalls. |
+
+For example, a 64-byte call limit cannot carry 64 data bytes plus a
+three-byte header in one call. The [FIFO credit count](spi.md#indirect-access-on-0x80)
+limits data words independently. Dividing a 112-byte array into 64 and 48
+bytes does not establish a legal wire sequence. Keep FIFO credits, address
+aliases, first and last word handling and direct access timing in the driver.
+The adapter supplies only the electrical transaction and timing primitives.
+The [ESP32-S3 review](reference/esp-idf.md) traces the SDK waits and
+ownership of buffers after a timeout.
+
 Report the failed operation, phase, address, actual bytes known, hardware status
-and whether a write may already have taken effect. Never retry a side-effecting
-operation blindly. A partial read cannot update the active image. Reset invalidates
-the current generation, timestamp relationship and pending transactions.
+and whether a write may already have taken effect. Preserve the underlying
+error and any separate cleanup failure. A deadline cannot interrupt a stuck
+backend. Require a finite return or an independently bounded recovery path.
+Retire transfers before reusing storage. After late completion, short transfer
+or uncertain CS release, discard staged reads and reconcile possible effects
+before accepting more work. Never retry a side-effecting operation blindly.
 
 At application level tag images with a sequence, sample time, validity and
-configuration generation. A fresh frame can carry repeated data. On link loss,
+configuration generation. A fresh frame can carry repeated data. Repetition
+cannot renew a sample, retrigger an edge or extend a command. On link loss,
 watchdog expiry or exit from Operational, expire commands and apply the product's
 declared output policy. Local measurement may continue. Require a verified state,
 fresh commands and valid timing before resuming controlled outputs.
+Loss of a clock reference invalidates its time mapping and dependent scheduled
+actions. Keep unaffected acquisition available and report gaps. Reconnection
+does not grant command rights to any interface.
+See the [event and clock reference](reference/events-and-clocks.md) for
+reads that acknowledge interrupts, watchdog interactions and clock rollover.

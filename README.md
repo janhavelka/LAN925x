@@ -1,27 +1,32 @@
 # LAN925x
 
+[![CI](https://github.com/janhavelka/LAN925x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/janhavelka/LAN925x/actions/workflows/ci.yml)
+
 Portable C++17 foundation for Microchip LAN9252, LAN9253 and LAN9254
 EtherCAT SubDevice Controllers (ESCs). Intended for an external MCU using
 SPI, including ESP32-S3 with ESP-IDF.
 
-**Development status · 0.1.0-dev.1** — The library identifies resources for
-an explicitly selected part and calculates process RAM requirements. SPI
-communication, automatic discovery, interrupts and clock handling are planned.
-No hardware or EtherCAT cycle rate has been qualified.
+**Development status · 0.1.0-dev.1** — Look up the resources of a selected
+part and calculate process RAM requirements offline. The library performs
+no bus traffic. SPI, verification of the declared chip and mode, interrupts
+and clock handling are planned. No board or cycle rate has been qualified.
 
-[Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
+[Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
 
 ## Which chip?
 
 | Part | RAM | SyncManagers / FMMUs | Integrated PHYs | Practical choice |
 | --- | ---: | ---: | ---: | --- |
-| LAN9252 | 4 KiB | 4 / 3 | 2 | Existing SPI projects, fiber designs, reference boards |
-| **LAN9253** | **8 KiB** | **8 / 8** | **2** | New compact sensor with direct SPI access |
+| LAN9252 | 4 KiB | 4 / 3 | 2 | First compatibility-mode reference, existing SPI projects and fiber designs |
+| LAN9253 | 8 KiB | 8 / 8 | 2 | Compact new board with optional direct SPI access |
 | LAN9254 | 8 KiB | 8 / 8 | 2 | Direct digital I/O up to 32 pins or separate parallel address and data buses |
 
 All three have 64-bit Distributed Clocks. An MCU without an Ethernet MAC can
 host any of them. A third copper port needs an external PHY. The common
 register interface still requires model-specific SPI handling.
+The 8 KiB figure describes capacity. LAN9253/54 data sheets give
+[conflicting limits for compatibility FIFO access](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/registers.md#process-ram-limits)
+above `0x1FFF`.
 See the [one-page selection sheet](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/LAN925x-selection.pdf).
 
 ## Size a measurement node
@@ -40,7 +45,7 @@ int main() {
     if (!processImageBytes(8, 4, 3, 16, request.inputBytes)) {
         return 1;
     }
-    const auto budget = ramBudget(Device::Lan9253, request);
+    const auto budget = ramBudget(Device::Lan9252, request);
     return budget.fits() && budget.requiredBytes == 640 ? 0 : 1;
 }
 ```
@@ -48,7 +53,8 @@ int main() {
 The example fits all three parts. The same layout with 1,265 input bytes
 needs 4,099 bytes, three more than LAN9252 provides. Check placement,
 timing and configuration independently. See
-[the calculation API](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md).
+[the calculation API](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md)
+and [a worked memory map](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/process-data.md).
 
 ## Run on a host
 
@@ -61,10 +67,21 @@ ctest --test-dir build --output-on-failure --no-tests=error
 ./build/lan925x_budget
 ```
 
-For a CMake consumer, use `add_subdirectory(path/to/LAN925x)` and link
-`LAN925x::LAN925x`. ESP-IDF component and PlatformIO package manifests
-provide the same portable helpers. The library uses no dynamic allocation
-and has no required stack, framework, or network download.
+## Use in firmware
+
+Choose one integration path for a pinned revision. The core uses no dynamic
+allocation and needs no SDK, stack, generator or network download.
+
+| Consumer | Integration |
+| --- | --- |
+| CMake | `add_subdirectory(path/to/LAN925x)` and link `LAN925x::LAN925x`. |
+| Source snapshot | Use [LAN925xSources.cmake](cmake/LAN925xSources.cmake) to compile the sources into the parent target. |
+| ESP-IDF | Register the library root as a component. See the [ESP32-S3 project](examples/esp_idf/CMakeLists.txt). |
+| PlatformIO | Use the library manifest. See the [native example](examples/consumer/platformio.ini). |
+
+The [offline examples](examples/README.md) show how a sensor can prepare
+a complete measurement from bounded reads. `lan925x::VERSION` gives the
+full package version. See [LICENSE](LICENSE) for the current distribution status.
 
 ## Integrating an EtherCAT device
 
@@ -75,5 +92,6 @@ access independent of those choices. See the [stack and library examples](https:
 
 - [Board connections](https://github.com/janhavelka/LAN925x/blob/main/docs/hardware.md) and [printable bench record](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/LAN925x-bring-up.pdf)
 - [Design decisions](https://github.com/janhavelka/LAN925x/blob/main/docs/decisions.md) and [verification status](https://github.com/janhavelka/LAN925x/blob/main/docs/verification.md)
+- [Foundation audit and library comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/library-comparison.md)
 - [Start or resume development](https://github.com/janhavelka/LAN925x/blob/main/START_HERE.md) and [contributor checks](https://github.com/janhavelka/LAN925x/blob/main/CONTRIBUTING.md)
 - [Change log](CHANGELOG.md) and [distribution terms](LICENSE)
