@@ -1,59 +1,119 @@
-# LAN925x engineering instructions
+# LAN925x engineering and agent guidance
 
-This is the project guidance for the entire tree. CLAUDE.md imports it.
-Read [README.md](README.md), [decisions](docs/decisions.md) and the
-[ownership contract](docs/architecture.md) first. Use
-[START_HERE.md](START_HERE.md) for numbered implementation work.
+## Scope and entry
 
-## Scope and evidence
+This file is the single source of instructions for the repository.
+CLAUDE.md imports it. Read [README.md](README.md), the [decisions](docs/decisions.md),
+[ownership contract](docs/architecture.md) and relevant sections of the
+[engineering guide](docs/README.md) before editing. Follow parent project
+preferences when present. For numbered work use [START_HERE.md](START_HERE.md)
+and [the execution contract](docs/prompts/COMMON.md). Inspect the actual code,
+tests, package inputs and reports before continuing a stage.
 
-- Keep the C++17 core portable. Expose no mandatory SDK, stack, application
+Keep one portable C++17 library for LAN9252, LAN9253 and LAN9254. The
+first integration target is four-wire Microchip SPI with an external
+configuration EEPROM. Keep consumers, product-specific bindings and
+other chip libraries read-only unless the user requests changes there.
+
+## Git workflow
+
+In AgentCore sessions the runner owns synchronization, staging, commits and
+pushes. Workers leave reviewed changes in place and report the base,
+tested diff and remaining checks. The lead verifies the published revision.
+In manual sessions the lead performs the following steps.
+
+- Routine commits and synchronization are authorized for completed work.
+  Before editing inspect status including staged changes, branch, remote,
+  HEAD and upstream. Fetch and compare histories. Fast-forward when safe.
+- Use `main` for normal version-zero development. Respect an existing
+  directed branch. Keep the whole implementation sequence on that branch.
+  Create branches or worktrees only on request.
+- Assume concurrent changes. Give parallel workers disjoint files or
+  read-only reviews when delegation is authorized. The lead owns shared
+  contracts, integration and Git mutations. Never discard, stash or commit
+  unrelated work to obtain a clean tree.
+- After each coherent unit passes its checks, review the diff, stage only
+  that unit's files or hunks, inspect the staged diff and run
+  `git diff --cached --check`. Commit with a descriptive message and push
+  to the configured upstream. Include related tests and documentation.
+  A read-only review needs no empty commit.
+- Fetch again and verify matching local and upstream commit IDs with
+  zero ahead and behind. Reconcile ordinary incoming changes within scope,
+  rerun affected checks and preserve shared history. Never force-push.
+  If integration risks unrelated work, preserve the local result and report
+  the exact conflict, commit and remaining action.
+- Tags, releases, visibility changes and package publication need separate
+  instructions. Keep checkpoint IDs in reports or the handoff without
+  creating a series of commits just to document their own hashes.
+
+## CI and local verification
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [workflow](.github/workflows/ci.yml).
+Run affected checks, `python3 scripts/check_repository.py`,
+`python3 tests/test_repository.py` and `git diff --check`. On Windows use
+`python` when appropriate. For numbered work update the ledger, report
+and index together. Verify the next eligible stage. Never mark missing
+hardware, traces or prerequisites complete.
+
+- Exercise behavior with registered CTest suites and a fake clock and
+  transport. Keep assertions effective in Release. Test actual package
+  extractions and their consumers when public files or build inputs change.
+- Use pinned toolchains and existing wrappers. On Windows prefer
+  `scripts\pio.cmd` and the side-by-side `C:\esp\idf.cmd` with the CI
+  version and a short build directory. Never modify global ESP-IDF or
+  PlatformIO settings or auto-install toolchains. Builds stay offline by
+  default. Reference downloads are opt-in.
+- For substantial behavior, API, integration, toolchain or workflow changes
+  follow hosted CI for the exact published revision to terminal results.
+  Use existing runs first. Dispatch only when needed. Small isolated edits
+  need focused local checks. Preserve required workflows, gates and hooks.
+  Fix confirmed failures at their cause and verify the resulting revision.
+- For an authorized release verify CI for each release commit and the
+  exact revision to tag, then check the tag run before publication.
+  Report failures, corrections and unverified evidence.
+
+## Engineering requirements
+
+- Keep public headers self-contained. No mandatory SDK, stack, application
   types, heap policy, global bus, task, CLI, logging or pin assignments.
-  The caller owns bus serialization, time, buffers, scheduling and reset.
-- Preserve explicit model, revision, PDI and board configuration. Treat
-  unknown combinations as unsupported. Never infer the access mode from
-  package shape, a family name or an all-ones register.
-- Keep source notes with register, timing and side-effect changes. Verify
-  primary tables in the [index](docs/reference/README.md), including edition,
-  page and pin mux. Use manufacturer specifications to verify external examples.
-- Check every range before forming an end address. Use explicit byte order,
-  monotonic deadlines, finite polling and partial-operation status. Preserve
-  possible hardware effects after timeouts. Do not retry side effects blindly.
-- Centralize wire framing and register semantics. Extend an existing path
-  with a tested difference before adding another path. A common PDI does
-  not guarantee identical wire commands.
-- Leave device profiles, ESI, object dictionary, PDO semantics and permissions
-  with the application and its chosen stack. Any stack adapter stays optional.
-- Separate simulation, host verification, firmware build, physical evidence,
-  interoperability and conformance. Claim only what the recorded test proves.
-  Bench work needs an identified, authorized fixture and declared limits.
+  The caller owns serialization, buffers, monotonic time, scheduling and reset.
+- Require explicit device, revision, PDI, EEPROM and board timing declarations.
+  Reject unknown combinations before I/O. Use actual clock frequency and
+  the selected instruction's timing. Never infer a mode from a package,
+  family name, floating bus or a successful byte-order test.
+- Centralize register semantics and framing. Extend a shared path with a
+  tested difference before adding another. Check ranges by subtraction
+  before forming end addresses. Use explicit byte order and exact widths.
+  Keep host, ESC and PHY offsets distinct. Treat destructive reads as effects.
+- Bound callbacks, CS sessions, complete operations and recovery. Preserve
+  native errors, known progress, possible side effects, late completion and
+  cleanup failures. Never replay a side effect blindly. Invalidate affected
+  state after reset or uncertain transfer. An ISR signals the bus owner.
+- Keep ESI, device identity, object dictionary, PDO layout, freshness and
+  command permissions with the application and its selected stack. An
+  optional adapter must leave standalone use and disabled products intact.
 
-## Workflow
+## Sources and public distribution
 
-1. Inspect status, branch, remote, HEAD and upstream when available. Preserve
-   concurrent edits. Follow the active work branch. Use main for normal
-   version-zero development unless directed otherwise. Keep one implementation
-   sequence on that branch. Sibling repositories are read-only references.
-2. In AgentCore the runner handles synchronization, staging, commits and pushes.
-   In manual work the lead integrates changes within the task's authorization.
-   Assign disjoint writes to parallel workers. Check for remote changes and
-   fast-forward safely. Never discard work or rewrite shared history.
-3. Review [CONTRIBUTING.md](CONTRIBUTING.md) and actual CI commands. Run
-   affected checks plus `python3 scripts/check_repository.py` and
-   `git diff --check`. Test changes to behavior, examples and packaging.
-   Inspect any staged changes with `git diff --cached --check` as well.
-4. For substantial changes verify CI against the published revision. Preserve
-   required checks. Record any unavailable tests. Do not report a previous
-   green revision as evidence for the current one. Avoid redundant dispatch.
-5. Keep coherent changes, tests and docs together. Check the upstream commit
-   after publishing. Creating tags, releases or external package publications
-   needs separate scope. Keep commit and pull request messages focused on the
-   work and human contributors. Omit AI trailers, signatures and session URLs.
+Use the [primary source index](docs/reference/README.md). Check the edition,
+page, relevant figure and pin mux for register, timing or side-effect changes.
+Document conflicts and conservative limits. Outside libraries and issue
+histories suggest failure cases. Independently verify the mechanism and
+write original code, API names, documentation and tests from the device
+contract. Keep outside research links pinned and separate from shipped code.
+Do not import third-party code, generated stacks, tables, assets or test
+fixtures by stripping attribution. Review terms and preserve any required
+notices before accepting an external dependency.
 
-## Public material
+Keep private product code and identifiers, customer data, credentials, PDF
+caches, restricted standards and raw bench traces out of public commits.
+Bench work requires an identified authorized fixture and declared limits.
+Distinguish simulation, host verification, firmware build, physical evidence,
+interoperability and conformance. Report actual checks, gaps, commits,
+upstream status and relevant CI results.
 
-Keep private product code, customer data, credentials, local caches, proprietary
-stack generators, raw bench traces and restricted standards out of this project.
-Pin outside examples and audit terms before using dependencies. Keep builds
-offline by default. The separate PDF cache is opt-in. Avoid auto-installing
-system toolchains or changing global ESP-IDF/PlatformIO environments.
+## Commit and pull request attribution
+
+Credit human contributors for their work. Omit AI co-author trailers, AI-generated
+signatures or sign-offs, generated-by footers, session links, and other AI
+attribution from commit messages and pull request titles and descriptions.
