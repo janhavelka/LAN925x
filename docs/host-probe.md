@@ -124,10 +124,11 @@ check by the caller.
 
 Inspect `attempt.generationChanged`, `invalidTime`, `deadlineReached`,
 `lengthMismatch`, `deviceEffectPossible` and both error numbers independently.
-`lateReturn()` requires an exchange callback. If the driver stops before
-calling the adapter, requested bytes are zero even after a successful poll.
-Insufficient wire time
-can yield `Deadline` before the clock reaches the deadline. The cumulative
+If the entry sample reaches the deadline and the next sample moves backward,
+both `deadlineReached` and `invalidTime` remain set. `lateReturn()` requires
+an exchange callback. If the driver stops before calling the adapter,
+requested bytes are zero even after a successful poll. Insufficient wire
+time can yield `Deadline` before the clock reaches the deadline. The cumulative
 `sent` and `received` totals include framing and known failed prefixes. A
 count larger than requested remains visible in the attempt and contributes
 nothing in that direction. Earlier progress and possible effects survive.

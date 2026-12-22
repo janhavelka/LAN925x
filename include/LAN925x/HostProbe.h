@@ -61,7 +61,7 @@ enum class ProbeStatus : std::uint8_t {
     Deadline,       ///< Insufficient time or a late return.
     Invalidated,    ///< Reset generation changed during the operation.
     TransferError,  ///< Acquisition or transfer failed.
-    CleanupError,   ///< Release failed after an otherwise successful call.
+    CleanupError,   ///< Release failed. A length mismatch can coexist.
     LengthMismatch, ///< Either byte count differs from the requested size.
     ByteOrder,      ///< BYTE_TEST never returned the required pattern.
     NotReady,       ///< HW_CFG never asserted READY.

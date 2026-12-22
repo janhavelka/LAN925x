@@ -1,20 +1,25 @@
 # Prompt 4 — Preserve independent operation and transfer outcomes
 
 Status: PARTIAL
-Revision: 026e4625dfb09a9458de6abc5c51f66ba52dd1ea
+Revision: c8f2a2c01dde8d50c227b66c662f5994a5f2b333
 Output: operation-result
 Checks: PASS
 
 ## Evidence
 
-Phase b started on clean main at the revision above, equal to origin/main.
-The preceding acceptance receipt covers prompt 3 only. The public headers,
+Phase c began on clean main at the revision above, equal to origin/main.
+The review covers the full diff from the phase b base
+`026e4625dfb09a9458de6abc5c51f66ba52dd1ea` and the corrections below.
+The wrapper's native checkpoint receipt on that base covers the phase b
+working changes. Inventory checks, whitespace, Release configure and build,
+all six CTest suites, eligibility, reports and both repository checks passed.
+At the phase b base the public headers,
 driver, C++ tests and package inputs matched the [discovery](prompt_2.md)
 checkpoint at `57cf495`. The [inventory](prompt_3.md) passed its self-test
 with 309 rows, 122 selectors and 11 rejected mutations. No row belongs to
 prompt 4. The prompt checker selected 4 before and after the changes.
 
-### Changes above the revision
+### Phase b implementation
 
 - [OperationResult.h](../../include/LAN925x/OperationResult.h) defines stable
   codes including `Pending`, attempt observations, wire totals and six open
@@ -32,7 +37,7 @@ prompt 4. The prompt checker selected 4 before and after the changes.
   unchanged. Only failed release can leave an open flag on this synchronous
   read-only path. No new register access, retry or application policy.
 
-### Focused checks on the working changes
+### Phase b focused checks
 
 - Offline PDF verification passed. The source review checked manual wake
   with SCS# low and SCK high in DS00001909A p. 46 and DS00003421B and
@@ -67,11 +72,57 @@ prompt 4. The prompt checker selected 4 before and after the changes.
   The SDK checkout's HEAD file matched the workflow pin `051e4c4` despite
   Git ownership warnings. No toolchain or global settings changed.
 
+### Independent review and corrections above the revision
+
+- The source and rights review checked the five maps, the cited wake and
+  access-error pages and notes, all six open conditions and the package
+  lists. All 32 cached PDFs verified offline. No new dependency or outside
+  implementation entered the diff. The review found an inaccurate
+  `CleanupError` comment in [HostProbe.h](../../include/LAN925x/HostProbe.h).
+  Release failure outranks a short count in the legacy status. The
+  operation code instead retains the short count as the first failed stage.
+  The comment now agrees with the precedence table.
+- A separate admission test reproduced a lost deadline in
+  [HostProbe.cpp](../../src/HostProbe.cpp). With a deadline of 100 µs, a
+  first sample of 100 and a second of 99 in a new generation, the probe
+  recorded reset and invalid time but lost the expired first sample.
+  `timely` now considers both samples. The new
+  [regression](../../tests/test_host_probe.cpp) failed before the fix and
+  passed afterwards. All three flags survive, both outcomes remain
+  `Invalidated`, no exchange runs and `lateReturn()` stays false.
+  The [probe guide](../host-probe.md#concurrent-faults-and-progress)
+  documents this distinction.
+- An independent reviewer injected simultaneous faults before and after
+  exchanges across all five maps at 20, 30, 30.000001, 40 and 80 MHz.
+  The temporary harness passed 393,500 legacy cases on the original base
+  and 1,177,250 cases on the phase b checkpoint. It checked the wire frames,
+  reset, invalid time, deadline equality, both errors, raw and cumulative
+  counts, clock conflicts, possible effects, open flags and no replay.
+
+### Phase c checks on the corrected sources
+
+- Repeated the independent harness against the original base and each
+  corrected package extraction under GCC 15.1.0 with UBSan traps.
+  All cases passed. A separate comparison of 13,310 admission cases,
+  including signed time extremes, matched the original status, phase,
+  offset and callback counts. The maximum-poll test repeated the LAN9254
+  direct result above. The positional caller passed on the base and both
+  extractions. All eight public headers compiled in isolation.
+- Strict C++17 Debug with UBSan traps, libstdc++ assertions, workflow
+  warnings and no exceptions or RTTI passed all six CTest suites.
+  Repacked and verified 27 files per archive. Both PlatformIO Core versions
+  above ran the extracted native consumer. Both CMake modes passed.
+  The separate ESP32-S3 example built against the extracted component
+  with Xtensa GCC 15.2.0. Activation via `idf.cmd` could not find
+  `esp-clangd`. The same pinned SDK 6.1.1 environment helper and
+  `idf.py` built successfully with process-local tool paths. The SDK
+  HEAD file matched the workflow pin despite Git ownership warnings.
+
 ### Remaining evidence
 
-PASS covers the focused checks above. The wrapper owns the checkpoint
-checks, strict native Release run and Git writes. Phase c must independently
-review the complete diff and phase d requires a fresh clean acceptance
-receipt. Hosted GCC, Clang, ASan/UBSan, package and ESP32-S3 jobs remain
+PASS covers the checks above. The wrapper owns the corrected checkpoint
+checks, strict native Release run and Git writes. Phase d requires a fresh
+clean acceptance receipt for the corrected revision, including the budget
+example. Hosted GCC, Clang, ASan/UBSan, package and ESP32-S3 jobs remain
 deferred. No local Clang or ASan run, hardware access, programming, timing
 measurement, interoperability or conformance evidence.

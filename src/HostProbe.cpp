@@ -128,7 +128,8 @@ ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
         auto& attempt = detail.attempt;
         attempt.generationChanged = now.generation != previous.generation;
         attempt.invalidTime = previous.nowUs < 0 || now.nowUs < previous.nowUs;
-        attempt.deadlineReached = now.nowUs >= deadlineUs;
+        // A backward second sample cannot erase an expired entry sample.
+        attempt.deadlineReached = previous.nowUs >= deadlineUs || now.nowUs >= deadlineUs;
         if (attempt.generationChanged) result.status = ProbeStatus::Invalidated;
         else if (attempt.invalidTime) result.status = ProbeStatus::ClockError;
         else if (attempt.deadlineReached) result.status = ProbeStatus::Deadline;

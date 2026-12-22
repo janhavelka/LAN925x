@@ -256,18 +256,26 @@ void faults() {
 }
 
 void simultaneousFaults() {
-    Bus stopped;
-    auto port = stopped.port();
-    port.observe = [](void* context) {
-        auto& bus = *static_cast<Bus*>(context);
-        const auto sample = bus.sample;
-        bus.sample = {100, 5};
-        return sample;
-    };
-    const auto blocked = probeHost(baseline, port, 100, 1);
-    check(blocked.status == ProbeStatus::Invalidated && blocked.detail.attempt.generationChanged &&
-          blocked.detail.attempt.deadlineReached && !blocked.detail.attempt.lateReturn() &&
-          !blocked.detail.deviceEffectPossible && !stopped.calls, "reset at deadline before CS");
+    for (const bool rollback : {false, true}) {
+        Bus stopped;
+        stopped.sample.nowUs = rollback ? 100 : 10;
+        stopped.elapsed = rollback ? -1 : 90;
+        auto port = stopped.port();
+        port.observe = [](void* context) {
+            auto& bus = *static_cast<Bus*>(context);
+            const auto sample = bus.sample;
+            bus.sample.nowUs += bus.elapsed;
+            ++bus.sample.generation;
+            return sample;
+        };
+        const auto blocked = probeHost(baseline, port, 100, 1);
+        const auto& d = blocked.detail;
+        check(blocked.status == ProbeStatus::Invalidated && d.code == OperationCode::Invalidated &&
+              d.attempt.generationChanged && d.attempt.invalidTime == rollback &&
+              d.attempt.deadlineReached && !d.attempt.lateReturn() && !d.attempt.requested &&
+              !d.deviceEffectPossible && !stopped.calls && !d.attempts && !blocked.value,
+              "reset preserves deadline on either admission sample without a late exchange");
+    }
 
     for (const int native : {0, -5}) {
         Bus bus;
