@@ -1,23 +1,24 @@
 # Prompt 4 — Preserve independent operation and transfer outcomes
 
-Status: PARTIAL
-Revision: c8f2a2c01dde8d50c227b66c662f5994a5f2b333
+Status: COMPLETE
+Revision: 0b10fc3831d88f99f5aabd6f01f66bb19f864d91
 Output: operation-result
 Checks: PASS
 
 ## Evidence
 
-Phase c began on clean main at the revision above, equal to origin/main.
+Phase d accepted the clean revision above on main, equal to origin/main.
 The review covers the full diff from the phase b base
-`026e4625dfb09a9458de6abc5c51f66ba52dd1ea` and the corrections below.
+`026e4625dfb09a9458de6abc5c51f66ba52dd1ea` through the implementation at
+`c8f2a2c01dde8d50c227b66c662f5994a5f2b333` and the phase c correction.
 The wrapper's native checkpoint receipt on that base covers the phase b
 working changes. Inventory checks, whitespace, Release configure and build,
 all six CTest suites, eligibility, reports and both repository checks passed.
-At the phase b base the public headers,
-driver, C++ tests and package inputs matched the [discovery](prompt_2.md)
+At the phase b base the public headers, driver, C++ tests and package
+inputs matched the [discovery](prompt_2.md)
 checkpoint at `57cf495`. The [inventory](prompt_3.md) passed its self-test
 with 309 rows, 122 selectors and 11 rejected mutations. No row belongs to
-prompt 4. The prompt checker selected 4 before and after the changes.
+prompt 4. The prompt checker selected 4 through phase c.
 
 ### Phase b implementation
 
@@ -72,7 +73,7 @@ prompt 4. The prompt checker selected 4 before and after the changes.
   The SDK checkout's HEAD file matched the workflow pin `051e4c4` despite
   Git ownership warnings. No toolchain or global settings changed.
 
-### Independent review and corrections above the revision
+### Phase c independent review and corrections
 
 - The source and rights review checked the five maps, the cited wake and
   access-error pages and notes, all six open conditions and the package
@@ -118,11 +119,25 @@ prompt 4. The prompt checker selected 4 before and after the changes.
   `idf.py` built successfully with process-local tool paths. The SDK
   HEAD file matched the workflow pin despite Git ownership warnings.
 
-### Remaining evidence
+### Phase d acceptance
 
-PASS covers the checks above. The wrapper owns the corrected checkpoint
-checks, strict native Release run and Git writes. Phase d requires a fresh
-clean acceptance receipt for the corrected revision, including the budget
-example. Hosted GCC, Clang, ASan/UBSan, package and ESP32-S3 jobs remain
-deferred. No local Clang or ASan run, hardware access, programming, timing
-measurement, interoperability or conformance evidence.
+- The wrapper passed the phase c checkpoint checks on the working changes
+  above `c8f2a2c`, including inventory checks and all six Release tests.
+  Its separate clean acceptance receipt for `0b10fc38` passed whitespace,
+  strict C++17 Release configure and build, all six CTest suites, prompt
+  eligibility and reports, repository integrity and all 13 repository tests.
+  The LAN9253 budget example reported 592 B and 640 B used as expected.
+- A fresh source review confirmed that the correction preserves legacy
+  precedence and introduces no new device behavior. A separate GCC 15.1
+  UBSan harness reproduced the lost deadline in 18 admission cases on
+  `c8f2a2c`. All 18 passed on the accepted revision with and without reset.
+  Another 16 late READY failures preserved independent observations and
+  cleanup obligations without publishing a word or retrying.
+- The phase c package extractions match the accepted files, including
+  equivalent ESP-IDF manifest content after YAML serialization. Closure
+  changes only the ledger, this report and the report index. The prompt
+  checker selected [prompt 5](../prompts/5_chip-model.md) after closure.
+
+Hosted GCC, Clang, ASan/UBSan, package and ESP32-S3 jobs remain deferred.
+No local Clang or ASan run, hardware access, programming, timing measurement,
+interoperability or conformance evidence.
