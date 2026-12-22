@@ -31,7 +31,7 @@ Build option `LAN925X_ENABLE_PARALLEL_BUS`, off by default.
 Put a seam around the pin accesses and compare the edge order with the cycle
 planner on the host. Reject a missing or duplicate pin and a mode the port
 cannot run. Test a WAIT_ACK timeout and a stop between address and data. Build
-with the pinned SDK in CI, with and without the option.
+with the pinned SDK, with and without the option.
 
 ## Review and checkpoint
 

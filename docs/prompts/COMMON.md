@@ -67,7 +67,7 @@ Add every new file under `src/` and `include/` to the source list,
 bench examples stay out of the package. If an example joins the package,
 update `package_files()` in `scripts/check_repository.py` too. Put each
 optional operation in its own source file and guard the whole file with one
-build macro `LAN925X_ENABLE_<NAME>` that defaults to off. CI builds both
+build macro `LAN925X_ENABLE_<NAME>` that defaults to off. Build both
 settings. Register host tests in CTest with
 checks active in Release. Test through public calls against the chip model
 from [prompt 5](5_chip-model.md). Extend that model with the data sheet's behavior before
@@ -96,17 +96,31 @@ another the independent test vectors. A solo lead performs the same reviews.
 ## Commits, CI and unattended runs
 
 Under AgentCore the runner commits after each session and pushes after a
-review that ends `COMPLETE` or `CI_PENDING`. Leave your changes in the
-worktree and never commit, push or start CI. `Revision` in the
-report is the commit the session started from. Describe the tested changes on
-top of it. In a manual session the lead follows [AGENTS.md](../../AGENTS.md).
+review that ends `COMPLETE`. Leave your changes in the worktree and never
+commit, push or start CI. `Revision` in the report is the commit the session
+started from. Describe the tested changes on top of it. In a manual session the lead follows [AGENTS.md](../../AGENTS.md).
 
-Hosted CI runs on every push. Only these prompts have to wait for its result:
-7, 14, 21, 35, 39, 40, 41, 53, 54, 56, 60 and 64. [Prompt 7](7_idf-port.md) sets up CI for every later option, so
-other prompts leave the workflow alone. When their local checks pass, mark the ledger
-`COMPLETE`, write in the report that hosted CI is pending and end the
-AgentCore review with `RESULT: CI_PENDING`. All other prompts end with
-`RESULT: COMPLETE` after local checks.
+Hosted CI is deferred until the software prompts are finished. This is the
+owner's decision for the whole plan. It applies to AgentCore, to other
+automatic runners and to manual sessions, and it replaces every general rule
+to follow CI after a major change. No prompt waits for CI, checks a run or
+needs one as evidence. After the local checks mark the ledger `COMPLETE` and
+end the AgentCore review with `RESULT: COMPLETE`, never with
+`RESULT: CI_PENDING`. State in the report that hosted CI was not checked.
+
+Where a prompt mentions CI, add the job or configuration and run the same
+commands locally. [Prompt 7](7_idf-port.md) prepares the workflow for every later option,
+so later prompts rarely need to change it. A check that this machine cannot
+run is deferred with CI and never blocks a prompt. On Windows that means
+Clang and the address sanitizer. Name it in the report. These work on Windows:
+
+| Check | Command |
+| --- | --- |
+| Host tests | CMake with `-DLAN925X_BUILD_TESTS=ON`, then `ctest --no-tests=error` |
+| Undefined behavior | The same with `-DCMAKE_CXX_FLAGS="-fsanitize=undefined -fsanitize-trap=all -D_GLIBCXX_ASSERTIONS"` |
+| PlatformIO package | `python scripts/check_package.py platformio <new folder>` |
+| ESP-IDF package | The Python of the pinned SDK, `C:/esp/v6.1.1/tools/python_env/idf6.1_py3.12_env/Scripts/python.exe scripts/check_package.py esp-idf <new folder>` |
+| ESP32-S3 build | `C:/esp/idf.cmd 6.1.1 -C <example> -B C:/esp/build/<name> -D IDF_TARGET=esp32s3 -D LAN925X_ROOT=<library> build` |
 
 Never ask a question in an unattended session. Choose the option that follows
 the [decisions](../decisions.md) and record it. An uncertain chip fact, a page

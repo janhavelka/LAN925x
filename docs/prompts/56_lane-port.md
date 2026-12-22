@@ -24,8 +24,8 @@ Build option `LAN925X_ENABLE_MULTI_LANE`, off by default.
 
 Test the phase mapping on the host against the frames of the lane transport.
 Inject acquisition, transfer and release failures. Reject a missing data pin
-and an unsupported combination before CS. Build with the pinned SDK in CI,
-with and without the option.
+and an unsupported combination before CS. Build with the pinned SDK, with and
+without the option.
 
 ## Review and checkpoint
 

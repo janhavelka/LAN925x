@@ -30,7 +30,7 @@ example.
 
 Test the notification path on the host with the chip model: coalesced wakeups,
 an already asserted line, a lost edge, pass exhaustion and an interrupted
-acknowledgement. Build in CI with the pinned SDK, with and without a board
+acknowledgement. Build with the pinned SDK, with and without a board
 declaration, plus an image without the driver. Compare map files for driver
 and console inclusion. Exercise a boot without a board, invalid pins and an
 unsupported frequency through the non-I/O seam. Prove that the bench frame is

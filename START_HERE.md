@@ -25,16 +25,15 @@ per prompt plus reviews. It reads the order from
 
 1. Run **AgentCore: Run Prompts** and choose `docs/prompts`.
 2. Choose **All remaining prompts**. Finished prompts are skipped.
-3. When the queue pauses for CI, wait until the CI run of the shown commit is
-   green. Then repeat steps 1 and 2 and choose **Record CI pass**. The queue
-   goes on with the next prompt.
-
-The queue pauses for CI at prompts 7, 14, 21, 35, 39, 40, 41, 53, 54, 56, 60
-and 64. If CI failed, choose **Review fixes** instead.
+3. Wait. No prompt waits for hosted CI.
 
 After prompt 64 the software is finished. The queue then stops at prompt 65
 with `BLOCKED`. That is expected. Prompts 65 to 85 measure a real board and
 need instruments and explicit permission.
+
+Then check CI once. Give Codex or Claude Code this task: "Check the CI run of
+the last commit on main. Fix every failure at its cause and repeat until the
+run passes."
 
 Add these to the VS Code **user** settings first. A repository cannot set
 them. Codex needs the first two and Claude Code all three. Adjust the paths.
@@ -45,7 +44,8 @@ them. Codex needs the first two and Claude Code all three. Adjust the paths.
 "agentcore.claudeAllowedTools": [
   "Bash(python *)", "Bash(cmake *)", "Bash(ctest *)", "Bash(g++ *)",
   "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)",
-  "Bash(scripts/pio.cmd *)", "Bash(C:/esp/idf.cmd *)"
+  "Bash(scripts/pio.cmd *)", "Bash(C:/esp/idf.cmd *)",
+  "Bash(C:/esp/v6.1.1/tools/python_env/idf6.1_py3.12_env/Scripts/python.exe *)"
 ]
 ```
 

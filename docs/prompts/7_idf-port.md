@@ -40,7 +40,7 @@ configurations without a change to the workflow.
 Put a thin seam around the SDK calls and test it on the host. Inject
 acquisition, transfer and release failures, a frequency mismatch, a reset
 generation change and a late return. Show no retained pointer and no RX after
-return. Build for ESP32-S3 with the pinned SDK in CI, with and without a board
+return. Build for ESP32-S3 with the pinned SDK, with and without a board
 declaration.
 
 ## Review and checkpoint

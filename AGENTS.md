@@ -19,8 +19,7 @@ other chip libraries read-only unless the user requests changes there.
 
 In AgentCore sessions the runner owns synchronization, staging, commits and
 pushes. Workers leave reviewed changes in place and report the base,
-tested diff and remaining checks. The [execution contract](docs/prompts/COMMON.md#commits-ci-and-unattended-runs)
-lists the prompts that wait for hosted CI. The lead verifies the published revision.
+tested diff and remaining checks.
 In manual sessions the lead performs the following steps.
 
 - Routine commits and synchronization are authorized for completed work.
@@ -67,9 +66,10 @@ hardware, traces or prerequisites complete.
 - For substantial behavior, API, integration, toolchain or workflow changes
   follow hosted CI for the exact published revision to terminal results.
   Use existing runs first. Dispatch only when needed. Small isolated edits
-  need focused local checks. In numbered work only the prompts listed in the
-  [execution contract](docs/prompts/COMMON.md#commits-ci-and-unattended-runs)
-  wait for hosted CI. Preserve required workflows, gates and hooks.
+  need focused local checks. **Exception by owner decision:** numbered prompts
+  never wait for hosted CI, whoever runs them. CI is checked once after the
+  software prompts ([rule](docs/prompts/COMMON.md#commits-ci-and-unattended-runs)).
+  This also replaces the parent project rule. Preserve required workflows, gates and hooks.
   Fix confirmed failures at their cause and verify the resulting revision.
 - For an authorized release verify CI for each release commit and the
   exact revision to tag, then check the tag run before publication.
