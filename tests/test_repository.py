@@ -79,7 +79,7 @@ class PromptSetTests(unittest.TestCase):
             inputs = "[1](1_test.md)" if n == 2 else "None"
             body = (f"# {n} — {title}\nPrerequisites in [sequence](SEQUENCE.json) · {inputs}\n"
                     f"`{output}` [report](../reports/scope/index.md) [ledger](PROGRESS.md)\n")
-            if kind == "hardware":
+            if kind == "physical":
                 body += "[bench rules](COMMON.md#physical-work)\n"
             (self.plan / name).write_text(body, encoding="utf-8")
             prefix = f"| [{n}]({name}) | {title} | "
@@ -137,8 +137,8 @@ class PromptSetTests(unittest.TestCase):
                 file.write_text(original, encoding="utf-8")
 
     def test_software_never_requires_physical_evidence(self):
-        self.fixture(["NOT_STARTED"] * 3, ("hardware", "software", "software"))
-        with self.assertRaisesRegex(ValueError, "requires hardware"):
+        self.fixture(["NOT_STARTED"] * 3, ("physical", "software", "software"))
+        with self.assertRaisesRegex(ValueError, "requires a physical stage"):
             check_promptset.check(self.plan, self.reports)
 
 

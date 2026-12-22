@@ -55,22 +55,22 @@ def check(plan=PLAN, report_dir=REPORTS, target=None):
     require(len(ledger) == len(stages), "Unexpected number of progress rows")
     report_path = "../" + report_dir.relative_to(plan.parent).as_posix()
     done, outputs, files, reports, index, report_files = set(), {}, {}, [], [], set()
-    hardware = set()
+    physical = set()
     eligible = []
     for stage, row in zip(stages, ledger):
         n, name, title = stage["id"], stage["file"], stage["title"]
         deps, output = stage["depends_on"], stage["produces"]
         require(type(n) is int and n == len(outputs) + 1 and not stage.get("archived") and
                 re.fullmatch(fr"{n}_[a-z0-9-]+\.md", name), f"Invalid stage {n}")
-        require(stage["kind"] in {"software", "hardware"} and stage["phase"] and title,
+        require(stage["kind"] in {"software", "physical"} and stage["phase"] and title,
                 f"Missing stage metadata for {n}")
         require(isinstance(deps, list) and len(set(deps)) == len(deps) and
                 all(type(d) is int and d in outputs for d in deps),
                 f"Invalid or forward dependency in stage {n}")
-        if stage["kind"] == "hardware":
-            hardware.add(n)
+        if stage["kind"] == "physical":
+            physical.add(n)
         else:
-            require(hardware.isdisjoint(deps), f"Software stage {n} requires hardware")
+            require(physical.isdisjoint(deps), f"Software stage {n} requires a physical stage")
         require(stage["consumes"] == [outputs[d] for d in deps],
                 f"Input mismatch in stage {n}")
         require(isinstance(output, list) and len(output) == 1 and
@@ -86,7 +86,7 @@ def check(plan=PLAN, report_dir=REPORTS, target=None):
                 f"Prerequisite links mismatch in {name}")
         require(f"]({report_path}/index.md)" in prompt and "](PROGRESS.md)" in prompt,
                 f"Wrong checkpoint links in {name}")
-        if n in hardware:
+        if n in physical:
             require("](COMMON.md#physical-work)" in prompt, f"Missing bench rules in {name}")
         prefix = f"| [{n}]({name}) | {title} | "
         index.append(prefix + (", ".join(map(str, deps)) or "None") + " |")

@@ -72,8 +72,21 @@ Two chips share them. Host `ID_REV[15:0]` gives a design revision. The
 part number in bits 31–16 and sampled straps above. Compare its strap
 fields with the board declaration using note 40 on 52 or note 44 on 53/54.
 Never compare the full value against a board-independent constant.
+Declare the silicon revision here and the `ID_REV` revision separately.
+No data sheet says that the two values are equal.
 Microchip's controller Vendor ID `0x000004D8` at `0x0E08` is separate
 from the finished device identity in [SII and ESI](process-data.md).
+
+### Product ID strap fields
+
+Bits of the 16-bit value at `0x0E04`, from the notes on 52 p. 292, 53
+p. 363 and 54 p. 385. Require chip mode, EEPROM size and the emulation
+straps. Report the rest.
+
+| Part | Bits, high to low |
+| --- | --- |
+| 52 | 15–6 zero, 5 MII link polarity, 4–3 TX shift, 2 EEPROM size, 1–0 chip mode |
+| 53/54 | 15 zero, 14 XTAL_MODE, 13 CLK_25_EN, 12 100FD_B, 11 MII link polarity, 10–9 TX shift, 8 100FD_A, 7–5 EE_EMUL2–0, 4 ALELO_POL, 3 EEPROM size, 2 set unless EE_EMUL2 and EE_EMUL1 are both high, 1–0 chip mode |
 
 ### External EEPROM status
 
@@ -85,7 +98,7 @@ commands in their own controlled workflows.
 | Mask | Meaning when set | Review action |
 | --- | --- | --- |
 | `0x8000` | EEPROM interface busy | Bound the wait and retain the outstanding command bits 10–8. |
-| `0x4000`, `0x2000` | Missing write enable, missing acknowledgement or invalid command | Capture before any command can clear evidence. Check ownership and bus wiring. |
+| `0x4000`, `0x2000` | Missing write enable, missing acknowledgement or invalid command | Describes the last command, which may have come from a master. Report it at startup without failing. Capture it before a new command clears it. |
 | `0x1000` | Device information unavailable | Loading may still be in progress or may have failed. Keep the image path closed. |
 | `0x0800` | ESC configuration checksum error | Reject the configuration and verify the programmed bytes independently. |
 | `0x0080` | Two EEPROM address bytes | Match E2PSIZE and the installed memory. Clear selects one address byte. |
@@ -99,6 +112,25 @@ Treat a clear loading bit and DL Status bit 0 as necessary checks. Verify
 the [expected PDI, configuration and checksum](../hardware.md#eeprom-and-initial-configuration)
 as well. Test busy that never ends, checksum failure and a valid image
 for the wrong model independently.
+
+## Reset scopes
+
+Table 6-1 and §6.2 (52 pp. 38–42, 53/54 pp. 46–50) give these effects.
+
+| Reset | Command | Resets | Straps and EEPROM |
+| --- | --- | --- | --- |
+| EtherCAT system reset | `52`, `45`, `53` as three byte writes to core `0x0041` | Whole chip, like the RST# pin. Drives RST# low for at least 80 ms. | Both reloaded, except the clock straps XTAL_MODE and CLK_25_EN on 53/54 |
+| Digital reset | RESET_CTL bit 0 | EtherCAT core, host interface, system registers, timers and power management. PHYs keep running. | EEPROM only |
+| EtherCAT core reset | RESET_CTL bit 6 | Core, its registers and the CSR and process RAM access logic | EEPROM only |
+| PHY A or B reset | RESET_CTL bit 1 or 2 | That PHY including its NASR bits | Neither |
+| PHY soft reset | PHY Basic Control bit 15 | That PHY except its NASR bits | Neither |
+
+`0x0040` is the network's copy of the system reset and read-only for the
+PDI. After the third byte the host interface itself resets, so the last CSR
+command cannot be seen to complete. Poll BYTE_TEST, then READY, then repeat
+the whole startup validation. A PHY reset ends when its bit clears, after
+about 102 µs. The 53/54 table omits the core reset column. The text and
+RESET_CTL describe it on all parts.
 
 ## Indirect core registers
 

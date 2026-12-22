@@ -19,7 +19,7 @@ describe what already works.
 ## Selecting work in AgentCore
 
 For the shortest path to the standalone software checkpoint use
-`python3 scripts/check_promptset.py --target 52 --next`. This filters
+`python3 scripts/check_promptset.py --target 39 --next`. This filters
 the suggestion to that stage and its prerequisites, keeping optional
 work available separately. Use the same flag with any numbered goal.
 

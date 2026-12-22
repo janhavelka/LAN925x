@@ -2,35 +2,37 @@
 
 Apply [common rules](COMMON.md) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [10](10_csr-write.md)
+Prerequisites in [sequence](SEQUENCE.json) · [13](13_csr-write.md)
 
 ## Source audit
 
-[Ownership and status](../reference/registers.md#external-eeprom-status), [external EEPROM wiring](../hardware.md#eeprom-and-initial-configuration) and the per-device EEPROM controller tables.
+[Ownership and status](../reference/registers.md#external-eeprom-status) and
+the EEPROM controller tables on 52 pp. 260–263, 53 pp. 331–334 and 54 pp.
+353–356.
 
 ## Implementation and limits
 
-Compare `0x0501[0]` on 52 p. 261 with 53 p. 331 and 54 p. 353. The 52
-description differs from the later claim and release convention. Reconcile
-the [vendor guidance](../hardware.md#eeprom-and-initial-configuration) with
-the PDI access columns for each part. An emulation acknowledgement does
-not grant external memory command rights. Refuse unproven actions and
-record missing evidence without blocking ordinary startup.
+Implement the read command `001` for a PDI that owns the interface. The host
+can set `0x0501[0]` only while the network keeps `0x0500[0]` at 1 and
+`0x0500[1]` at 0. The notes give the PDI control when either bit 0 is set. The
+LAN9252 table labels `0x0501[0]` differently. As a library rule require both
+bits. The command field's PDI right is printed as `R/[W]` with a note about
+emulation only. Implement on the assignment notes, mark the operation
+bench-unverified and let [stage 62](62_services-capture.md) settle it. Refuse
+without the network's assignment. Never try to set `0x0500`, which the PDI
+cannot write.
 
-For proven paths implement an exclusive ESC read. Confirm prior assignment and
-acquire only the documented PDI claim. Check word addressing, declared capacity,
-read width, busy, loading and command errors. Preserve initial status, take data
-only after completion and restore the prior claim safely. Keep this maintenance
-operation separate from startup. No SII generator, provisioning service or
-emulation.
+Provide start and check calls. Check word addressing, declared capacity, the 4
+or 8 byte window, busy, loading and command errors. Preserve initial status,
+take data only after completion and release the claim. Keep this separate from
+startup. No SII generator or provisioning service.
 
 ## Acceptance tests
 
-Test the last legal word and a crossing for four- and eight-byte data windows.
-Include wrong address size, emulation, missing assignment, an already busy
-owner, stuck completion, a reset mid-read and failed release. Assert no data
-write, reload or release of someone else's claim. Verify raw status survives
-cleanup.
+Test the last legal word and a crossing for both window sizes. Include wrong
+address size, emulation, missing assignment, an already busy owner, stuck
+completion, a reset mid-read and failed release. Assert no data write, reload
+or release of someone else's claim. Verify raw status survives cleanup.
 
 ## Review and checkpoint
 

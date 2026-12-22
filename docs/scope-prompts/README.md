@@ -7,6 +7,12 @@ Review the tree as it exists. An evidence-backed decision to keep the current
 code is a valid result. No driver milestone is required. The review never
 adds missing features just to test them.
 
+[Stage 39](../prompts/39_standalone-checks.md) of the driver plan already
+checks the public API against the ownership rules. Run this set only when
+that check or a consumer names a suspect. If the inventory in stage 1 finds
+none, record each later row as `COMPLETE` with the result **absent** and the
+check that shows it. Do not search for something to remove.
+
 [SEQUENCE.json](SEQUENCE.json) gives the order and required producer reports.
 
 ## Scope audit

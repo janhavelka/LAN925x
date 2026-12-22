@@ -10,14 +10,14 @@ python3 scripts/check_promptset.py --next
 
 The command only suggests work. Verify the [ledger](PROGRESS.md), current
 artifacts and [reports](../reports/index.md) before starting one eligible
-stage. The [host probe](../host-probe.md) is the baseline for
-[operation results](3_operation-result.md). The [standalone check](52_standalone-checks.md)
-is the first end-to-end software target. For a narrower goal, follow just
-the listed prerequisites of that feature. A missing board cannot block
-software tests.
+stage. The [standalone check](39_standalone-checks.md) is the first complete
+software target. For a narrower goal follow only its listed prerequisites.
+A missing board cannot block software tests.
 
-Run `python3 scripts/check_promptset.py --target 52 --next` to stay
-on the standalone path. See [runner selection](../../START_HERE.md#selecting-work-in-agentcore)
+Run `python3 scripts/check_promptset.py --target 39 --next` to stay
+on the standalone path. Use `--target 57` for the shortest path to a board
+that passes startup validation, or `--target 64` for one measured `0x80`
+baseline. See [runner selection](../../START_HERE.md#selecting-work-in-agentcore)
 for blocked or reopened rows.
 
 Review blocked rows when inputs become available. An empty queue may mean

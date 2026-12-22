@@ -32,6 +32,35 @@ clock control, watchdogs, reset recovery and EEPROM provisioning.
 Use the [feature map](prompts/COVERAGE.md) for missing chip coverage and
 the [scope review](scope-prompts/README.md) for a suspected policy leak.
 
+## Consumer contract
+
+The library serves firmware such as a sensor node, field device or machine
+controller with a local ESC. That firmware brings its own bus owner,
+scheduler, stack and commands. The library must fit under them.
+
+- **Short calls.** A shared bus owner may limit one SPI exchange to 64 bytes
+  and one dispatch to a few milliseconds. The first known consumer uses 2 ms
+  for the probe and 32 ms as its upper limit. An operation that waits for
+  the chip longer has a start call and a check call.
+- **Address access for a stack.** SOES and SSC read and write by core
+  address and length. The library offers that form with the same checks as
+  its named operations. A span that touches a consuming register must say so.
+- **Mailbox spans.** SOES reads the 6-byte mailbox header, then the payload,
+  then the last byte alone. It writes header and payload together, then the
+  last byte. It acknowledges a sent mailbox by writing only the first byte,
+  and the next mailbox starts at that byte again. See `ESC_readmbx`,
+  `ESC_writembx` and `ESC_ackmbxread` in the pinned
+  [SOES source](https://github.com/OpenEtherCATsociety/SOES/blob/28459b2cb65853fcb67985c83d3e3540a18cdf4a/soes/esc.c#L435-L489).
+  A window session supports this order without closing the buffer early.
+- **Uncertain results.** An adapter must be able to report that it does not
+  know whether the chip saw a command. `sent == 0` does not prove that
+  nothing happened.
+- **Stable surface.** `HostProbe.h`, its positional structures, `ProbeStatus`
+  values and the source list are in use outside this repository.
+
+A firmware that contains only an EtherCAT master, or no ESC at all, does not
+need this library.
+
 ## What changes with the product?
 
 - For simple hardwired I/O, an appropriately configured ESC can operate in
@@ -122,13 +151,22 @@ The adapter supplies only the electrical transaction and timing primitives.
 The [ESP32-S3 review](reference/esp-idf.md) traces the SDK waits and
 ownership of buffers after a timeout.
 
+Split a chip reset, EEPROM command, PHY management cycle, cable test or
+power transition into a start call and a check call. The check call performs
+a bounded number of exchanges and returns `Pending` until the operation
+ends. The caller decides when to call it again. A blocking wrapper may
+combine them for simple firmware and tests.
+
 Report the failed operation, phase, address, actual bytes known, hardware status
 and whether a write may already have taken effect. Preserve the underlying
 error and any separate cleanup failure. A deadline cannot interrupt a stuck
 backend. Require a finite return or an independently bounded recovery path.
 Retire transfers before reusing storage. After late completion, short transfer
-or uncertain CS release, discard staged reads and reconcile possible effects
-before accepting more work. Never retry a side-effecting operation blindly.
+or uncertain CS release, discard staged reads. The result names what is
+still open, for example an unretired transfer, an outstanding CSR command,
+an active FIFO engine or a possibly opened buffer. A recovery table gives
+the only legal action for each. [Stage 14](prompts/14_reset-recovery.md)
+adds it here. Never retry a side-effecting operation blindly.
 
 At application level tag images with a sequence, sample time, validity and
 configuration generation. A fresh frame can carry repeated data. Repetition

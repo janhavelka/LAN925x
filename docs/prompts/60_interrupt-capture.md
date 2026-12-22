@@ -1,0 +1,32 @@
+# 60 — Measure interrupt service and both watchdogs
+
+Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
+
+Prerequisites in [sequence](SEQUENCE.json) · [23](23_al-events.md), [24](24_watchdogs.md), [40](40_idf-exerciser.md), [57](57_startup-capture.md)
+
+## Source audit
+
+[Routing and watchdogs](../reference/events-and-clocks.md#two-hardware-watchdogs-and-a-separate-application-deadline)
+and the board's IRQ circuit.
+
+## Fixture and procedure
+
+Use the notification path of [stage 40](40_idf-exerciser.md). Exercise host
+and AL sources singly and together. Capture assertion, ISR signal, first CS,
+acknowledgement, de-assertion interval and recheck under a repeated event.
+With the peer, configure both watchdogs and stop one refresh source while the
+other continues.
+
+## Acceptance tests
+
+Measure each expiry from its last qualifying access. Avoid diagnostics that
+restart a stopped PDI timer. Include a masked source, an already asserted
+line, a deliberately lost edge and a nonzero de-assertion interval. Keep
+zero-count behavior unclaimed unless measured on the exact revision.
+
+## Review and checkpoint
+
+Mark every qualifying access on the trace and separate a missing edge from a
+cleared or masked event.
+
+Record `interrupt-timing` in the [report](../reports/index.md) and [ledger](PROGRESS.md).

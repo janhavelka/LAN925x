@@ -11,7 +11,9 @@
       "phase": "Evidence",
       "kind": "software",
       "depends_on": [],
-      "produces": ["profile-matrix"],
+      "produces": [
+        "profile-matrix"
+      ],
       "consumes": []
     },
     {
@@ -20,769 +22,1279 @@
       "title": "Add bounded SPI transport and read-only discovery",
       "phase": "SPI",
       "kind": "software",
-      "depends_on": [1],
-      "produces": ["discovery"],
-      "consumes": ["profile-matrix"]
+      "depends_on": [
+        1
+      ],
+      "produces": [
+        "discovery"
+      ],
+      "consumes": [
+        "profile-matrix"
+      ]
     },
     {
       "id": 3,
-      "file": "3_operation-result.md",
-      "title": "Preserve independent operation and transfer outcomes",
-      "phase": "Transport",
+      "file": "3_chip-inventory.md",
+      "title": "Record every chip register and function in one inventory",
+      "phase": "Foundation",
       "kind": "software",
-      "depends_on": [2],
-      "produces": ["operation-result"],
-      "consumes": ["discovery"]
+      "depends_on": [
+        1
+      ],
+      "produces": [
+        "chip-inventory"
+      ],
+      "consumes": [
+        "profile-matrix"
+      ]
     },
     {
       "id": 4,
-      "file": "4_host-framing.md",
-      "title": "Share system register framing and timing checks",
-      "phase": "Transport",
+      "file": "4_operation-result.md",
+      "title": "Preserve independent operation and transfer outcomes",
+      "phase": "Foundation",
       "kind": "software",
-      "depends_on": [3],
-      "produces": ["host-frames"],
-      "consumes": ["operation-result"]
+      "depends_on": [
+        2,
+        3
+      ],
+      "produces": [
+        "operation-result"
+      ],
+      "consumes": [
+        "discovery",
+        "chip-inventory"
+      ]
     },
     {
       "id": 5,
-      "file": "5_startup-recipe.md",
-      "title": "Define the closed startup validation recipe",
-      "phase": "Transport",
+      "file": "5_chip-model.md",
+      "title": "Build a scripted chip model for all host tests",
+      "phase": "Foundation",
       "kind": "software",
-      "depends_on": [1, 3],
-      "produces": ["startup-recipe"],
-      "consumes": ["profile-matrix", "operation-result"]
+      "depends_on": [
+        4
+      ],
+      "produces": [
+        "chip-model"
+      ],
+      "consumes": [
+        "operation-result"
+      ]
     },
     {
       "id": 6,
-      "file": "6_access-state.md",
-      "title": "Bind readiness to one device and reset generation",
-      "phase": "Transport",
+      "file": "6_host-framing.md",
+      "title": "Share system register framing and timing checks",
+      "phase": "Foundation",
       "kind": "software",
-      "depends_on": [3, 5],
-      "produces": ["access-state"],
-      "consumes": ["operation-result", "startup-recipe"]
+      "depends_on": [
+        4,
+        5
+      ],
+      "produces": [
+        "host-frames"
+      ],
+      "consumes": [
+        "operation-result",
+        "chip-model"
+      ]
     },
     {
       "id": 7,
-      "file": "7_csr-read.md",
-      "title": "Read one indirect core field under exclusive ownership",
-      "phase": "Compatibility",
+      "file": "7_idf-port.md",
+      "title": "Provide an ESP32-S3 SPI port and minimal bring-up app",
+      "phase": "Foundation",
       "kind": "software",
-      "depends_on": [4, 6],
-      "produces": ["csr-read"],
-      "consumes": ["host-frames", "access-state"]
+      "depends_on": [
+        6
+      ],
+      "produces": [
+        "idf-port"
+      ],
+      "consumes": [
+        "host-frames"
+      ]
     },
     {
       "id": 8,
-      "file": "8_verify-compatibility.md",
-      "title": "Validate the loaded configuration before opening SPI 0x80",
-      "phase": "Compatibility",
+      "file": "8_startup-recipe.md",
+      "title": "Define the closed startup validation recipe",
+      "phase": "Access",
       "kind": "software",
-      "depends_on": [5, 6, 7],
-      "produces": ["validated-compatibility"],
-      "consumes": ["startup-recipe", "access-state", "csr-read"]
+      "depends_on": [
+        1,
+        4
+      ],
+      "produces": [
+        "startup-recipe"
+      ],
+      "consumes": [
+        "profile-matrix",
+        "operation-result"
+      ]
     },
     {
       "id": 9,
-      "file": "9_field-access.md",
-      "title": "Enforce register ownership and read side effects",
-      "phase": "Compatibility",
+      "file": "9_access-state.md",
+      "title": "Introduce the controller object and its access states",
+      "phase": "Access",
       "kind": "software",
-      "depends_on": [8],
-      "produces": ["field-access"],
-      "consumes": ["validated-compatibility"]
+      "depends_on": [
+        5,
+        8
+      ],
+      "produces": [
+        "access-state"
+      ],
+      "consumes": [
+        "chip-model",
+        "startup-recipe"
+      ]
     },
     {
       "id": 10,
-      "file": "10_csr-write.md",
-      "title": "Execute checked system and indirect register writes",
-      "phase": "Compatibility",
+      "file": "10_csr-read.md",
+      "title": "Read one core field through a shared access seam",
+      "phase": "Access",
       "kind": "software",
-      "depends_on": [7, 9],
-      "produces": ["checked-writes"],
-      "consumes": ["csr-read", "field-access"]
+      "depends_on": [
+        6,
+        9
+      ],
+      "produces": [
+        "csr-read"
+      ],
+      "consumes": [
+        "host-frames",
+        "access-state"
+      ]
     },
     {
       "id": 11,
-      "file": "11_reset-recovery.md",
-      "title": "Separate hardware invalidation and chip reset operations",
-      "phase": "Compatibility",
+      "file": "11_verify-compatibility.md",
+      "title": "Validate the loaded configuration before opening SPI 0x80",
+      "phase": "Access",
       "kind": "software",
-      "depends_on": [8, 10],
-      "produces": ["reset-recovery"],
-      "consumes": ["validated-compatibility", "checked-writes"]
+      "depends_on": [
+        8,
+        9,
+        10
+      ],
+      "produces": [
+        "validated-compatibility"
+      ],
+      "consumes": [
+        "startup-recipe",
+        "access-state",
+        "csr-read"
+      ]
     },
     {
       "id": 12,
-      "file": "12_al-dl.md",
-      "title": "Expose link and application register handshakes",
-      "phase": "ESC registers",
+      "file": "12_field-access.md",
+      "title": "Enforce register ownership and read side effects",
+      "phase": "Access",
       "kind": "software",
-      "depends_on": [10],
-      "produces": ["al-dl"],
-      "consumes": ["checked-writes"]
+      "depends_on": [
+        3,
+        11
+      ],
+      "produces": [
+        "field-access"
+      ],
+      "consumes": [
+        "chip-inventory",
+        "validated-compatibility"
+      ]
     },
     {
       "id": 13,
-      "file": "13_sync-managers.md",
-      "title": "Observe SyncManagers and perform owned acknowledgements",
-      "phase": "ESC registers",
+      "file": "13_csr-write.md",
+      "title": "Execute checked system and indirect register writes",
+      "phase": "Access",
       "kind": "software",
-      "depends_on": [10],
-      "produces": ["sm-fields"],
-      "consumes": ["checked-writes"]
+      "depends_on": [
+        10,
+        12
+      ],
+      "produces": [
+        "checked-writes"
+      ],
+      "consumes": [
+        "csr-read",
+        "field-access"
+      ]
     },
     {
       "id": 14,
-      "file": "14_fmmu.md",
-      "title": "Decode logical and physical mapping windows",
-      "phase": "ESC registers",
+      "file": "14_reset-recovery.md",
+      "title": "Provide chip resets and one recovery table",
+      "phase": "Access",
       "kind": "software",
-      "depends_on": [9],
-      "produces": ["fmmu-inspection"],
-      "consumes": ["field-access"]
+      "depends_on": [
+        11,
+        13
+      ],
+      "produces": [
+        "reset-recovery"
+      ],
+      "consumes": [
+        "validated-compatibility",
+        "checked-writes"
+      ]
     },
     {
       "id": 15,
-      "file": "15_image-window.md",
-      "title": "Check a caller-approved single-buffer window",
-      "phase": "Process RAM",
+      "file": "15_al-dl.md",
+      "title": "Expose link and application register handshakes",
+      "phase": "ESC registers",
       "kind": "software",
-      "depends_on": [8, 13],
-      "produces": ["image-window"],
-      "consumes": ["validated-compatibility", "sm-fields"]
+      "depends_on": [
+        13
+      ],
+      "produces": [
+        "al-dl"
+      ],
+      "consumes": [
+        "checked-writes"
+      ]
     },
     {
       "id": 16,
-      "file": "16_pram-engine.md",
-      "title": "Control FIFO launch, credits, completion and abort",
-      "phase": "Process RAM",
+      "file": "16_mappings.md",
+      "title": "Observe SyncManagers and FMMUs and perform owned manager actions",
+      "phase": "ESC registers",
       "kind": "software",
-      "depends_on": [10, 11, 15],
-      "produces": ["pram-engine"],
-      "consumes": ["checked-writes", "reset-recovery", "image-window"]
+      "depends_on": [
+        13
+      ],
+      "produces": [
+        "mappings"
+      ],
+      "consumes": [
+        "checked-writes"
+      ]
     },
     {
       "id": 17,
-      "file": "17_fifo-read.md",
-      "title": "Read a complete image through the compatibility FIFO",
+      "file": "17_image-window.md",
+      "title": "Define the process RAM window and its partial spans",
       "phase": "Process RAM",
       "kind": "software",
-      "depends_on": [16],
-      "produces": ["fifo-read"],
-      "consumes": ["pram-engine"]
+      "depends_on": [
+        11,
+        16
+      ],
+      "produces": [
+        "image-window"
+      ],
+      "consumes": [
+        "validated-compatibility",
+        "mappings"
+      ]
     },
     {
       "id": 18,
-      "file": "18_fifo-write.md",
-      "title": "Write an image with explicit commitment uncertainty",
+      "file": "18_pram-engine.md",
+      "title": "Control FIFO launch, credits, completion and abort",
       "phase": "Process RAM",
       "kind": "software",
-      "depends_on": [16],
-      "produces": ["fifo-write"],
-      "consumes": ["pram-engine"]
+      "depends_on": [
+        13,
+        14,
+        17
+      ],
+      "produces": [
+        "pram-engine"
+      ],
+      "consumes": [
+        "checked-writes",
+        "reset-recovery",
+        "image-window"
+      ]
     },
     {
       "id": 19,
-      "file": "19_mailbox-buffer.md",
-      "title": "Transfer one owner-authorized mailbox buffer",
+      "file": "19_fifo-read.md",
+      "title": "Read process RAM through the compatibility FIFO",
       "phase": "Process RAM",
       "kind": "software",
-      "depends_on": [13, 17, 18],
-      "produces": ["mailbox-buffer"],
-      "consumes": ["sm-fields", "fifo-read", "fifo-write"]
+      "depends_on": [
+        18
+      ],
+      "produces": [
+        "fifo-read"
+      ],
+      "consumes": [
+        "pram-engine"
+      ]
     },
     {
       "id": 20,
-      "file": "20_handoff-faults.md",
-      "title": "Exercise image handoff against an independent memory model",
+      "file": "20_fifo-write.md",
+      "title": "Write process RAM with explicit commitment uncertainty",
       "phase": "Process RAM",
       "kind": "software",
-      "depends_on": [17, 18, 19],
-      "produces": ["handoff-evidence"],
-      "consumes": ["fifo-read", "fifo-write", "mailbox-buffer"]
+      "depends_on": [
+        18
+      ],
+      "produces": [
+        "fifo-write"
+      ],
+      "consumes": [
+        "pram-engine"
+      ]
     },
     {
       "id": 21,
-      "file": "21_host-irq.md",
-      "title": "Configure host IRQ and acknowledge selected causes",
-      "phase": "Events and clocks",
+      "file": "21_buffer-handoff.md",
+      "title": "Transfer mailbox and process buffers and prove the handoff",
+      "phase": "Process RAM",
       "kind": "software",
-      "depends_on": [10],
-      "produces": ["host-irq"],
-      "consumes": ["checked-writes"]
+      "depends_on": [
+        19,
+        20
+      ],
+      "produces": [
+        "buffer-handoff"
+      ],
+      "consumes": [
+        "fifo-read",
+        "fifo-write"
+      ]
     },
     {
       "id": 22,
-      "file": "22_al-events.md",
-      "title": "Service one bounded pass of pending AL events",
+      "file": "22_host-irq.md",
+      "title": "Configure host IRQ and acknowledge selected causes",
       "phase": "Events and clocks",
       "kind": "software",
-      "depends_on": [12, 13, 20, 21],
-      "produces": ["event-service"],
-      "consumes": ["al-dl", "sm-fields", "handoff-evidence", "host-irq"]
+      "depends_on": [
+        13
+      ],
+      "produces": [
+        "host-irq"
+      ],
+      "consumes": [
+        "checked-writes"
+      ]
     },
     {
       "id": 23,
-      "file": "23_watchdogs.md",
-      "title": "Distinguish PDI and process data watchdogs",
+      "file": "23_al-events.md",
+      "title": "Service one bounded pass of pending AL events",
       "phase": "Events and clocks",
       "kind": "software",
-      "depends_on": [22],
-      "produces": ["watchdog-status"],
-      "consumes": ["event-service"]
+      "depends_on": [
+        15,
+        16,
+        21,
+        22
+      ],
+      "produces": [
+        "event-service"
+      ],
+      "consumes": [
+        "al-dl",
+        "mappings",
+        "buffer-handoff",
+        "host-irq"
+      ]
     },
     {
       "id": 24,
-      "file": "24_clock-observations.md",
-      "title": "Read coherent distributed and buffer event times",
+      "file": "24_watchdogs.md",
+      "title": "Distinguish PDI and process data watchdogs",
       "phase": "Events and clocks",
       "kind": "software",
-      "depends_on": [9],
-      "produces": ["dc-snapshots"],
-      "consumes": ["field-access"]
+      "depends_on": [
+        13
+      ],
+      "produces": [
+        "watchdog-status"
+      ],
+      "consumes": [
+        "checked-writes"
+      ]
     },
     {
       "id": 25,
-      "file": "25_sync-pulses.md",
-      "title": "Inspect and acknowledge SYNC0 and SYNC1",
+      "file": "25_clock-observations.md",
+      "title": "Read coherent distributed and buffer event times",
       "phase": "Events and clocks",
       "kind": "software",
-      "depends_on": [21, 24],
-      "produces": ["sync-observation"],
-      "consumes": ["host-irq", "dc-snapshots"]
+      "depends_on": [
+        12
+      ],
+      "produces": [
+        "dc-snapshots"
+      ],
+      "consumes": [
+        "field-access"
+      ]
     },
     {
       "id": 26,
-      "file": "26_edge-capture.md",
-      "title": "Configure and consume hardware LATCH captures",
+      "file": "26_sync-pulses.md",
+      "title": "Observe, acknowledge and configure SYNC0 and SYNC1",
       "phase": "Events and clocks",
       "kind": "software",
-      "depends_on": [10, 24],
-      "produces": ["latch-capture"],
-      "consumes": ["checked-writes", "dc-snapshots"]
+      "depends_on": [
+        22,
+        25
+      ],
+      "produces": [
+        "sync-pulses"
+      ],
+      "consumes": [
+        "host-irq",
+        "dc-snapshots"
+      ]
     },
     {
       "id": 27,
-      "file": "27_clock-controls.md",
-      "title": "Gate PDI-owned clock and cyclic unit controls",
+      "file": "27_edge-capture.md",
+      "title": "Configure and consume hardware LATCH captures",
       "phase": "Events and clocks",
       "kind": "software",
-      "depends_on": [10, 25, 26],
-      "produces": ["owned-clock-controls"],
-      "consumes": ["checked-writes", "sync-observation", "latch-capture"]
+      "depends_on": [
+        13,
+        25
+      ],
+      "produces": [
+        "latch-capture"
+      ],
+      "consumes": [
+        "checked-writes",
+        "dc-snapshots"
+      ]
     },
     {
       "id": 28,
       "file": "28_eeprom-read.md",
       "title": "Claim and read an external EEPROM window",
-      "phase": "EEPROM and PHY",
+      "phase": "Chip services",
       "kind": "software",
-      "depends_on": [10],
-      "produces": ["eeprom-read"],
-      "consumes": ["checked-writes"]
+      "depends_on": [
+        13
+      ],
+      "produces": [
+        "eeprom-read"
+      ],
+      "consumes": [
+        "checked-writes"
+      ]
     },
     {
       "id": 29,
-      "file": "29_eeprom-maintenance.md",
-      "title": "Isolate EEPROM word changes and reload effects",
-      "phase": "EEPROM and PHY",
+      "file": "29_mii-management.md",
+      "title": "Serialize management access to the PHYs",
+      "phase": "Chip services",
       "kind": "software",
-      "depends_on": [11, 28],
-      "produces": ["eeprom-maintenance"],
-      "consumes": ["reset-recovery", "eeprom-read"]
+      "depends_on": [
+        13
+      ],
+      "produces": [
+        "mii-management"
+      ],
+      "consumes": [
+        "checked-writes"
+      ]
     },
     {
       "id": 30,
-      "file": "30_mii-management.md",
-      "title": "Serialize management access to the two on-chip PHYs",
-      "phase": "EEPROM and PHY",
+      "file": "30_phy-status.md",
+      "title": "Observe PHY identity, link and error evidence",
+      "phase": "Chip services",
       "kind": "software",
-      "depends_on": [10],
-      "produces": ["mii-management"],
-      "consumes": ["checked-writes"]
+      "depends_on": [
+        29
+      ],
+      "produces": [
+        "phy-observations"
+      ],
+      "consumes": [
+        "mii-management"
+      ]
     },
     {
       "id": 31,
-      "file": "31_phy-status.md",
-      "title": "Observe PHY identity, link and error evidence",
-      "phase": "EEPROM and PHY",
-      "kind": "software",
-      "depends_on": [30],
-      "produces": ["phy-observations"],
-      "consumes": ["mii-management"]
-    },
-    {
-      "id": 32,
-      "file": "32_phy-mmd.md",
-      "title": "Access reviewed MMD fields and report signal quality",
-      "phase": "EEPROM and PHY",
-      "kind": "software",
-      "depends_on": [30, 31],
-      "produces": ["phy-mmd"],
-      "consumes": ["mii-management", "phy-observations"]
-    },
-    {
-      "id": 33,
-      "file": "33_phy-maintenance.md",
-      "title": "Bound loopback, cable tests and PHY controls",
-      "phase": "EEPROM and PHY",
-      "kind": "software",
-      "depends_on": [11, 31, 32],
-      "produces": ["phy-maintenance"],
-      "consumes": ["reset-recovery", "phy-observations", "phy-mmd"]
-    },
-    {
-      "id": 34,
-      "file": "34_host-timers.md",
+      "file": "31_host-timers.md",
       "title": "Operate the host timer and observe the free-running counter",
       "phase": "Chip services",
       "kind": "software",
-      "depends_on": [10, 21],
-      "produces": ["host-timers"],
-      "consumes": ["checked-writes", "host-irq"]
+      "depends_on": [
+        22
+      ],
+      "produces": [
+        "host-timers"
+      ],
+      "consumes": [
+        "host-irq"
+      ]
+    },
+    {
+      "id": 32,
+      "file": "32_pin-functions.md",
+      "title": "Operate GPIO and LED functions per package",
+      "phase": "Chip services",
+      "kind": "software",
+      "depends_on": [
+        13
+      ],
+      "produces": [
+        "pin-functions"
+      ],
+      "consumes": [
+        "checked-writes"
+      ]
+    },
+    {
+      "id": 33,
+      "file": "33_diagnostics.md",
+      "title": "Provide a bounded passive chip snapshot",
+      "phase": "Chip services",
+      "kind": "software",
+      "depends_on": [
+        15,
+        16,
+        22,
+        24,
+        25,
+        30
+      ],
+      "produces": [
+        "diagnostic-view"
+      ],
+      "consumes": [
+        "al-dl",
+        "mappings",
+        "host-irq",
+        "watchdog-status",
+        "dc-snapshots",
+        "phy-observations"
+      ]
+    },
+    {
+      "id": 34,
+      "file": "34_stack-access.md",
+      "title": "Prove that a slave stack can sit on the public API",
+      "phase": "Consumer proof",
+      "kind": "software",
+      "depends_on": [
+        15,
+        21,
+        23,
+        24,
+        26,
+        27
+      ],
+      "produces": [
+        "stack-access"
+      ],
+      "consumes": [
+        "al-dl",
+        "buffer-handoff",
+        "event-service",
+        "watchdog-status",
+        "sync-pulses",
+        "latch-capture"
+      ]
     },
     {
       "id": 35,
-      "file": "35_pin-functions.md",
-      "title": "Validate muxed GPIO and LED functions per package",
-      "phase": "Chip services",
+      "file": "35_portable-consumer.md",
+      "title": "Exercise the public chip API from a standalone client",
+      "phase": "Consumer proof",
       "kind": "software",
-      "depends_on": [10, 13],
-      "produces": ["pin-functions"],
-      "consumes": ["checked-writes", "sm-fields"]
+      "depends_on": [
+        14,
+        28,
+        31,
+        32,
+        33,
+        34
+      ],
+      "produces": [
+        "portable-client"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "eeprom-read",
+        "host-timers",
+        "pin-functions",
+        "diagnostic-view",
+        "stack-access"
+      ]
     },
     {
       "id": 36,
-      "file": "36_power-states.md",
-      "title": "Control explicit power transitions and revalidate after wake",
-      "phase": "Chip services",
+      "file": "36_fixture-cases.md",
+      "title": "Build named chip test cases with explicit effects",
+      "phase": "Test tools",
       "kind": "software",
-      "depends_on": [11, 21, 31],
-      "produces": ["power-state"],
-      "consumes": ["reset-recovery", "host-irq", "phy-observations"]
+      "depends_on": [
+        35
+      ],
+      "produces": [
+        "fixture-cases"
+      ],
+      "consumes": [
+        "portable-client"
+      ]
     },
     {
       "id": 37,
-      "file": "37_wake-sources.md",
-      "title": "Configure supported PHY wake sources and inspect PME",
-      "phase": "Chip services",
+      "file": "37_console.md",
+      "title": "Add one bounded test console shared by all examples",
+      "phase": "Test tools",
       "kind": "software",
-      "depends_on": [32, 36],
-      "produces": ["wake-sources"],
-      "consumes": ["phy-mmd", "power-state"]
+      "depends_on": [
+        36
+      ],
+      "produces": [
+        "console"
+      ],
+      "consumes": [
+        "fixture-cases"
+      ]
     },
     {
       "id": 38,
-      "file": "38_diagnostics.md",
-      "title": "Provide bounded passive chip diagnostics",
-      "phase": "Chip services",
+      "file": "38_fixture-runner.md",
+      "title": "Automate chip tests from one host script",
+      "phase": "Test tools",
       "kind": "software",
-      "depends_on": [12, 14, 21, 23, 24, 31],
-      "produces": ["diagnostic-view"],
-      "consumes": ["al-dl", "fmmu-inspection", "host-irq", "watchdog-status", "dc-snapshots", "phy-observations"]
+      "depends_on": [
+        37
+      ],
+      "produces": [
+        "fixture-runner"
+      ],
+      "consumes": [
+        "console"
+      ]
     },
     {
       "id": 39,
-      "file": "39_direct-timing.md",
-      "title": "Preflight direct SPI instructions and internal timing",
-      "phase": "Direct SPI",
+      "file": "39_standalone-checks.md",
+      "title": "Verify the complete standalone driver",
+      "phase": "Acceptance",
       "kind": "software",
-      "depends_on": [4, 5],
-      "produces": ["direct-timing"],
-      "consumes": ["host-frames", "startup-recipe"]
+      "depends_on": [
+        35,
+        38
+      ],
+      "produces": [
+        "standalone-evidence"
+      ],
+      "consumes": [
+        "portable-client",
+        "fixture-runner"
+      ]
     },
     {
       "id": 40,
-      "file": "40_direct-validation.md",
-      "title": "Bootstrap and validate direct register reads",
-      "phase": "Direct SPI",
+      "file": "40_idf-exerciser.md",
+      "title": "Run the console and cases on ESP32-S3",
+      "phase": "Acceptance",
       "kind": "software",
-      "depends_on": [8, 9, 39],
-      "produces": ["direct-reads"],
-      "consumes": ["validated-compatibility", "field-access", "direct-timing"]
+      "depends_on": [
+        7,
+        38
+      ],
+      "produces": [
+        "idf-exerciser"
+      ],
+      "consumes": [
+        "idf-port",
+        "fixture-runner"
+      ]
     },
     {
       "id": 41,
-      "file": "41_direct-writes.md",
-      "title": "Serialize direct writes and posted effects",
-      "phase": "Direct SPI",
+      "file": "41_arduino-console.md",
+      "title": "Run the console on Arduino-hosted ESP32-S3",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [10, 40],
-      "produces": ["direct-writes"],
-      "consumes": ["checked-writes", "direct-reads"]
+      "depends_on": [
+        37
+      ],
+      "produces": [
+        "arduino-console"
+      ],
+      "consumes": [
+        "console"
+      ]
     },
     {
       "id": 42,
-      "file": "42_direct-images.md",
-      "title": "Transfer authorized direct process images",
-      "phase": "Direct SPI",
+      "file": "42_eeprom-maintenance.md",
+      "title": "Write one EEPROM word and request a reload",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [15, 20, 41],
-      "produces": ["direct-images"],
-      "consumes": ["image-window", "handoff-evidence", "direct-writes"]
+      "depends_on": [
+        14,
+        28
+      ],
+      "produces": [
+        "eeprom-maintenance"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "eeprom-read"
+      ]
     },
     {
       "id": 43,
-      "file": "43_direct-parity.md",
-      "title": "Verify the enabled direct subset across consumers",
-      "phase": "Direct SPI",
+      "file": "43_clock-controls.md",
+      "title": "Expose the remaining PDI-owned clock settings",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [22, 23, 25, 26, 38, 42],
-      "produces": ["direct-evidence"],
-      "consumes": ["event-service", "watchdog-status", "sync-observation", "latch-capture", "diagnostic-view", "direct-images"]
+      "depends_on": [
+        26,
+        27
+      ],
+      "produces": [
+        "clock-controls"
+      ],
+      "consumes": [
+        "sync-pulses",
+        "latch-capture"
+      ]
     },
     {
       "id": 44,
-      "file": "44_portable-consumer.md",
-      "title": "Exercise the public chip API from a standalone client",
-      "phase": "In-repository tools",
+      "file": "44_phy-mmd.md",
+      "title": "Access reviewed extended PHY registers",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [11, 14, 19, 20, 22, 23, 25, 26, 34, 38],
-      "produces": ["portable-client"],
-      "consumes": ["reset-recovery", "fmmu-inspection", "mailbox-buffer", "handoff-evidence", "event-service", "watchdog-status", "sync-observation", "latch-capture", "host-timers", "diagnostic-view"]
+      "depends_on": [
+        30
+      ],
+      "produces": [
+        "phy-mmd"
+      ],
+      "consumes": [
+        "phy-observations"
+      ]
     },
     {
       "id": 45,
-      "file": "45_fixture-cases.md",
-      "title": "Build a chip exerciser with explicit access limits",
-      "phase": "In-repository tools",
+      "file": "45_phy-maintenance.md",
+      "title": "Run loopback, cable tests and PHY mode changes",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [44],
-      "produces": ["fixture-cases"],
-      "consumes": ["portable-client"]
+      "depends_on": [
+        14,
+        30
+      ],
+      "produces": [
+        "phy-maintenance"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "phy-observations"
+      ]
     },
     {
       "id": 46,
-      "file": "46_console-parser.md",
-      "title": "Add a shared bounded diagnostic CLI for examples",
-      "phase": "In-repository tools",
+      "file": "46_power-states.md",
+      "title": "Enter and leave low-power states",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [44],
-      "produces": ["console-parser"],
-      "consumes": ["portable-client"]
+      "depends_on": [
+        14,
+        22,
+        30
+      ],
+      "produces": [
+        "power-states"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "host-irq",
+        "phy-observations"
+      ]
     },
     {
       "id": 47,
-      "file": "47_console-operations.md",
-      "title": "Expose chip operations and self-tests in the shared CLI",
-      "phase": "In-repository tools",
+      "file": "47_wake-sources.md",
+      "title": "Configure PHY wake sources and PME",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [45, 46],
-      "produces": ["console-operations"],
-      "consumes": ["fixture-cases", "console-parser"]
+      "depends_on": [
+        44,
+        46
+      ],
+      "produces": [
+        "wake-sources"
+      ],
+      "consumes": [
+        "phy-mmd",
+        "power-states"
+      ]
     },
     {
       "id": 48,
-      "file": "48_fixture-runner.md",
-      "title": "Automate repeatable chip tests and evidence capture",
-      "phase": "In-repository tools",
+      "file": "48_direct-timing.md",
+      "title": "Plan direct SPI commands and their internal waits",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [47],
-      "produces": ["fixture-runner"],
-      "consumes": ["console-operations"]
+      "depends_on": [
+        6,
+        8
+      ],
+      "produces": [
+        "direct-timing"
+      ],
+      "consumes": [
+        "host-frames",
+        "startup-recipe"
+      ]
     },
     {
       "id": 49,
-      "file": "49_idf-port.md",
-      "title": "Prove a finite synchronous ESP-IDF SPI adapter",
-      "phase": "In-repository tools",
+      "file": "49_direct-reads.md",
+      "title": "Validate and read direct-mapped registers",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [4, 11, 45],
-      "produces": ["idf-port"],
-      "consumes": ["host-frames", "reset-recovery", "fixture-cases"]
+      "depends_on": [
+        11,
+        12,
+        48
+      ],
+      "produces": [
+        "direct-reads"
+      ],
+      "consumes": [
+        "validated-compatibility",
+        "field-access",
+        "direct-timing"
+      ]
     },
     {
       "id": 50,
-      "file": "50_idf-exerciser.md",
-      "title": "Build a native ESP32-S3 chip exerciser and console",
-      "phase": "In-repository tools",
+      "file": "50_direct-writes.md",
+      "title": "Write direct registers and transfer process images",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [48, 49],
-      "produces": ["idf-exerciser"],
-      "consumes": ["fixture-runner", "idf-port"]
+      "depends_on": [
+        21,
+        49
+      ],
+      "produces": [
+        "direct-writes"
+      ],
+      "consumes": [
+        "buffer-handoff",
+        "direct-reads"
+      ]
     },
     {
       "id": 51,
-      "file": "51_arduino-console.md",
-      "title": "Build the same diagnostics for an Arduino-hosted S3",
-      "phase": "In-repository tools",
+      "file": "51_direct-parity.md",
+      "title": "Run the existing suites on both SPI modes",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [47],
-      "produces": ["arduino-client"],
-      "consumes": ["console-operations"]
+      "depends_on": [
+        40,
+        50
+      ],
+      "produces": [
+        "direct-parity"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "direct-writes"
+      ]
     },
     {
       "id": 52,
-      "file": "52_standalone-checks.md",
-      "title": "Verify the standalone driver and optional tool boundary",
-      "phase": "In-repository tools",
+      "file": "52_eeprom-emulation.md",
+      "title": "Serve emulated EEPROM requests through the PDI",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [44, 48],
-      "produces": ["standalone-evidence"],
-      "consumes": ["portable-client", "fixture-runner"]
+      "depends_on": [
+        14,
+        23
+      ],
+      "produces": [
+        "eeprom-emulation"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "event-service"
+      ]
     },
     {
       "id": 53,
-      "file": "53_serial-variants.md",
-      "title": "Model dual, quad and SQI transfers on a test fixture",
-      "phase": "Optional fixture models",
+      "file": "53_lane-transport.md",
+      "title": "Add an optional multi-lane SPI transport",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [4, 45],
-      "produces": ["lane-vectors"],
-      "consumes": ["host-frames", "fixture-cases"]
+      "depends_on": [
+        21
+      ],
+      "produces": [
+        "lane-transport"
+      ],
+      "consumes": [
+        "buffer-handoff"
+      ]
     },
     {
       "id": 54,
-      "file": "54_beckhoff-vectors.md",
-      "title": "Model the distinct Beckhoff SPI interface",
-      "phase": "Optional fixture models",
+      "file": "54_lane-port.md",
+      "title": "Drive four data lines from ESP32-S3",
+      "phase": "Extensions",
       "kind": "software",
-      "depends_on": [45],
-      "produces": ["beckhoff-vectors"],
-      "consumes": ["fixture-cases"]
+      "depends_on": [
+        7,
+        53
+      ],
+      "produces": [
+        "lane-port"
+      ],
+      "consumes": [
+        "idf-port",
+        "lane-transport"
+      ]
     },
     {
       "id": 55,
-      "file": "55_parallel-vectors.md",
-      "title": "Model the parallel host bus variants and strobes",
-      "phase": "Optional fixture models",
-      "kind": "software",
-      "depends_on": [45],
-      "produces": ["parallel-vectors"],
-      "consumes": ["fixture-cases"]
+      "file": "55_fixture-admission.md",
+      "title": "Admit one isolated board and its measurement limits",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        7
+      ],
+      "produces": [
+        "fixture-record"
+      ],
+      "consumes": [
+        "idf-port"
+      ]
     },
     {
       "id": 56,
-      "file": "56_emulation-vectors.md",
-      "title": "Exercise EEPROM emulation handshakes in a fixture model",
-      "phase": "Optional fixture models",
-      "kind": "software",
-      "depends_on": [9, 45],
-      "produces": ["emulation-vectors"],
-      "consumes": ["field-access", "fixture-cases"]
+      "file": "56_wire-capture.md",
+      "title": "Capture the read-only probe on the wire",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        55
+      ],
+      "produces": [
+        "wire-timing"
+      ],
+      "consumes": [
+        "fixture-record"
+      ]
     },
     {
       "id": 57,
-      "file": "57_digital-vectors.md",
-      "title": "Model the standalone digital I/O PDI",
-      "phase": "Optional fixture models",
-      "kind": "software",
-      "depends_on": [45],
-      "produces": ["digital-vectors"],
-      "consumes": ["fixture-cases"]
+      "file": "57_startup-capture.md",
+      "title": "Validate a loaded board through the startup recipe",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        11,
+        56
+      ],
+      "produces": [
+        "startup-readback"
+      ],
+      "consumes": [
+        "validated-compatibility",
+        "wire-timing"
+      ]
     },
     {
       "id": 58,
-      "file": "58_fixture-admission.md",
-      "title": "Admit one isolated board and its measurement limits",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [48],
-      "produces": ["fixture-record"],
-      "consumes": ["fixture-runner"]
+      "file": "58_ram-capture.md",
+      "title": "Verify process RAM transfers in both directions",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        21,
+        40,
+        57
+      ],
+      "produces": [
+        "ram-transfers"
+      ],
+      "consumes": [
+        "buffer-handoff",
+        "idf-exerciser",
+        "startup-readback"
+      ]
     },
     {
       "id": 59,
-      "file": "59_wire-capture.md",
-      "title": "Compare compatibility startup and read instructions",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [58],
-      "produces": ["wire-captures"],
-      "consumes": ["fixture-record"]
+      "file": "59_manager-capture.md",
+      "title": "Observe SyncManager and mailbox handover with a peer",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        23,
+        58
+      ],
+      "produces": [
+        "manager-handover"
+      ],
+      "consumes": [
+        "event-service",
+        "ram-transfers"
+      ]
     },
     {
       "id": 60,
-      "file": "60_startup-capture.md",
-      "title": "Verify the fitted image and compatible core on a live board",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [59],
-      "produces": ["startup-capture"],
-      "consumes": ["wire-captures"]
+      "file": "60_interrupt-capture.md",
+      "title": "Measure interrupt service and both watchdogs",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        23,
+        24,
+        40,
+        57
+      ],
+      "produces": [
+        "interrupt-timing"
+      ],
+      "consumes": [
+        "event-service",
+        "watchdog-status",
+        "idf-exerciser",
+        "startup-readback"
+      ]
     },
     {
       "id": 61,
-      "file": "61_ram-capture.md",
-      "title": "Verify guarded process RAM transfers on the wire",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [20, 60],
-      "produces": ["ram-capture"],
-      "consumes": ["handoff-evidence", "startup-capture"]
+      "file": "61_clock-capture.md",
+      "title": "Measure clock reads, SYNC and LATCH",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        40,
+        43,
+        57
+      ],
+      "produces": [
+        "clock-timing"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "clock-controls",
+        "startup-readback"
+      ]
     },
     {
       "id": 62,
-      "file": "62_manager-capture.md",
-      "title": "Observe SyncManager, FMMU and mailbox buffer handovers",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [14, 19, 61],
-      "produces": ["manager-capture"],
-      "consumes": ["fmmu-inspection", "mailbox-buffer", "ram-capture"]
+      "file": "62_services-capture.md",
+      "title": "Check timers, pins, PHY status and EEPROM read",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        28,
+        30,
+        31,
+        32,
+        40,
+        57
+      ],
+      "produces": [
+        "service-readings"
+      ],
+      "consumes": [
+        "eeprom-read",
+        "phy-observations",
+        "host-timers",
+        "pin-functions",
+        "idf-exerciser",
+        "startup-readback"
+      ]
     },
     {
       "id": 63,
-      "file": "63_interrupt-capture.md",
-      "title": "Measure IRQ handling and the two watchdogs independently",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [23, 60],
-      "produces": ["interrupt-capture"],
-      "consumes": ["watchdog-status", "startup-capture"]
+      "file": "63_load-recovery.md",
+      "title": "Measure throughput, faults and recovery under load",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        14,
+        58
+      ],
+      "produces": [
+        "load-recovery"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "ram-transfers"
+      ]
     },
     {
       "id": 64,
-      "file": "64_clock-capture.md",
-      "title": "Measure distributed clock reads, SYNC and LATCH",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [25, 26, 27, 60],
-      "produces": ["clock-capture"],
-      "consumes": ["sync-observation", "latch-capture", "owned-clock-controls", "startup-capture"]
+      "file": "64_profile-evidence.md",
+      "title": "Publish the evidence for one compatibility profile",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        39,
+        56,
+        57,
+        58,
+        59,
+        60,
+        63
+      ],
+      "produces": [
+        "profile-record"
+      ],
+      "consumes": [
+        "standalone-evidence",
+        "wire-timing",
+        "startup-readback",
+        "ram-transfers",
+        "manager-handover",
+        "interrupt-timing",
+        "load-recovery"
+      ]
     },
     {
       "id": 65,
-      "file": "65_load-recovery.md",
-      "title": "Measure throughput, faults and reinitialization under load",
-      "phase": "Fixture and compatibility measurements",
-      "kind": "hardware",
-      "depends_on": [11, 61],
-      "produces": ["load-recovery"],
-      "consumes": ["reset-recovery", "ram-capture"]
+      "file": "65_phy-capture.md",
+      "title": "Measure loopback, cable tests and mode changes",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        45,
+        62
+      ],
+      "produces": [
+        "phy-measurements"
+      ],
+      "consumes": [
+        "phy-maintenance",
+        "service-readings"
+      ]
     },
     {
       "id": 66,
-      "file": "66_pins-capture.md",
-      "title": "Observe host timers and permitted GPIO and LED routing",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [34, 35, 60],
-      "produces": ["pins-capture"],
-      "consumes": ["host-timers", "pin-functions", "startup-capture"]
+      "file": "66_eeprom-capture.md",
+      "title": "Test one EEPROM word write and one reload",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        42,
+        62
+      ],
+      "produces": [
+        "eeprom-change"
+      ],
+      "consumes": [
+        "eeprom-maintenance",
+        "service-readings"
+      ]
     },
     {
       "id": 67,
-      "file": "67_phy-capture.md",
-      "title": "Measure integrated PHY controls and diagnostics",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [33, 60],
-      "produces": ["phy-capture"],
-      "consumes": ["phy-maintenance", "startup-capture"]
+      "file": "67_wake-capture.md",
+      "title": "Measure power transitions and wake causes",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        40,
+        47,
+        57
+      ],
+      "produces": [
+        "wake-timing"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "wake-sources",
+        "startup-readback"
+      ]
     },
     {
       "id": 68,
-      "file": "68_eeprom-capture.md",
-      "title": "Validate one explicitly authorized EEPROM maintenance operation",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [29, 60],
-      "produces": ["eeprom-capture"],
-      "consumes": ["eeprom-maintenance", "startup-capture"]
+      "file": "68_direct-capture.md",
+      "title": "Qualify direct SPI on LAN9253 or LAN9254",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        40,
+        51,
+        55
+      ],
+      "produces": [
+        "direct-profile"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "direct-parity",
+        "fixture-record"
+      ]
     },
     {
       "id": 69,
-      "file": "69_wake-capture.md",
-      "title": "Qualify power transitions and selected wake causes",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [37, 60],
-      "produces": ["wake-capture"],
-      "consumes": ["wake-sources", "startup-capture"]
+      "file": "69_lanes-capture.md",
+      "title": "Measure dual, quad and SQI transfers",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        40,
+        54,
+        57
+      ],
+      "produces": [
+        "lane-timing"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "lane-port",
+        "startup-readback"
+      ]
     },
     {
       "id": 70,
-      "file": "70_direct-capture.md",
-      "title": "Qualify a bounded direct SPI profile on LAN9253 or LAN9254",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [43, 58],
-      "produces": ["direct-capture"],
-      "consumes": ["direct-evidence", "fixture-record"]
+      "file": "70_emulation-capture.md",
+      "title": "Observe an emulated EEPROM boot and reload",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        40,
+        52,
+        55
+      ],
+      "produces": [
+        "emulated-boot"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "eeprom-emulation",
+        "fixture-record"
+      ]
     },
     {
       "id": 71,
-      "file": "71_lanes-capture.md",
-      "title": "Measure selected dual, quad and SQI bus cycles",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [53, 58],
-      "produces": ["lanes-capture"],
-      "consumes": ["lane-vectors", "fixture-record"]
-    },
-    {
-      "id": 72,
-      "file": "72_beckhoff-capture.md",
-      "title": "Measure a Beckhoff SPI fixture transaction",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [54, 58],
-      "produces": ["beckhoff-capture"],
-      "consumes": ["beckhoff-vectors", "fixture-record"]
-    },
-    {
-      "id": 73,
-      "file": "73_parallel-capture.md",
-      "title": "Measure one supported parallel wiring and bus mode",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [55, 58],
-      "produces": ["parallel-capture"],
-      "consumes": ["parallel-vectors", "fixture-record"]
-    },
-    {
-      "id": 74,
-      "file": "74_emulation-capture.md",
-      "title": "Observe emulated boot and reload on an isolated board",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [56, 58],
-      "produces": ["emulation-capture"],
-      "consumes": ["emulation-vectors", "fixture-record"]
-    },
-    {
-      "id": 75,
-      "file": "75_digital-capture.md",
-      "title": "Verify the standalone digital I/O pins with a test peer",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [57, 58],
-      "produces": ["digital-capture"],
-      "consumes": ["digital-vectors", "fixture-record"]
-    },
-    {
-      "id": 76,
-      "file": "76_port-routing.md",
-      "title": "Verify port routing, link modes and medium options",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [58],
-      "produces": ["port-routing"],
-      "consumes": ["fixture-record"]
-    },
-    {
-      "id": 77,
-      "file": "77_test-pins.md",
-      "title": "Check manufacturing test access and pin isolation",
-      "phase": "Optional physical cases",
-      "kind": "hardware",
-      "depends_on": [58],
-      "produces": ["test-pin-record"],
-      "consumes": ["fixture-record"]
-    },
-    {
-      "id": 78,
-      "file": "78_profile-evidence.md",
-      "title": "Publish bounded evidence for one compatibility profile",
-      "phase": "Profile acceptance",
-      "kind": "hardware",
-      "depends_on": [52, 60, 61, 65],
-      "produces": ["profile-evidence"],
-      "consumes": ["standalone-evidence", "startup-capture", "ram-capture", "load-recovery"]
+      "file": "71_board-options.md",
+      "title": "Check port routing, media and test pins",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        55
+      ],
+      "produces": [
+        "board-options"
+      ],
+      "consumes": [
+        "fixture-record"
+      ]
     }
   ]
 }

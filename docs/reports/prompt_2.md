@@ -25,7 +25,7 @@ and device and revision mismatches. Only host read opcodes are issued.
 [Guarded FIFO calculations](../../tests/test_fifo_plan.cpp) also passed.
 They are offline sizing checks. No process RAM engine or direct core read
 has run. No physical speed or backend wait bound has been demonstrated.
-[Compatibility validation](../prompts/8_verify-compatibility.md) must verify the loaded
+[Compatibility validation](../prompts/11_verify-compatibility.md) must verify the loaded
 configuration using guarded CSR read commands before general access.
 
 The work was published as `57cf49545103709a176a95f40da19b06da3f8b51`.
@@ -33,6 +33,6 @@ The work was published as `57cf49545103709a176a95f40da19b06da3f8b51`.
 passed the host, package consumer and ESP32-S3 jobs for that commit.
 A later audit found that `ProbeResult` keeps one primary status. A reset
 that coincides with a late return reports `Invalidated` without the
-lateness. The probe issues no write, so stage 3 carries the change to a
+lateness. The probe issues no write, so [stage 4](../prompts/4_operation-result.md) carries the change to a
 shared result with independent observations. The probe's first cycle
 can also wake the device, as the [host guide](../host-probe.md) now notes.

@@ -107,7 +107,7 @@ the final four. All counts use the [reset dummy configuration](spi.md#instructio
 
 Wait for `87654321`, then bit 27 of HW_CFG. Reject an all-ones READY
 or ID word. Poll only the current pre-ready register. Read ID once.
-The [CSR read stage](prompts/7_csr-read.md) must guard indirect read
+The [CSR read stage](prompts/10_csr-read.md) must guard indirect read
 commands separately. Keep the [direct core timing](spi.md#direct-timing)
 and [register side effects](reference/register-catalog.md) distinct
 from these upper-window system reads.

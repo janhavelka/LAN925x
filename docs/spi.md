@@ -47,12 +47,12 @@ alone cannot confirm the loaded PDI or authorize application writes.
 
 Steps 4–6 require the mode-specific access path. In 0x80 even a core *read*
 requires a host write to ECAT_CSR_CMD. After a host match, [indirect
-validation](prompts/8_verify-compatibility.md) may issue only the reviewed read commands
+validation](prompts/11_verify-compatibility.md) may issue only the reviewed read commands
 needed for validation. Check idle before issuing each command, poll busy
 with a bound and read the data only on completion. Use legal widths of
 1, 2 or 4 bytes with the required alignment. Read the three capability
 bytes individually or as an aligned pair and a byte. A size of 3 is invalid.
-For 0x82 use the separately reviewed [direct path](prompts/40_direct-validation.md).
+For 0x82 use the separately reviewed [direct path](prompts/49_direct-reads.md).
 Keep general writes and image transfers closed until the PDI, EEPROM load
 and resource checks pass for this reset generation. An ambiguous timeout
 leaves the outstanding command to reconcile.
@@ -151,13 +151,24 @@ At 80 MHz with 50% duty the half-cycle is 6.25 ns. Even 8.5 ns exceeds
 that interval before trace delay and MCU setup time. Check the actual
 sample point at the receiver. A serial clock ceiling alone gives no margin.
 
-Separately, tables 5-2 and 5-3 (52 pp. 35–36, 53/54 pp. 43–44) require
-45 ns from a system write to reading the same or an affected register
-unless a longer rule applies. Allow 50 ns from FIFO data transfer to
-reading its command register in either direction. A write to INT_STS
-needs 170 ns to read it back or 180 ns to read IRQ_CFG. Account for time
-already provided by the bus. A BYTE_TEST dummy read is a complete command,
-distinct from dummy clocks inside a command.
+Separately, tables 5-2 and 5-3 (52 pp. 35–36, 53/54 pp. 43–44) give the
+minimum time from one access until a dependent register reads correctly.
+
+| After | Before reading | Minimum |
+| --- | --- | --- |
+| Write to any register | Same or affected register, unless listed below | 45 ns |
+| FIFO data transfer, either direction | Its PRAM command register | 50 ns |
+| Write IRQ_CFG | IRQ_CFG | 60 ns |
+| Write INT_EN | INT_STS / IRQ_CFG | 60 / 90 ns |
+| Write INT_STS | INT_STS / IRQ_CFG | 170 / 180 ns |
+| Write PMT_CTRL | INT_STS / PMT_CTRL / IRQ_CFG | 160 / 165 / 170 ns |
+| Write GPT_CFG | GPT_CFG / GPT_CNT | 55 / 170 ns |
+
+Ordinary four-wire commands always meet these limits. The next command
+needs 50 ns with CS inactive and 24 clocks for opcode and address before
+its data phase, which is about 350 ns even at 80 MHz. SQI needs only
+about 125 ns, so a four-lane port must check them. A BYTE_TEST dummy read
+is a complete command, distinct from dummy clocks inside a command.
 
 ## Indirect access on 0x80
 
@@ -263,8 +274,30 @@ header `02 D0 00`. These are framing vectors. Both require timing review.
 ### Direct timing
 
 Microchip labels the §9.3.2.3 timing values **preliminary** (53 pp. 172–175,
-54 pp. 193–196). Use verified WAIT_ACK handling or cover the full worst
-case at each boundary. Count any overlap with serial shifts only once.
+54 pp. 193–196). A host can wait or use a sufficiently slow clock, add dummy
+bytes or use WAIT_ACK (53 p. 173, 54 p. 194). Count any overlap with serial
+shifts only once.
+
+**Start with the slow clock.** The table gives the highest clock that
+covers each interval without WAIT_ACK, a pause or a changed dummy count.
+The limits are derived from the values below, counted between sampling
+edges, before output delay and receiver setup. They have not been measured.
+
+| Command with default dummy counts | Limiting interval | Highest clock |
+| --- | --- | --- |
+| FASTREAD, first data | 610 ns over 9 clocks | 14.75 MHz |
+| FASTREAD, each further full DWORD | 610 ns over 32 clocks | 52 MHz |
+| READ, first byte | 370 ns over 1 clock | 2.7 MHz |
+| WRITE, byte buffered | 250 ns over 8 clocks | 32 MHz |
+| WRITE, DWORD buffered, last DWORD with one byte | 490 ns over 8 clocks | 16.3 MHz |
+
+FASTREAD at 10 to 12 MHz therefore needs only ordinary complete frames and
+no loaded WAIT_ACK setting. It is the first `0x82` profile. After a core
+write keep CS inactive for at least 250 ns plus 80 ns per further byte.
+Higher clocks need more dummy bytes through SETCFG or a port that handles
+WAIT_ACK. The SETCFG payload has 39 bytes. Tables 9-1, 9-2 and 9-3 agree
+on indices 0 to 38. Only the last index printed in the command figures
+differs. Read the settings back on a fixture before relying on them.
 
 | Interval | Timing requirement |
 | --- | --- |

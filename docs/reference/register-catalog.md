@@ -89,7 +89,8 @@ restart the PDI watchdog. Reading a PHY can require several ESC writes.
   PDI read for the mailbox handshake.
 * **Check the individual bits.** `IntSts` mixes write-one-to-clear and
   read-only flags. `IntEn` can generate a software interrupt. `PmtCtrl`
-  can change power state and on LAN9253/54 also contains clearable events.
+  can change power state and contains write-one-to-clear wake events in
+  bits 17 and 16 on all three parts. Clear the PHY source first.
   `HwCfg` contains read-only fields on LAN9252. LAN9253/54 add controls
   for PHY operation alongside READY. A `Fields` label includes registers
   with special reserved-bit patterns. An unrestricted read-modify-write

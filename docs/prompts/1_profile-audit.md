@@ -9,7 +9,7 @@ Prerequisites in [sequence](SEQUENCE.json) · None
 Define the supported LAN9252, LAN9253 and LAN9254 SPI modes and an
 exact-revision declaration policy with no wildcard or reply-derived value.
 Use synthetic revisions in host tests. Identifying the fitted silicon
-revision belongs to each board before physical traffic ([stage 58](58_fixture-admission.md)).
+revision belongs to each board before physical traffic ([stage 55](55_fixture-admission.md)).
 Keep the existing size calculators usable offline.
 
 ## Source audit

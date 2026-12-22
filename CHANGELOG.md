@@ -30,5 +30,14 @@
   validation recipe and an additive shared result. Added read-side image
   recovery, event and clock failure tests, an SDK retirement gate, an
   Arduino-ESP32 build and explicit bench, watchdog and output-authority evidence.
+- Rewrote and renumbered the driver plan from stage 3 onward. It now covers
+  71 stages with one chip inventory, one shared chip model, start and check
+  calls for long operations, address access and partial mailbox transfers for
+  a slave stack, a recovery table and early bench captures. Dropped the
+  Beckhoff SPI, parallel bus and digital I/O studies (L925-D15 to L925-D20).
+- Corrected the guides: register wait table, direct SPI at a slow clock,
+  reset scopes, Product ID straps, stale EEPROM command errors, AL event
+  mask default, LATCH modes, clock ownership and time bases, wake flags on
+  LAN9252 and the point at which a FIFO read can release a buffer.
 
 No physical profile or end-to-end EtherCAT cycle has been qualified.

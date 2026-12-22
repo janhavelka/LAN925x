@@ -6,7 +6,7 @@ Prerequisites in [sequence](SEQUENCE.json) · [1](1_inventory.md)
 
 ## Source audit
 
-[Examples](../../examples/README.md), [fixture cases](../prompts/45_fixture-cases.md), [console plan](../prompts/46_console-parser.md) and actual registered tests.
+[Examples](../../examples/README.md), [fixture cases](../prompts/36_fixture-cases.md), [console plan](../prompts/37_console.md) and actual registered tests.
 
 ## Implementation and limits
 

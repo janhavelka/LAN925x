@@ -2,7 +2,7 @@
 
 A sensor can finish a conversion, receive a network command and lose clock
 synchronization in the same service interval. Preserve each fact separately.
-This is a design reference for [event service](../prompts/22_al-events.md).
+This is a design reference for [event service](../prompts/23_al-events.md).
 The current library has no IRQ handler, clock service or stack.
 
 Page numbers refer to the [pinned Microchip data sheets](README.md).
@@ -28,6 +28,9 @@ operations for the declared PDI. The host interrupt controller has its own map.
 2. The core **AL Event Mask** at `0x0204` selects which bits of the
    32-bit **AL Event Request** at `0x0220` contribute to the PDI interrupt.
    Read the request, retain the raw value and dispatch the enabled sources.
+   The mask resets to `0x00FFFF0F` (52 p. 250, 53 p. 321, 54 p. 343). Bits
+   4, 5 and 6 of the table below therefore never raise the IRQ until the
+   host enables them. Poll them or change the mask.
    The ECAT mask/request at `0x0200` and `0x0210` serve the network side.
 3. On 53/54 with SPI PDI configuration `0x0150[2]` set, certain commands
    also return the low 16 AL event bits during the address phase, low byte
@@ -47,7 +50,7 @@ operations for the declared PDI. The host interrupt controller has its own map.
 | 1 | PDI-controlled DC latch event | Capture the corresponding edge times until the pending flags have cleared. Observe the assigned owner. |
 | 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Read the matching status at `0x098E` or `0x098F`. In acknowledge mode this also releases the signal. |
 | 4 | One or more SyncManager activations changed | Read the Activate byte at offset +6 for every changed manager. Pass the captured values to the stack. |
-| 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
+| 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. It is masked by default, so an emulated boot must poll it. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
 | 6 | Process data watchdog expired | Read `0x0440` once for status and preserve it with the event. |
 | 8 + n | SyncManager n interrupt | Inspect the corresponding status at +5 and perform the agreed buffer transfer. Managers 0–3 exist on 52 and 0–7 on 53/54. |
 
@@ -97,12 +100,19 @@ a fresh command is required after recovery.
 
 ## Read the right clock
 
+Two time bases exist. Receive and processing times at `0x0900–0x0908` and
+`0x0918` and the buffer event times are **local time**. `0x0910`, the latch
+times, the start time and the next SYNC times are **system time**. Never
+subtract one from the other.
+
 | Observation | Core address | Interpretation |
 | --- | --- | --- |
 | System time | `0x0910–0x0917` | PDI read latches the local copy on access to `0x0910`. Network reads have a frame-related reference instant. |
-| Cyclic unit control | `0x0980` | Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Check special conditions for PDI-controlled system time. |
+| System time difference | `0x092C–0x092F` | Bits 30–0 are the magnitude. Bit 31 **set** means local time is smaller on 52. On 53/54 bit 31 **clear** means that. Keep the raw word. A write to `0x0930` or `0x0934` clears it. |
+| Cyclic unit control | `0x0980` | Read-only for the PDI. Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Bit 4 is always 1 when the PDI controls system time. |
+| Activation, start and cycle times | `0x0981`, `0x0990`, `0x09A0/4` | The PDI may write Activation and cycle times when `0x0980[0]` is 1. The start time is writable only when it is 0. |
 | Pulse length | `0x0982–0x0983` | Nonzero values use 10 ns units. Zero selects acknowledge mode. Separate the two one-byte status reads. |
-| Latch controls and status | `0x09A8/9`, `0x09AE/F` | Control bits 0 and 1 select rising and falling capture independently. 0 is continuous, 1 single event. Status bits 0 and 1 flag single events only. Bit 2 samples pin state. |
+| Latch controls and status | `0x09A8/9`, `0x09AE/F` | Both edges are always captured. Control bits 0 and 1 set the mode of the rising and falling edge: 0 continuous, 1 single event. Status bits 0 and 1 flag single events only. Bit 2 samples pin state. |
 | Latch 0 rising / falling | `0x09B0` / `0x09B8` | Each time is 64 bits. Reading a time may clear its event according to ownership. |
 | Latch 1 rising / falling | `0x09C0` / `0x09C8` | Same read rule. Continuous capture can overwrite a previous edge. |
 | Buffer event times | `0x09F0`, `0x09F8`, `0x09FC` | 32-bit ECAT frame start for a buffer event, PDI buffer start and PDI buffer change respectively. Several managers can contribute. |
@@ -113,8 +123,14 @@ combine as `(uint64_t(high) << 32) | low`. Edge times also latch the upper
 bytes on the low byte read, independently for ECAT and PDI. Protect that
 sequence against another reader relatching the value. Reject the pair
 on a short read, timeout or reset. Record a possible consumed edge. Keep
-writes out of the observation API. A low-word PDI write on 53/54 can feed
-the clock control loop.
+writes out of the observation API. On 53/54 a PDI write to `0x0910` is
+compared with the LATCH0 positive edge time and feeds the clock control
+loop (53 p. 349). It does not set the clock.
+
+**Documentation conflict.** The start time note ties the extension of a
+32-bit start time to Auto-activation, Activation bit 3. The Activation
+table assigns the extension to bit 4 (53 pp. 354, 356). Settle it on a
+fixture before writing a start time from the host.
 
 **Rollover test.** Sample low `0xFFFFFFF0` with high `0x00000007`. Advance
 the live clock by 32 ns before the high read. The result must still be

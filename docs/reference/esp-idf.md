@@ -4,7 +4,7 @@ Scope is ESP-IDF **v6.1.1** on ESP32-S3, source
 [051e4c4e](https://github.com/espressif/esp-idf/tree/051e4c4eb20346e043cdd47bc388fde75ff8af63).
 The [current component example](../../examples/esp_idf/main/main.cpp)
 runs the portable calculation. No peripheral is configured. These notes
-apply to the planned [driver example](../prompts/49_idf-port.md).
+apply to the planned [driver example](../prompts/7_idf-port.md).
 
 ## First high-speed trial
 

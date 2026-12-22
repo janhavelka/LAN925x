@@ -13,10 +13,34 @@
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 
+## Prompt review on 2026-12-22
+
+The [driver plan](prompts/README.md) was reviewed against the data sheets,
+the code, the firmware repositories that will use the library and the
+existing slave stacks. Two independent model audits covered the previous
+plan. Two further reviews checked the new one, for data sheet facts and for
+sequence and scope. Stages 1 and 2 are unchanged. Stages 3 onward were
+rewritten and renumbered.
+The previous plan is at [4caff81](https://github.com/janhavelka/LAN925x/commit/4caff81).
+
+| Finding | Change |
+| --- | --- |
+| No stage built the shared chip model or a complete list of chip functions. | Stages 3 and 5 |
+| A stack could not use the planned interface. It needs access by address and partial mailbox transfers. | Stages 17, 21 and 34, [D18](decisions.md) |
+| Calls ran to completion. A chip reset or EEPROM command exceeds one bus slot of the first consumer. | Start and check calls, [D15](decisions.md) |
+| Uncertain results had no defined way back to normal operation. | Flags in stage 4 and one recovery table in stage 14 |
+| Direct SPI waited for a data sheet clarification that is not needed. | [Slow-clock FASTREAD](spi.md#direct-timing) comes first |
+| Several stages tested models of other host interfaces and no library code. | Removed, [D19](decisions.md) |
+| Bench cases needed accesses that the library refuses. | A bench-only frame option in stage 40, absent from normal builds |
+| Bench work started after the complete toolchain. | The first capture needs only stages up to 7 |
+| Reset scopes, register waits, wake flags, event mask defaults and clock fields were incomplete or wrong in the guides. | Corrected in the [SPI guide](spi.md), [register reference](reference/registers.md) and [event reference](reference/events-and-clocks.md) |
+
+This review adds no driver code, measurement or support claim.
+
 ## Prompt review on 2026-12-21
 
-The [driver plan](prompts/README.md) preserves the two existing checkpoints
-and replaces the remaining work from [027334b](https://github.com/janhavelka/LAN925x/commit/027334b03e2bec4f09e2e1e1df7f1600e15f9ec5).
+That revision of the plan preserved the two existing checkpoints
+and replaced the remaining work from [027334b](https://github.com/janhavelka/LAN925x/commit/027334b03e2bec4f09e2e1e1df7f1600e15f9ec5).
 The [scope review](scope-prompts/README.md) starts from its own inventory.
 Three independent reviews checked the plans.
 
@@ -62,7 +86,7 @@ attributed to it.
 The target build used the SDK defaults with a minimal application. No board,
 GPIO assignment, SPI host or stack was selected. Nothing was flashed. The
 simulation uses local memory reads of 64 and 48 bytes for one acquisition.
-The [driver example](prompts/50_idf-exerciser.md) still needs actual SPI operations.
+The [driver example](prompts/40_idf-exerciser.md) still needs actual SPI operations.
 
 ## Earlier software evidence
 
@@ -96,7 +120,7 @@ Use an isolated, authorized test fixture with benign I/O. Print the
 [worksheet](reference/LAN925x-bring-up.pdf). Record order code, silicon and
 board revisions, power, clock, reset, straps, firmware build, memory mode
 and exact image. Define pass limits in advance. Apply the [physical work
-rules](prompts/COMMON.md#physical-work) and [fixture admission](prompts/58_fixture-admission.md).
+rules](prompts/COMMON.md#physical-work) and [fixture admission](prompts/55_fixture-admission.md).
 Select only the [cases](prompts/COVERAGE.md) appropriate to the equipment.
 An independent reader, calibrated source or configured test peer can supply
 the reference. No product application is needed for chip qualification.
@@ -108,7 +132,7 @@ the reference. No product application is needed for chip qualification.
    separate cases for manager handoff, interrupts, clocks and maintenance.
 3. Keep the redacted evidence tied to the exact profile. Record uncertainty,
    failures, outstanding modes and any independent restoration. Publish
-   only the measured claims in the [profile report](prompts/78_profile-evidence.md).
+   only the measured claims in the [profile report](prompts/64_profile-evidence.md).
 
 ## Optional external interoperability
 

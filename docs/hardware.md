@@ -36,7 +36,7 @@ throughout this guide. Page numbers refer to those editions.
 | IRQ | 44 | 44 | 57 | ESC to interrupt input. Allow for the default active-low open-drain signal. |
 | SYNC0 / LATCH0 | 34 | 34 | 43 | ESC trigger output or external timestamp input. |
 | SYNC1 / LATCH1 | 18 | 18 | 22 | Second timing channel, independently selectable. |
-| WAIT_ACK / PME | — | 10 | 10 | Optional ESC output. Recheck the old LAN9252 fiber strap at this pad. |
+| WAIT_ACK / PME | — | 10 | 10 | Optional ESC output. Recheck the old LAN9252 fiber strap at this pad. PME can instead use ERRLED or either SYNC/LATCH pin (53/54 p. 58). LAN9252 has no PME pin and signals wake through IRQ. |
 | EESDA, EESCL | 42, 43 | 42, 43 | 55, 56 | Dedicated serial EEPROM bus. Also TMS and TCK. |
 | E2PSIZE / RUNLED | 45 | 45 | 58 | Sampled at reset, then used as an indicator. |
 | CHIP_MODE1, CHIP_MODE0 | 46, 48 | 46, 48 | 59, 61 | Shared with link indicators. Verify pulls with LEDs fitted. |
@@ -205,7 +205,7 @@ on the selected route. See [SPI pin timing](spi.md#pin-and-register-timing).
    changes and wait at least 1.5 µs after the last emulation data write
    before the next access. The host must service later EEPROM requests.
    See [AN4311 DS00004311A](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ApplicationNotes/ApplicationNotes/AN4311-LAN925x-EtherCAT-ESI-EEPROM-Emulation-Application-Note-DS00004311.pdf#page=1)
-   pp. 1–3 and tables 13-3 and 13-4 in 53 pp. 369–370 and 54 pp. 391–392.
+   pp. 1–3 and tables 13-3 and 13-4 in 53 pp. 369–371 and 54 pp. 391–393.
 3. Generate and verify the full image, including identity, port settings,
    PDI and configuration checksum. Preserve a recovery method independent
    of a functioning host PDI. Use a controlled programming procedure with
@@ -301,6 +301,11 @@ documents](reference/README.md) for the actual silicon revision.
   sets the high threshold minimum to VDD33 − 0.8 V (2.5 V at 3.3 V)
   for table 17-5 p. 408. Check the separate overdrive specifications.
   Seek confirmation for LAN9253 p. 386 before applying a similar correction.
+- **LAN9253/54 signal quality.** The measurement procedure (53 p. 199, 54
+  p. 220) writes PHY_TSTCNTL and PHY_TSTWRITE. The register tables describe
+  neither. Text and table also name different registers for the capture bit.
+  Ask Microchip for both descriptions. The library refuses the measurement
+  until then.
 - **Cable diagnostics.** Check [Microchip's LAN9253/54 update, KB 000014918](https://support.microchip.com/s/article/Updates-to-LAN9253-LAN9254-Documentation)
   before relying on cable fault or distance estimates. Characterize with
   the actual PCB, connector, cables and fault locations.

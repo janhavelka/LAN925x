@@ -95,7 +95,14 @@ the exact ESC, PDI and manager settings before relying on any variant.
    Leave lengths, full/empty handling, retransmission and repeat requests
    to the stack. A one-byte SM is a special watchdog case in the Microchip
    length fields. Use at least two bytes when testing buffered handoff.
-4. After a short operation preserve possible effects, including an opened
+4. A compatibility FIFO read opens the buffer earlier than it seems. The
+   core fills the 16-DWORD FIFO as soon as the read command starts. For an
+   image of up to 64 bytes it may read the last byte and release the buffer
+   before the host clocks any data. This follows from the FIFO description
+   (52 pp. 210–211, 53 pp. 279–280, 54 pp. 300–301) and still needs a
+   [measurement](../prompts/59_manager-capture.md). Until then treat the
+   launch as the opening access.
+5. After a short operation preserve possible effects, including an opened
    buffer, cleared [notification](events-and-clocks.md) or accepted last byte.
    Reject partial input to the application. Resolve the manager state with
    its stack owner before another command. An aborted FIFO cannot retract
