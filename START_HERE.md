@@ -23,16 +23,18 @@ AgentCore runs a selected list with Codex or Claude Code, one fresh session
 per prompt plus reviews. It reads the order from
 [SEQUENCE.json](docs/prompts/SEQUENCE.json) and skips completed rows.
 
-1. Choose the folder `docs/prompts`.
-2. Pick prompts by hand. Start with **3 to 39**, the standard library. Then
-   run **40 to 64**, the ESP32-S3 tools, the optional functions and the check
-   of the complete library.
-3. Leave **65 to 85** out. They need a board, instruments and a person who
-   grants permission. Without them the queue stops at the first one.
+1. Run **AgentCore: Run Prompts** and choose `docs/prompts`.
+2. Choose **All remaining prompts**. Finished prompts are skipped.
+3. When the queue pauses for CI, wait until the CI run of the shown commit is
+   green. Then repeat steps 1 and 2 and choose **Record CI pass**. The queue
+   goes on with the next prompt.
 
-The queue pauses at prompts 7, 14, 21, 35, 39, 40, 41, 53, 54, 56, 60 and 64
-until hosted CI has passed for the pushed commit. Check the run, then select the
-pending prompt again and choose **Record CI pass**.
+The queue pauses for CI at prompts 7, 14, 21, 35, 39, 40, 41, 53, 54, 56, 60
+and 64. If CI failed, choose **Review fixes** instead.
+
+After prompt 64 the software is finished. The queue then stops at prompt 65
+with `BLOCKED`. That is expected. Prompts 65 to 85 measure a real board and
+need instruments and explicit permission.
 
 Add these to the VS Code **user** settings first. A repository cannot set
 them. Codex needs the first two and Claude Code all three. Adjust the paths.
