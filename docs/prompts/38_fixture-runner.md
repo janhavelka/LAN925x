@@ -21,10 +21,11 @@ package. No service, database or second script.
 
 ## Acceptance tests
 
-Run it in CI against the host console. Test stale and reordered replies to an
-identical command, a reboot during a run, wrong part or firmware, missing
-output, timeout and interruption after execution but before the reply. Never
-repeat a consuming read, write or disruptive command after a lost reply.
+Register the host console run in CI and execute it locally. Test stale and
+reordered replies to an identical command, a reboot during a run, wrong part
+or firmware, missing output, timeout and interruption after execution but
+before the reply. Never repeat a consuming read, write or disruptive
+command after a lost reply.
 Unknown and skipped cases cannot count as passed. Scripted results cannot
 become hardware evidence.
 

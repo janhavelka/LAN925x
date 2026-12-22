@@ -17,6 +17,17 @@ On Windows use `python` when appropriate. The command is read-only. The
 function. The [current API](docs/architecture.md#current-api) and
 [evidence](docs/verification.md) describe what already works.
 
+## Hosted CI during development
+
+Every runner uses [deferred hosted CI](docs/prompts/COMMON.md#commits-ci-and-unattended-runs)
+for the entire promptset, including reviews and resumed work. Run the
+required local checks and keep pushing reviewed changes. GitHub Actions
+can still run on push and pull request. No prompt needs its result.
+
+After the whole plan, verify the exact final published commit separately.
+Use an existing run first, dispatch only if needed and verify any fixes on
+their own revision. Required merge and release checks still apply.
+
 ## Run the prompts with AgentCore
 
 AgentCore runs a selected list with Codex or Claude Code, one fresh session
@@ -25,15 +36,12 @@ per prompt plus reviews. It reads the order from
 
 1. Run **AgentCore: Run Prompts** and choose `docs/prompts`.
 2. Choose **All remaining prompts**. Finished prompts are skipped.
-3. Wait. No prompt waits for hosted CI.
+3. Let reviews advance after local verification.
 
-After prompt 64 the software is finished. The queue then stops at prompt 65
-with `BLOCKED`. That is expected. Prompts 65 to 85 measure a real board and
-need instruments and explicit permission.
-
-Then check CI once. Give Codex or Claude Code this task: "Check the CI run of
-the last commit on main. Fix every failure at its cause and repeat until the
-run passes."
+Prompt 64 completes software verification locally. Prompts 65 to 85
+measure a real board and need instruments and explicit permission. An
+unequipped run stops at 65 with `BLOCKED`. Neither the software milestone
+nor a pause for hardware starts a CI handoff.
 
 Add these to the VS Code **user** settings first. A repository cannot set
 them. Codex needs the first two and Claude Code all three. Adjust the paths.

@@ -24,6 +24,9 @@ Index row      | N | [report](prompt_N.md) | SHA | STATUS |
 
 Use this report structure. Checks can be `PASS`, `FAIL`, `NOT RUN` or `BLOCKED`.
 A complete prompt needs passing checks and all required evidence.
+During [CI deferral](../prompts/COMMON.md#commits-ci-and-unattended-runs),
+`PASS` covers the required local checks and applicable bench evidence.
+Record hosted CI as deferred in the evidence and name any unrun checks.
 
 ~~~text
 # Prompt N — TITLE

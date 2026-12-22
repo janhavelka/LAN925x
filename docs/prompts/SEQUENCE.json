@@ -1,6 +1,7 @@
 {
   "version": 2,
   "scope": "LAN9252, LAN9253 and LAN9254 driver, tools and chip verification",
+  "runner_ci": "deferred",
   "execution_order": "Use array order. Each depends_on prompt must be COMPLETE. Skip blocked prompts and continue independent work.",
   "state": "See PROGRESS.md for current evidence.",
   "prompts": [

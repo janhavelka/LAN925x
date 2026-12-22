@@ -95,7 +95,7 @@ class PromptSetTests(unittest.TestCase):
                     encoding="utf-8")
             ledger.append(f"{prefix}{state}{link} |")
         (self.plan / "SEQUENCE.json").write_text(
-            json.dumps(dict(version=2, prompts=prompts)), encoding="utf-8")
+            json.dumps(dict(version=2, runner_ci="deferred", prompts=prompts)), encoding="utf-8")
         (self.plan / "README.md").write_text("\n".join(index), encoding="utf-8")
         (self.plan / "PROGRESS.md").write_text("\n".join(ledger), encoding="utf-8")
         (self.reports / "index.md").write_text("\n".join(reports), encoding="utf-8")
@@ -139,6 +139,22 @@ class PromptSetTests(unittest.TestCase):
     def test_software_never_requires_physical_evidence(self):
         self.fixture(["NOT_STARTED"] * 3, ("physical", "software", "software"))
         with self.assertRaisesRegex(ValueError, "requires a physical prompt"):
+            check_promptset.check(self.plan, self.reports)
+
+    def test_ci_deferral_covers_software_and_physical_prompts(self):
+        self.fixture(["COMPLETE", "COMPLETE", "PARTIAL"], ("software", "software", "physical"))
+        self.assertEqual(check_promptset.check(self.plan, self.reports, 3), ("3_test.md", 2, 3))
+        sequence = self.plan / "SEQUENCE.json"
+        data = json.loads(sequence.read_text(encoding="utf-8"))
+        for index in (0, 2):
+            data["prompts"][index]["runner_ci"] = "required"
+            sequence.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cannot override runner_ci"):
+                check_promptset.check(self.plan, self.reports)
+            del data["prompts"][index]["runner_ci"]
+        del data["runner_ci"]
+        sequence.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "runner_ci"):
             check_promptset.check(self.plan, self.reports)
 
 

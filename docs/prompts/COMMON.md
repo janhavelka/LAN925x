@@ -98,21 +98,30 @@ another the independent test vectors. A solo lead performs the same reviews.
 Under AgentCore the runner commits after each session and pushes after a
 review that ends `COMPLETE`. Leave your changes in the worktree and never
 commit, push or start CI. `Revision` in the report is the commit the session
-started from. Describe the tested changes on top of it. In a manual session the lead follows [AGENTS.md](../../AGENTS.md).
+started from. Describe the tested changes on top of it. In a manual session
+the lead follows [AGENTS.md](../../AGENTS.md).
 
-Hosted CI is deferred until the software prompts are finished. This is the
-owner's decision for the whole plan. It applies to AgentCore, to other
-automatic runners and to manual sessions, and it replaces every general rule
-to follow CI after a major change. No prompt waits for CI, checks a run or
-needs one as evidence. After the local checks mark the ledger `COMPLETE` and
-end the AgentCore review with `RESULT: COMPLETE`, never with
-`RESULT: CI_PENDING`. State in the report that hosted CI was not checked.
+The [owner's CI rule](../../AGENTS.md#ci-and-local-verification) covers
+the whole [sequence](SEQUENCE.json) (`runner_ci` is `deferred`). All runners
+apply it to every prompt, including physical work, retries, reviews and
+resumes. Do not dispatch, inspect, poll or wait for hosted CI. Prompt 64,
+the end of a selection and a blocked bench session have no CI handoff.
+GitHub can still run workflows automatically on push or pull request.
+
+Once local checks, required reviews and any required measurements pass,
+mark the ledger `COMPLETE`. AgentCore reviewers end with `RESULT: COMPLETE`.
+Hosted CI is outside the task, so never return `RESULT: CI_PENDING` for it.
+Keep failures and missing prerequisites open. Record hosted CI as deferred
+and list unrun jobs separately from passing local checks. The lead checks
+the exact final published revision outside the queue after the whole plan
+or on explicit request. Preserve required merge and release checks.
 
 Where a prompt mentions CI, add the job or configuration and run the same
 commands locally. [Prompt 7](7_idf-port.md) prepares the workflow for every later option,
-so later prompts rarely need to change it. A check that this machine cannot
-run is deferred with CI and never blocks a prompt. On Windows that means
-Clang and the address sanitizer. Name it in the report. These work on Windows:
+so later prompts rarely need to change it. Leave checks available only on
+the hosted runner for later verification. On Windows these may include
+Clang and the address sanitizer. Run the required local builds and tests
+using the Windows commands below.
 
 | Check | Command |
 | --- | --- |

@@ -47,6 +47,8 @@ def check(plan=PLAN, report_dir=REPORTS, target=None):
     prompts = data["prompts"]
     require(data["version"] == 2 and isinstance(prompts, list) and prompts,
             "Expected a nonempty version 2 prompt sequence")
+    require(data.get("runner_ci") == "deferred",
+            "Expected runner_ci to be deferred for the entire promptset")
     ledger = table(plan / "PROGRESS.md", r"^\| \[\d")
     require(len(ledger) == len(prompts), "Unexpected number of progress rows")
     report_path = "../" + report_dir.relative_to(plan.parent).as_posix()
@@ -55,6 +57,7 @@ def check(plan=PLAN, report_dir=REPORTS, target=None):
     eligible = []
     for prompt, row in zip(prompts, ledger):
         n, name, title = prompt["id"], prompt["file"], prompt["title"]
+        require("runner_ci" not in prompt, f"Prompt {n} cannot override runner_ci")
         deps, output = prompt["depends_on"], prompt["produces"]
         require(type(n) is int and n == len(outputs) + 1 and not prompt.get("archived") and
                 re.fullmatch(fr"{n}_[a-z0-9-]+\.md", name), f"Invalid prompt {n}")
@@ -126,5 +129,6 @@ if __name__ == "__main__":
     except (OSError, KeyError, TypeError, ValueError) as error:
         sys.exit(f"Plan check failed: {error}")
     print(f"Checked {count} prompts, {complete} complete")
+    print("Hosted CI deferred for the entire promptset. Run required local checks.")
     if args.next or args.target is not None:
         print(f"docs/prompts/{candidate}" if candidate else "No eligible prompt")

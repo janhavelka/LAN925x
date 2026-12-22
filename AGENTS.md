@@ -48,6 +48,20 @@ In manual sessions the lead performs the following steps.
 
 ## CI and local verification
 
+**Hosted CI is deferred for the entire promptset.** This owner decision
+applies to every runner, including AgentCore, Codex and Claude Code, and
+to manual prompt work. It covers software and physical prompts, reviews,
+resumes and promptset maintenance. It takes precedence over general CI
+instructions here and in the parent project.
+
+Run `python3 scripts/check_promptset.py --next` and follow the
+[execution contract](docs/prompts/COMMON.md#commits-ci-and-unattended-runs).
+Do not dispatch, inspect, poll or wait for hosted CI as part of this work.
+No prompt needs post-push CI evidence. Keep local checks, reviews, commits,
+pushes, automatic workflow triggers, hooks and required merge and release
+checks in place. The lead verifies the final published revision separately
+after the whole plan or on explicit request.
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [workflow](.github/workflows/ci.yml).
 Run affected checks, `python3 scripts/check_repository.py`,
 `python3 tests/test_repository.py` and `git diff --check`. On Windows use
@@ -63,14 +77,11 @@ hardware, traces or prerequisites complete.
   version and a short build directory. Never modify global ESP-IDF or
   PlatformIO settings or auto-install toolchains. Builds stay offline by
   default. Reference downloads are opt-in.
-- For substantial behavior, API, integration, toolchain or workflow changes
-  follow hosted CI for the exact published revision to terminal results.
-  Use existing runs first. Dispatch only when needed. Small isolated edits
-  need focused local checks. **Exception by owner decision:** numbered prompts
-  never wait for hosted CI, whoever runs them. CI is checked once after the
-  software prompts ([rule](docs/prompts/COMMON.md#commits-ci-and-unattended-runs)).
-  This also replaces the parent project rule. Preserve required workflows, gates and hooks.
-  Fix confirmed failures at their cause and verify the resulting revision.
+- Outside the deferred work, follow hosted CI for substantial behavior,
+  API, integration, toolchain or workflow changes. Verify the exact published
+  revision to terminal results. Use existing runs first. Dispatch only when
+  needed. Small isolated edits need focused local checks. Fix confirmed
+  failures at their cause and verify the resulting revision.
 - For an authorized release verify CI for each release commit and the
   exact revision to tag, then check the tag run before publication.
   Report failures, corrections and unverified evidence.

@@ -5,7 +5,9 @@ engineering instructions, commit and synchronization rules there.
 
 @AGENTS.md
 
-Use [START_HERE.md](START_HERE.md) for numbered implementation work.
+Use [START_HERE.md](START_HERE.md) for numbered work. Apply the
+[promptset CI deferral](AGENTS.md#ci-and-local-verification) to every
+run and review.
 
 ## Commit and pull request attribution
 

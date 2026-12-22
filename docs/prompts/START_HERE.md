@@ -10,6 +10,8 @@ python3 scripts/check_promptset.py --next
 The command only suggests work. Verify the [ledger](PROGRESS.md), current
 artifacts and [reports](../reports/index.md) before starting one eligible
 prompt. A missing board cannot block software prompts.
+The [CI deferral](COMMON.md#commits-ci-and-unattended-runs) applies to every
+selection, including physical prompts, reviews and resumed runs.
 
 | Goal | Command |
 | --- | --- |
