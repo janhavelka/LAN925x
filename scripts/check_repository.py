@@ -7,6 +7,7 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 from check_promptset import check as check_plan
+from check_inventory import check as check_chip_inventory
 from fetch_references import read_sources
 from generate_version import check_header
 
@@ -150,8 +151,9 @@ if __name__ == "__main__":
         check_package()
         links = check_docs()
         sources = check_references()
+        inventory_rows = check_chip_inventory()
         _, complete, total = check_plan()
     except (OSError, KeyError, TypeError, ValueError) as error:
         sys.exit(f"Check failed: {error}")
-    print(f"OK: packages, {links} links, {sources} primary PDFs indexed, "
+    print(f"OK: packages, {links} links, {sources} primary PDFs indexed, {inventory_rows} chip inventory rows, "
           f"{complete}/{total} prompts complete")

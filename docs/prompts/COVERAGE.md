@@ -60,7 +60,7 @@ These functions stay refused, because the host has no way to use them.
 
 ## Close gaps by feature
 
-[Prompt 3](3_chip-inventory.md) creates `docs/reference/chip-inventory.json` from the data
+[Prompt 3](3_chip-inventory.md) creates the [chip inventory](../reference/chip-inventory.json) from the data
 sheets before looking at the code. Each later prompt fills in the rows it
 owns. [Prompt 39](39_standalone-checks.md) fails if an applicable row has no tested
 operation, tested refusal, bench procedure, exclusion or named evidence gap.

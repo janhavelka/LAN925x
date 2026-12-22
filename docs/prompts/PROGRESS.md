@@ -6,7 +6,7 @@ Use the [report format](../reports/index.md) for started work. Verify the tested
 | --- | --- | --- |
 | [1](1_profile-audit.md) | Verify silicon profiles and host interfaces | COMPLETE [report](../reports/prompt_1.md) |
 | [2](2_spi-discovery.md) | Add bounded SPI transport and read-only discovery | COMPLETE [report](../reports/prompt_2.md) |
-| [3](3_chip-inventory.md) | Record every chip register and function in one inventory | NOT_STARTED |
+| [3](3_chip-inventory.md) | Record every chip register and function in one inventory | COMPLETE [report](../reports/prompt_3.md) |
 | [4](4_operation-result.md) | Preserve independent operation and transfer outcomes | NOT_STARTED |
 | [5](5_chip-model.md) | Build a scripted chip model for all host tests | NOT_STARTED |
 | [6](6_host-framing.md) | Share system register framing and timing checks | NOT_STARTED |
