@@ -43,5 +43,10 @@
   reset scopes, Product ID straps, stale EEPROM command errors, AL event
   mask default, LATCH modes, clock ownership and time bases, wake flags on
   LAN9252 and the point at which a FIFO read can release a buffer.
+- Added `OperationResult` and `ProbeResult::detail` for concurrent faults,
+  known byte totals and open recovery actions. Existing positional SPI
+  initializers still compile. Rebuild callers and adapters together because
+  `SpiTransfer` and `ProbeResult` grew. Adapters can now report
+  `ClockActivity::NotStarted` on a guaranteed refusal before CS.
 
 No physical profile or end-to-end EtherCAT cycle has been qualified.

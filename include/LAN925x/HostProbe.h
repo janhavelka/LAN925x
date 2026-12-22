@@ -2,6 +2,7 @@
 /// Bounded, read-only identification of the Microchip four-wire SPI host.
 #pragma once
 
+#include "LAN925x/OperationResult.h"
 #include "LAN925x/Registers.h"
 
 #include <cstddef>
@@ -36,6 +37,7 @@ struct SpiTransfer {
     std::size_t received{}; ///< Known initialized receive prefix.
     std::int32_t nativeError{}; ///< Backend-specific acquisition or transfer failure.
     std::int32_t cleanupError{}; ///< Retain separately, including CS or unlock failure.
+    ClockActivity clocks{}; ///< Unknown unless the adapter supplies stronger evidence.
 };
 
 /// One exclusive owner, no retained pointers or automatic retries.
@@ -77,6 +79,7 @@ struct ProbeResult {
     std::uint32_t attempts{}; ///< Number of exchange callbacks entered, including failures.
     SpiTransfer lastTransfer{}; ///< Current attempt, empty for preflight failure.
     std::optional<std::uint32_t> value{}; ///< Complete, timely word of this attempt, if any.
+    OperationResult detail{}; ///< Wire progress, concurrent faults and remaining obligations.
     /// True only after a timely response matching the declared part and revision.
     [[nodiscard]] bool matched() const noexcept { return status == ProbeStatus::HostMatched; }
 };

@@ -1,6 +1,15 @@
 # For a firmware target that compiles a pinned source snapshot directly.
 # This file declares paths only. It registers no project, target or SDK.
 set(LAN925X_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../include")
+set(LAN925X_PUBLIC_HEADERS
+    "${LAN925X_INCLUDE_DIR}/LAN925x/Capabilities.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/FifoPlan.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/HostProbe.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/LAN925x.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/OperationResult.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/RamBudget.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/Registers.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/Version.h")
 set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"

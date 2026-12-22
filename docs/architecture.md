@@ -105,6 +105,9 @@ and [physical placement of its four blocks](reference/process-data.md).
   and optional index. Keep its path, width and effect flags with the address.
 - [`hostReadBytes` and `probeHost`](host-probe.md) preflight the declaration
   and read the host signature. The caller owns all hardware state.
+- [`OperationResult`](host-probe.md#concurrent-faults-and-progress) preserves
+  the first failed stage, concurrent observations and cumulative wire counts
+  in `ProbeResult::detail`.
 - [`planFifoBurst`](spi.md#indirect-access-on-0x80) computes a single legal
   payload slice for given credits and frame capacity. It never advances an
   engine, checks live status or grants access.

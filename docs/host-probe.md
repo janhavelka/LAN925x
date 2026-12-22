@@ -66,7 +66,7 @@ lan925x::ProbeResult identify(lan925x::SpiPort port, std::uint16_t revision,
   retries. Neither callback may throw.
 - Report known TX and RX counts, native failure and separate cleanup failure.
   Return only after retiring the transfer. Failed release leaves the bus
-  suspect. The caller must reconcile it before another request. A synchronous
+  suspect. Restore CS and bus ownership before another request. A synchronous
   call cannot interrupt an unresponsive backend. Bound it separately.
 - All callbacks use the same exclusive absolute deadline. The probe checks
   the minimum clocks for outstanding reads and prior attempts. The owner
@@ -80,9 +80,62 @@ lan925x::ProbeResult identify(lan925x::SpiPort port, std::uint16_t revision,
   Interrupted reads on 53/54 can change PDI error diagnostics even though
   the probe sends only read opcodes (DS00003421B p. 176, DS00003422B p. 197).
   The first BYTE_TEST cycle is also the documented manual wake from a
-  low-power mode (§6.3.4.2, 52 p. 46, 53 p. 55). Host interfaces stay
+  low-power mode (§6.3.4.2, DS00001909A p. 46, DS00003421B and DS00003422B
+  p. 55). Host interfaces stay
   disabled until the EEPROM configuration loads (52 p. 41, 53 p. 369), so
   `ByteOrder` can also mean a blank or invalid image.
+
+## Concurrent faults and progress
+
+`ProbeResult::detail` is the shared [operation result](../include/LAN925x/OperationResult.h).
+Its phase starts at `Preflight` with an invalid address space. Once a register
+is selected, `space` is `RegisterPath::System` and `offset` includes any
+direct-map relocation. Each new attempt replaces `detail.attempt`. A failure
+ends the probe immediately. A valid poll that has yet to reach the expected
+pattern can advance to another attempt within the original limits.
+
+Return `SpiTransfer{0, 0, error, 0, ClockActivity::NotStarted}` only when the
+adapter can guarantee refusal before CS and clocks. The default `Unknown`
+and an explicit `Possible` both leave device effects possible, even at zero
+known bytes. CS alone at a high SCK level can wake the part. Positive counts
+with `NotStarted` set `clockConflict`. Both counts stay visible in the failed
+attempt and neither is added to known progress. The probe never
+infers a successful write or replays a failed exchange.
+
+The two outcomes below use the first applicable row in their own column.
+The operation code preserves the first failed stage reported by the port,
+then considers the observation after release. The legacy status preserves
+the original order. Neither order establishes when a reset physically occurred.
+
+| Priority | `detail.code` | `status` |
+| --- | --- | --- |
+| 1 | `TransferError` on native error or clock conflict | `Invalidated` on generation change |
+| 2 | `LengthMismatch` on either count | `ClockError` on invalid time |
+| 3 | `CleanupError` on failed release | `Deadline` at or past the deadline |
+| 4 | `Invalidated` on generation change | `TransferError` on native error or clock conflict |
+| 5 | `ClockError` on invalid time | `CleanupError` on failed release |
+| 6 | `Deadline` at or past the deadline | `LengthMismatch` on either count |
+
+Only a clean exchange publishes a word for interpretation. A match maps to
+`Success`, an invalid profile or zero poll cap to `InvalidRequest`. Other
+admission and response codes share the legacy names. The bounded probe
+never returns `Pending`. A split operation uses that code to request a later
+check by the caller.
+
+Inspect `attempt.generationChanged`, `invalidTime`, `deadlineReached`,
+`lengthMismatch`, `deviceEffectPossible` and both error numbers independently.
+`lateReturn()` requires an exchange callback. If the driver stops before
+calling the adapter, requested bytes are zero even after a successful poll.
+Insufficient wire time
+can yield `Deadline` before the clock reaches the deadline. The cumulative
+`sent` and `received` totals include framing and known failed prefixes. A
+count larger than requested remains visible in the attempt and contributes
+nothing in that direction. Earlier progress and possible effects survive.
+
+The probe can leave only `open.busNotReleased` set. Its synchronous contract
+requires retirement even on failure. The [other flags](architecture.md#driver-contract)
+apply to operations that own those resources. Discard failed reads, including
+any from a changed generation, regardless of which primary code won.
 
 ## Exact transcripts
 

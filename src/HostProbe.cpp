@@ -36,6 +36,54 @@ std::uint32_t payload(const std::uint8_t* bytes) noexcept {
            (std::uint32_t{bytes[2]} << 16) | (std::uint32_t{bytes[3]} << 24);
 }
 
+// Preserve the callback failure before release and the subsequent observation.
+// The legacy status orders coincident faults differently (see docs/host-probe.md).
+OperationCode primaryCode(const ProbeResult& result) noexcept {
+    const auto& detail = result.detail;
+    if (detail.nativeError || detail.attempt.clockConflict) return OperationCode::TransferError;
+    if (detail.attempt.lengthMismatch) return OperationCode::LengthMismatch;
+    if (detail.cleanupError) return OperationCode::CleanupError;
+    switch (result.status) {
+    case ProbeStatus::InvalidProfile: return OperationCode::InvalidRequest;
+    case ProbeStatus::InvalidPort: return OperationCode::InvalidPort;
+    case ProbeStatus::FrameTooLarge: return OperationCode::FrameTooLarge;
+    case ProbeStatus::ClockError: return OperationCode::ClockError;
+    case ProbeStatus::Deadline: return OperationCode::Deadline;
+    case ProbeStatus::Invalidated: return OperationCode::Invalidated;
+    case ProbeStatus::TransferError: return OperationCode::TransferError;
+    case ProbeStatus::CleanupError: return OperationCode::CleanupError;
+    case ProbeStatus::LengthMismatch: return OperationCode::LengthMismatch;
+    case ProbeStatus::ByteOrder: return OperationCode::ByteOrder;
+    case ProbeStatus::NotReady: return OperationCode::NotReady;
+    case ProbeStatus::FloatingBus: return OperationCode::FloatingBus;
+    case ProbeStatus::WrongDevice: return OperationCode::WrongDevice;
+    case ProbeStatus::WrongRevision: return OperationCode::WrongRevision;
+    case ProbeStatus::HostMatched: return OperationCode::Success;
+    }
+    return OperationCode::InvalidRequest;
+}
+
+void recordTransfer(OperationResult& detail, const SpiTransfer& transfer, std::size_t size) noexcept {
+    auto& attempt = detail.attempt;
+    attempt.requested = size;
+    attempt.sent = transfer.sent;
+    attempt.received = transfer.received;
+    attempt.clocks = transfer.clocks;
+    attempt.lengthMismatch = transfer.sent != size || transfer.received != size;
+    attempt.clockConflict = transfer.clocks == ClockActivity::NotStarted &&
+                            (transfer.sent != 0 || transfer.received != 0);
+    // Even a read can wake the part or change access-error diagnostics.
+    attempt.deviceEffectPossible = transfer.clocks != ClockActivity::NotStarted || attempt.clockConflict;
+    detail.deviceEffectPossible |= attempt.deviceEffectPossible;
+    detail.nativeError = transfer.nativeError;
+    detail.cleanupError = transfer.cleanupError;
+    detail.open.busNotReleased = transfer.cleanupError != 0;
+    // At most (2 * 65535 + 1) frames of 9 bytes. Never add an impossible count.
+    if (attempt.clockConflict) return;
+    if (transfer.sent <= size) detail.sent += static_cast<std::uint32_t>(transfer.sent);
+    if (transfer.received <= size) detail.received += static_cast<std::uint32_t>(transfer.received);
+}
+
 } // namespace
 
 std::size_t hostReadBytes(const SpiProfile& p) noexcept {
@@ -51,15 +99,22 @@ std::size_t hostReadBytes(const SpiProfile& p) noexcept {
 ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
                       std::uint16_t pollsPerPhase) noexcept {
     ProbeResult result{};
+    auto& detail = result.detail;
+    detail.operation = Operation::HostProbe;
+    const auto finish = [&]() {
+        detail.code = primaryCode(result);
+        detail.attempts = result.attempts;
+        return result;
+    };
     const auto size = hostReadBytes(profile);
-    if (!size || !pollsPerPhase) return result;
+    if (!size || !pollsPerPhase) return finish();
     if (!port.observe || !port.exchange) {
         result.status = ProbeStatus::InvalidPort;
-        return result;
+        return finish();
     }
     if (port.maxBytes < size) {
         result.status = ProbeStatus::FrameTooLarge;
-        return result;
+        return finish();
     }
 
     const auto wireUs = [&](std::int64_t commands) {
@@ -70,9 +125,13 @@ ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
     const auto start = previous.nowUs;
     auto timely = [&]() {
         const auto now = port.observe(port.context);
-        if (now.generation != previous.generation) result.status = ProbeStatus::Invalidated;
-        else if (previous.nowUs < 0 || now.nowUs < previous.nowUs) result.status = ProbeStatus::ClockError;
-        else if (now.nowUs >= deadlineUs) result.status = ProbeStatus::Deadline;
+        auto& attempt = detail.attempt;
+        attempt.generationChanged = now.generation != previous.generation;
+        attempt.invalidTime = previous.nowUs < 0 || now.nowUs < previous.nowUs;
+        attempt.deadlineReached = now.nowUs >= deadlineUs;
+        if (attempt.generationChanged) result.status = ProbeStatus::Invalidated;
+        else if (attempt.invalidTime) result.status = ProbeStatus::ClockError;
+        else if (attempt.deadlineReached) result.status = ProbeStatus::Deadline;
         else {
             previous = now;
             return true;
@@ -81,37 +140,47 @@ ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
     };
 
     std::int64_t remaining = 3;
-    for (const auto reg : {SystemRegister::ByteTest, SystemRegister::HwCfg, SystemRegister::IdRev}) {
+    struct Step { SystemRegister reg; OperationPhase phase; };
+    for (const auto step : {Step{SystemRegister::ByteTest, OperationPhase::ByteTest},
+                            Step{SystemRegister::HwCfg, OperationPhase::HwCfg},
+                            Step{SystemRegister::IdRev, OperationPhase::IdRev}}) {
+        const auto reg = step.reg;
         result.phase = reg;
+        detail.phase = step.phase;
         const auto info = registerInfo(profile.device, profile.pdi, reg);
         if (!info || info->widthBytes != 4) {
             result.status = ProbeStatus::InvalidProfile;
-            return result;
+            return finish();
         }
         result.address = info->address;
+        detail.space = info->path;
+        detail.offset = info->address;
         const auto tx = readFrame(profile.device, result.address, size);
         for (std::uint16_t left = pollsPerPhase; left; --left) {
             result.value.reset();
             result.lastTransfer = {};
-            if (!timely()) return result;
+            detail.attempt = {};
+            if (!timely()) return finish();
             // Reserve every mandatory later read as well. Even a stalled
             // clock cannot make extra polls physically free.
             if (deadlineUs - previous.nowUs <= wireUs(remaining) ||
                 deadlineUs - start <= wireUs(result.attempts + remaining)) {
                 result.status = ProbeStatus::Deadline;
-                return result;
+                return finish();
             }
 
             Frame rx{};
             ++result.attempts;
             result.lastTransfer = port.exchange(port.context, tx.data(), rx.data(), size, deadlineUs);
             const auto& op = result.lastTransfer;
-            if (!timely()) return result;
-            if (op.nativeError || op.cleanupError || op.sent != size || op.received != size) {
-                result.status = op.nativeError ? ProbeStatus::TransferError
+            recordTransfer(detail, op, size);
+            if (!timely()) return finish();
+            const bool transferFailed = op.nativeError || detail.attempt.clockConflict;
+            if (transferFailed || op.cleanupError || detail.attempt.lengthMismatch) {
+                result.status = transferFailed ? ProbeStatus::TransferError
                               : op.cleanupError ? ProbeStatus::CleanupError
                                                 : ProbeStatus::LengthMismatch;
-                return result;
+                return finish();
             }
 
             const auto word = payload(rx.data() + size - 4);
@@ -122,7 +191,7 @@ ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
                 result.status = ProbeStatus::ByteOrder;
             } else if (word == 0xFFFFFFFF) {
                 result.status = ProbeStatus::FloatingBus;
-                return result;
+                return finish();
             } else if (reg == SystemRegister::HwCfg) {
                 if (word & (std::uint32_t{1} << 27)) break;
                 result.status = ProbeStatus::NotReady;
@@ -130,13 +199,13 @@ ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
                 if ((word >> 16) != chipId(profile.device)) result.status = ProbeStatus::WrongDevice;
                 else if ((word & 0xFFFF) != *profile.revision) result.status = ProbeStatus::WrongRevision;
                 else result.status = ProbeStatus::HostMatched;
-                return result;
+                return finish();
             }
-            if (left == 1) return result;
+            if (left == 1) return finish();
         }
         --remaining;
     }
-    return result;
+    return finish();
 }
 
 } // namespace lan925x
