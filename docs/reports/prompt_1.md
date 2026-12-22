@@ -32,6 +32,6 @@ The work was published as `57cf49545103709a176a95f40da19b06da3f8b51`.
 [Hosted CI run 50837267957](https://github.com/janhavelka/LAN925x/actions/runs/50837267957)
 passed GCC and Clang host tests, the PlatformIO and CMake package
 consumers and the ESP32-S3 component build for that commit. A later
-audit aligned the stage objective with this evidence. The stage defines
+audit aligned the prompt with this evidence. The prompt defines
 the exact-revision policy. Each board identifies its fitted revision
-before [fixture admission](../prompts/55_fixture-admission.md).
+before [fixture admission](../prompts/65_fixture-admission.md).

@@ -2,7 +2,7 @@
 
 Apply [common rules](COMMON.md) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [15](15_al-dl.md), [21](21_buffer-handoff.md), [23](23_al-events.md), [24](24_watchdogs.md), [26](26_sync-pulses.md), [27](27_edge-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [15](15_al-dl.md), [21](21_buffer-handoff.md), [23](23_al-events.md), [24](24_watchdogs.md), [26](26_sync-pulses.md), [27](27_edge-capture.md), [32](32_pin-functions.md)
 
 ## Source audit
 

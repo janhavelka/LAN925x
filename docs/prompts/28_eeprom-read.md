@@ -18,7 +18,7 @@ can set `0x0501[0]` only while the network keeps `0x0500[0]` at 1 and
 LAN9252 table labels `0x0501[0]` differently. As a library rule require both
 bits. The command field's PDI right is printed as `R/[W]` with a note about
 emulation only. Implement on the assignment notes, mark the operation
-bench-unverified and let [stage 62](62_services-capture.md) settle it. Refuse
+bench-unverified and let [prompt 72](72_services-capture.md) settle it. Refuse
 without the network's assignment. Never try to set `0x0500`, which the PDI
 cannot write.
 

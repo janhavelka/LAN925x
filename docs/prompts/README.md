@@ -3,43 +3,45 @@
 [Start or resume](START_HERE.md) · [Common rules](COMMON.md) · [Progress](PROGRESS.md) · [Reports](../reports/index.md)
 
 The result is one portable chip library that firmware such as a sensor node
-or field device can build on. It gives that firmware every chip operation it
-needs and tests each one inside this repository. It contains no EtherCAT
-stack, application state, scheduler, storage or product command.
+or field device can build on. It implements every function that LAN9252,
+LAN9253 and LAN9254 offer to a host and tests each one inside this
+repository. It contains no EtherCAT stack, application state, scheduler,
+storage or product command.
 
-- Stages 3 to 39 build and verify the four-wire SPI `0x80` library. The
+- Prompts 3 to 39 build and verify the four-wire SPI `0x80` library. The
   target is the [standalone check](39_standalone-checks.md). It needs no
   board, stack or optional feature.
-- [Stage 40](40_idf-exerciser.md) runs the same cases on an ESP32-S3.
-- Stages 41 to 54 are extensions. Each one can be omitted. Direct SPI
-  `0x82` is stages 48 to 51.
-- Stages 55 to 71 use a board. Their dependencies are short, so
-  [fixture admission](55_fixture-admission.md) and the first
-  [wire capture](56_wire-capture.md) can follow stage 7. Find electrical
+- [Prompt 40](40_idf-exerciser.md) runs the same cases on an ESP32-S3.
+- Prompts 41 to 64 are extensions. Every optional function is a build
+  option that is off by default. They cover direct SPI `0x82` (50–54), dual, quad and SQI
+  transfers (55, 56), the parallel bus (57–60), Beckhoff SPI (61)
+  and EEPROM emulation (62, 63). [Prompt 64](64_complete-checks.md) verifies the
+  complete library with all of them.
+- Prompts 65 to 85 use a board. Their dependencies are short, so
+  [fixture admission](65_fixture-admission.md) and the first
+  [wire capture](66_wire-capture.md) can follow prompt 7. Find electrical
   problems there before most of the driver exists.
-- The [coverage map](COVERAGE.md) assigns each chip function to a stage.
-  The independent [scope review](../scope-prompts/README.md) looks for
-  misplaced policy.
+- The [coverage map](COVERAGE.md) assigns each chip function to a prompt.
 
 [SEQUENCE.json](SEQUENCE.json) gives the order and required producer reports.
-Stage numbers from 3 onward changed on 2026-12-22. Older commits use the
+Prompt numbers from 3 onward changed on 2026-12-22. Older commits use the
 previous numbers.
 
 ## Evidence
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [1](1_profile-audit.md) | Verify silicon profiles and host interfaces | None |
 
 ## SPI
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [2](2_spi-discovery.md) | Add bounded SPI transport and read-only discovery | 1 |
 
 ## Foundation
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [3](3_chip-inventory.md) | Record every chip register and function in one inventory | 1 |
 | [4](4_operation-result.md) | Preserve independent operation and transfer outcomes | 2, 3 |
@@ -49,7 +51,7 @@ previous numbers.
 
 ## Access
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [8](8_startup-recipe.md) | Define the closed startup validation recipe | 1, 4 |
 | [9](9_access-state.md) | Introduce the controller object and its access states | 5, 8 |
@@ -61,14 +63,14 @@ previous numbers.
 
 ## ESC registers
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [15](15_al-dl.md) | Expose link and application register handshakes | 13 |
 | [16](16_mappings.md) | Observe SyncManagers and FMMUs and perform owned manager actions | 13 |
 
 ## Process RAM
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [17](17_image-window.md) | Define the process RAM window and its partial spans | 11, 16 |
 | [18](18_pram-engine.md) | Control FIFO launch, credits, completion and abort | 13, 14, 17 |
@@ -78,7 +80,7 @@ previous numbers.
 
 ## Events and clocks
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [22](22_host-irq.md) | Configure host IRQ and acknowledge selected causes | 13 |
 | [23](23_al-events.md) | Service one bounded pass of pending AL events | 15, 16, 21, 22 |
@@ -89,7 +91,7 @@ previous numbers.
 
 ## Chip services
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [28](28_eeprom-read.md) | Claim and read an external EEPROM window | 13 |
 | [29](29_mii-management.md) | Serialize management access to the PHYs | 13 |
@@ -100,14 +102,14 @@ previous numbers.
 
 ## Consumer proof
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
-| [34](34_stack-access.md) | Prove that a slave stack can sit on the public API | 15, 21, 23, 24, 26, 27 |
+| [34](34_stack-access.md) | Prove that a slave stack can sit on the public API | 15, 21, 23, 24, 26, 27, 32 |
 | [35](35_portable-consumer.md) | Exercise the public chip API from a standalone client | 14, 28, 31, 32, 33, 34 |
 
 ## Test tools
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [36](36_fixture-cases.md) | Build named chip test cases with explicit effects | 35 |
 | [37](37_console.md) | Add one bounded test console shared by all examples | 36 |
@@ -115,48 +117,62 @@ previous numbers.
 
 ## Acceptance
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
 | [39](39_standalone-checks.md) | Verify the complete standalone driver | 35, 38 |
 | [40](40_idf-exerciser.md) | Run the console and cases on ESP32-S3 | 7, 38 |
 
 ## Extensions
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
-| [41](41_arduino-console.md) | Run the console on Arduino-hosted ESP32-S3 | 37 |
-| [42](42_eeprom-maintenance.md) | Write one EEPROM word and request a reload | 14, 28 |
-| [43](43_clock-controls.md) | Expose the remaining PDI-owned clock settings | 26, 27 |
-| [44](44_phy-mmd.md) | Access reviewed extended PHY registers | 30 |
-| [45](45_phy-maintenance.md) | Run loopback, cable tests and PHY mode changes | 14, 30 |
-| [46](46_power-states.md) | Enter and leave low-power states | 14, 22, 30 |
-| [47](47_wake-sources.md) | Configure PHY wake sources and PME | 44, 46 |
-| [48](48_direct-timing.md) | Plan direct SPI commands and their internal waits | 6, 8 |
-| [49](49_direct-reads.md) | Validate and read direct-mapped registers | 11, 12, 48 |
-| [50](50_direct-writes.md) | Write direct registers and transfer process images | 21, 49 |
-| [51](51_direct-parity.md) | Run the existing suites on both SPI modes | 40, 50 |
-| [52](52_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | 14, 23 |
-| [53](53_lane-transport.md) | Add an optional multi-lane SPI transport | 21 |
-| [54](54_lane-port.md) | Drive four data lines from ESP32-S3 | 7, 53 |
+| [41](41_arduino-console.md) | Run the console on Arduino-hosted ESP32-S3 | 39 |
+| [42](42_config-area.md) | Encode and check the ESC configuration area for every PDI | 8, 39 |
+| [43](43_eeprom-maintenance.md) | Write one EEPROM word and request a reload | 14, 28, 39 |
+| [44](44_clock-controls.md) | Expose the remaining PDI-owned clock settings | 26, 27, 39 |
+| [45](45_phy-mmd.md) | Access reviewed extended PHY registers | 30, 39 |
+| [46](46_phy-maintenance.md) | Run loopback, cable tests and PHY mode changes | 14, 30, 39 |
+| [47](47_signal-quality.md) | Measure the PHY signal quality on LAN9253 and LAN9254 | 14, 45 |
+| [48](48_power-states.md) | Enter and leave low-power states | 21, 22, 30, 39 |
+| [49](49_wake-sources.md) | Configure PHY wake sources and PME | 45, 48 |
+| [50](50_direct-timing.md) | Plan direct SPI commands and their internal waits | 6, 8, 39 |
+| [51](51_direct-reads.md) | Validate and read direct-mapped registers | 11, 12, 50 |
+| [52](52_direct-writes.md) | Write direct registers and transfer process images | 21, 51 |
+| [53](53_direct-parity.md) | Run the existing suites on both SPI modes | 40, 52 |
+| [54](54_direct-rates.md) | Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames | 53 |
+| [55](55_lane-transport.md) | Add an optional multi-lane SPI transport | 21, 54 |
+| [56](56_lane-port.md) | Drive four data lines from ESP32-S3 | 7, 55 |
+| [57](57_parallel-cycles.md) | Define the parallel bus port and plan its cycles | 6, 8, 39 |
+| [58](58_parallel-legacy.md) | Run the driver over the LAN9252-compatible parallel bus | 35, 57 |
+| [59](59_parallel-direct.md) | Use direct mapped access on the parallel bus | 53, 58 |
+| [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | 7, 59 |
+| [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | 53 |
+| [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | 14, 23, 39 |
+| [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | 42, 59, 61, 62 |
+| [64](64_complete-checks.md) | Verify the complete library with every optional function | 41, 42, 43, 44, 46, 47, 49, 56, 60, 62, 63 |
 
 ## Bench
 
-| Stage | Objective | Depends on |
+| Prompt | Objective | Depends on |
 | --- | --- | --- |
-| [55](55_fixture-admission.md) | Admit one isolated board and its measurement limits | 7 |
-| [56](56_wire-capture.md) | Capture the read-only probe on the wire | 55 |
-| [57](57_startup-capture.md) | Validate a loaded board through the startup recipe | 11, 56 |
-| [58](58_ram-capture.md) | Verify process RAM transfers in both directions | 21, 40, 57 |
-| [59](59_manager-capture.md) | Observe SyncManager and mailbox handover with a peer | 23, 58 |
-| [60](60_interrupt-capture.md) | Measure interrupt service and both watchdogs | 23, 24, 40, 57 |
-| [61](61_clock-capture.md) | Measure clock reads, SYNC and LATCH | 40, 43, 57 |
-| [62](62_services-capture.md) | Check timers, pins, PHY status and EEPROM read | 28, 30, 31, 32, 40, 57 |
-| [63](63_load-recovery.md) | Measure throughput, faults and recovery under load | 14, 58 |
-| [64](64_profile-evidence.md) | Publish the evidence for one compatibility profile | 39, 56, 57, 58, 59, 60, 63 |
-| [65](65_phy-capture.md) | Measure loopback, cable tests and mode changes | 45, 62 |
-| [66](66_eeprom-capture.md) | Test one EEPROM word write and one reload | 42, 62 |
-| [67](67_wake-capture.md) | Measure power transitions and wake causes | 40, 47, 57 |
-| [68](68_direct-capture.md) | Qualify direct SPI on LAN9253 or LAN9254 | 40, 51, 55 |
-| [69](69_lanes-capture.md) | Measure dual, quad and SQI transfers | 40, 54, 57 |
-| [70](70_emulation-capture.md) | Observe an emulated EEPROM boot and reload | 40, 52, 55 |
-| [71](71_board-options.md) | Check port routing, media and test pins | 55 |
+| [65](65_fixture-admission.md) | Admit one isolated board and its measurement limits | 7 |
+| [66](66_wire-capture.md) | Capture the read-only probe on the wire | 65 |
+| [67](67_startup-capture.md) | Validate a loaded board through the startup recipe | 11, 66 |
+| [68](68_ram-capture.md) | Verify process RAM transfers in both directions | 21, 40, 67 |
+| [69](69_manager-capture.md) | Observe SyncManager and mailbox handover with a peer | 23, 68 |
+| [70](70_interrupt-capture.md) | Measure interrupt service and both watchdogs | 23, 24, 40, 67 |
+| [71](71_clock-capture.md) | Measure clock reads, SYNC and LATCH | 40, 44, 67 |
+| [72](72_services-capture.md) | Check timers, pins, PHY status and EEPROM read | 28, 30, 31, 32, 40, 67 |
+| [73](73_load-recovery.md) | Measure throughput, faults and recovery under load | 14, 68 |
+| [74](74_profile-evidence.md) | Publish the evidence for one compatibility profile | 39, 66, 67, 68, 69, 70, 73 |
+| [75](75_phy-capture.md) | Measure loopback, cable tests, mode changes and signal quality | 46, 47, 72 |
+| [76](76_eeprom-capture.md) | Test one EEPROM word write and one reload | 43, 72 |
+| [77](77_wake-capture.md) | Measure power transitions and wake causes | 40, 49, 67 |
+| [78](78_direct-capture.md) | Qualify direct SPI on LAN9253 or LAN9254 | 40, 53, 65 |
+| [79](79_rates-capture.md) | Measure the faster direct SPI options | 54, 78 |
+| [80](80_lanes-capture.md) | Measure dual, quad and SQI transfers | 40, 56, 67 |
+| [81](81_parallel-capture.md) | Qualify one parallel bus configuration | 40, 60, 65 |
+| [82](82_beckhoff-capture.md) | Qualify Beckhoff SPI on LAN9253 or LAN9254 | 40, 61, 65 |
+| [83](83_emulation-capture.md) | Observe an emulated EEPROM boot and reload | 40, 62, 65 |
+| [84](84_digital-capture.md) | Check the digital I/O mode with a network peer | 42, 65 |
+| [85](85_board-options.md) | Check port routing, media and test pins | 65 |

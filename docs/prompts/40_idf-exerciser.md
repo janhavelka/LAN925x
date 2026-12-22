@@ -11,12 +11,12 @@ Prerequisites in [sequence](SEQUENCE.json) · [7](7_idf-port.md), [38](38_fixtur
 
 ## Implementation and limits
 
-Extend `examples/esp_idf_bringup/` from [stage 7](7_idf-port.md) with the
+Extend `examples/esp_idf_bringup/` from [prompt 7](7_idf-port.md) with the
 shared cases and console over one application-owned port. Build 20 MHz READ
 and 40 MHz FASTREAD configurations. Add an example-owned IRQ and SYNC input
 path: the ISR stores a timestamp and wakes the owner, the owner services and
 rechecks, and a periodic poll covers missed edges. Report ISR, owner and
-first-CS times separately. Bench stages measure exactly this path.
+first-CS times separately. Bench prompts measure exactly this path.
 
 Add a bench build option that sends one complete hand-written frame through
 the example port while the controller is closed. It exists for measurements of

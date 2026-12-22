@@ -16,13 +16,16 @@ Prerequisites in [sequence](SEQUENCE.json) · [4](4_operation-result.md), [5](5_
 Factor the probe's internal codecs and command executor for an aligned system
 DWORD read or write. Use the typed system route, high address byte first and
 little-endian data. Preserve optional address-phase observations separately.
-Keep writes private and unreachable from discovery.
+Keep writes private and unreachable from discovery. Put the executor behind
+one private system-access seam, because [prompt 58](58_parallel-legacy.md) and
+[prompt 61](61_beckhoff-transport.md) supply system registers over another
+interface.
 
 Record all rows of both wait tables in a pure calculator with conservative
 integer bounds. One CS idle time plus the opcode and address clocks of the
 next four-wire command already takes about 350 ns at 80 MHz, longer than every
 listed wait. Prove that bound once. Do not add a runtime wait tracker for
-four-wire commands. [Stage 53](53_lane-transport.md) needs the calculator
+four-wire commands. [Prompt 55](55_lane-transport.md) needs the calculator
 again.
 
 Treat `boardLimitHz` as the board owner's certified sampling limit. Check it

@@ -20,7 +20,8 @@ paths. Restore prior state only when ownership and completion are known.
 
 In three-port modes allow standard register access to the declared external
 PHY address only (0 in mode `11`, 2 in mode `10`). Never scan addresses.
-Refuse a write of the PHY address field in register 18.
+Refuse a write of the PHY address field in register 18, because the ESC core
+would then lose its own management access to that PHY.
 
 ## Acceptance tests
 

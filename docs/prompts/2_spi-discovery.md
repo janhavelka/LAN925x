@@ -16,9 +16,9 @@ and test the final transmitted byte as well as received data.
 
 ## Complete implementation work
 
-Specify the [per-call, per-command and operation limits](../architecture.md#driver-contract-for-later-stages), byte order and borrowed buffer lifetime. Use a typed status with native detail, known progress, possible effects and cleanup outcome. Use scripted transfers and a controllable clock.
+Specify the [per-call, per-command and operation limits](../architecture.md#driver-contract), byte order and borrowed buffer lifetime. Use a typed status with native detail, known progress, possible effects and cleanup outcome. Use scripted transfers and a controllable clock.
 
-Reject unsupported declarations before traffic. Keep this probe to host reads through ID_REV. Only poll the documented pre-ready registers before READY. A host match leaves the core unverified. Defer confirmation of the loaded PDI and resources to [stage 11](11_verify-compatibility.md), or [stage 49](49_direct-reads.md) for `0x82`.
+Reject unsupported declarations before traffic. Keep this probe to host reads through ID_REV. Only poll the documented pre-ready registers before READY. A host match leaves the core unverified. Defer confirmation of the loaded PDI and resources to [prompt 11](11_verify-compatibility.md), or [prompt 51](51_direct-reads.md) for `0x82`.
 
 ## Verification and exit criteria
 
@@ -30,4 +30,4 @@ Publish the callback contract and exact probe transcripts. Review the evidence a
 
 ## Checkpoint and report
 
-Update [progress](PROGRESS.md) and the [stage report](../reports/index.md) for `discovery`.
+Update [progress](PROGRESS.md) and the [report](../reports/index.md) for `discovery`.

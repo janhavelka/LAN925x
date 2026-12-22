@@ -20,7 +20,7 @@ completion after the last byte. Refuse `0x0040`, which belongs to the network.
 For DIGITAL_RST and ETHERCAT_RST poll BYTE_TEST and then READY. For a PHY
 reset poll its self-clearing bit. RESET_CTL also resets the PHY's NASR bits.
 Report that straps are not sampled again. The soft reset in Basic Control
-needs PHY management and belongs to [stage 45](45_phy-maintenance.md).
+needs PHY management and belongs to [prompt 46](46_phy-maintenance.md).
 
 Close the controller before the first byte of a chip, core or digital reset.
 Its own check call stays valid until it ends. The caller then advances the
@@ -30,10 +30,10 @@ reset and bus loss. External reset pins, delays and power cycling stay with
 the caller.
 
 Write one recovery table in
-[architecture.md](../architecture.md#driver-contract-for-later-stages). For
-each open flag that can occur by now give the only calls still allowed, the
-bounded action that clears it and when an external reset is mandatory.
-[Stage 18](18_pram-engine.md) and [stage 21](21_buffer-handoff.md) add the
+[architecture.md](../architecture.md#driver-contract). For each open flag that
+can occur by now give the only calls still allowed, the bounded action that
+clears it and when an external reset is mandatory.
+[Prompt 18](18_pram-engine.md) and [prompt 21](21_buffer-handoff.md) add the
 FIFO and buffer rows. Cover an MCU reboot while the ESC keeps running.
 
 ## Acceptance tests

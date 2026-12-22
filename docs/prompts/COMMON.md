@@ -3,12 +3,14 @@
 1. Read [AGENTS.md](../../AGENTS.md), the [decisions](../decisions.md) and
    [architecture](../architecture.md). Verify the selected prompt, prerequisites
    and producer reports against the current tree. Preserve unrelated work.
-2. Follow [SEQUENCE.json](SEQUENCE.json) in array order. Finish a stage in one
-   session. `PARTIAL` means an interrupted stage with actionable work left.
+2. Follow [SEQUENCE.json](SEQUENCE.json) in array order. Finish a prompt in one
+   session. `PARTIAL` means an interrupted prompt with actionable work left.
    `BLOCKED` names the missing input, permission, toolchain or evidence, the
    condition for resuming and the next action. `COMPLETE` needs all evidence
-   for the scope its report declares. The checker never reopens a row. If a
-   prerequisite or tested contract changes, reopen affected rows by hand.
+   for the scope its report declares. If a tested contract changes, rerun the
+   affected suites, fix them and record it in the current report. Leave
+   completed rows and prompt numbers alone. Only the lead reopens a row, and
+   then with every completed prompt that depends on it.
 3. Preserve existing public contracts. The first known consumer uses
    `HostProbe.h`, positional `SpiProfile` initialization, `SpiPort`,
    `hostReadBytes`, `probeHost`, the names and numeric values of
@@ -31,49 +33,56 @@
    Only a new startup opens it again. For a reset that the driver started the
    caller advances the generation after the check call has ended.
 6. Update [progress](PROGRESS.md), the [report index](../reports/index.md)
-   and the stage report together. Record actual artifacts and limitations.
+   and the prompt's report together. Record actual artifacts and limitations.
    Run the relevant tests, the repository checks in [AGENTS.md](../../AGENTS.md)
    and `python3 scripts/check_promptset.py`. The checker validates metadata only.
 
-## What belongs in a stage
+## What belongs in a prompt
 
 Implement the chip operation, its refusals and its tests. Leave the decision
 to use it with the caller. Use the [ownership test](../architecture.md#what-belongs-in-this-repository)
-before expanding a stage. In particular the library never retries, polls in
+before expanding a prompt. In particular the library never retries, polls in
 the background, stores settings, answers a protocol request, chooses an
 application state or decides what a value means. A prompt that says the
 caller must allow something asks for a plain parameter or a build option.
 Do not build permits, leases or an authorization framework. The mapping
-token of stage 16 and the window session of stage 17 are plain values that
-describe a buffer.
+token of [prompt 16](16_mappings.md) and the window session of [prompt 17](17_image-window.md)
+are plain values that describe a buffer.
+
+Every chip function that the host can use gets an implementation, even if no
+current product needs it ([L925-D19](../decisions.md)). Functions outside the
+standard path are build options and stay off by default. A gap or conflict in
+the data sheets is no reason to drop a function. Implement the documented
+form, mark it bench-unverified and name the bench prompt that decides.
+Refuse only what the silicon or network ownership forbids to the host.
 
 Require device-specific behavior to be traceable to a data sheet page and
 revision. Reject unsupported modes before any traffic. Do not remove a test,
-assume a disputed right or copy a third-party implementation.
+present a disputed right as confirmed or copy a third-party implementation.
 
 ## Required evidence
 
 Add every new file under `src/` and `include/` to the source list,
-`library.json` and `idf_component.yml` in the same stage. Tests, `tools/` and
+`library.json` and `idf_component.yml` in the same prompt. Tests, `tools/` and
 bench examples stay out of the package. If an example joins the package,
 update `package_files()` in `scripts/check_repository.py` too. Put each
 optional operation in its own source file and guard the whole file with one
 build macro `LAN925X_ENABLE_<NAME>` that defaults to off. CI builds both
 settings. Register host tests in CTest with
 checks active in Release. Test through public calls against the chip model
-from [stage 5](5_chip-model.md). Extend that model with the data sheet's behavior before
+from [prompt 5](5_chip-model.md). Extend that model with the data sheet's behavior before
 writing the operation, and keep its tables independent of production code.
 
-For each bus operation assert the exact MOSI bytes, CS count, RX length,
-device effect and maximum calls. Inject a refusal before CS, a short and a
+For each bus operation assert the exact MOSI bytes or bus cycles, CS count,
+RX length, device effect and maximum calls. Inject a refusal before CS, a short and a
 late return, a lost reply after the chip accepted a command, a reset and a
 failed CS release. Prove that a bad request is silent and that a failed
 effect is never repeated. Report every open flag from
-[stage 4](4_operation-result.md) and check the matching row of the recovery table from
-[stage 14](14_reset-recovery.md). Test a second controller where state is involved.
+[prompt 4](4_operation-result.md) and check the matching row of the recovery table from
+[prompt 14](14_reset-recovery.md). Test a second controller where state is involved.
 
-Update the rows this stage owns in the [chip inventory](COVERAGE.md#close-gaps-by-feature)
-with test names or the reason for a refusal. After [stage 36](36_fixture-cases.md) also
+Update the rows this prompt owns in the [chip inventory](COVERAGE.md#close-gaps-by-feature)
+with test names or the reason for a refusal. After [prompt 36](36_fixture-cases.md) also
 add a named case and a console command, or record why neither is safe.
 
 Host results, target builds, bench measurements and master interoperability
@@ -84,9 +93,32 @@ One lead owns public contracts, integration, review and the checkpoint.
 With authorization, give one subagent the source and rights review and
 another the independent test vectors. A solo lead performs the same reviews.
 
-Follow hosted CI to its result for a stage that changes a shared contract,
-the build or a workflow, and at stages 7, 14, 21, 35, 39, 40 and 51.
-Focused local checks suffice for the others.
+## Commits, CI and unattended runs
+
+Under AgentCore the runner commits after each session and pushes after a
+review that ends `COMPLETE` or `CI_PENDING`. Leave your changes in the
+worktree and never commit, push or start CI. `Revision` in the
+report is the commit the session started from. Describe the tested changes on
+top of it. In a manual session the lead follows [AGENTS.md](../../AGENTS.md).
+
+Hosted CI runs on every push. Only these prompts have to wait for its result:
+7, 14, 21, 35, 39, 40, 41, 53, 54, 56, 60 and 64. [Prompt 7](7_idf-port.md) sets up CI for every later option, so
+other prompts leave the workflow alone. When their local checks pass, mark the ledger
+`COMPLETE`, write in the report that hosted CI is pending and end the
+AgentCore review with `RESULT: CI_PENDING`. All other prompts end with
+`RESULT: COMPLETE` after local checks.
+
+Never ask a question in an unattended session. Choose the option that follows
+the [decisions](../decisions.md) and record it. An uncertain chip fact, a page
+that cannot be downloaded or missing hardware does not block a software
+prompt. Record it as an evidence gap in the inventory. Report
+`RESULT: BLOCKED` only if the required code or local checks cannot be
+finished, for example because the pinned ESP-IDF is missing. First finish
+everything that does not need the missing part. Bench prompts follow the rules
+in the next section.
+
+If the sandbox refuses the short ESP-IDF build folder outside the repository,
+build in an ignored folder such as `build-idf/` instead.
 
 ## Physical work
 
@@ -97,21 +129,21 @@ Keep external outputs inhibited or connected only to approved isolated
 test loads. Stop on unexpected drive, unknown state or uncertain cleanup.
 No automatic retry, provisioning, flashing or irreversible test.
 
-A bench stage is `COMPLETE` when its cases ran for at least one named
+A bench prompt is `COMPLETE` when its cases ran for at least one named
 profile. Record each further part or board as another profile row in the same
 report. A second board that is missing or fails does not reopen the first.
-A measurement that contradicts the driver reopens the software stage.
+A measurement that contradicts the driver reopens the software prompt.
 
-Repeat [admission](55_fixture-admission.md) for every new setup. Key results
+Repeat [admission](65_fixture-admission.md) for every new setup. Key results
 by model, independently identified revision, board and wiring, PDI, EEPROM
 image, adapter, firmware build, clock and case. Set workload, sample counts,
 limits, pass criteria and uncertainty **before** measuring. Drive the board
-through the port from [stage 7](7_idf-port.md). Another live port needs the same
+through the port from [prompt 7](7_idf-port.md). Another live port needs the same
 evidence of bounded return and retirement. Never use an unsupported
 interface to discover which PDI is present.
 
 A measurement may need an access that the library refuses. Send it as a
-hand-written frame with the bench option from [stage 40](40_idf-exerciser.md), with the
+hand-written frame with the bench option from [prompt 40](40_idf-exerciser.md), with the
 controller closed, and run a new startup afterwards. Never relax a refusal in
 the library to make a measurement possible.
 

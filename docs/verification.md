@@ -9,7 +9,7 @@
 | Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 93 ESC and 10 integrated PHY selectors, including rejected combinations. |
 | SPI host probe | [Scripted tests](../tests/test_host_probe.cpp) for all five part/PDI combinations, cold start, READ and FASTREAD, timing, reset generation and transfer faults. |
 | Compatibility FIFO sizing | [Guarded image tests](../tests/test_fifo_plan.cpp) exercise both directions and unaligned edges. All calculations run in memory. |
-| Physical reset, CSR, live FIFO, direct core access, IRQ and distributed clock services | Planned in the [ordered stages](prompts/README.md). |
+| Physical reset, CSR, live FIFO, direct core access, IRQ and distributed clock services | Planned in the [ordered prompts](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 
@@ -19,20 +19,23 @@ The [driver plan](prompts/README.md) was reviewed against the data sheets,
 the code, the firmware repositories that will use the library and the
 existing slave stacks. Two independent model audits covered the previous
 plan. Two further reviews checked the new one, for data sheet facts and for
-sequence and scope. Stages 1 and 2 are unchanged. Stages 3 onward were
+sequence and scope. Prompts 1 and 2 are unchanged. Prompts 3 onward were
 rewritten and renumbered.
 The previous plan is at [4caff81](https://github.com/janhavelka/LAN925x/commit/4caff81).
 
 | Finding | Change |
 | --- | --- |
-| No stage built the shared chip model or a complete list of chip functions. | Stages 3 and 5 |
-| A stack could not use the planned interface. It needs access by address and partial mailbox transfers. | Stages 17, 21 and 34, [D18](decisions.md) |
+| No prompt built the shared chip model or a complete list of chip functions. | Prompts 3 and 5 |
+| A stack could not use the planned interface. It needs access by address and partial mailbox transfers. | Prompts 17, 21 and 34, [D18](decisions.md) |
 | Calls ran to completion. A chip reset or EEPROM command exceeds one bus slot of the first consumer. | Start and check calls, [D15](decisions.md) |
-| Uncertain results had no defined way back to normal operation. | Flags in stage 4 and one recovery table in stage 14 |
+| Uncertain results had no defined way back to normal operation. | Flags in prompt 4 and one recovery table in prompt 14 |
 | Direct SPI waited for a data sheet clarification that is not needed. | [Slow-clock FASTREAD](spi.md#direct-timing) comes first |
-| Several stages tested models of other host interfaces and no library code. | Removed, [D19](decisions.md) |
-| Bench cases needed accesses that the library refuses. | A bench-only frame option in stage 40, absent from normal builds |
-| Bench work started after the complete toolchain. | The first capture needs only stages up to 7 |
+| Several prompts tested models of the parallel bus, Beckhoff SPI and digital I/O but no library code. | Replaced by optional library modules, prompts 42, 57 to 61 and 63, [D19](decisions.md) |
+| Signal quality, Energy Efficient Ethernet, the clock test output, faster direct SPI and further emulation modes were refused. | Implemented as options, prompts 22, 45, 47, 54 and 63 |
+| A second promptset reviewed scope and repeated checks of this plan. | Removed, [D17](decisions.md) |
+| The rules for hosted CI and commits did not fit unattended runs. | [Commits, CI and unattended runs](prompts/COMMON.md#commits-ci-and-unattended-runs) |
+| Bench cases needed accesses that the library refuses. | A bench-only frame option in prompt 40, absent from normal builds |
+| Bench work started after the complete toolchain. | The first capture needs only prompts up to 7 |
 | Reset scopes, register waits, wake flags, event mask defaults and clock fields were incomplete or wrong in the guides. | Corrected in the [SPI guide](spi.md), [register reference](reference/registers.md) and [event reference](reference/events-and-clocks.md) |
 
 This review adds no driver code, measurement or support claim.
@@ -41,7 +44,7 @@ This review adds no driver code, measurement or support claim.
 
 That revision of the plan preserved the two existing checkpoints
 and replaced the remaining work from [027334b](https://github.com/janhavelka/LAN925x/commit/027334b03e2bec4f09e2e1e1df7f1600e15f9ec5).
-The [scope review](scope-prompts/README.md) starts from its own inventory.
+It also had a separate scope review, which was removed on 2026-12-22.
 Three independent reviews checked the plans.
 
 | Review | Changes made after review |
@@ -120,7 +123,7 @@ Use an isolated, authorized test fixture with benign I/O. Print the
 [worksheet](reference/LAN925x-bring-up.pdf). Record order code, silicon and
 board revisions, power, clock, reset, straps, firmware build, memory mode
 and exact image. Define pass limits in advance. Apply the [physical work
-rules](prompts/COMMON.md#physical-work) and [fixture admission](prompts/55_fixture-admission.md).
+rules](prompts/COMMON.md#physical-work) and [fixture admission](prompts/65_fixture-admission.md).
 Select only the [cases](prompts/COVERAGE.md) appropriate to the equipment.
 An independent reader, calibrated source or configured test peer can supply
 the reference. No product application is needed for chip qualification.
@@ -132,13 +135,13 @@ the reference. No product application is needed for chip qualification.
    separate cases for manager handoff, interrupts, clocks and maintenance.
 3. Keep the redacted evidence tied to the exact profile. Record uncertainty,
    failures, outstanding modes and any independent restoration. Publish
-   only the measured claims in the [profile report](prompts/64_profile-evidence.md).
+   only the measured claims in the [profile report](prompts/74_profile-evidence.md).
 
 ## Optional external interoperability
 
 This is a handoff for a consumer with an existing application, pinned
 stack and [independent master](reference/implementations.md#independent-masters).
-It is outside both promptsets. Require matching physical evidence for that
+It is outside this promptset. Require matching physical evidence for that
 exact board, silicon revision, PDI, EEPROM image and stack-enabled firmware
 build. A standalone example build cannot stand in for it. If inputs are
 missing, record the external check as blocked. Do not build missing firmware

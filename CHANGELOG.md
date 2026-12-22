@@ -12,9 +12,9 @@
 - Separated the planned read-only host probe from ESC configuration checks
   and defined bus ownership, transfer limits and publication on failure.
 - Added independent header builds, measurement handoff tests and package checks.
-- Audited the plan and decisions against the data sheets: scoped stage 1 to
+- Audited the plan and decisions against the data sheets: scoped prompt 1 to
   the revision policy, assigned the shared result, validation declaration
-  and direct timing contract to later stages, limited compatibility CSR
+  and direct timing contract to later prompts, limited compatibility CSR
   access below process RAM and recorded additional board source conflicts.
 - Expanded the manufacturer and software references with annotated board,
   register, process data, interrupt, clock and ESP32-S3 guides. Added offline
@@ -24,17 +24,21 @@
   deadline and reset handling and separate cleanup errors.
 - Added offline compatibility FIFO burst sizing and guarded image tests
   through 4 KiB, including unaligned transfers across byte 256.
-- Re-audited the remaining stages for consumer firmware: recorded synchronous
+- Re-audited the remaining prompts for consumer firmware: recorded synchronous
   bounded operations (L925-D15), kept external consumers read-only, required
   one owner, deadline and generation across validation, a driver-owned
   validation recipe and an additive shared result. Added read-side image
   recovery, event and clock failure tests, an SDK retirement gate, an
   Arduino-ESP32 build and explicit bench, watchdog and output-authority evidence.
-- Rewrote and renumbered the driver plan from stage 3 onward. It now covers
-  71 stages with one chip inventory, one shared chip model, start and check
-  calls for long operations, address access and partial mailbox transfers for
-  a slave stack, a recovery table and early bench captures. Dropped the
-  Beckhoff SPI, parallel bus and digital I/O studies (L925-D15 to L925-D20).
+- Rewrote and renumbered the driver plan from prompt 3 onward. Its 85 prompts
+  cover every function the chips offer to a host, with one chip inventory, one
+  shared chip model, start and check calls for long operations, address access
+  and partial mailbox transfers for a slave stack, a recovery table and early
+  bench captures (L925-D15 to L925-D20). Direct and multi-lane SPI, the
+  parallel bus, Beckhoff SPI, EEPROM emulation, the ESC configuration area and
+  signal quality are optional modules.
+- Removed the separate scope review promptset. Added rules for unattended runs
+  with AgentCore.
 - Corrected the guides: register wait table, direct SPI at a slow clock,
   reset scopes, Product ID straps, stale EEPROM command errors, AL event
   mask default, LATCH modes, clock ownership and time bases, wake flags on

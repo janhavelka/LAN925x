@@ -8,7 +8,7 @@ Prerequisites in [sequence](SEQUENCE.json) · [35](35_portable-consumer.md)
 
 [Verification levels](../verification.md),
 [board selection](../reference/boards.md#selecting-a-fixture) and the
-inventory from [stage 3](3_chip-inventory.md).
+inventory from [prompt 3](3_chip-inventory.md).
 
 ## Implementation and limits
 
@@ -21,7 +21,7 @@ results in bounded records.
 
 Add the case name to each inventory row with an operation, or a specific
 safety or equipment reason for having none. Reuse cases with per-part
-parameters. Optional stages add their cases here later.
+parameters. Optional prompts add their cases here later.
 
 ## Acceptance tests
 

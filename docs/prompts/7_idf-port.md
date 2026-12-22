@@ -23,11 +23,17 @@ Return only when the transfer is retired. The pinned SDK can wait forever for
 its bus lock or polling start. Reserve the host for this device so the lock is
 uncontended, state the remaining unbounded wait in the port contract and leave
 recovery from it to an independent watchdog or reset. That declared limit
-completes this stage. Never return with work in flight or report a supervisor
+completes this prompt. Never return with work in flight or report a supervisor
 timeout as retirement.
 
 Require explicit pins, revision, EEPROM profile and board limit at build time.
 Without them the app stays offline.
+
+Also add one CMake switch `LAN925X_ENABLE_ALL` that turns on every present and
+later `LAN925X_ENABLE_<NAME>` option, and a CI configuration for the host
+tests with it. Let the CI job build every ESP-IDF example configuration listed
+in one file in the repository. Later prompts then add options and
+configurations without a change to the workflow.
 
 ## Acceptance tests
 

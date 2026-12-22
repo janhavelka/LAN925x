@@ -19,10 +19,12 @@ stale, failed and observed fields. Preserve raw values, sample order and
 generation. Keep PHY registers behind a separate request because they need a
 management claim.
 
-Decode the 53/54 SPI error code at `0x030E`. Its bits 2–0 describe direct-mode
-faults only. Test their decoding here and their cause in
-[stage 51](51_direct-parity.md). Never read or reset everything to produce a
-health score.
+Decode the 53/54 PDI error code at `0x030E` by the loaded PDI. Microchip SPI,
+Beckhoff SPI and the direct mapped parallel modes (`0x90–0x95` on 53,
+`0x90–0x97` on 54) each have their own layout (53 pp. 327–328, 54 pp.
+349–350). None is documented for `0x88–0x8F`, so return the raw value there.
+Test the decoding here. The prompt that adds an interface tests the causes.
+Never read or reset everything to produce a health score.
 
 ## Acceptance tests
 

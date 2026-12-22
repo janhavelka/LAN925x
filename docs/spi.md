@@ -19,10 +19,12 @@ unfamiliar board by writing alternate mode selections.
 | --- | --- | --- |
 | 0x80 | 52, 53, 54 | Microchip SPI access through the original system register map. |
 | 0x82 | 53, 54 | Direct EtherCAT register and process RAM addressing. System registers move. |
-| 0x05 | 53, 54 | Beckhoff-style SPI. Requires a separate protocol implementation. |
-| 0x04 | 52, 53, 54 | Direct digital I/O. Outside the SPI driver. |
+| 0x05 | 53, 54 | Beckhoff-style SPI. Uses its own framing, planned as an [optional transport](prompts/61_beckhoff-transport.md). |
+| 0x04 | 52, 53, 54 | Direct digital I/O. The chip then has no host interface. |
 
-AN3621 table 7 also lists parallel modes. Select the register map by PDI
+The parallel bus uses `0x88–0x8D` on all parts, `0x8E/0x8F` on 54, the direct
+mapped `0x90–0x95` on 53 and 54 and `0x96/0x97` on 54 (52 p. 296, 53 p. 368,
+54 p. 390). See the [planned bus transport](prompts/57_parallel-cycles.md). Select the register map by PDI
 and the command framing by part. In particular 53/54 still use their own
 read termination and length rules in 0x80.
 
@@ -52,7 +54,7 @@ needed for validation. Check idle before issuing each command, poll busy
 with a bound and read the data only on completion. Use legal widths of
 1, 2 or 4 bytes with the required alignment. Read the three capability
 bytes individually or as an aligned pair and a byte. A size of 3 is invalid.
-For 0x82 use the separately reviewed [direct path](prompts/49_direct-reads.md).
+For 0x82 use the separately reviewed [direct path](prompts/51_direct-reads.md).
 Keep general writes and image transfers closed until the PDI, EEPROM load
 and resource checks pass for this reset generation. An ambiguous timeout
 leaves the outstanding command to reconcile.
@@ -200,7 +202,7 @@ data commands can cost 63 and 55 bytes (15 + 13 words, each with a
 three-byte header). Recheck credits before the second command. Smaller
 counts require shorter bursts. Count address setup, command launch,
 status polls and final completion separately. See the [owner
-contract](architecture.md#driver-contract-for-later-stages).
+contract](architecture.md#driver-contract).
 
 The offline [`planFifoBurst`](../include/LAN925x/FifoPlan.h) helper takes
 a validated profile, direction, original address and length, completed
@@ -297,7 +299,8 @@ write keep CS inactive for at least 250 ns plus 80 ns per further byte.
 Higher clocks need more dummy bytes through SETCFG or a port that handles
 WAIT_ACK. The SETCFG payload has 39 bytes. Tables 9-1, 9-2 and 9-3 agree
 on indices 0 to 38. Only the last index printed in the command figures
-differs. Read the settings back on a fixture before relying on them.
+differs. No instruction reads the settings back. Confirm them on a fixture by
+counting the dummy bytes the chip expects.
 
 | Interval | Timing requirement |
 | --- | --- |

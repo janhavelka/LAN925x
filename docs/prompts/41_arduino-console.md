@@ -2,7 +2,7 @@
 
 Apply [common rules](COMMON.md) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [37](37_console.md)
+Prerequisites in [sequence](SEQUENCE.json) · [39](39_standalone-checks.md)
 
 ## Source audit
 
@@ -22,7 +22,9 @@ uses the ESP-IDF port.
 
 ## Acceptance tests
 
-Build through the repository PlatformIO wrapper with the CI versions. Run the
+Choose one released PlatformIO platform version that provides that core and
+pin it in the project file. Prefer a version that is already installed. Add
+the build to CI and build locally through the repository wrapper. Run the
 shared adapter tests on the host. Confirm a boot without a board declaration
 stays silent and that the package extraction builds outside the checkout.
 

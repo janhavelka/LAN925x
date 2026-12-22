@@ -1,7 +1,7 @@
 {
   "version": 2,
   "scope": "LAN9252, LAN9253 and LAN9254 driver, tools and chip verification",
-  "execution_order": "Use array order. Each depends_on stage must be COMPLETE. Skip blocked stages and continue independent work.",
+  "execution_order": "Use array order. Each depends_on prompt must be COMPLETE. Skip blocked prompts and continue independent work.",
   "state": "See PROGRESS.md for current evidence.",
   "prompts": [
     {
@@ -588,7 +588,8 @@
         23,
         24,
         26,
-        27
+        27,
+        32
       ],
       "produces": [
         "stack-access"
@@ -599,7 +600,8 @@
         "event-service",
         "watchdog-status",
         "sync-pulses",
-        "latch-capture"
+        "latch-capture",
+        "pin-functions"
       ]
     },
     {
@@ -719,114 +721,160 @@
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
-        37
+        39
       ],
       "produces": [
         "arduino-console"
       ],
       "consumes": [
-        "console"
+        "standalone-evidence"
       ]
     },
     {
       "id": 42,
-      "file": "42_eeprom-maintenance.md",
+      "file": "42_config-area.md",
+      "title": "Encode and check the ESC configuration area for every PDI",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        8,
+        39
+      ],
+      "produces": [
+        "config-area"
+      ],
+      "consumes": [
+        "startup-recipe",
+        "standalone-evidence"
+      ]
+    },
+    {
+      "id": 43,
+      "file": "43_eeprom-maintenance.md",
       "title": "Write one EEPROM word and request a reload",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         14,
-        28
+        28,
+        39
       ],
       "produces": [
         "eeprom-maintenance"
       ],
       "consumes": [
         "reset-recovery",
-        "eeprom-read"
+        "eeprom-read",
+        "standalone-evidence"
       ]
     },
     {
-      "id": 43,
-      "file": "43_clock-controls.md",
+      "id": 44,
+      "file": "44_clock-controls.md",
       "title": "Expose the remaining PDI-owned clock settings",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         26,
-        27
+        27,
+        39
       ],
       "produces": [
         "clock-controls"
       ],
       "consumes": [
         "sync-pulses",
-        "latch-capture"
+        "latch-capture",
+        "standalone-evidence"
       ]
     },
     {
-      "id": 44,
-      "file": "44_phy-mmd.md",
+      "id": 45,
+      "file": "45_phy-mmd.md",
       "title": "Access reviewed extended PHY registers",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
-        30
+        30,
+        39
       ],
       "produces": [
         "phy-mmd"
       ],
       "consumes": [
-        "phy-observations"
+        "phy-observations",
+        "standalone-evidence"
       ]
     },
     {
-      "id": 45,
-      "file": "45_phy-maintenance.md",
+      "id": 46,
+      "file": "46_phy-maintenance.md",
       "title": "Run loopback, cable tests and PHY mode changes",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         14,
-        30
+        30,
+        39
       ],
       "produces": [
         "phy-maintenance"
       ],
       "consumes": [
         "reset-recovery",
-        "phy-observations"
+        "phy-observations",
+        "standalone-evidence"
       ]
     },
     {
-      "id": 46,
-      "file": "46_power-states.md",
-      "title": "Enter and leave low-power states",
+      "id": 47,
+      "file": "47_signal-quality.md",
+      "title": "Measure the PHY signal quality on LAN9253 and LAN9254",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         14,
+        45
+      ],
+      "produces": [
+        "signal-quality"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "phy-mmd"
+      ]
+    },
+    {
+      "id": 48,
+      "file": "48_power-states.md",
+      "title": "Enter and leave low-power states",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        21,
         22,
-        30
+        30,
+        39
       ],
       "produces": [
         "power-states"
       ],
       "consumes": [
-        "reset-recovery",
+        "buffer-handoff",
         "host-irq",
-        "phy-observations"
+        "phy-observations",
+        "standalone-evidence"
       ]
     },
     {
-      "id": 47,
-      "file": "47_wake-sources.md",
+      "id": 49,
+      "file": "49_wake-sources.md",
       "title": "Configure PHY wake sources and PME",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
-        44,
-        46
+        45,
+        48
       ],
       "produces": [
         "wake-sources"
@@ -837,33 +885,35 @@
       ]
     },
     {
-      "id": 48,
-      "file": "48_direct-timing.md",
+      "id": 50,
+      "file": "50_direct-timing.md",
       "title": "Plan direct SPI commands and their internal waits",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         6,
-        8
+        8,
+        39
       ],
       "produces": [
         "direct-timing"
       ],
       "consumes": [
         "host-frames",
-        "startup-recipe"
+        "startup-recipe",
+        "standalone-evidence"
       ]
     },
     {
-      "id": 49,
-      "file": "49_direct-reads.md",
+      "id": 51,
+      "file": "51_direct-reads.md",
       "title": "Validate and read direct-mapped registers",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         11,
         12,
-        48
+        50
       ],
       "produces": [
         "direct-reads"
@@ -875,14 +925,14 @@
       ]
     },
     {
-      "id": 50,
-      "file": "50_direct-writes.md",
+      "id": 52,
+      "file": "52_direct-writes.md",
       "title": "Write direct registers and transfer process images",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         21,
-        49
+        51
       ],
       "produces": [
         "direct-writes"
@@ -893,14 +943,14 @@
       ]
     },
     {
-      "id": 51,
-      "file": "51_direct-parity.md",
+      "id": 53,
+      "file": "53_direct-parity.md",
       "title": "Run the existing suites on both SPI modes",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         40,
-        50
+        52
       ],
       "produces": [
         "direct-parity"
@@ -911,48 +961,48 @@
       ]
     },
     {
-      "id": 52,
-      "file": "52_eeprom-emulation.md",
-      "title": "Serve emulated EEPROM requests through the PDI",
+      "id": 54,
+      "file": "54_direct-rates.md",
+      "title": "Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
-        14,
-        23
+        53
       ],
       "produces": [
-        "eeprom-emulation"
+        "direct-rates"
       ],
       "consumes": [
-        "reset-recovery",
-        "event-service"
+        "direct-parity"
       ]
     },
     {
-      "id": 53,
-      "file": "53_lane-transport.md",
+      "id": 55,
+      "file": "55_lane-transport.md",
       "title": "Add an optional multi-lane SPI transport",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
-        21
+        21,
+        54
       ],
       "produces": [
         "lane-transport"
       ],
       "consumes": [
-        "buffer-handoff"
+        "buffer-handoff",
+        "direct-rates"
       ]
     },
     {
-      "id": 54,
-      "file": "54_lane-port.md",
+      "id": 56,
+      "file": "56_lane-port.md",
       "title": "Drive four data lines from ESP32-S3",
       "phase": "Extensions",
       "kind": "software",
       "depends_on": [
         7,
-        53
+        55
       ],
       "produces": [
         "lane-port"
@@ -963,8 +1013,176 @@
       ]
     },
     {
-      "id": 55,
-      "file": "55_fixture-admission.md",
+      "id": 57,
+      "file": "57_parallel-cycles.md",
+      "title": "Define the parallel bus port and plan its cycles",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        6,
+        8,
+        39
+      ],
+      "produces": [
+        "bus-cycles"
+      ],
+      "consumes": [
+        "host-frames",
+        "startup-recipe",
+        "standalone-evidence"
+      ]
+    },
+    {
+      "id": 58,
+      "file": "58_parallel-legacy.md",
+      "title": "Run the driver over the LAN9252-compatible parallel bus",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        35,
+        57
+      ],
+      "produces": [
+        "parallel-legacy"
+      ],
+      "consumes": [
+        "portable-client",
+        "bus-cycles"
+      ]
+    },
+    {
+      "id": 59,
+      "file": "59_parallel-direct.md",
+      "title": "Use direct mapped access on the parallel bus",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        53,
+        58
+      ],
+      "produces": [
+        "parallel-direct"
+      ],
+      "consumes": [
+        "direct-parity",
+        "parallel-legacy"
+      ]
+    },
+    {
+      "id": 60,
+      "file": "60_parallel-port.md",
+      "title": "Drive the parallel bus from ESP32-S3",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        7,
+        59
+      ],
+      "produces": [
+        "parallel-port"
+      ],
+      "consumes": [
+        "idf-port",
+        "parallel-direct"
+      ]
+    },
+    {
+      "id": 61,
+      "file": "61_beckhoff-transport.md",
+      "title": "Add the Beckhoff SPI transport for PDI 0x05",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        53
+      ],
+      "produces": [
+        "beckhoff-spi"
+      ],
+      "consumes": [
+        "direct-parity"
+      ]
+    },
+    {
+      "id": 62,
+      "file": "62_eeprom-emulation.md",
+      "title": "Serve emulated EEPROM requests through the PDI",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        14,
+        23,
+        39
+      ],
+      "produces": [
+        "eeprom-emulation"
+      ],
+      "consumes": [
+        "reset-recovery",
+        "event-service",
+        "standalone-evidence"
+      ]
+    },
+    {
+      "id": 63,
+      "file": "63_emulation-modes.md",
+      "title": "Boot an emulated EEPROM over the other host interfaces",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        42,
+        59,
+        61,
+        62
+      ],
+      "produces": [
+        "emulation-modes"
+      ],
+      "consumes": [
+        "config-area",
+        "parallel-direct",
+        "beckhoff-spi",
+        "eeprom-emulation"
+      ]
+    },
+    {
+      "id": 64,
+      "file": "64_complete-checks.md",
+      "title": "Verify the complete library with every optional function",
+      "phase": "Extensions",
+      "kind": "software",
+      "depends_on": [
+        41,
+        42,
+        43,
+        44,
+        46,
+        47,
+        49,
+        56,
+        60,
+        62,
+        63
+      ],
+      "produces": [
+        "complete-evidence"
+      ],
+      "consumes": [
+        "arduino-console",
+        "config-area",
+        "eeprom-maintenance",
+        "clock-controls",
+        "phy-maintenance",
+        "signal-quality",
+        "wake-sources",
+        "lane-port",
+        "parallel-port",
+        "eeprom-emulation",
+        "emulation-modes"
+      ]
+    },
+    {
+      "id": 65,
+      "file": "65_fixture-admission.md",
       "title": "Admit one isolated board and its measurement limits",
       "phase": "Bench",
       "kind": "physical",
@@ -979,13 +1197,13 @@
       ]
     },
     {
-      "id": 56,
-      "file": "56_wire-capture.md",
+      "id": 66,
+      "file": "66_wire-capture.md",
       "title": "Capture the read-only probe on the wire",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
-        55
+        65
       ],
       "produces": [
         "wire-timing"
@@ -995,14 +1213,14 @@
       ]
     },
     {
-      "id": 57,
-      "file": "57_startup-capture.md",
+      "id": 67,
+      "file": "67_startup-capture.md",
       "title": "Validate a loaded board through the startup recipe",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         11,
-        56
+        66
       ],
       "produces": [
         "startup-readback"
@@ -1013,15 +1231,15 @@
       ]
     },
     {
-      "id": 58,
-      "file": "58_ram-capture.md",
+      "id": 68,
+      "file": "68_ram-capture.md",
       "title": "Verify process RAM transfers in both directions",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         21,
         40,
-        57
+        67
       ],
       "produces": [
         "ram-transfers"
@@ -1033,14 +1251,14 @@
       ]
     },
     {
-      "id": 59,
-      "file": "59_manager-capture.md",
+      "id": 69,
+      "file": "69_manager-capture.md",
       "title": "Observe SyncManager and mailbox handover with a peer",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         23,
-        58
+        68
       ],
       "produces": [
         "manager-handover"
@@ -1051,8 +1269,8 @@
       ]
     },
     {
-      "id": 60,
-      "file": "60_interrupt-capture.md",
+      "id": 70,
+      "file": "70_interrupt-capture.md",
       "title": "Measure interrupt service and both watchdogs",
       "phase": "Bench",
       "kind": "physical",
@@ -1060,7 +1278,7 @@
         23,
         24,
         40,
-        57
+        67
       ],
       "produces": [
         "interrupt-timing"
@@ -1073,15 +1291,15 @@
       ]
     },
     {
-      "id": 61,
-      "file": "61_clock-capture.md",
+      "id": 71,
+      "file": "71_clock-capture.md",
       "title": "Measure clock reads, SYNC and LATCH",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         40,
-        43,
-        57
+        44,
+        67
       ],
       "produces": [
         "clock-timing"
@@ -1093,8 +1311,8 @@
       ]
     },
     {
-      "id": 62,
-      "file": "62_services-capture.md",
+      "id": 72,
+      "file": "72_services-capture.md",
       "title": "Check timers, pins, PHY status and EEPROM read",
       "phase": "Bench",
       "kind": "physical",
@@ -1104,7 +1322,7 @@
         31,
         32,
         40,
-        57
+        67
       ],
       "produces": [
         "service-readings"
@@ -1119,14 +1337,14 @@
       ]
     },
     {
-      "id": 63,
-      "file": "63_load-recovery.md",
+      "id": 73,
+      "file": "73_load-recovery.md",
       "title": "Measure throughput, faults and recovery under load",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         14,
-        58
+        68
       ],
       "produces": [
         "load-recovery"
@@ -1137,19 +1355,19 @@
       ]
     },
     {
-      "id": 64,
-      "file": "64_profile-evidence.md",
+      "id": 74,
+      "file": "74_profile-evidence.md",
       "title": "Publish the evidence for one compatibility profile",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         39,
-        56,
-        57,
-        58,
-        59,
-        60,
-        63
+        66,
+        67,
+        68,
+        69,
+        70,
+        73
       ],
       "produces": [
         "profile-record"
@@ -1165,32 +1383,34 @@
       ]
     },
     {
-      "id": 65,
-      "file": "65_phy-capture.md",
-      "title": "Measure loopback, cable tests and mode changes",
+      "id": 75,
+      "file": "75_phy-capture.md",
+      "title": "Measure loopback, cable tests, mode changes and signal quality",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
-        45,
-        62
+        46,
+        47,
+        72
       ],
       "produces": [
         "phy-measurements"
       ],
       "consumes": [
         "phy-maintenance",
+        "signal-quality",
         "service-readings"
       ]
     },
     {
-      "id": 66,
-      "file": "66_eeprom-capture.md",
+      "id": 76,
+      "file": "76_eeprom-capture.md",
       "title": "Test one EEPROM word write and one reload",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
-        42,
-        62
+        43,
+        72
       ],
       "produces": [
         "eeprom-change"
@@ -1201,15 +1421,15 @@
       ]
     },
     {
-      "id": 67,
-      "file": "67_wake-capture.md",
+      "id": 77,
+      "file": "77_wake-capture.md",
       "title": "Measure power transitions and wake causes",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         40,
-        47,
-        57
+        49,
+        67
       ],
       "produces": [
         "wake-timing"
@@ -1221,15 +1441,15 @@
       ]
     },
     {
-      "id": 68,
-      "file": "68_direct-capture.md",
+      "id": 78,
+      "file": "78_direct-capture.md",
       "title": "Qualify direct SPI on LAN9253 or LAN9254",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         40,
-        51,
-        55
+        53,
+        65
       ],
       "produces": [
         "direct-profile"
@@ -1241,15 +1461,33 @@
       ]
     },
     {
-      "id": 69,
-      "file": "69_lanes-capture.md",
+      "id": 79,
+      "file": "79_rates-capture.md",
+      "title": "Measure the faster direct SPI options",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        54,
+        78
+      ],
+      "produces": [
+        "direct-limits"
+      ],
+      "consumes": [
+        "direct-rates",
+        "direct-profile"
+      ]
+    },
+    {
+      "id": 80,
+      "file": "80_lanes-capture.md",
       "title": "Measure dual, quad and SQI transfers",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         40,
-        54,
-        57
+        56,
+        67
       ],
       "produces": [
         "lane-timing"
@@ -1261,15 +1499,55 @@
       ]
     },
     {
-      "id": 70,
-      "file": "70_emulation-capture.md",
+      "id": 81,
+      "file": "81_parallel-capture.md",
+      "title": "Qualify one parallel bus configuration",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        40,
+        60,
+        65
+      ],
+      "produces": [
+        "parallel-profile"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "parallel-port",
+        "fixture-record"
+      ]
+    },
+    {
+      "id": 82,
+      "file": "82_beckhoff-capture.md",
+      "title": "Qualify Beckhoff SPI on LAN9253 or LAN9254",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        40,
+        61,
+        65
+      ],
+      "produces": [
+        "beckhoff-profile"
+      ],
+      "consumes": [
+        "idf-exerciser",
+        "beckhoff-spi",
+        "fixture-record"
+      ]
+    },
+    {
+      "id": 83,
+      "file": "83_emulation-capture.md",
       "title": "Observe an emulated EEPROM boot and reload",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
         40,
-        52,
-        55
+        62,
+        65
       ],
       "produces": [
         "emulated-boot"
@@ -1281,13 +1559,31 @@
       ]
     },
     {
-      "id": 71,
-      "file": "71_board-options.md",
+      "id": 84,
+      "file": "84_digital-capture.md",
+      "title": "Check the digital I/O mode with a network peer",
+      "phase": "Bench",
+      "kind": "physical",
+      "depends_on": [
+        42,
+        65
+      ],
+      "produces": [
+        "digital-pins"
+      ],
+      "consumes": [
+        "config-area",
+        "fixture-record"
+      ]
+    },
+    {
+      "id": 85,
+      "file": "85_board-options.md",
       "title": "Check port routing, media and test pins",
       "phase": "Bench",
       "kind": "physical",
       "depends_on": [
-        55
+        65
       ],
       "produces": [
         "board-options"

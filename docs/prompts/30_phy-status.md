@@ -23,14 +23,18 @@ sources. The ESC core may poll the same registers while link detection is
 active, so one clean read cannot exclude a link flap. The polarity bit applies
 to 10BASE-T only and no resolved MDI state is documented. Report both as
 unavailable at 100 Mb/s. Provide an explicit update of the PHY interrupt mask.
-Configuration and recovery policy stay with the caller.
+The latched error bits 3 and 5 of the PHY Port Status bytes can be cleared by
+a PDI that owns the MI interface (52 p. 268, 53 p. 339). Offer that as a named
+operation under the management claim. Configuration and recovery policy stay
+with the caller.
 
 ## Acceptance tests
 
 Verify a link flap between status reads preserves first and current evidence.
 Test wrapping versus saturating counts, a missing port, different A/B results
 and a lost clear-on-read interrupt. Prove a normal status query leaves
-consuming fields alone and that no write reaches the port status group.
+consuming fields alone and writes nothing. Clear one port status error without
+touching the other port and refuse the clear without ownership.
 
 ## Review and checkpoint
 

@@ -20,11 +20,11 @@ while the network owns the cyclic unit. Distinguish an electrical pulse, an AL
 event and a local notification. Report conflicts with LATCH and pin mux.
 
 When `0x0980[0]` assigns the unit to the PDI, provide checked writes of cycle
-times `0x09A0/A4` and Activation `0x0981`. Refuse `0x0990` writes: the data
-sheets allow them only while the network controls the unit. They also
-contradict each other on which Activation bit extends a 32-bit start time.
-Record both conflicts for [stage 61](61_clock-capture.md). No scheduler,
-sample trigger policy or default time writes.
+times `0x09A0/A4` and every documented bit of Activation `0x0981`, including
+auto-activation, the start time check and the debug pulse. Refuse `0x0990`
+writes here. [Prompt 44](44_clock-controls.md) adds the start time as an
+option, because its register note conflicts with the other SYNC registers. No
+scheduler, sample trigger policy or default time writes.
 
 ## Acceptance tests
 

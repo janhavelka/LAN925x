@@ -7,9 +7,8 @@ CLAUDE.md imports it. Read [README.md](README.md), the [decisions](docs/decision
 [ownership contract](docs/architecture.md) and relevant sections of the
 [engineering guide](docs/README.md) before editing. Follow parent project
 preferences when present. For numbered work use [START_HERE.md](START_HERE.md)
-and the [driver](docs/prompts/COMMON.md) or [scope review](docs/scope-prompts/COMMON.md)
-contract for the selected folder. Inspect the actual code,
-tests, package inputs and reports before continuing a stage.
+and the [execution contract](docs/prompts/COMMON.md). Inspect the actual code,
+tests, package inputs and reports before continuing a prompt.
 
 Keep one portable C++17 library for LAN9252, LAN9253 and LAN9254. The
 first integration target is four-wire Microchip SPI with an external
@@ -20,7 +19,8 @@ other chip libraries read-only unless the user requests changes there.
 
 In AgentCore sessions the runner owns synchronization, staging, commits and
 pushes. Workers leave reviewed changes in place and report the base,
-tested diff and remaining checks. The lead verifies the published revision.
+tested diff and remaining checks. The [execution contract](docs/prompts/COMMON.md#commits-ci-and-unattended-runs)
+lists the prompts that wait for hosted CI. The lead verifies the published revision.
 In manual sessions the lead performs the following steps.
 
 - Routine commits and synchronization are authorized for completed work.
@@ -53,7 +53,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [workflow](.github/workflows/ci.
 Run affected checks, `python3 scripts/check_repository.py`,
 `python3 tests/test_repository.py` and `git diff --check`. On Windows use
 `python` when appropriate. For numbered work update the ledger, report
-and index together. Verify the next eligible stage. Never mark missing
+and index together. Verify the next eligible prompt. Never mark missing
 hardware, traces or prerequisites complete.
 
 - Exercise behavior with registered CTest suites and a fake clock and
@@ -67,7 +67,9 @@ hardware, traces or prerequisites complete.
 - For substantial behavior, API, integration, toolchain or workflow changes
   follow hosted CI for the exact published revision to terminal results.
   Use existing runs first. Dispatch only when needed. Small isolated edits
-  need focused local checks. Preserve required workflows, gates and hooks.
+  need focused local checks. In numbered work only the prompts listed in the
+  [execution contract](docs/prompts/COMMON.md#commits-ci-and-unattended-runs)
+  wait for hosted CI. Preserve required workflows, gates and hooks.
   Fix confirmed failures at their cause and verify the resulting revision.
 - For an authorized release verify CI for each release commit and the
   exact revision to tag, then check the tag run before publication.

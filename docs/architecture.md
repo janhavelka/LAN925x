@@ -29,8 +29,10 @@ known bytes in an isolated test. Let the stack decode the mailbox and
 decide how to answer. Use the same split for AL transitions, distributed
 clock control, watchdogs, reset recovery and EEPROM provisioning.
 
-Use the [feature map](prompts/COVERAGE.md) for missing chip coverage and
-the [scope review](scope-prompts/README.md) for a suspected policy leak.
+The [feature map](prompts/COVERAGE.md) shows which prompt covers which chip
+function. The library covers every function that a host can use, also those
+that no current product needs. Functions outside the standard path are build
+options and stay off by default.
 
 ## Consumer contract
 
@@ -64,7 +66,8 @@ need this library.
 ## What changes with the product?
 
 - For simple hardwired I/O, an appropriately configured ESC can operate in
-  digital I/O mode without a host stack. That path does not use this SPI library.
+  digital I/O mode without a host stack. No driver call reaches such a chip. The
+  planned [configuration codec](prompts/42_config-area.md) checks its EEPROM settings.
 - For an instrument, the application can integrate Beckhoff SSC or SOES through
   a local adapter. The stack uses its own object dictionary and calls the
   driver's register and process RAM operations. Choose the stack and licensing
@@ -122,7 +125,7 @@ under a single owner. Real firmware must synchronize readers, retain the
 original sample time, time basis, uncertainty, configuration and calibration
 generation, and handle expiry independently of link health.
 
-## Driver contract for later stages
+## Driver contract
 
 Validate a declared profile without traffic. Then [identify the host interface
 and verify the loaded configuration](spi.md#cold-start-and-register-spaces).
@@ -165,7 +168,7 @@ Retire transfers before reusing storage. After late completion, short transfer
 or uncertain CS release, discard staged reads. The result names what is
 still open, for example an unretired transfer, an outstanding CSR command,
 an active FIFO engine or a possibly opened buffer. A recovery table gives
-the only legal action for each. [Stage 14](prompts/14_reset-recovery.md)
+the only legal action for each. [Prompt 14](prompts/14_reset-recovery.md)
 adds it here. Never retry a side-effecting operation blindly.
 
 At application level tag images with a sequence, sample time, validity and

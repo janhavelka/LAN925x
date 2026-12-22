@@ -100,7 +100,7 @@ the exact ESC, PDI and manager settings before relying on any variant.
    image of up to 64 bytes it may read the last byte and release the buffer
    before the host clocks any data. This follows from the FIFO description
    (52 pp. 210–211, 53 pp. 279–280, 54 pp. 300–301) and still needs a
-   [measurement](../prompts/59_manager-capture.md). Until then treat the
+   [measurement](../prompts/69_manager-capture.md). Until then treat the
    launch as the opening access.
 5. After a short operation preserve possible effects, including an opened
    buffer, cleared [notification](events-and-clocks.md) or accepted last byte.

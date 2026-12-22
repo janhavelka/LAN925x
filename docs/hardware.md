@@ -303,9 +303,11 @@ documents](reference/README.md) for the actual silicon revision.
   Seek confirmation for LAN9253 p. 386 before applying a similar correction.
 - **LAN9253/54 signal quality.** The measurement procedure (53 p. 199, 54
   p. 220) writes PHY_TSTCNTL and PHY_TSTWRITE. The register tables describe
-  neither. Text and table also name different registers for the capture bit.
-  Ask Microchip for both descriptions. The library refuses the measurement
-  until then.
+  neither. A code comment there gives register 20 for PHY_TSTCNTL. The address
+  of PHY_TSTWRITE is missing. The text puts the capture bit in PHY_DCQ_CFG and
+  the register descriptions put it in PHY_DCQ_CTL. Ask Microchip for the
+  missing address. The planned [operation](prompts/47_signal-quality.md)
+  needs it as a declared value and never guesses it.
 - **Cable diagnostics.** Check [Microchip's LAN9253/54 update, KB 000014918](https://support.microchip.com/s/article/Updates-to-LAN9253-LAN9254-Documentation)
   before relying on cable fault or distance estimates. Characterize with
   the actual PCB, connector, cables and fault locations.

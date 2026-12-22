@@ -8,7 +8,7 @@ Prerequisites in [sequence](SEQUENCE.json) · [3](3_chip-inventory.md), [11](11_
 
 [Register catalog](../reference/register-catalog.md),
 [typed selectors](../../include/LAN925x/Registers.h), the inventory from
-[stage 3](3_chip-inventory.md) and
+[prompt 3](3_chip-inventory.md) and
 [acknowledgements](../reference/events-and-clocks.md#who-acknowledges-each-al-event).
 
 ## Implementation and limits
@@ -23,8 +23,9 @@ reads of reviewed passive fields by selector.
 Classify every selector as readable, reserved for a named operation or
 unavailable for that part, and keep it consistent with the inventory. A
 reserved field names the operation that owns its effect. Arbitrary offsets,
-implicit widening and a register dump stay out. [Stage 34](34_stack-access.md)
-later adds a checked address form on the same rules.
+implicit widening and a register dump stay out.
+[Prompt 34](34_stack-access.md) later adds a checked address form on the same
+rules.
 
 ## Acceptance tests
 

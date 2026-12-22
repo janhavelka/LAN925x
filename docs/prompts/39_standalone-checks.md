@@ -21,7 +21,7 @@ ambient bus.
 
 Reconcile the inventory. Every row that applies to `0x80` on a part must
 resolve to a tested operation, a tested refusal, a peer or board observation
-or a named evidence gap. Rows owned by optional stages count as open and are
+or a named evidence gap. Rows owned by optional prompts count as open and are
 listed.
 
 Go through the public API once against the ownership rules. Look for hidden

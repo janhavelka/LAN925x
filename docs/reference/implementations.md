@@ -78,7 +78,7 @@ Start on a DWORD boundary and use a fixed FIFO address.
 3. Test stalled completion after the last word as well as starvation
    during transfer. Preserve possible effects of all accepted writes.
 
-See the [three distinct limits](../architecture.md#driver-contract-for-later-stages).
+See the [three distinct limits](../architecture.md#driver-contract).
 
 For a cross-check on measured latency, compare the [STM32F407 benchmark](https://github.com/kubabuda/ecat_servo/blob/6d523100d500cb54b51d47e53ae64e3c849d2496/examples/SOES_LAN9252/Benchmarks.md)
 with [its FASTREAD implementation](https://github.com/kubabuda/ecat_servo/blob/6d523100d500cb54b51d47e53ae64e3c849d2496/examples/SOES_LAN9252/lib/soes/hal/stm32-lan9252/esc_hw.c#L94-L117)

@@ -22,7 +22,7 @@ first failure and cumulative known progress through cleanup.
 Name what is still open after a failure as separate flags: transfer not
 retired, bus not released, CSR command outstanding, FIFO engine active, buffer
 possibly opened and write possibly committed. Each flag states what the caller
-must do next. Later stages use these flags instead of a general request to
+must do next. Later prompts use these flags instead of a general request to
 reconcile. Include a `Pending` outcome for operations split into start and
 check calls ([L925-D15](../decisions.md)).
 

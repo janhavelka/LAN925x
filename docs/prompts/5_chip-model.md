@@ -20,12 +20,12 @@ includes production framing or address helpers. Cover the system registers
 used by discovery, READY and wake behavior, the CSR command engine and a core
 register space with PDI rights and read effects.
 
-Provide hooks that later stages fill in for FIFO engines, SyncManager buffers,
-AL events, clocks, EEPROM, MII and PHYs. Add fault injection at any byte:
-rejection before CS, short or late return, lost reply after acceptance, reset,
-stuck busy and failed release. Record accepted device effects separately from
-what the host was told. Support two instances on separate buses and on one
-shared bus. Keep the model out of the package.
+Provide hooks that later prompts fill in for FIFO engines, SyncManager
+buffers, AL events, clocks, EEPROM, MII and PHYs. Add fault injection at any
+byte: rejection before CS, short or late return, lost reply after acceptance,
+reset, stuck busy and failed release. Record accepted device effects
+separately from what the host was told. Support two instances on separate
+buses and on one shared bus. Keep the model out of the package.
 
 ## Acceptance tests
 
@@ -36,7 +36,7 @@ early CS. Show that a deliberately wrong production byte order fails.
 
 ## Review and checkpoint
 
-Check that no expected value comes from production code. Later stages extend
+Check that no expected value comes from production code. Later prompts extend
 this model and never add a second one.
 
 Record `chip-model` in the [report](../reports/index.md) and [ledger](PROGRESS.md).

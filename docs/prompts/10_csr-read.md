@@ -14,8 +14,8 @@ and
 
 Define one private core-access seam for reads and later writes: core address,
 width and data in, one result out. All named operations use only this seam, so
-the `0x82` path can replace the transport later without touching them.
-Implement the `0x80` CSR read behind it.
+the other host interfaces can replace the transport later without touching
+them. Implement the `0x80` CSR read behind it.
 
 Validate the range below `0x1000`, 1, 2 or 4 bytes, natural alignment and the
 route before I/O. During validation accept only the next required recipe read.

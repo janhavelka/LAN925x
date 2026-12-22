@@ -1,10 +1,9 @@
-# Stage reports
+# Prompt reports
 
 Use one row per started prompt, in [sequence](../prompts/SEQUENCE.json) order.
-Keep untouched stages in the [ledger](../prompts/PROGRESS.md) only.
-The [scope review](scope/index.md) has its own reports.
+Keep untouched prompts in the [ledger](../prompts/PROGRESS.md) only.
 
-| Stage | Report | Revision | Status |
+| Prompt | Report | Revision | Status |
 | --- | --- | --- | --- |
 | 1 | [report](prompt_1.md) | 8d3be307b6c8ed5cb7ce06c81a04ddee59a7d4b4 | COMPLETE |
 | 2 | [report](prompt_2.md) | 8d3be307b6c8ed5cb7ce06c81a04ddee59a7d4b4 | COMPLETE |
@@ -13,9 +12,10 @@ The [scope review](scope/index.md) has its own reports.
 
 Use `PARTIAL`, `BLOCKED` or `COMPLETE` for started work. Replace the ledger's
 `NOT_STARTED` with the status and a report link. Add a row above and a
-matching `prompt_N.md` here. Use the actual numeric stage, title, output
+matching `prompt_N.md` here. Use the actual prompt number, title, output
 identifier and tested 40-character commit. For uncommitted changes give
-the inspected base SHA and identify the tested diff in the report.
+the inspected base SHA and identify the tested diff in the report. That is
+the normal case under AgentCore, which commits after the session.
 
 ~~~text
 Ledger cell    STATUS [report](../reports/prompt_N.md)
@@ -23,7 +23,7 @@ Index row      | N | [report](prompt_N.md) | SHA | STATUS |
 ~~~
 
 Use this report structure. Checks can be `PASS`, `FAIL`, `NOT RUN` or `BLOCKED`.
-A complete stage needs passing checks and all required evidence.
+A complete prompt needs passing checks and all required evidence.
 
 ~~~text
 # Prompt N — TITLE

@@ -2,7 +2,7 @@
 
 Reviewed on 2026-12-21 against [93017de](https://github.com/janhavelka/LAN925x/commit/93017de3432392ece2a28a5e3c7a5518fae1096c).
 The baseline had two portable source files, a public umbrella header,
-seven [decisions](decisions.md) and a [nine-stage plan](https://github.com/janhavelka/LAN925x/tree/93017de3432392ece2a28a5e3c7a5518fae1096c/docs/prompts).
+seven [decisions](decisions.md) and a [nine-step plan](https://github.com/janhavelka/LAN925x/tree/93017de3432392ece2a28a5e3c7a5518fae1096c/docs/prompts).
 The useful boundary is a chip library that a measurement service can select
 without inheriting a task, bus, stack or product data model.
 
@@ -11,7 +11,7 @@ without inheriting a task, bus, stack or product data model.
 | Priority | Finding at the reviewed revision | Resolution and remaining proof |
 | --- | --- | --- |
 | High | The startup sequence mixed read-only discovery with indirect reads that require writing the host command register. | [Separate the probe from core validation](spi.md#cold-start-and-register-spaces). Require a trace with zero writes in stage 2, then only approved validation commands in [compatibility validation](prompts/11_verify-compatibility.md) before opening normal access. |
-| High | A process image, a FIFO credit window and an adapter call have different limits. A 64-byte call cannot hold a 64-byte payload plus its SPI header. | [Specify all three limits](architecture.md#driver-contract-for-later-stages). The local copy example exercises short reads and generation changes. The [FIFO](prompts/18_pram-engine.md) and [handoff](prompts/21_buffer-handoff.md) stages need real command vectors and failure injection. |
+| High | A process image, a FIFO credit window and an adapter call have different limits. A 64-byte call cannot hold a 64-byte payload plus its SPI header. | [Specify all three limits](architecture.md#driver-contract). The local copy example exercises short reads and generation changes. The [FIFO](prompts/18_pram-engine.md) and [handoff](prompts/21_buffer-handoff.md) stages need real command vectors and failure injection. |
 | High | An application can repeat an old measurement while exchange continues. A successful transfer alone gives no sample age or output authority. | Preserve source identity and expiry at the application boundary. [Test stalled acquisition and recovery](verification.md#optional-external-interoperability) even when the link stays up. |
 | Medium | A general board recommendation favored direct access. A first compatibility-mode sensor should be independently usable. | Keep LAN9252 plus external EEPROM and 0x80 first for driver verification. Leave board choice open, retain 53/54 profiles and qualify 0x82 separately. |
 | Medium | CI compiled only the checkout. Two identical lists could pass even if the IDF exclusion key disappeared. | Check the manifest structure and [real archives](../scripts/check_package.py), including deliberately unlisted files. Build an isolated consumer, with a different component directory name. |

@@ -74,7 +74,7 @@ where possible. Never split the middle of an operation by pulsing CS.
 
 ## A timeout leaves work to finish
 
-The [portable contract](../architecture.md#driver-contract-for-later-stages)
+The [portable contract](../architecture.md#driver-contract)
 requires bounded calls and no retained borrowed buffers. SDK timeouts are
 specific to the operation being waited on. Inspect these functions before
 claiming a deadline.

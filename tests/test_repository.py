@@ -63,22 +63,22 @@ class PromptSetTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
-        self.plan = root / "scope-prompts"
-        self.reports = root / "reports" / "scope"
+        self.plan = root / "prompts"
+        self.reports = root / "reports"
         self.plan.mkdir()
         self.reports.mkdir(parents=True)
 
     def fixture(self, states, kinds=("software", "software", "software")):
-        # Stage 2 needs 1. Stage 3 can proceed independently.
-        index, ledger, reports, stages = [], [], [], []
+        # Prompt 2 needs 1. Prompt 3 can proceed independently.
+        index, ledger, reports, prompts = [], [], [], []
         for n, (state, kind) in enumerate(zip(states, kinds), 1):
             name, title, output = f"{n}_test.md", f"Check {n}", f"out-{n}"
-            stages.append(dict(id=n, title=title, file=name, kind=kind, phase="Review",
+            prompts.append(dict(id=n, title=title, file=name, kind=kind, phase="Review",
                                depends_on=[1] if n == 2 else [], produces=[output],
                                consumes=["out-1"] if n == 2 else []))
             inputs = "[1](1_test.md)" if n == 2 else "None"
             body = (f"# {n} — {title}\nPrerequisites in [sequence](SEQUENCE.json) · {inputs}\n"
-                    f"`{output}` [report](../reports/scope/index.md) [ledger](PROGRESS.md)\n")
+                    f"`{output}` [report](../reports/index.md) [ledger](PROGRESS.md)\n")
             if kind == "physical":
                 body += "[bench rules](COMMON.md#physical-work)\n"
             (self.plan / name).write_text(body, encoding="utf-8")
@@ -87,7 +87,7 @@ class PromptSetTests(unittest.TestCase):
             link = ""
             if state != "NOT_STARTED":
                 report, sha = f"prompt_{n}.md", "a" * 40
-                link = f" [report](../reports/scope/{report})"
+                link = f" [report](../reports/{report})"
                 reports.append(f"| {n} | [report]({report}) | {sha} | {state} |")
                 (self.reports / report).write_text(
                     f"# Prompt {n} — {title}\nStatus: {state}\nRevision: {sha}\n"
@@ -95,7 +95,7 @@ class PromptSetTests(unittest.TestCase):
                     encoding="utf-8")
             ledger.append(f"{prefix}{state}{link} |")
         (self.plan / "SEQUENCE.json").write_text(
-            json.dumps(dict(version=2, prompts=stages)), encoding="utf-8")
+            json.dumps(dict(version=2, prompts=prompts)), encoding="utf-8")
         (self.plan / "README.md").write_text("\n".join(index), encoding="utf-8")
         (self.plan / "PROGRESS.md").write_text("\n".join(ledger), encoding="utf-8")
         (self.reports / "index.md").write_text("\n".join(reports), encoding="utf-8")
@@ -125,8 +125,8 @@ class PromptSetTests(unittest.TestCase):
         for file, old, new, error in (
                 (self.plan / "SEQUENCE.json", '"depends_on": [1]', '"depends_on": [3]', "forward"),
                 (self.plan / "2_test.md", "[1](1_test.md)", "None", "Prerequisite links"),
-                (self.plan / "2_test.md", "reports/scope/", "reports/", "checkpoint links"),
-                (self.plan / "PROGRESS.md", "reports/scope/", "reports/", "progress row"),
+                (self.plan / "2_test.md", "../reports/", "../other/", "checkpoint links"),
+                (self.plan / "PROGRESS.md", "../reports/", "../other/", "progress row"),
                 (self.reports / "prompt_1.md", "Status:", "Status: BLOCKED\nStatus:", "exactly one"),
                 (self.reports / "prompt_1.md", "PASS", "NOT RUN", "passing checks")):
             with self.subTest(file=file, error=error):
@@ -138,7 +138,7 @@ class PromptSetTests(unittest.TestCase):
 
     def test_software_never_requires_physical_evidence(self):
         self.fixture(["NOT_STARTED"] * 3, ("physical", "software", "software"))
-        with self.assertRaisesRegex(ValueError, "requires a physical stage"):
+        with self.assertRaisesRegex(ValueError, "requires a physical prompt"):
             check_promptset.check(self.plan, self.reports)
 
 

@@ -6,8 +6,8 @@ Prerequisites in [sequence](SEQUENCE.json) · [5](5_chip-model.md), [8](8_startu
 
 ## Source audit
 
-[Ownership and invalidation](../architecture.md#driver-contract-for-later-stages)
-and [probe result](../../include/LAN925x/HostProbe.h). `Device` in
+[Ownership and invalidation](../architecture.md#driver-contract) and
+[probe result](../../include/LAN925x/HostProbe.h). `Device` in
 [Capabilities.h](../../include/LAN925x/Capabilities.h) is already the part
 enumeration.
 

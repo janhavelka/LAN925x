@@ -32,9 +32,10 @@ them without failing startup. Exclude host processing policy and image tools.
 
 Decode every documented value of PDI Control per part into a name, including
 digital I/O `0x04`, the parallel bus modes, Beckhoff SPI `0x05` on 53/54 and
-the unloaded default `0x00`. Accept only `0x80` here.
-[Stage 49](49_direct-reads.md) adds `0x82`. Report the name on a mismatch and
-add no transport for the others ([L925-D19](../decisions.md)).
+the unloaded default `0x00`. Accept only `0x80` here and report the name on a
+mismatch. [Prompt 51](51_direct-reads.md), [prompt 58](58_parallel-legacy.md),
+[prompt 59](59_parallel-direct.md) and [prompt 61](61_beckhoff-transport.md)
+extend the recipe to their own values.
 
 ## Acceptance tests
 

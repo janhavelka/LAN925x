@@ -33,6 +33,6 @@ The work was published as `57cf49545103709a176a95f40da19b06da3f8b51`.
 passed the host, package consumer and ESP32-S3 jobs for that commit.
 A later audit found that `ProbeResult` keeps one primary status. A reset
 that coincides with a late return reports `Invalidated` without the
-lateness. The probe issues no write, so [stage 4](../prompts/4_operation-result.md) carries the change to a
+lateness. The probe issues no write, so [prompt 4](../prompts/4_operation-result.md) carries the change to a
 shared result with independent observations. The probe's first cycle
 can also wake the device, as the [host guide](../host-probe.md) now notes.

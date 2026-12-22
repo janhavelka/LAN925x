@@ -21,8 +21,8 @@ no default board, live process data service or qualified cycle rate.
 | How do I bind an ESP32-S3? | [SDK timeouts, DMA and CS](reference/esp-idf.md) | [Planned ESP-IDF example](prompts/40_idf-exerciser.md) |
 | Which software should I compare? | [Stack, driver and master options](ecosystem.md) | [Source walkthrough](reference/implementations.md) and [popular projects and bug fixes](reference/issue-review.md) |
 | How does this fit the other chip libraries? | [Foundation audit](library-comparison.md) | [Design decisions](decisions.md) |
-| How do I test the chip without a product? | [Feature map](prompts/COVERAGE.md) | [Scope review](scope-prompts/README.md) and [ownership rules](architecture.md#what-belongs-in-this-repository) |
-| What should I implement next? | [Ordered stages](prompts/README.md) | [Startup procedure](../START_HERE.md) and [progress ledger](prompts/PROGRESS.md) |
+| How do I test the chip without a product? | [Feature map](prompts/COVERAGE.md) | [Ownership rules](architecture.md#what-belongs-in-this-repository) |
+| What should I implement next? | [Ordered prompts](prompts/README.md) | [Startup procedure](../START_HERE.md) and [progress ledger](prompts/PROGRESS.md) |
 
 The [reference index](reference/README.md) has the original publisher
 links, editions, optional local PDF collection and printable worksheets.
@@ -38,7 +38,7 @@ Only a correction published by the manufacturer is vendor errata.
 | --- | --- | --- |
 | Before schematic release | [LAN9254 pin references conflict](hardware.md#documentation-conflicts-and-errata) for VDD33BIAS, IRQ, MII_LINK and the PHY B pair. The LAN9253 checklist also reverses the SYNC order. | Cross-check package drawing, schematic and footprint. Confirm disputed nets with Microchip. Check the Schmitt input correction for 54 separately. |
 | Before reusing a board | [LAN9252 SPI evaluation board](reference/boards.md#lan9252-spi-board) grounds pins 9 and 10. LAN9253 can drive pin 10 and must not enable ERRLED on pin 9. | Confirm actual continuity, clock sources, straps, host voltage and PDI before fitting a different part. |
-| Before enabling upper FIFO addresses | [LAN9253/54 procedure notes and address registers disagree](reference/registers.md#process-ram-limits) at `0x2000`. | Keep 8 KiB for resource planning. Restrict initial `0x80` tests to the lower 4 KiB. Obtain revision-specific clarification and exercise guarded patterns to detect aliasing. |
+| Before enabling upper FIFO addresses | [LAN9253/54 procedure notes and address registers disagree](reference/registers.md#process-ram-limits) at `0x2000`. | Keep 8 KiB for resource planning. Restrict initial `0x80` tests to the lower 4 KiB and keep the upper range a separate option. Obtain revision-specific clarification and exercise guarded patterns to detect aliasing. |
 | Before direct SPI | [Direct timing is preliminary](spi.md#direct-timing). Even 20 MHz can miss first-byte readiness with no dummy clocks. | Start with FASTREAD at 10 to 12 MHz, which needs no WAIT_ACK. Capture timing at the receiving pin before raising the clock. Host ID reads exercise a different path. |
 | Before resetting the chip from the host | [The PDI reset command](reference/registers.md#reset-scopes) drives RST# low for at least 80 ms. | Check whether RST# also resets the MCU. Plan for both restarting together. |
 | Before accepting a deadline | [ESP-IDF v6.1.1](reference/esp-idf.md) can retain an in-flight transaction after a timeout. | Prove buffer lifetime, bus isolation and bounded recovery under contention and delayed completion. |

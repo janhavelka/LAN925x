@@ -2,7 +2,7 @@
 
 Use the [report format](../reports/index.md) for started work. Verify the tested scope before reuse.
 
-| Stage | Objective | Current state and evidence |
+| Prompt | Objective | Current state and evidence |
 | --- | --- | --- |
 | [1](1_profile-audit.md) | Verify silicon profiles and host interfaces | COMPLETE [report](../reports/prompt_1.md) |
 | [2](2_spi-discovery.md) | Add bounded SPI transport and read-only discovery | COMPLETE [report](../reports/prompt_2.md) |
@@ -45,33 +45,47 @@ Use the [report format](../reports/index.md) for started work. Verify the tested
 | [39](39_standalone-checks.md) | Verify the complete standalone driver | NOT_STARTED |
 | [40](40_idf-exerciser.md) | Run the console and cases on ESP32-S3 | NOT_STARTED |
 | [41](41_arduino-console.md) | Run the console on Arduino-hosted ESP32-S3 | NOT_STARTED |
-| [42](42_eeprom-maintenance.md) | Write one EEPROM word and request a reload | NOT_STARTED |
-| [43](43_clock-controls.md) | Expose the remaining PDI-owned clock settings | NOT_STARTED |
-| [44](44_phy-mmd.md) | Access reviewed extended PHY registers | NOT_STARTED |
-| [45](45_phy-maintenance.md) | Run loopback, cable tests and PHY mode changes | NOT_STARTED |
-| [46](46_power-states.md) | Enter and leave low-power states | NOT_STARTED |
-| [47](47_wake-sources.md) | Configure PHY wake sources and PME | NOT_STARTED |
-| [48](48_direct-timing.md) | Plan direct SPI commands and their internal waits | NOT_STARTED |
-| [49](49_direct-reads.md) | Validate and read direct-mapped registers | NOT_STARTED |
-| [50](50_direct-writes.md) | Write direct registers and transfer process images | NOT_STARTED |
-| [51](51_direct-parity.md) | Run the existing suites on both SPI modes | NOT_STARTED |
-| [52](52_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | NOT_STARTED |
-| [53](53_lane-transport.md) | Add an optional multi-lane SPI transport | NOT_STARTED |
-| [54](54_lane-port.md) | Drive four data lines from ESP32-S3 | NOT_STARTED |
-| [55](55_fixture-admission.md) | Admit one isolated board and its measurement limits | NOT_STARTED |
-| [56](56_wire-capture.md) | Capture the read-only probe on the wire | NOT_STARTED |
-| [57](57_startup-capture.md) | Validate a loaded board through the startup recipe | NOT_STARTED |
-| [58](58_ram-capture.md) | Verify process RAM transfers in both directions | NOT_STARTED |
-| [59](59_manager-capture.md) | Observe SyncManager and mailbox handover with a peer | NOT_STARTED |
-| [60](60_interrupt-capture.md) | Measure interrupt service and both watchdogs | NOT_STARTED |
-| [61](61_clock-capture.md) | Measure clock reads, SYNC and LATCH | NOT_STARTED |
-| [62](62_services-capture.md) | Check timers, pins, PHY status and EEPROM read | NOT_STARTED |
-| [63](63_load-recovery.md) | Measure throughput, faults and recovery under load | NOT_STARTED |
-| [64](64_profile-evidence.md) | Publish the evidence for one compatibility profile | NOT_STARTED |
-| [65](65_phy-capture.md) | Measure loopback, cable tests and mode changes | NOT_STARTED |
-| [66](66_eeprom-capture.md) | Test one EEPROM word write and one reload | NOT_STARTED |
-| [67](67_wake-capture.md) | Measure power transitions and wake causes | NOT_STARTED |
-| [68](68_direct-capture.md) | Qualify direct SPI on LAN9253 or LAN9254 | NOT_STARTED |
-| [69](69_lanes-capture.md) | Measure dual, quad and SQI transfers | NOT_STARTED |
-| [70](70_emulation-capture.md) | Observe an emulated EEPROM boot and reload | NOT_STARTED |
-| [71](71_board-options.md) | Check port routing, media and test pins | NOT_STARTED |
+| [42](42_config-area.md) | Encode and check the ESC configuration area for every PDI | NOT_STARTED |
+| [43](43_eeprom-maintenance.md) | Write one EEPROM word and request a reload | NOT_STARTED |
+| [44](44_clock-controls.md) | Expose the remaining PDI-owned clock settings | NOT_STARTED |
+| [45](45_phy-mmd.md) | Access reviewed extended PHY registers | NOT_STARTED |
+| [46](46_phy-maintenance.md) | Run loopback, cable tests and PHY mode changes | NOT_STARTED |
+| [47](47_signal-quality.md) | Measure the PHY signal quality on LAN9253 and LAN9254 | NOT_STARTED |
+| [48](48_power-states.md) | Enter and leave low-power states | NOT_STARTED |
+| [49](49_wake-sources.md) | Configure PHY wake sources and PME | NOT_STARTED |
+| [50](50_direct-timing.md) | Plan direct SPI commands and their internal waits | NOT_STARTED |
+| [51](51_direct-reads.md) | Validate and read direct-mapped registers | NOT_STARTED |
+| [52](52_direct-writes.md) | Write direct registers and transfer process images | NOT_STARTED |
+| [53](53_direct-parity.md) | Run the existing suites on both SPI modes | NOT_STARTED |
+| [54](54_direct-rates.md) | Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames | NOT_STARTED |
+| [55](55_lane-transport.md) | Add an optional multi-lane SPI transport | NOT_STARTED |
+| [56](56_lane-port.md) | Drive four data lines from ESP32-S3 | NOT_STARTED |
+| [57](57_parallel-cycles.md) | Define the parallel bus port and plan its cycles | NOT_STARTED |
+| [58](58_parallel-legacy.md) | Run the driver over the LAN9252-compatible parallel bus | NOT_STARTED |
+| [59](59_parallel-direct.md) | Use direct mapped access on the parallel bus | NOT_STARTED |
+| [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | NOT_STARTED |
+| [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | NOT_STARTED |
+| [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | NOT_STARTED |
+| [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | NOT_STARTED |
+| [64](64_complete-checks.md) | Verify the complete library with every optional function | NOT_STARTED |
+| [65](65_fixture-admission.md) | Admit one isolated board and its measurement limits | NOT_STARTED |
+| [66](66_wire-capture.md) | Capture the read-only probe on the wire | NOT_STARTED |
+| [67](67_startup-capture.md) | Validate a loaded board through the startup recipe | NOT_STARTED |
+| [68](68_ram-capture.md) | Verify process RAM transfers in both directions | NOT_STARTED |
+| [69](69_manager-capture.md) | Observe SyncManager and mailbox handover with a peer | NOT_STARTED |
+| [70](70_interrupt-capture.md) | Measure interrupt service and both watchdogs | NOT_STARTED |
+| [71](71_clock-capture.md) | Measure clock reads, SYNC and LATCH | NOT_STARTED |
+| [72](72_services-capture.md) | Check timers, pins, PHY status and EEPROM read | NOT_STARTED |
+| [73](73_load-recovery.md) | Measure throughput, faults and recovery under load | NOT_STARTED |
+| [74](74_profile-evidence.md) | Publish the evidence for one compatibility profile | NOT_STARTED |
+| [75](75_phy-capture.md) | Measure loopback, cable tests, mode changes and signal quality | NOT_STARTED |
+| [76](76_eeprom-capture.md) | Test one EEPROM word write and one reload | NOT_STARTED |
+| [77](77_wake-capture.md) | Measure power transitions and wake causes | NOT_STARTED |
+| [78](78_direct-capture.md) | Qualify direct SPI on LAN9253 or LAN9254 | NOT_STARTED |
+| [79](79_rates-capture.md) | Measure the faster direct SPI options | NOT_STARTED |
+| [80](80_lanes-capture.md) | Measure dual, quad and SQI transfers | NOT_STARTED |
+| [81](81_parallel-capture.md) | Qualify one parallel bus configuration | NOT_STARTED |
+| [82](82_beckhoff-capture.md) | Qualify Beckhoff SPI on LAN9253 or LAN9254 | NOT_STARTED |
+| [83](83_emulation-capture.md) | Observe an emulated EEPROM boot and reload | NOT_STARTED |
+| [84](84_digital-capture.md) | Check the digital I/O mode with a network peer | NOT_STARTED |
+| [85](85_board-options.md) | Check port routing, media and test pins | NOT_STARTED |
