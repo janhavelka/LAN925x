@@ -13,11 +13,45 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_package import verify
+import check_inventory
 import check_promptset
 import check_repository
 from check_repository import check_docs, check_manifests, check_reference_index
 from fetch_references import read_sources
 from generate_version import render
+
+
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.document = check_inventory.read_json(check_inventory.INVENTORY)
+
+    def test_inventory_and_rejection_cases(self):
+        arguments = check_inventory.inputs()
+        check_inventory.check_inventory(self.document, *arguments)
+        check_inventory.mutation_checks(self.document, arguments)
+
+    def test_part_specific_defaults_and_rights(self):
+        registers = {(r["space"], r["address"]): r["variants"] for r in self.document["rows"]}
+        for part, product, mode in (
+                ("LAN9252", "0x0000_00ss_9252_rrrr", None),
+                ("LAN9253", "0x0000_ssss_9253_rrrr", "0x95"),
+                ("LAN9254", "0x0000_ssss_9254_rrrr", "0x97")):
+            with self.subTest(part=part):
+                # Product ID notes 40/44 and EEPROM emulation table 13-3.
+                identity = registers["core", "0x0E00"][part]
+                self.assertEqual(identity["reset_default"], product)
+                self.assertEqual(identity["fields"][0][3], product)
+                boot = registers["pin", "PDI:emulation-modes"]
+                if mode:
+                    self.assertIn("001=" + mode, boot[part]["reset_default"])
+                else:
+                    self.assertNotIn(part, boot)
+                for address in ("0x0504", "0x0508"):
+                    self.assertEqual(registers["core", address][part]["pdi_write"], "conditional")
+                # The next-page message codes span three lines in each PDF.
+                for address, code in (("0x0007", "00000000001b"), ("0x0008", "00000000000b")):
+                    fields = registers["phy", address][part]["fields"]
+                    self.assertEqual(next(f[3] for f in fields if f[0] == "10:0"), code)
 
 
 class DocumentationTests(unittest.TestCase):

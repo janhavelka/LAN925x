@@ -1,6 +1,7 @@
 # LAN925x implementation progress
 
 Use the [report format](../reports/index.md) for started work. Verify the tested scope before reuse.
+Record feature evidence in prompt 3's [chip-inventory](../reference/chip-inventory.json).
 
 | Prompt | Objective | Current state and evidence |
 | --- | --- | --- |

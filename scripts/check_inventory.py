@@ -19,10 +19,13 @@ RIGHTS = {"yes", "no", "conditional", "field-dependent", "unknown", "n/a",
 # three containers; each of four port banks expands from one line to four
 # entries. MMD 53/54 print SQI indices 23–29 as one line.
 MAP_COUNTS = {
-    "LAN9252": {"system": 19, "core": 121 - 3 + 12, "phy": 22, "mmd": 25, "hbi": 8, "function": 52},
-    "LAN9253": {"system": 19, "core": 121 - 3 + 12, "phy": 22, "mmd": 39 + 6, "hbi": 8, "function": 73},
-    "LAN9254": {"system": 19, "core": 121 - 3 + 12, "phy": 22, "mmd": 39 + 6, "hbi": 8, "function": 77},
+    "LAN9252": {"system": 19, "core": 121 - 3 + 12, "phy": 22, "mmd": 25, "hbi": 8, "function": 55},
+    "LAN9253": {"system": 19, "core": 121 - 3 + 12, "phy": 22, "mmd": 39 + 6, "hbi": 8, "function": 78},
+    "LAN9254": {"system": 19, "core": 121 - 3 + 12, "phy": 22, "mmd": 39 + 6, "hbi": 8, "function": 82},
 }
+# Reviewed citation counts include continuation pages and footnotes. Keep
+# these in step with source reviews so dropping just one page is detectable.
+PAGE_COUNTS = {"LAN9252": 1044, "LAN9253": 1206, "LAN9254": 1230}
 SPACES = {"system", "core", "ram", "phy", "mmd", "pin"}
 SELECTOR_GROUPS = {"SystemRegister": ("S", "system"), "EscRegister": ("E", "core"),
                    "PhyRegister": ("P", "phy")}
@@ -37,9 +40,34 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def check_fields(variant, space, width, context):
+    fields = variant["fields"]
+    require(isinstance(fields, list) and all(
+        isinstance(f, list) and len(f) == 4 and all(isinstance(s, str) and s.strip() for s in f)
+        for f in fields), f"{context}: invalid field metadata")
+    if not fields:
+        require(variant["pdi_read"] == variant["pdi_write"] == "no", f"{context}: missing fields")
+        return
+    if space == "ram":
+        require(width == 1 and all(f[0] == "-" for f in fields), f"{context}: invalid RAM layout")
+        return
+    # Read/write and mode-specific layouts can overlap. Their union must
+    # still account for every bit, including reserved and disputed bits.
+    require(width <= 8, f"{context}: invalid register width")
+    covered = set()
+    for bits, *_ in fields:
+        require(re.fullmatch(r"\d+(?::\d+)?", bits), f"{context}: invalid field {bits}")
+        ends = bits.split(":")
+        high, low = int(ends[0]), int(ends[-1])
+        require(low <= high < 8 * width, f"{context}: out-of-range field {bits}")
+        covered.update(range(low, high + 1))
+    require(len(covered) == 8 * width, f"{context}: incomplete field coverage")
+
+
 def selectors_from_header(header):
-    """Read the real public enum names and each switch case's base address."""
+    """Resolve each selector to all its inventory rows, including split banks."""
     result = {}
+    edge = re.search(r"const auto edge = esc\.bank\((\d+), (\d+)\)", header)
     for enum, (prefix, space) in SELECTOR_GROUPS.items():
         declaration = re.search(r"enum class " + enum + r"\b[^\{]*\{([^}]+)\}", header)
         require(declaration, f"Missing enum {enum}")
@@ -51,7 +79,15 @@ def selectors_from_header(header):
             address = re.search(r"(?:field|shared|phy)\((0x[0-9A-Fa-f]+|\d+),?\b",
                                 expression)
             require(address, f"Cannot locate {enum}::{name}")
-            cases[name] = (space, f"0x{int(address[1], 0):04X}")
+            base = int(address[1], 0)
+            # FMMUs, SMs and FIFO aliases are single repeated rows. ESC
+            # port/channel banks and the two latch edges have separate rows.
+            bank = re.search(r"esc\.bank\((\d+), (\d+)\)", expression)
+            if "edge.field" in expression:
+                require(edge, "Missing latch bank declaration")
+                bank = edge
+            count, stride = map(int, bank.groups()) if bank else (1, 0)
+            cases[name] = {(space, f"0x{base + i * stride:04X}") for i in range(count)}
         require(names == set(cases), f"Selector cases differ from {enum}")
         result.update({f"{enum}::{name}": key for name, key in cases.items()})
     return result
@@ -66,6 +102,7 @@ def check_inventory(document, prompts, sources, expected_selectors):
     seen = set()
     occupied = {part: set() for part in PARTS}
     counts = {part: Counter() for part in PARTS}
+    citations = Counter()
     selector_rows = {name: set() for name in expected_selectors}
     for row in document["rows"]:
         space, address = row["space"], row["address"]
@@ -80,10 +117,14 @@ def check_inventory(document, prompts, sources, expected_selectors):
         require(row["disposition"] in DISPOSITIONS, f"{key}: invalid disposition")
         require(isinstance(row["test_names"], list) and all(
             isinstance(t, str) and t.strip() for t in row["test_names"]), f"{key}: invalid tests")
-        for selector in row.get("selectors", []):
+        selectors = row.get("selectors", [])
+        require(isinstance(selectors, list) and len(selectors) == len(set(selectors)),
+                f"{key}: invalid or repeated selector")
+        for selector in selectors:
             require(selector in selector_rows, f"{key}: unknown selector {selector}")
             selector_rows[selector].add(key)
-        require(row["variants"] and set(row["variants"]) <= set(PARTS), f"{key}: invalid parts")
+        require(isinstance(row["variants"], dict) and row["variants"]
+                and set(row["variants"]) <= set(PARTS), f"{key}: invalid parts")
         for part, variant in row["variants"].items():
             context = f"{part} {key}"
             for field in ("pdi_read", "pdi_write"):
@@ -92,22 +133,27 @@ def check_inventory(document, prompts, sources, expected_selectors):
                     f"{context}: missing reset default")
             for field in ("source_pages", "table_pages") if "table" in variant else ("source_pages",):
                 pages = variant[field]
-                require(isinstance(pages, list) and pages and all(
+                require(isinstance(pages, list) and pages and len(set(pages)) == len(pages) and all(
                     type(page) is int and 1 <= page <= sources[part]["pages"] for page in pages),
                     f"{context}: missing or invalid {field}")
-            table = variant.get("table", "function")
-            require(table in MAP_COUNTS[part], f"{context}: unknown register table")
-            counts[part][table] += 1
+                citations[part] += len(pages)
             if space == "pin":
+                table = "hbi" if address.startswith("HBI-indexed:") else "function"
+            else:
+                table = "core" if space == "ram" else space
+            require(variant.get("table", "function") == table, f"{context}: wrong register table")
+            counts[part][table] += 1
+            if table == "function":
                 continue
-            require("table" in variant, f"{context}: missing table")
             width, count, stride = (variant[field] for field in
                                     ("width_bytes", "count", "stride_bytes"))
             require(all(type(n) is int and n > 0 for n in (width, count, stride)),
                     f"{context}: invalid width, count or stride")
-            require(isinstance(variant["fields"], list) and all(
-                isinstance(f, list) and len(f) == 4 and all(isinstance(s, str) and s for s in f)
-                for f in variant["fields"]), f"{context}: invalid field metadata")
+            if table == "hbi":
+                require(re.fullmatch(r"HBI-indexed:0x[01][048C]", address)
+                        and (width, count, stride) == (4, 1, 4), f"{context}: invalid indexed HBI window")
+                continue
+            check_fields(variant, space, width, context)
             if space == "mmd":
                 require(re.fullmatch(r"(3|7|30):\d+", address), f"{context}: invalid MMD address")
                 device, index = map(int, address.split(":"))
@@ -121,6 +167,10 @@ def check_inventory(document, prompts, sources, expected_selectors):
             else:
                 require(re.fullmatch(r"0x[0-9A-F]{4}", address), f"{context}: invalid byte address")
                 base = int(address, 16)
+                if space == "system":
+                    shared = part != "LAN9252" and 0x0050 <= base <= 0x01F8
+                    direct = f"0x{base + 0x3000:04X}" if shared else None
+                    require(variant.get("direct_address") == direct, f"{context}: wrong direct alias")
                 require(stride >= width and base + (count - 1) * stride + width <= 0x10000,
                         f"{context}: invalid byte span")
                 addresses = [(space, base + i * stride + byte)
@@ -130,8 +180,11 @@ def check_inventory(document, prompts, sources, expected_selectors):
     for part in PARTS:
         require(counts[part] == MAP_COUNTS[part],
                 f"{part}: table counts {dict(counts[part])} differ from {MAP_COUNTS[part]}")
-    for selector, key in expected_selectors.items():
-        require(key in selector_rows[selector], f"Missing selector {selector} at {key}")
+        require(citations[part] == PAGE_COUNTS[part],
+                f"{part}: expected {PAGE_COUNTS[part]} page citations, found {citations[part]}")
+    for selector, keys in expected_selectors.items():
+        require(keys == selector_rows[selector],
+                f"Incorrect selector {selector} at {keys ^ selector_rows[selector]}")
     return len(seen)
 
 
@@ -147,18 +200,24 @@ def check(path=INVENTORY):
 
 
 def mutation_checks(document, arguments):
-    def missing_selector(candidate):
-        for row in candidate["rows"]:
-            if "SystemRegister::ByteTest" in row.get("selectors", []):
-                row["selectors"].remove("SystemRegister::ByteTest")
-                return
+    def row(candidate, space, address):
+        return next(r for r in candidate["rows"] if (r["space"], r["address"]) == (space, address))
+
+    def variant(candidate, address, space="system"):
+        return row(candidate, space, address)["variants"]["LAN9253"]
 
     mutations = {
         "missing row": lambda d: d["rows"].pop(),
         "unknown prompt": lambda d: d["rows"][0].update(owner_prompt=9999),
-        "duplicate address": lambda d: d["rows"].append(copy.deepcopy(d["rows"][0])),
-        "missing source page": lambda d: next(iter(d["rows"][0]["variants"].values())).pop("source_pages"),
-        "missing selector": missing_selector,
+        "duplicate address": lambda d: row(d, "system", "0x0054").update(address="0x0050"),
+        "missing source page": lambda d: variant(d, "0x0050").pop("source_pages"),
+        "missing continuation page": lambda d: variant(d, "0x0074")["source_pages"].remove(378),
+        "missing selector": lambda d: row(d, "system", "0x0064").pop("selectors"),
+        "missing bank selector": lambda d: row(d, "core", "0x0302").pop("selectors"),
+        "duplicate direct alias": lambda d: variant(d, "0x0054").update(direct_address="0x3050"),
+        "empty fields": lambda d: variant(d, "0x0074").update(fields=[]),
+        "missing field": lambda d: variant(d, "0x0074")["fields"].pop(),
+        "invalid HBI span": lambda d: variant(d, "HBI-indexed:0x00", "pin").update(width_bytes=0),
     }
     for label, mutate in mutations.items():
         candidate = copy.deepcopy(document)

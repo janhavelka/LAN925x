@@ -11,7 +11,8 @@
     "Core digital input and RAM overlap by PDI mode. Functions in pin space refer to register fields, configuration or physical interfaces.",
     "PDI type and default are per field from the detailed tables. Notes and conditional types require the cited source. Dash is unspecified; undefined is not a reset value.",
     "Empty test_names are open work assigned to the owning prompt. All hardware effects remain bench-unverified.",
-    "A row can have a source-defined reserved variant even when another device supports an operation. Selectors identify existing metadata tests, not implementation tests."
+    "A row can have a source-defined reserved variant even when another device supports an operation. Selectors identify existing metadata tests, not implementation tests.",
+    "Rights describe silicon access. Disposition governs driver behavior. Functional rows inherit the referenced register and interface preconditions. Multiple field layouts follow the order in the cited tables."
   ],
   "rows": [
     {
@@ -34,6 +35,7 @@
           "pdi_write": "no",
           "reset_default": "-",
           "source_pages": [
+            214,
             215
           ],
           "fields": [
@@ -52,6 +54,7 @@
           "pdi_write": "no",
           "reset_default": "-",
           "source_pages": [
+            284,
             285
           ],
           "fields": [
@@ -70,6 +73,7 @@
           "pdi_write": "no",
           "reset_default": "-",
           "source_pages": [
+            305,
             306
           ],
           "fields": [
@@ -105,6 +109,7 @@
           "pdi_write": "yes",
           "reset_default": "-",
           "source_pages": [
+            214,
             216
           ],
           "fields": [
@@ -123,6 +128,7 @@
           "pdi_write": "yes",
           "reset_default": "-",
           "source_pages": [
+            284,
             286
           ],
           "fields": [
@@ -141,6 +147,7 @@
           "pdi_write": "yes",
           "reset_default": "-",
           "source_pages": [
+            305,
             307
           ],
           "fields": [
@@ -176,10 +183,11 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            301,
             302
           ],
           "fields": [
-            ["31:16", "Chip ID", "RO", "9252"],
+            ["31:16", "Chip ID", "RO", "9252h"],
             ["15:0", "Chip Revision", "RO", "Note 1"]
           ],
           "table": "system",
@@ -195,10 +203,11 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            375,
             376
           ],
           "fields": [
-            ["31:16", "Chip ID", "RO", "9253"],
+            ["31:16", "Chip ID", "RO", "9253h"],
             ["15:0", "Chip Revision", "RO", "Note 1"]
           ],
           "direct_address": "0x3050",
@@ -215,10 +224,11 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            397,
             398
           ],
           "fields": [
-            ["31:16", "Chip ID", "RO", "9254"],
+            ["31:16", "Chip ID", "RO", "9254h"],
             ["15:0", "Chip Revision", "RO", "Note 1"]
           ],
           "direct_address": "0x3050",
@@ -236,7 +246,7 @@
       "space": "system",
       "address": "0x0054",
       "name": "INTERRUPT CONFIGURATION REGISTER (IRQ_CFG)",
-      "effect": "IRQ electrical mode, deassertion interval and test clock.",
+      "effect": "Select IRQ output and deassertion interval. Writing one to bit 14 starts a new interval. PME bypasses the delay.",
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -252,6 +262,7 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            56,
             57,
             58
           ],
@@ -272,7 +283,8 @@
           "table": "system",
           "table_pages": [
             34
-          ]
+          ],
+          "reset_note": "NASR polarity and buffer settings survive DIGITAL_RST."
         },
         "LAN9253": {
           "width_bytes": 4,
@@ -282,6 +294,7 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            63,
             64,
             65
           ],
@@ -303,7 +316,8 @@
           "table": "system",
           "table_pages": [
             42
-          ]
+          ],
+          "reset_note": "NASR polarity and buffer settings survive DIGITAL_RST."
         },
         "LAN9254": {
           "width_bytes": 4,
@@ -313,6 +327,7 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            63,
             64,
             65
           ],
@@ -334,7 +349,8 @@
           "table": "system",
           "table_pages": [
             42
-          ]
+          ],
+          "reset_note": "NASR polarity and buffer settings survive DIGITAL_RST."
         }
       },
       "selectors": [
@@ -345,7 +361,7 @@
       "space": "system",
       "address": "0x0058",
       "name": "INTERRUPT STATUS REGISTER (INT_STS)",
-      "effect": "Acknowledge selected interrupt causes; write-one-to-clear where documented.",
+      "effect": "Write one to clear selected causes. Remove unmasked PMT_CTRL causes before PME_INT. PHY and EtherCAT bits reflect their sources.",
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -361,6 +377,7 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            56,
             59,
             60
           ],
@@ -396,6 +413,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            63,
             66
           ],
           "fields": [
@@ -425,6 +443,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            63,
             66
           ],
           "fields": [
@@ -455,7 +474,7 @@
       "space": "system",
       "address": "0x005C",
       "name": "INTERRUPT ENABLE REGISTER (INT_EN)",
-      "effect": "Change interrupt mask.",
+      "effect": "Mask or unmask individual interrupt sources. Setting SW_INT_EN generates a software interrupt.",
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -471,6 +490,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            56,
             61
           ],
           "fields": [
@@ -505,6 +525,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            63,
             67
           ],
           "fields": [
@@ -534,6 +555,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            63,
             67
           ],
           "fields": [
@@ -580,6 +602,7 @@
           "pdi_write": "no",
           "reset_default": "87654321h",
           "source_pages": [
+            301,
             303
           ],
           "fields": [
@@ -598,6 +621,7 @@
           "pdi_write": "no",
           "reset_default": "87654321h",
           "source_pages": [
+            375,
             376
           ],
           "fields": [
@@ -617,6 +641,7 @@
           "pdi_write": "no",
           "reset_default": "87654321h",
           "source_pages": [
+            397,
             398
           ],
           "fields": [
@@ -653,6 +678,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            301,
             304
           ],
           "fields": [
@@ -679,6 +705,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            375,
             377,
             378
           ],
@@ -706,6 +733,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            397,
             399,
             400
           ],
@@ -818,7 +846,8 @@
           "table": "system",
           "table_pages": [
             42
-          ]
+          ],
+          "reset_note": "NASR PME pin settings survive DIGITAL_RST."
         },
         "LAN9254": {
           "width_bytes": 4,
@@ -858,7 +887,8 @@
           "table": "system",
           "table_pages": [
             42
-          ]
+          ],
+          "reset_note": "NASR PME pin settings survive DIGITAL_RST."
         }
       },
       "selectors": [
@@ -869,7 +899,7 @@
       "space": "system",
       "address": "0x008C",
       "name": "GENERAL PURPOSE TIMER CONFIGURATION REGISTER (GPT_CFG)",
-      "effect": "Configure countdown and enable timer.",
+      "effect": "Changing preload updates the live count. When enabled the timer raises GPT_INT on wrap to FFFFh.",
       "owner_prompt": 31,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -885,6 +915,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            297,
             298
           ],
           "fields": [
@@ -906,6 +937,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            372,
             373
           ],
           "fields": [
@@ -928,6 +960,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            394,
             395
           ],
           "fields": [
@@ -967,6 +1000,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            297,
             299
           ],
           "fields": [
@@ -986,6 +1020,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            372,
             373
           ],
           "fields": [
@@ -1006,6 +1041,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            394,
             395
           ],
           "fields": [
@@ -1043,6 +1079,7 @@
           "pdi_write": "no",
           "reset_default": "00000000h",
           "source_pages": [
+            297,
             300
           ],
           "fields": [
@@ -1061,6 +1098,7 @@
           "pdi_write": "no",
           "reset_default": "00000000h",
           "source_pages": [
+            372,
             374
           ],
           "fields": [
@@ -1080,6 +1118,7 @@
           "pdi_write": "no",
           "reset_default": "00000000h",
           "source_pages": [
+            394,
             396
           ],
           "fields": [
@@ -1206,6 +1245,7 @@
           "pdi_write": "yes",
           "reset_default": "00000000h",
           "source_pages": [
+            214,
             217
           ],
           "fields": [
@@ -1224,6 +1264,7 @@
           "pdi_write": "yes",
           "reset_default": "00000000h",
           "source_pages": [
+            284,
             287
           ],
           "fields": [
@@ -1242,6 +1283,7 @@
           "pdi_write": "yes",
           "reset_default": "00000000h",
           "source_pages": [
+            305,
             308
           ],
           "fields": [
@@ -1277,6 +1319,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            214,
             218
           ],
           "fields": [
@@ -1299,6 +1342,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            284,
             288
           ],
           "fields": [
@@ -1321,6 +1365,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            305,
             309
           ],
           "fields": [
@@ -1360,6 +1405,7 @@
           "pdi_write": "yes",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            214,
             219
           ],
           "fields": [
@@ -1379,6 +1425,7 @@
           "pdi_write": "yes",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            284,
             289
           ],
           "fields": [
@@ -1398,6 +1445,7 @@
           "pdi_write": "yes",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            305,
             310
           ],
           "fields": [
@@ -1434,6 +1482,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            214,
             220
           ],
           "fields": [
@@ -1457,6 +1506,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            284,
             290
           ],
           "fields": [
@@ -1480,6 +1530,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            305,
             311
           ],
           "fields": [
@@ -1520,6 +1571,7 @@
           "pdi_write": "yes",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            214,
             221
           ],
           "fields": [
@@ -1539,6 +1591,7 @@
           "pdi_write": "yes",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            284,
             291
           ],
           "fields": [
@@ -1558,6 +1611,7 @@
           "pdi_write": "yes",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            305,
             312
           ],
           "fields": [
@@ -1594,6 +1648,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            214,
             222
           ],
           "fields": [
@@ -1617,6 +1672,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            284,
             292
           ],
           "fields": [
@@ -1640,6 +1696,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            305,
             313
           ],
           "fields": [
@@ -1664,7 +1721,7 @@
       "space": "core",
       "address": "0x0000",
       "name": "TYPE REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read ESC type.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -1744,7 +1801,7 @@
       "space": "core",
       "address": "0x0001",
       "name": "REVISION REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read ESC revision.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -1824,7 +1881,7 @@
       "space": "core",
       "address": "0x0002",
       "name": "BUILD REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read ESC build identifier.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -1904,7 +1961,7 @@
       "space": "core",
       "address": "0x0004",
       "name": "FMMUS SUPPORTED REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read available FMMU count.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -1984,7 +2041,7 @@
       "space": "core",
       "address": "0x0005",
       "name": "SYNCMANAGERS SUPPORTED REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read available SyncManager count.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -2064,7 +2121,7 @@
       "space": "core",
       "address": "0x0006",
       "name": "RAM SIZE REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read process RAM size in KiB.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -2144,7 +2201,7 @@
       "space": "core",
       "address": "0x0007",
       "name": "PORT DESCRIPTOR REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read port types for the strapped topology.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -2164,7 +2221,7 @@
           ],
           "fields": [
             ["7:6", "Port 3 Configuration", "RO", "00b"],
-            ["5:4", "Port 2 Configuration", "RO", "11b"],
+            ["5:4", "Port 2 Configuration", "RO", "01b (two ports) or 11b (three ports)"],
             ["3:2", "Port 1 Configuration", "RO", "11b"],
             ["1:0", "Port 0 Configuration", "RO", "11b"]
           ],
@@ -2188,7 +2245,7 @@
           ],
           "fields": [
             ["7:6", "Port 3 Configuration", "RO", "00b"],
-            ["5:4", "Port 2 Configuration", "RO", "11b"],
+            ["5:4", "Port 2 Configuration", "RO", "01b (two ports) or 11b (three ports)"],
             ["3:2", "Port 1 Configuration", "RO", "11b"],
             ["1:0", "Port 0 Configuration", "RO", "11b"]
           ],
@@ -2212,7 +2269,7 @@
           ],
           "fields": [
             ["7:6", "Port 3 Configuration", "RO", "00b"],
-            ["5:4", "Port 2 Configuration", "RO", "11b"],
+            ["5:4", "Port 2 Configuration", "RO", "01b (two ports) or 11b (three ports)"],
             ["3:2", "Port 1 Configuration", "RO", "11b"],
             ["1:0", "Port 0 Configuration", "RO", "11b"]
           ],
@@ -2233,7 +2290,7 @@
       "space": "core",
       "address": "0x0008",
       "name": "ESC FEATURES SUPPORTED REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read supported ESC features.",
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -2347,7 +2404,7 @@
       "space": "core",
       "address": "0x0010",
       "name": "CONFIGURED STATION REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe network-assigned station address.",
       "owner_prompt": 15,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -2427,7 +2484,7 @@
       "space": "core",
       "address": "0x0012",
       "name": "CONFIGURED STATION ALIAS REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read or update the alias. DL Control selects alias addressing.",
       "owner_prompt": 15,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -2443,6 +2500,8 @@
           "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
+            201,
+            202,
             231
           ],
           "fields": [
@@ -2454,7 +2513,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "reset_note": "First EEPROM load after POR supplies the station alias (note 5)."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -2464,6 +2524,8 @@
           "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
+            268,
+            269,
             301
           ],
           "fields": [
@@ -2475,7 +2537,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "reset_note": "First EEPROM load after POR supplies the station alias (note 5)."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -2485,6 +2548,8 @@
           "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
+            289,
+            290,
             322
           ],
           "fields": [
@@ -2496,7 +2561,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "reset_note": "First EEPROM load after POR supplies the station alias (note 5)."
         }
       },
       "selectors": [
@@ -2823,7 +2889,7 @@
       "space": "core",
       "address": "0x0040",
       "name": "ESC RESET ECAT REGISTER",
-      "effect": "Reset progress read; reset request belongs to network or PDI respectively.",
+      "effect": "Read network reset sequence progress. Only ECAT may issue this reset.",
       "owner_prompt": 14,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
@@ -2904,7 +2970,7 @@
       "space": "core",
       "address": "0x0041",
       "name": "ESC RESET PDI REGISTER",
-      "effect": "Reset progress read; reset request belongs to network or PDI respectively.",
+      "effect": "Read PDI reset progress. Consecutive command bytes 52h, 45h, 53h request a reset and may drive RST#.",
       "owner_prompt": 14,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -2920,6 +2986,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            40,
             235
           ],
           "fields": [
@@ -2943,6 +3010,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            48,
             304
           ],
           "fields": [
@@ -2966,6 +3034,7 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            48,
             325
           ],
           "fields": [
@@ -2990,7 +3059,7 @@
       "space": "core",
       "address": "0x0100",
       "name": "ESC DL CONTROL REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe alias enable, forwarding, loop control and RX FIFO settings.",
       "owner_prompt": 15,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -3106,7 +3175,7 @@
       "space": "core",
       "address": "0x0108",
       "name": "PHYSICAL READ/WRITE OFFSET REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe the network physical read/write offset.",
       "owner_prompt": 12,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -3181,7 +3250,7 @@
       "space": "core",
       "address": "0x0110",
       "name": "ESC DL STATUS REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read link, loop, communication, PDI watchdog and EEPROM status.",
       "owner_prompt": 15,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -3223,7 +3292,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "reset_note": "Enhanced link detection starts at zero until initial EEPROM load."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -3259,7 +3329,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "reset_note": "Enhanced link detection starts at zero until initial EEPROM load."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -3295,7 +3366,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "reset_note": "Enhanced link detection starts at zero until initial EEPROM load."
         }
       },
       "selectors": [
@@ -3392,7 +3464,7 @@
       "space": "core",
       "address": "0x0130",
       "name": "AL STATUS REGISTER",
-      "effect": "AL response/status; device emulation constrains writes.",
+      "effect": "Report AL state and error when device emulation is off. Otherwise AL Status follows AL Control.",
       "owner_prompt": 15,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -3478,7 +3550,7 @@
       "space": "core",
       "address": "0x0134",
       "name": "AL STATUS CODE REGISTER",
-      "effect": "AL response/status; device emulation constrains writes.",
+      "effect": "Read or write the AL status code. The client owns the code value.",
       "owner_prompt": 15,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -3491,7 +3563,7 @@
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             240
@@ -3512,7 +3584,7 @@
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             309
@@ -3533,7 +3605,7 @@
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             330
@@ -3558,7 +3630,7 @@
       "space": "core",
       "address": "0x0138",
       "name": "RUN LED OVERRIDE REGISTER",
-      "effect": "Select LED override; physical pin routing and EEPROM settings constrain effect.",
+      "effect": "Read current LED state or override RUN. A valid AL Status change cancels the override.",
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -3644,7 +3716,7 @@
       "space": "core",
       "address": "0x0139",
       "name": "ERR LED Override Register",
-      "effect": "Select LED override; physical pin routing and EEPROM settings constrain effect.",
+      "effect": "On LAN9253/54 read current LED state or override ERR. A new error cancels the override.",
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Available on LAN9253/54; LAN9252 reserves this field.",
@@ -3727,7 +3799,7 @@
       "space": "core",
       "address": "0x0140",
       "name": "PDI CONTROL REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe loaded PDI selection.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -3743,6 +3815,8 @@
           "pdi_write": "no",
           "reset_default": "00h",
           "source_pages": [
+            201,
+            202,
             242
           ],
           "fields": [
@@ -3765,6 +3839,8 @@
           "pdi_write": "no",
           "reset_default": "00h",
           "source_pages": [
+            268,
+            269,
             311
           ],
           "fields": [
@@ -3787,6 +3863,8 @@
           "pdi_write": "no",
           "reset_default": "00h",
           "source_pages": [
+            289,
+            290,
             332
           ],
           "fields": [
@@ -3810,7 +3888,7 @@
       "space": "core",
       "address": "0x0141",
       "name": "ESC CONFIGURATION REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe device emulation, link detection and clock capabilities.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -3826,6 +3904,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            201,
+            202,
             243
           ],
           "fields": [
@@ -3845,7 +3925,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "reset_note": "Enhanced link selections come from the first EEPROM load after POR. Bits 3 and 2 are not EEPROM-loaded."
         },
         "LAN9253": {
           "width_bytes": 1,
@@ -3855,6 +3936,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            268,
+            269,
             312
           ],
           "fields": [
@@ -3874,7 +3957,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "reset_note": "Enhanced link selections come from the first EEPROM load after POR. Bits 3 and 2 are not EEPROM-loaded."
         },
         "LAN9254": {
           "width_bytes": 1,
@@ -3884,6 +3968,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            289,
+            290,
             333
           ],
           "fields": [
@@ -3903,7 +3989,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "reset_note": "Enhanced link selections come from the first EEPROM load after POR. Bits 3 and 2 are not EEPROM-loaded."
         }
       },
       "selectors": [
@@ -3914,7 +4001,7 @@
       "space": "core",
       "address": "0x0142",
       "name": "ASIC CONFIGURATION REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe EEPROM-controlled ASIC and LED configuration.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -3930,6 +4017,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            201,
+            202,
             244
           ],
           "fields": [
@@ -3955,6 +4044,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            268,
+            269,
             313
           ],
           "fields": [
@@ -3982,6 +4073,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            289,
+            290,
             334
           ],
           "fields": [
@@ -4010,7 +4103,7 @@
       "space": "core",
       "address": "0x0144",
       "name": "RESERVED REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Reserved, no functional host access.",
       "owner_prompt": 42,
       "disposition": "excluded",
       "reason": "Reserved silicon address; no host function.",
@@ -4024,6 +4117,8 @@
           "pdi_write": "no",
           "reset_default": "EEPROM-configurable; field table 0000h",
           "source_pages": [
+            201,
+            202,
             244
           ],
           "fields": [
@@ -4045,6 +4140,8 @@
           "pdi_write": "no",
           "reset_default": "EEPROM-configurable; field table 0000h",
           "source_pages": [
+            268,
+            269,
             313
           ],
           "fields": [
@@ -4066,6 +4163,8 @@
           "pdi_write": "no",
           "reset_default": "EEPROM-configurable; field table 0000h",
           "source_pages": [
+            289,
+            290,
             334
           ],
           "fields": [
@@ -4085,7 +4184,7 @@
       "space": "core",
       "address": "0x0150",
       "name": "PDI CONFIGURATION REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read the active digital I/O, SPI or HBI configuration layout.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -4101,6 +4200,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            201,
+            202,
             245,
             246
           ],
@@ -4119,7 +4220,7 @@
             ["2", "HBI ALE Polarity", "RO", "0b"],
             ["1:0", "Reserved", "RO", "00b"]
           ],
-          "condition": "Alternative field tables by loaded PDI: digital I/O, Microchip SPI, Beckhoff SPI and HBI where supported.",
+          "condition": "Layout order by PDI: digital I/O and HBI only.",
           "table": "core",
           "table_pages": [
             223,
@@ -4136,6 +4237,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            268,
+            269,
             314,
             315,
             316
@@ -4165,7 +4268,7 @@
             ["1", "HBI WAIT_ACK Polarity", "RO", "0b"],
             ["0", "HBI WAIT_ACK Buffer Type", "RO", "0b"]
           ],
-          "condition": "Alternative field tables by loaded PDI: digital I/O, Microchip SPI, Beckhoff SPI and HBI where supported.",
+          "condition": "Layout order by PDI: digital I/O, Microchip SPI, Beckhoff SPI and HBI.",
           "table": "core",
           "table_pages": [
             293,
@@ -4182,6 +4285,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            289,
+            290,
             335,
             336,
             337
@@ -4211,7 +4316,7 @@
             ["1", "HBI WAIT_ACK Polarity", "RO", "0b"],
             ["0", "HBI WAIT_ACK Buffer Type", "RO", "0b"]
           ],
-          "condition": "Alternative field tables by loaded PDI: digital I/O, Microchip SPI, Beckhoff SPI and HBI where supported.",
+          "condition": "Layout order by PDI: digital I/O, Microchip SPI, Beckhoff SPI and HBI.",
           "table": "core",
           "table_pages": [
             314,
@@ -4229,7 +4334,7 @@
       "space": "core",
       "address": "0x0151",
       "name": "SYNC/LATCH PDI CONFIGURATION REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe SYNC/LATCH routing and output configuration.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -4245,6 +4350,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            201,
+            202,
             247
           ],
           "fields": [
@@ -4272,6 +4379,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            268,
+            269,
             317
           ],
           "fields": [
@@ -4299,6 +4408,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            289,
+            290,
             338
           ],
           "fields": [
@@ -4327,7 +4438,7 @@
       "space": "core",
       "address": "0x0152",
       "name": "EXTENDED PDI CONFIGURATION REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe digital pin direction, GPIO or HBI transfer configuration per PDI.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -4343,6 +4454,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            201,
+            202,
             248,
             249,
             250
@@ -4374,7 +4487,7 @@
             ["1", "I/O[3:2] Direction", "RO", "0b"],
             ["0", "I/O[1:0] Direction", "RO", "0b"]
           ],
-          "condition": "Alternative field tables by loaded PDI.",
+          "condition": "Layout order by PDI: digital I/O, SPI GPIO.",
           "table": "core",
           "table_pages": [
             223,
@@ -4391,6 +4504,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            268,
+            269,
             318,
             319,
             320
@@ -4426,7 +4541,7 @@
             ["1", "Perform Internal Write", "RO", "0b"],
             ["0", "Read WAIT_ACK Removal Delay", "RO", "0b"]
           ],
-          "condition": "Alternative field tables by loaded PDI.",
+          "condition": "Layout order by PDI: digital I/O, SPI GPIO and HBI.",
           "table": "core",
           "table_pages": [
             293,
@@ -4443,6 +4558,8 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            289,
+            290,
             339,
             340,
             341,
@@ -4486,7 +4603,7 @@
             ["1", "Perform Internal Write", "RO", "0b"],
             ["0", "Read WAIT_ACK Removal Delay", "RO", "0b"]
           ],
-          "condition": "Alternative field tables by loaded PDI.",
+          "condition": "Layout order by PDI: digital I/O, SPI GPIO and HBI.",
           "table": "core",
           "table_pages": [
             314,
@@ -4504,7 +4621,7 @@
       "space": "core",
       "address": "0x0200",
       "name": "ECAT EVENT MASK REGISTER",
-      "effect": "Event mask.",
+      "effect": "Observe network event enables.",
       "owner_prompt": 23,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -4584,7 +4701,7 @@
       "space": "core",
       "address": "0x0204",
       "name": "AL EVENT MASK REGISTER",
-      "effect": "Event mask.",
+      "effect": "Control which AL event sources contribute to the PDI interrupt.",
       "owner_prompt": 23,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -4905,7 +5022,7 @@
       "space": "core",
       "address": "0x0300",
       "name": "RX ERROR COUNTER REGISTERS (Port 0)",
-      "effect": "Saturating port error or lost-link counter; related network register write clears bank.",
+      "effect": "Saturating RX error and invalid-frame counters. A network write to any RX error counter clears the bank.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -4988,7 +5105,7 @@
       "space": "core",
       "address": "0x0302",
       "name": "RX ERROR COUNTER REGISTERS (Port 1)",
-      "effect": "Saturating port error or lost-link counter; related network register write clears bank.",
+      "effect": "Saturating RX error and invalid-frame counters. A network write to any RX error counter clears the bank.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -5071,7 +5188,7 @@
       "space": "core",
       "address": "0x0304",
       "name": "RX ERROR COUNTER REGISTERS (Port 2)",
-      "effect": "Saturating port error or lost-link counter; related network register write clears bank.",
+      "effect": "Saturating RX error and invalid-frame counters. A network write to any RX error counter clears the bank.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -5154,7 +5271,7 @@
       "space": "core",
       "address": "0x0306",
       "name": "RX ERROR COUNTER REGISTERS (Port 3)",
-      "effect": "Saturating port error or lost-link counter; related network register write clears bank.",
+      "effect": "Saturating RX error and invalid-frame counters. A network write to any RX error counter clears the bank.",
       "owner_prompt": 33,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
@@ -5553,7 +5670,7 @@
       "space": "core",
       "address": "0x030C",
       "name": "ECAT PROCESSING UNIT ERROR COUNTER REGISTER",
-      "effect": "Error counter/status; saturating counters and documented acknowledgement; individual rights below.",
+      "effect": "Observe saturating processing-unit errors. Network counter writes can clear accumulated errors.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -5633,7 +5750,7 @@
       "space": "core",
       "address": "0x030D",
       "name": "PDI ERROR COUNTER REGISTER",
-      "effect": "Error counter/status; saturating counters and documented acknowledgement; individual rights below.",
+      "effect": "Observe saturating PDI errors. Network writes clear the count and any associated error code.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -5727,7 +5844,7 @@
           "stride_bytes": 1,
           "pdi_read": "yes",
           "pdi_write": "no",
-          "reset_default": "per field (see fields; dash denotes unspecified)",
+          "reset_default": "00h",
           "source_pages": [
             256
           ],
@@ -5778,7 +5895,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "condition": "Successive layouts for Beckhoff SPI 0x05, Microchip SPI 0x80/82 (bits 2:0 reserved in 0x80) and direct HBI 0x90 through 0x95."
         },
         "LAN9254": {
           "width_bytes": 1,
@@ -5815,7 +5933,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "condition": "Successive layouts for Beckhoff SPI 0x05, Microchip SPI 0x80/82 (bits 2:0 reserved in 0x80) and direct HBI 0x90 through 0x97."
         }
       },
       "selectors": [
@@ -6144,7 +6263,7 @@
       "space": "core",
       "address": "0x0400",
       "name": "WATCHDOG DIVIDER REGISTER",
-      "effect": "Watchdog timing, state or saturating count; preserve watchdog expiry and clear semantics.",
+      "effect": "Observe the common watchdog time base.",
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -6224,7 +6343,7 @@
       "space": "core",
       "address": "0x0410",
       "name": "WATCHDOG TIME PDI REGISTER",
-      "effect": "Watchdog timing, state or saturating count; preserve watchdog expiry and clear semantics.",
+      "effect": "Observe the network-selected PDI watchdog interval.",
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -6304,7 +6423,7 @@
       "space": "core",
       "address": "0x0420",
       "name": "WATCHDOG TIME PROCESS DATA REGISTER",
-      "effect": "Watchdog timing, state or saturating count; preserve watchdog expiry and clear semantics.",
+      "effect": "Observe the network-selected process data watchdog interval.",
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -6332,7 +6451,7 @@
             225,
             226
           ],
-          "evidence_gap": "Footnote refers to PDI watchdog time while describing disabling process data watchdog; use named process-data register and verify in prompt 24."
+          "evidence_gap": "The disable note names Watchdog Time PDI in the process data timer section. Confirm zero behavior in bench 70."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -6354,7 +6473,7 @@
             295,
             296
           ],
-          "evidence_gap": "Footnote refers to PDI watchdog time while describing disabling process data watchdog; use named process-data register and verify in prompt 24."
+          "evidence_gap": "The disable note names Watchdog Time PDI in the process data timer section. Confirm zero behavior in bench 70."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -6376,7 +6495,7 @@
             316,
             317
           ],
-          "evidence_gap": "Footnote refers to PDI watchdog time while describing disabling process data watchdog; use named process-data register and verify in prompt 24."
+          "evidence_gap": "The disable note names Watchdog Time PDI in the process data timer section. Confirm zero behavior in bench 70."
         }
       },
       "selectors": [
@@ -6470,7 +6589,7 @@
       "space": "core",
       "address": "0x0442",
       "name": "WATCHDOG COUNTER PROCESS DATA REGISTER",
-      "effect": "Watchdog timing, state or saturating count; preserve watchdog expiry and clear semantics.",
+      "effect": "Read the saturating process data watchdog expiry count. A network write to either watchdog counter clears both.",
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -6550,7 +6669,7 @@
       "space": "core",
       "address": "0x0443",
       "name": "WATCHDOG COUNTER PDI REGISTER",
-      "effect": "Watchdog timing, state or saturating count; preserve watchdog expiry and clear semantics.",
+      "effect": "Read the saturating PDI watchdog expiry count. A network write to either watchdog counter clears both.",
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -6630,7 +6749,7 @@
       "space": "core",
       "address": "0x0500",
       "name": "EEPROM CONFIGURATION REGISTER",
-      "effect": "EEPROM access arbitration, staged data or command/status; busy and event acknowledgement conditional.",
+      "effect": "Observe EEPROM assignment and forced network access.",
       "owner_prompt": 28,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -6716,7 +6835,7 @@
       "space": "core",
       "address": "0x0501",
       "name": "EEPROM PDI ACCESS STATE REGISTER",
-      "effect": "EEPROM access arbitration, staged data or command/status; busy and event acknowledgement conditional.",
+      "effect": "Claim or release PDI EEPROM access subject to network assignment.",
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -6913,7 +7032,7 @@
       "space": "core",
       "address": "0x0504",
       "name": "EEPROM ADDRESS REGISTER",
-      "effect": "EEPROM access arbitration, staged data or command/status; busy and event acknowledgement conditional.",
+      "effect": "Stage or read an EEPROM word address under assignment and busy restrictions.",
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -6926,7 +7045,7 @@
           "count": 1,
           "stride_bytes": 4,
           "pdi_read": "yes",
-          "pdi_write": "yes",
+          "pdi_write": "conditional",
           "reset_default": "00000000h",
           "source_pages": [
             263
@@ -6940,14 +7059,15 @@
             224,
             225,
             226
-          ]
+          ],
+          "condition": "Write requires EEPROM assignment to PDI and is generally blocked while busy."
         },
         "LAN9253": {
           "width_bytes": 4,
           "count": 1,
           "stride_bytes": 4,
           "pdi_read": "yes",
-          "pdi_write": "yes",
+          "pdi_write": "conditional",
           "reset_default": "00000000h",
           "source_pages": [
             334
@@ -6961,14 +7081,15 @@
             294,
             295,
             296
-          ]
+          ],
+          "condition": "Write requires EEPROM assignment to PDI and is generally blocked while busy."
         },
         "LAN9254": {
           "width_bytes": 4,
           "count": 1,
           "stride_bytes": 4,
           "pdi_read": "yes",
-          "pdi_write": "yes",
+          "pdi_write": "conditional",
           "reset_default": "00000000h",
           "source_pages": [
             356
@@ -6982,7 +7103,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "condition": "Write requires EEPROM assignment to PDI and is generally blocked while busy."
         }
       },
       "selectors": [
@@ -7006,7 +7128,7 @@
           "count": 1,
           "stride_bytes": 4,
           "pdi_read": "yes",
-          "pdi_write": "field-dependent",
+          "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
             263
@@ -7021,20 +7143,21 @@
             224,
             225,
             226
-          ]
+          ],
+          "condition": "Write requires EEPROM assignment to PDI and is generally blocked while busy."
         },
         "LAN9253": {
           "width_bytes": 8,
           "count": 1,
           "stride_bytes": 8,
           "pdi_read": "yes",
-          "pdi_write": "field-dependent",
+          "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
             334
           ],
           "fields": [
-            ["63:16", "EEPROM Read Data", "RO", "0000"],
+            ["63:16", "EEPROM Read Data", "RO", "000000000000h"],
             ["15:0", "EEPROM Read/Write Data", "R/W", "0000h"]
           ],
           "table": "core",
@@ -7043,20 +7166,21 @@
             294,
             295,
             296
-          ]
+          ],
+          "condition": "Write requires EEPROM assignment to PDI and is generally blocked while busy."
         },
         "LAN9254": {
           "width_bytes": 8,
           "count": 1,
           "stride_bytes": 8,
           "pdi_read": "yes",
-          "pdi_write": "field-dependent",
+          "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
             356
           ],
           "fields": [
-            ["63:16", "EEPROM Read Data", "RO", "0000"],
+            ["63:16", "EEPROM Read Data", "RO", "000000000000h"],
             ["15:0", "EEPROM Read/Write Data", "R/W", "0000h"]
           ],
           "table": "core",
@@ -7065,7 +7189,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "condition": "Write requires EEPROM assignment to PDI and is generally blocked while busy."
         }
       },
       "selectors": [
@@ -7092,7 +7217,10 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
-            264
+            201,
+            202,
+            264,
+            265
           ],
           "fields": [
             ["15", "Busy", "RO", "0b"],
@@ -7121,6 +7249,8 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            268,
+            269,
             335,
             336
           ],
@@ -7151,6 +7281,8 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            289,
+            290,
             357,
             358
           ],
@@ -7182,7 +7314,7 @@
       "space": "core",
       "address": "0x0512",
       "name": "PHY ADDRESS REGISTER",
-      "effect": "MII management or arbitration; command starts access; writes depend on assignment and busy state.",
+      "effect": "Select the target PHY under MI ownership and busy restrictions.",
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -7269,7 +7401,7 @@
       "space": "core",
       "address": "0x0513",
       "name": "PHY REGISTER ADDRESS REGISTER",
-      "effect": "MII management or arbitration; command starts access; writes depend on assignment and busy state.",
+      "effect": "Select the PHY register under MI ownership and busy restrictions.",
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -7352,7 +7484,7 @@
       "space": "core",
       "address": "0x0514",
       "name": "PHY DATA REGISTER",
-      "effect": "MII management or arbitration; command starts access; writes depend on assignment and busy state.",
+      "effect": "Stage or retrieve PHY data under MI ownership and busy restrictions.",
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -7432,7 +7564,7 @@
       "space": "core",
       "address": "0x0516",
       "name": "MII MANAGEMENT ECAT ACCESS STATE REGISTER",
-      "effect": "MII management or arbitration; command starts access; writes depend on assignment and busy state.",
+      "effect": "Observe ECAT management ownership.",
       "owner_prompt": 29,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -7515,7 +7647,7 @@
       "space": "core",
       "address": "0x0517",
       "name": "MII MANAGEMENT PDI ACCESS STATE REGISTER",
-      "effect": "MII management or arbitration; command starts access; writes depend on assignment and busy state.",
+      "effect": "Claim or release PDI management access unless the network forces the access state.",
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -7601,7 +7733,7 @@
       "space": "core",
       "address": "0x0518",
       "name": "PHY Port 0 Status",
-      "effect": "MI link detection status; writing any bank member clears update/read error flags when PDI owns management.",
+      "effect": "Valid with MI link detection enabled. Under PDI ownership a write to any member can clear bits 5 and 3 across the bank.",
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
@@ -7635,7 +7767,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         },
         "LAN9253": {
           "width_bytes": 1,
@@ -7663,7 +7796,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         },
         "LAN9254": {
           "width_bytes": 1,
@@ -7691,7 +7825,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         }
       },
       "selectors": [
@@ -7702,7 +7837,7 @@
       "space": "core",
       "address": "0x0519",
       "name": "PHY Port 1 Status",
-      "effect": "MI link detection status; writing any bank member clears update/read error flags when PDI owns management.",
+      "effect": "Valid with MI link detection enabled. Under PDI ownership a write to any member can clear bits 5 and 3 across the bank.",
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
@@ -7736,7 +7871,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         },
         "LAN9253": {
           "width_bytes": 1,
@@ -7764,7 +7900,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         },
         "LAN9254": {
           "width_bytes": 1,
@@ -7792,7 +7929,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         }
       },
       "selectors": [
@@ -7803,7 +7941,7 @@
       "space": "core",
       "address": "0x051A",
       "name": "PHY Port 2 Status",
-      "effect": "MI link detection status; writing any bank member clears update/read error flags when PDI owns management.",
+      "effect": "Valid with MI link detection enabled. Under PDI ownership a write to any member can clear bits 5 and 3 across the bank.",
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
@@ -7837,7 +7975,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         },
         "LAN9253": {
           "width_bytes": 1,
@@ -7865,7 +8004,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         },
         "LAN9254": {
           "width_bytes": 1,
@@ -7893,7 +8033,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "evidence_gap": "Status notes allow bank-wide clearing. Do not promise isolated clear without evidence from bench 72."
         }
       },
       "selectors": [
@@ -7904,7 +8045,7 @@
       "space": "core",
       "address": "0x051B",
       "name": "PHY Port 3 Status",
-      "effect": "MI link detection status; writing any bank member clears update/read error flags when PDI owns management.",
+      "effect": "Unused port. Do not write to the bank through this address.",
       "owner_prompt": 30,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
@@ -8661,7 +8802,7 @@
       "space": "core",
       "address": "0x060D",
       "name": "FMMUx Reserved Register",
-      "effect": "Observe network FMMU mapping.",
+      "effect": "Reserved storage with no host operation.",
       "owner_prompt": 16,
       "disposition": "excluded",
       "reason": "Reserved silicon address; no host function.",
@@ -8736,7 +8877,7 @@
       "space": "core",
       "address": "0x0630",
       "name": "Reserved range",
-      "effect": "Observe network FMMU mapping.",
+      "effect": "Reserved storage with no host operation.",
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
@@ -8767,7 +8908,7 @@
       "space": "core",
       "address": "0x0680",
       "name": "Reserved range",
-      "effect": "Observe network FMMU mapping.",
+      "effect": "Reserved storage with no host operation.",
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
@@ -8817,7 +8958,7 @@
       "space": "core",
       "address": "0x0800",
       "name": "SyncManager x Physical Start Address Register",
-      "effect": "SyncManager mapping/handshake; status and control effects depend on field and direction.",
+      "effect": "Observe the network-selected start of the SyncManager buffer.",
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -8897,7 +9038,7 @@
       "space": "core",
       "address": "0x0802",
       "name": "SyncManager x Length Register",
-      "effect": "SyncManager mapping/handshake; status and control effects depend on field and direction.",
+      "effect": "Observe the configured buffer length.",
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -8977,7 +9118,7 @@
       "space": "core",
       "address": "0x0804",
       "name": "SyncManager x Control Register",
-      "effect": "SyncManager mapping/handshake; status and control effects depend on field and direction.",
+      "effect": "Observe direction, buffering, interrupt and watchdog policy.",
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -9072,7 +9213,7 @@
       "space": "core",
       "address": "0x0805",
       "name": "SyncManager x Status Register",
-      "effect": "SyncManager mapping/handshake; status and control effects depend on field and direction.",
+      "effect": "Read buffer use, mailbox state and interrupt flags.",
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -9170,7 +9311,7 @@
       "space": "core",
       "address": "0x0806",
       "name": "SyncManager x Activate Register",
-      "effect": "PDI read of activation acknowledges SyncManager activation event; network owns enable and repeat request.",
+      "effect": "PDI reads must cover all changed activation registers to clear the shared event. The network owns enable and repeat request.",
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -9262,7 +9403,7 @@
       "space": "core",
       "address": "0x0807",
       "name": "SyncManager x PDI Control Register",
-      "effect": "SyncManager mapping/handshake; status and control effects depend on field and direction.",
+      "effect": "Match Repeat Ack to Repeat Request to acknowledge. Writing bit 0 requests deactivation. Deactivated managers lock memory access.",
       "owner_prompt": 16,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -9348,7 +9489,7 @@
       "space": "core",
       "address": "0x0820",
       "name": "Reserved range",
-      "effect": "SyncManager mapping/handshake; status and control effects depend on field and direction.",
+      "effect": "Reserved storage with no host operation.",
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
@@ -9379,7 +9520,7 @@
       "space": "core",
       "address": "0x0840",
       "name": "Reserved range",
-      "effect": "SyncManager mapping/handshake; status and control effects depend on field and direction.",
+      "effect": "Reserved storage with no host operation.",
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
@@ -9429,7 +9570,7 @@
       "space": "core",
       "address": "0x0900",
       "name": "RECEIVE TIME PORT 0 REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe port receive time captured by a network write to 0x0900.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -9448,7 +9589,7 @@
             276
           ],
           "fields": [
-            ["31:0", "Write:", "RO", "Undefined"]
+            ["31:0", "Port 0 receive time", "RO", "Undefined"]
           ],
           "table": "core",
           "table_pages": [
@@ -9469,8 +9610,8 @@
             347
           ],
           "fields": [
-            ["31:8", "Value", "RO", "Undefined"],
-            ["7:0", "Write:", "RO", "Undefined"]
+            ["31:8", "Port 0 receive time", "RO", "Undefined"],
+            ["7:0", "Port 0 receive time", "RO", "Undefined"]
           ],
           "table": "core",
           "table_pages": [
@@ -9491,8 +9632,8 @@
             369
           ],
           "fields": [
-            ["31:8", "Value", "RO", "Undefined"],
-            ["7:0", "Write:", "RO", "Undefined"]
+            ["31:8", "Port 0 receive time", "RO", "Undefined"],
+            ["7:0", "Port 0 receive time", "RO", "Undefined"]
           ],
           "table": "core",
           "table_pages": [
@@ -9511,7 +9652,7 @@
       "space": "core",
       "address": "0x0904",
       "name": "RECEIVE TIME PORT 1 REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe port receive time captured by a network write to 0x0900.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -9591,7 +9732,7 @@
       "space": "core",
       "address": "0x0908",
       "name": "RECEIVE TIME PORT 2 REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe port receive time captured by a network write to 0x0900.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -9671,7 +9812,7 @@
       "space": "core",
       "address": "0x090C",
       "name": "Reserved range",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Reserved, no fourth receive timestamp.",
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
@@ -9759,8 +9900,8 @@
             278
           ],
           "fields": [
-            ["63:0", "ECAT Read Access:", "RO", "0000000000000000h"],
-            ["31:0", "Write Access:", "RO", "00000000h"]
+            ["63:0", "PDI read of local system time", "RO", "0000000000000000h"],
+            ["31:0", "Network comparison write", "RO", "00000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -9781,8 +9922,8 @@
             349
           ],
           "fields": [
-            ["63:0", "ECAT Read Access:", "RO", "0000000000000000h"],
-            ["31:0", "ECAT Write Access:", "W", "00000000h"]
+            ["63:0", "PDI read of local system time", "RO", "0000000000000000h"],
+            ["31:0", "PDI write for LATCH0 comparison", "W", "00000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -9803,8 +9944,8 @@
             371
           ],
           "fields": [
-            ["63:0", "ECAT Read Access:", "RO", "0000000000000000h"],
-            ["31:0", "ECAT Write Access:", "W", "00000000h"]
+            ["63:0", "PDI read of local system time", "RO", "0000000000000000h"],
+            ["31:0", "PDI write for LATCH0 comparison", "W", "00000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -9823,7 +9964,7 @@
       "space": "core",
       "address": "0x0918",
       "name": "RECEIVE TIME ECAT PROCESSING UNIT REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe processing-unit receive time captured by a network write to 0x0900.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -9903,7 +10044,7 @@
       "space": "core",
       "address": "0x0920",
       "name": "SYSTEM TIME OFFSET REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe the offset added to local time. PDI adjustment is available on LAN9253/54.",
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -9922,7 +10063,7 @@
             279
           ],
           "fields": [
-            ["63:0", "Difference between local time and System Time. Offset is added", "RO", "0000000000000000h"]
+            ["63:0", "Offset added to local time", "RO", "0000000000000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -9943,7 +10084,7 @@
             350
           ],
           "fields": [
-            ["63:0", "Difference between local time and System Time. Offset is added", "R/W", "0000000000000000h"]
+            ["63:0", "Offset added to local time", "R/W", "0000000000000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -9964,7 +10105,7 @@
             372
           ],
           "fields": [
-            ["63:0", "Difference between local time and System Time. Offset is added", "R/W", "0000000000000000h"]
+            ["63:0", "Offset added to local time", "R/W", "0000000000000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -9983,7 +10124,7 @@
       "space": "core",
       "address": "0x0928",
       "name": "SYSTEM TIME DELAY REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe propagation delay from the reference clock. PDI adjustment is available on LAN9253/54.",
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -10063,7 +10204,7 @@
       "space": "core",
       "address": "0x092C",
       "name": "SYSTEM TIME DIFFERENCE REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read mean system time difference. Sign encoding depends on the part.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -10082,8 +10223,8 @@
             279
           ],
           "fields": [
-            ["31", "0: Local copy of System Time greater than or equal to received", "RO", "0b"],
-            ["30:0", "Mean difference between local copy of System Time and", "RO", "00000000h"]
+            ["31", "Set when local time is less than received system time", "RO", "0b"],
+            ["30:0", "Mean difference magnitude", "RO", "00000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -10104,8 +10245,8 @@
             350
           ],
           "fields": [
-            ["31", "0: Local copy of System Time smaller than received System", "RO", "0b"],
-            ["30:0", "Mean difference between local copy of System Time and", "RO", "00000000h"]
+            ["31", "Set when local time is greater than or equal to received system time", "RO", "0b"],
+            ["30:0", "Mean difference magnitude", "RO", "00000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -10126,8 +10267,8 @@
             372
           ],
           "fields": [
-            ["31", "0: Local copy of System Time smaller than received System", "RO", "0b"],
-            ["30:0", "Mean difference between local copy of System Time and", "RO", "00000000h"]
+            ["31", "Set when local time is greater than or equal to received system time", "RO", "0b"],
+            ["30:0", "Mean difference magnitude", "RO", "00000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -10229,7 +10370,7 @@
       "space": "core",
       "address": "0x0932",
       "name": "SPEED COUNTER DIFF REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Read signed speed counter deviation.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -10309,7 +10450,7 @@
       "space": "core",
       "address": "0x0934",
       "name": "SYSTEM TIME DIFFERENCE FILTER DEPTH REGISTER",
-      "effect": "Write resets time difference filter.",
+      "effect": "A permitted write resets System Time Difference.",
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -10475,7 +10616,7 @@
       "space": "core",
       "address": "0x0980",
       "name": "CYCLIC UNIT CONTROL REGISTER",
-      "effect": "Distributed clock configuration, activation or latched status; ownership depends on cyclic-unit selection.",
+      "effect": "Observe network assignment of SYNC and the two latch units.",
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -10567,7 +10708,7 @@
       "space": "core",
       "address": "0x0981",
       "name": "ACTIVATION REGISTER",
-      "effect": "PDI write depends on cyclic unit assignment; changes SYNC enables.",
+      "effect": "PDI control requires SYNC assignment. Bit 7 immediately emits a debug pulse on enabled outputs.",
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -10668,7 +10809,7 @@
       "space": "core",
       "address": "0x0982",
       "name": "PULSE LENGTH OF SYNCSIGNALS REGISTER",
-      "effect": "Distributed clock configuration, activation or latched status; ownership depends on cyclic-unit selection.",
+      "effect": "Observe pulse length in 10 ns units. Zero selects acknowledge mode.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -10684,6 +10825,8 @@
           "pdi_write": "no",
           "reset_default": "0000h",
           "source_pages": [
+            201,
+            202,
             284
           ],
           "fields": [
@@ -10695,7 +10838,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "reset_note": "EEPROM configurable (note 39)."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -10705,6 +10849,8 @@
           "pdi_write": "no",
           "reset_default": "0000h",
           "source_pages": [
+            268,
+            269,
             355
           ],
           "fields": [
@@ -10716,7 +10862,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "reset_note": "EEPROM configurable (note 43)."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -10726,6 +10873,8 @@
           "pdi_write": "no",
           "reset_default": "0000h",
           "source_pages": [
+            289,
+            290,
             377
           ],
           "fields": [
@@ -10737,7 +10886,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "reset_note": "EEPROM configurable (note 43)."
         }
       },
       "selectors": [
@@ -10748,7 +10898,7 @@
       "space": "core",
       "address": "0x0984",
       "name": "ACTIVATION STATUS REGISTER",
-      "effect": "Distributed clock configuration, activation or latched status; ownership depends on cyclic-unit selection.",
+      "effect": "Read start time plausibility and pending first SYNC0/1 pulses.",
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -10768,7 +10918,7 @@
           ],
           "fields": [
             ["7:3", "Reserved", "RO", "00000b"],
-            ["2", "Start Time Cyclic Operation (Start Time Cyclic Operation Regis-", "RO", "0b"],
+            ["2", "Cyclic start time outside near future", "RO", "0b"],
             ["1", "SYNC1 Activation State", "RO", "0b"],
             ["0", "SYNC0 Activation State", "RO", "0b"]
           ],
@@ -10792,7 +10942,7 @@
           ],
           "fields": [
             ["7:3", "Reserved", "RO", "00000b"],
-            ["2", "Start Time Cyclic Operation (Start Time Cyclic Operation Regis-", "RO", "0b"],
+            ["2", "Cyclic start time outside near future", "RO", "0b"],
             ["1", "SYNC1 Activation State", "RO", "0b"],
             ["0", "SYNC0 Activation State", "RO", "0b"]
           ],
@@ -10816,7 +10966,7 @@
           ],
           "fields": [
             ["7:3", "Reserved", "RO", "00000b"],
-            ["2", "Start Time Cyclic Operation (Start Time Cyclic Operation Regis-", "RO", "0b"],
+            ["2", "Cyclic start time outside near future", "RO", "0b"],
             ["1", "SYNC1 Activation State", "RO", "0b"],
             ["0", "SYNC0 Activation State", "RO", "0b"]
           ],
@@ -10837,7 +10987,7 @@
       "space": "core",
       "address": "0x098E",
       "name": "SYNC0 STATUS REGISTER",
-      "effect": "PDI read clears matching SYNC event only in acknowledge mode and when the PDI owns SYNC.",
+      "effect": "In acknowledge mode a PDI read clears this SYNC channel even with network ownership.",
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -10920,7 +11070,7 @@
       "space": "core",
       "address": "0x098F",
       "name": "SYNC1 STATUS REGISTER",
-      "effect": "PDI read clears matching SYNC event only in acknowledge mode and when the PDI owns SYNC.",
+      "effect": "In acknowledge mode a PDI read clears this SYNC channel even with network ownership.",
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -11003,7 +11153,7 @@
       "space": "core",
       "address": "0x0990",
       "name": "START TIME CYCLIC OPERATION REGISTER",
-      "effect": "PDI write depends on cyclic unit assignment; sets cyclic start time.",
+      "effect": "Read next SYNC0 time or write the cyclic start time under disputed ownership rules.",
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -11019,10 +11169,12 @@
           "pdi_write": "conditional",
           "reset_default": "0000000000000000h",
           "source_pages": [
+            282,
+            283,
             285
           ],
           "fields": [
-            ["63:0", "Write:", "R/W", "0000000000000000h"]
+            ["63:0", "Cyclic start time on write, next SYNC0 on read", "R/W", "0000000000000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -11030,7 +11182,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "evidence_gap": "The write note requires 0x0980[0] clear, which assigns SYNC to ECAT. Extension by auto-activation conflicts with 0x0981 bit 4. Use full-width writes only under prompt 44, bench 71."
         },
         "LAN9253": {
           "width_bytes": 8,
@@ -11040,10 +11193,12 @@
           "pdi_write": "conditional",
           "reset_default": "0000000000000000h",
           "source_pages": [
+            353,
+            354,
             356
           ],
           "fields": [
-            ["63:0", "Write:", "R/W", "0000000000000000h"]
+            ["63:0", "Cyclic start time on write, next SYNC0 on read", "R/W", "0000000000000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -11051,7 +11206,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "evidence_gap": "The write note requires 0x0980[0] clear, which assigns SYNC to ECAT. Extension by auto-activation conflicts with 0x0981 bit 4. Use full-width writes only under prompt 44, bench 71."
         },
         "LAN9254": {
           "width_bytes": 8,
@@ -11061,10 +11217,12 @@
           "pdi_write": "conditional",
           "reset_default": "0000000000000000h",
           "source_pages": [
+            375,
+            376,
             378
           ],
           "fields": [
-            ["63:0", "Write:", "R/W", "0000000000000000h"]
+            ["63:0", "Cyclic start time on write, next SYNC0 on read", "R/W", "0000000000000000h"]
           ],
           "table": "core",
           "table_pages": [
@@ -11072,7 +11230,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "evidence_gap": "The write note requires 0x0980[0] clear, which assigns SYNC to ECAT. Extension by auto-activation conflicts with 0x0981 bit 4. Use full-width writes only under prompt 44, bench 71."
         }
       },
       "selectors": [
@@ -11083,7 +11242,7 @@
       "space": "core",
       "address": "0x0998",
       "name": "NEXT SYNC1 PULSE REGISTER",
-      "effect": "Distributed clock configuration, activation or latched status; ownership depends on cyclic-unit selection.",
+      "effect": "Read next SYNC1 time independently of SYNC0.",
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -11163,7 +11322,7 @@
       "space": "core",
       "address": "0x09A0",
       "name": "SYNC0 CYCLE TIME REGISTER",
-      "effect": "Change SYNC cycle or LATCH capture mode according to cyclic unit assignment.",
+      "effect": "Set SYNC0 cycle under PDI ownership. Zero selects single shot.",
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -11243,7 +11402,7 @@
       "space": "core",
       "address": "0x09A4",
       "name": "SYNC1 CYCLE TIME REGISTER",
-      "effect": "Change SYNC cycle or LATCH capture mode according to cyclic unit assignment.",
+      "effect": "Set SYNC1 timing relative to SYNC0 under PDI ownership.",
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -11323,7 +11482,7 @@
       "space": "core",
       "address": "0x09A8",
       "name": "LATCH0 CONTROL REGISTER",
-      "effect": "Change SYNC cycle or LATCH capture mode according to cyclic unit assignment.",
+      "effect": "Select single-event or continuous capture per edge when the PDI owns this latch.",
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -11409,7 +11568,7 @@
       "space": "core",
       "address": "0x09A9",
       "name": "LATCH1 CONTROL REGISTER",
-      "effect": "Change SYNC cycle or LATCH capture mode according to cyclic unit assignment.",
+      "effect": "Select single-event or continuous capture per edge when the PDI owns this latch.",
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -11495,7 +11654,7 @@
       "space": "core",
       "address": "0x09AE",
       "name": "LATCH0 STATUS REGISTER",
-      "effect": "Distributed clock configuration, activation or latched status; ownership depends on cyclic-unit selection.",
+      "effect": "Read pin state and pending single-event edges. Timestamp reads can release events.",
       "owner_prompt": 27,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -11584,7 +11743,7 @@
       "space": "core",
       "address": "0x09AF",
       "name": "LATCH1 STATUS REGISTER",
-      "effect": "Distributed clock configuration, activation or latched status; ownership depends on cyclic-unit selection.",
+      "effect": "Read pin state and pending single-event edges. Timestamp reads can release events.",
       "owner_prompt": 27,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -12247,12 +12406,12 @@
           "stride_bytes": 8,
           "pdi_read": "yes",
           "pdi_write": "no",
-          "reset_default": "0000h",
+          "reset_default": "0x0000_00ss_9252_rrrr",
           "source_pages": [
             292
           ],
           "fields": [
-            ["63:0", "Product ID", "RO", "0000h"]
+            ["63:0", "Product ID", "RO", "0x0000_00ss_9252_rrrr"]
           ],
           "table": "core",
           "table_pages": [
@@ -12260,7 +12419,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "reset_note": "s denotes sampled strap bits and r the silicon revision (note 40)."
         },
         "LAN9253": {
           "width_bytes": 8,
@@ -12268,12 +12428,12 @@
           "stride_bytes": 8,
           "pdi_read": "yes",
           "pdi_write": "no",
-          "reset_default": "0000h",
+          "reset_default": "0x0000_ssss_9253_rrrr",
           "source_pages": [
             363
           ],
           "fields": [
-            ["63:0", "Product ID", "RO", "0000h"]
+            ["63:0", "Product ID", "RO", "0x0000_ssss_9253_rrrr"]
           ],
           "table": "core",
           "table_pages": [
@@ -12281,7 +12441,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "reset_note": "s denotes sampled strap bits and r the silicon revision (note 44)."
         },
         "LAN9254": {
           "width_bytes": 8,
@@ -12289,12 +12450,12 @@
           "stride_bytes": 8,
           "pdi_read": "yes",
           "pdi_write": "no",
-          "reset_default": "0000h",
+          "reset_default": "0x0000_ssss_9254_rrrr",
           "source_pages": [
             385
           ],
           "fields": [
-            ["63:0", "Product ID", "RO", "0000h"]
+            ["63:0", "Product ID", "RO", "0x0000_ssss_9254_rrrr"]
           ],
           "table": "core",
           "table_pages": [
@@ -12302,7 +12463,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "reset_note": "s denotes sampled strap bits and r the silicon revision (note 44)."
         }
       },
       "selectors": [
@@ -12471,7 +12633,7 @@
       "space": "core",
       "address": "0x0F10",
       "name": "GENERAL PURPOSE OUTPUT REGISTER",
-      "effect": "Change general-purpose outputs subject to pin mux.",
+      "effect": "Update outputs. Without GPIO routing the register remains writable with no pin effect.",
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -12485,6 +12647,7 @@
           "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
+            201,
             293
           ],
           "fields": [
@@ -12506,6 +12669,7 @@
           "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
+            267,
             364
           ],
           "fields": [
@@ -12527,6 +12691,7 @@
           "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
+            288,
             386
           ],
           "fields": [
@@ -12546,7 +12711,7 @@
       "space": "core",
       "address": "0x0F18",
       "name": "GENERAL PURPOSE INPUT REGISTER",
-      "effect": "Read general-purpose inputs subject to pin mux.",
+      "effect": "Read GPIO inputs. Without GPIO routing the register returns zero.",
       "owner_prompt": 32,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -12560,6 +12725,7 @@
           "pdi_write": "no",
           "reset_default": "0000h",
           "source_pages": [
+            201,
             293
           ],
           "fields": [
@@ -12581,6 +12747,7 @@
           "pdi_write": "no",
           "reset_default": "0000h",
           "source_pages": [
+            267,
             364
           ],
           "fields": [
@@ -12602,6 +12769,7 @@
           "pdi_write": "no",
           "reset_default": "0000h",
           "source_pages": [
+            288,
             386
           ],
           "fields": [
@@ -12622,9 +12790,9 @@
       "address": "0x1000",
       "name": "DIGITAL I/O INPUT DATA REGISTER",
       "effect": "Digital input overlays process RAM when digital I/O PDI is configured.",
-      "owner_prompt": 32,
-      "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
+      "owner_prompt": 42,
+      "disposition": "board",
+      "reason": "Digital I/O mode has no MCU interface. Prompt 42 configures sampling. Ordinary process RAM belongs to prompt 17.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -12820,7 +12988,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "evidence_gap": "The size and address range give 8 KiB but the field says 4 KiB. Upper compatibility FIFO access needs bench 68."
         },
         "LAN9254": {
           "width_bytes": 1,
@@ -12841,7 +13010,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "evidence_gap": "The size and address range give 8 KiB but the field says 4 KiB. Upper compatibility FIFO access needs bench 68."
         }
       }
     },
@@ -12956,7 +13126,7 @@
       "space": "phy",
       "address": "0x0001",
       "name": "PHY x Basic Status Register (PHY_BASIC_STATUS_x)",
-      "effect": "Latched-low link and latched status; read releases latches.",
+      "effect": "Read releases latched status and can clear primary link-down and remote-fault interrupts.",
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -12972,6 +13142,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            129,
             146,
             147
           ],
@@ -13008,6 +13179,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            188,
             208,
             209
           ],
@@ -13044,6 +13216,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            209,
             229,
             230
           ],
@@ -13467,7 +13640,7 @@
       "space": "phy",
       "address": "0x0006",
       "name": "PHY x Auto-Negotiation Expansion Register (PHY_AN_EXP_x)",
-      "effect": "Read releases latched negotiation flags.",
+      "effect": "Read releases negotiation latches and can deassert primary interrupts for page received and parallel detection fault.",
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -13481,6 +13654,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            129,
             154
           ],
           "fields": [
@@ -13508,6 +13682,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            188,
             216
           ],
           "fields": [
@@ -13535,6 +13710,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            209,
             237
           ],
           "fields": [
@@ -13582,7 +13758,7 @@
             ["13", "Message Page", "R/W", "1b"],
             ["12", "Acknowledge 2", "R/W", "0b"],
             ["11", "Toggle", "RO", "0b"],
-            ["10:0", "Message Code", "R/W", "000"]
+            ["10:0", "Message Code", "R/W", "00000000001b"]
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
@@ -13607,7 +13783,7 @@
             ["13", "Message Page", "R/W", "1b"],
             ["12", "Acknowledge 2", "R/W", "0b"],
             ["11", "Toggle", "RO", "0b"],
-            ["10:0", "Message Code", "R/W", "000"]
+            ["10:0", "Message Code", "R/W", "00000000001b"]
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
@@ -13632,7 +13808,7 @@
             ["13", "Message Page", "R/W", "1b"],
             ["12", "Acknowledge 2", "R/W", "0b"],
             ["11", "Toggle", "RO", "0b"],
-            ["10:0", "Message Code", "R/W", "000"]
+            ["10:0", "Message Code", "R/W", "00000000001b"]
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
@@ -13669,7 +13845,7 @@
             ["13", "Message Page", "RO", "0b"],
             ["12", "Acknowledge 2", "RO", "0b"],
             ["11", "Toggle", "RO", "0b"],
-            ["10:0", "Message Code", "RO", "000"]
+            ["10:0", "Message Code", "RO", "00000000000b"]
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
@@ -13694,7 +13870,7 @@
             ["13", "Message Page", "RO", "0b"],
             ["12", "Acknowledge 2", "RO", "0b"],
             ["11", "Toggle", "RO", "0b"],
-            ["10:0", "Message Code", "RO", "000"]
+            ["10:0", "Message Code", "RO", "00000000000b"]
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
@@ -13719,7 +13895,7 @@
             ["13", "Message Page", "RO", "0b"],
             ["12", "Acknowledge 2", "RO", "0b"],
             ["11", "Toggle", "RO", "0b"],
-            ["10:0", "Message Code", "RO", "000"]
+            ["10:0", "Message Code", "RO", "00000000000b"]
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
@@ -13986,7 +14162,7 @@
       "space": "phy",
       "address": "0x0011",
       "name": "PHY x Mode Control/Status Register (PHY_MODE_CONTROL_STATUS_x)",
-      "effect": "Energy-detect power-down and mode status.",
+      "effect": "Select energy-detect power-down and the interrupt acknowledgement mode. ENERGYON can be high during acquisition.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -14079,10 +14255,10 @@
       "space": "phy",
       "address": "0x0012",
       "name": "PHY x Special Modes Register (PHY_SPECIAL_MODES_x)",
-      "effect": "Hardware-assigned address must be preserved; mode/media constraints.",
+      "effect": "Observe strapped mode and PHY address. Preserve MODE and refuse address changes.",
       "owner_prompt": 46,
-      "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
+      "disposition": "observation",
+      "reason": "The mode must be preserved. Prompt 29 owns the PHY address refusal.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14104,7 +14280,7 @@
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
-          "condition": "Preserve PHYADD hardware routing and MODE; address rewrite refused.",
+          "condition": "Preserve PHYADD hardware routing and MODE; address rewrite refused. Preserve FX_MODE.",
           "table_pages": [
             142,
             143
@@ -14130,7 +14306,7 @@
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
-          "condition": "Preserve PHYADD hardware routing and MODE; address rewrite refused.",
+          "condition": "Preserve PHYADD hardware routing and MODE; address rewrite refused. Write zero to bit 10. MODE reset depends on HW_CFG ANEG Disable (note 13).",
           "table_pages": [
             204,
             205
@@ -14156,7 +14332,7 @@
           ],
           "instances": "PHY A and PHY B",
           "table": "phy",
-          "condition": "Preserve PHYADD hardware routing and MODE; address rewrite refused.",
+          "condition": "Preserve PHYADD hardware routing and MODE; address rewrite refused. Write zero to bit 10. MODE reset depends on HW_CFG ANEG Disable (note 13).",
           "table_pages": [
             225,
             226
@@ -14420,7 +14596,7 @@
       "space": "phy",
       "address": "0x001B",
       "name": "PHY x Special Control/Status Indication Register (PHY_SPECIAL_CONTROL_STAT_IND_x)",
-      "effect": "PHY control and link indications.",
+      "effect": "Select automatic or manual crossover, control SQE test and observe polarity at 10BASE-T. AMDIXEN and AMDIXSTATE must not both be set.",
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -14434,7 +14610,8 @@
           "pdi_write": "conditional",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
-            167
+            167,
+            168
           ],
           "fields": [
             ["15", "Auto-MDIX Control (AMDIXCTRL)", "R/W NASR Note 15", "0b"],
@@ -14453,7 +14630,8 @@
             142,
             143
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults.",
+          "condition": "FEFI_EN controls far-end fault indication for fiber operation."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -14592,8 +14770,8 @@
       "space": "phy",
       "address": "0x001D",
       "name": "PHY x Interrupt Source Flags Register (PHY_INTERRUPT_SOURCE_x)",
-      "effect": "Read acknowledges latched PHY interrupts.",
-      "owner_prompt": 49,
+      "effect": "Primary mode reads clear latched flags. In alternate mode the functional chapter specifies writing one after removing the source.",
+      "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
@@ -14608,6 +14786,9 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            129,
+            130,
+            131,
             170,
             171
           ],
@@ -14629,7 +14810,10 @@
           "table_pages": [
             142,
             143
-          ]
+          ],
+          "evidence_gap": "Reserved 15:9 overlaps the named INT9 Link Up at bit 9. Treat the read as consuming, bench 72.",
+          "reset_note": "INT7 field reset is zero, but ENERGYON and INT7 can already be set at first read.",
+          "condition": "Primary mode RO/LH. ALTINT acknowledgement conflicts with the field types. See phy:17[6]."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -14639,6 +14823,9 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            188,
+            189,
+            190,
             230,
             231
           ],
@@ -14660,7 +14847,10 @@
           "table_pages": [
             204,
             205
-          ]
+          ],
+          "evidence_gap": "Reserved 15:9 overlaps the named INT9 Link Up at bit 9. Treat the read as consuming, bench 72.",
+          "reset_note": "INT7 field reset is zero, but ENERGYON and INT7 can already be set at first read.",
+          "condition": "Primary mode RO/LH. ALTINT acknowledgement conflicts with the field types. See phy:17[6]."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -14670,6 +14860,9 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            209,
+            210,
+            211,
             251,
             252
           ],
@@ -14691,7 +14884,10 @@
           "table_pages": [
             225,
             226
-          ]
+          ],
+          "evidence_gap": "Reserved 15:9 overlaps the named INT9 Link Up at bit 9. Treat the read as consuming, bench 72.",
+          "reset_note": "INT7 field reset is zero, but ENERGYON and INT7 can already be set at first read.",
+          "condition": "Primary mode RO/LH. ALTINT acknowledgement conflicts with the field types. See phy:17[6]."
         }
       },
       "selectors": [
@@ -14702,8 +14898,8 @@
       "space": "phy",
       "address": "0x001E",
       "name": "PHY x Interrupt Mask Register (PHY_INTERRUPT_MASK_x)",
-      "effect": "Change PHY interrupt mask.",
-      "owner_prompt": 49,
+      "effect": "Select PHY interrupts. The configured interrupt mode determines acknowledgement.",
+      "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
@@ -14718,6 +14914,9 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            129,
+            130,
+            131,
             172,
             173
           ],
@@ -14749,6 +14948,9 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            188,
+            189,
+            190,
             232,
             233
           ],
@@ -14780,6 +14982,9 @@
           "pdi_write": "field-dependent",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            209,
+            210,
+            211,
             253,
             254
           ],
@@ -14901,7 +15106,7 @@
       "space": "mmd",
       "address": "30:14",
       "name": "PHY x Vendor Specific MMD 1 Package ID 1 Register",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Reserved throughout. No functional fields.",
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
@@ -14973,7 +15178,7 @@
       "space": "mmd",
       "address": "30:15",
       "name": "PHY x Vendor Specific MMD 1 package ID 2 Register",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Reserved throughout. No functional fields.",
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
@@ -15045,7 +15250,7 @@
       "space": "mmd",
       "address": "30:16",
       "name": "PHY x Mean Slicer Error Register (PHY_MEAN_ERR_x)",
-      "effect": "SQI capture/readout; capture self-clears, validity depends on field.",
+      "effect": "Read mean slicer error.",
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -15097,7 +15302,7 @@
       "space": "mmd",
       "address": "30:17",
       "name": "PHY x DCQ Mean Square Error Register (PHY_DCQ_MSE_x)",
-      "effect": "SQI capture/readout; capture self-clears, validity depends on field.",
+      "effect": "Read captured MSE. Bit 9 indicates invalid data when set.",
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -15153,7 +15358,7 @@
       "space": "mmd",
       "address": "30:18",
       "name": "PHY x DCQ Mean Square Error Worst Case Register (PHY_DCQ_MSE_WC_x)",
-      "effect": "SQI capture/readout; capture self-clears, validity depends on field.",
+      "effect": "Read worst captured MSE. Bit 9 indicates invalid data when set.",
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -15167,6 +15372,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            200,
             256
           ],
           "fields": [
@@ -15179,7 +15385,8 @@
           "table_pages": [
             235,
             236
-          ]
+          ],
+          "evidence_gap": "Worst value since last read in functional text, since capture in register table. Use capture provisionally, bench 75."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -15189,6 +15396,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            221,
             277
           ],
           "fields": [
@@ -15201,7 +15409,8 @@
           "table_pages": [
             256,
             257
-          ]
+          ],
+          "evidence_gap": "Worst value since last read in functional text, since capture in register table. Use capture provisionally, bench 75."
         }
       }
     },
@@ -15209,7 +15418,7 @@
       "space": "mmd",
       "address": "30:19",
       "name": "PHY x DCQ SQI Register (PHY_DCQ_SQI_x)",
-      "effect": "SQI capture/readout; capture self-clears, validity depends on field.",
+      "effect": "Read current and worst captured SQI.",
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -15223,6 +15432,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            201,
             257
           ],
           "fields": [
@@ -15237,7 +15447,8 @@
           "table_pages": [
             235,
             236
-          ]
+          ],
+          "evidence_gap": "Worst value since last read in functional text, since capture in register table. Use capture provisionally, bench 75."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -15247,6 +15458,7 @@
           "pdi_write": "no",
           "reset_default": "per field (see fields; dash denotes unspecified)",
           "source_pages": [
+            222,
             278
           ],
           "fields": [
@@ -15261,7 +15473,8 @@
           "table_pages": [
             256,
             257
-          ]
+          ],
+          "evidence_gap": "Worst value since last read in functional text, since capture in register table. Use capture provisionally, bench 75."
         }
       }
     },
@@ -15269,7 +15482,7 @@
       "space": "mmd",
       "address": "30:2",
       "name": "PHY x Vendor Specific MMD 1 Device ID 1 Register (PHY_VEND_SPEC_MMD1_DEVID1_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Reserved throughout. No functional fields.",
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
@@ -15341,7 +15554,7 @@
       "space": "mmd",
       "address": "30:20",
       "name": "PHY x DCQ Peak MSE Register (PHY_DCQ_PEAK_MSE_x)",
-      "effect": "SQI capture/readout; capture self-clears, validity depends on field.",
+      "effect": "Read captured peak and worst peak MSE. Codes 64 through 254 are invalid and 255 means not ready.",
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -15395,7 +15608,7 @@
       "space": "mmd",
       "address": "30:21",
       "name": "PHY x DCQ Control Register (PHY_DCQ_CTL_x)",
-      "effect": "SQI capture/readout; capture self-clears, validity depends on field.",
+      "effect": "Write bit 15 to capture DCQ readings. It self-clears.",
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -15451,7 +15664,7 @@
       "space": "mmd",
       "address": "30:22",
       "name": "PHY x DCQ Configuration Register (PHY_DCQ_CFG_x)",
-      "effect": "SQI settings latch on enable transition from zero to one.",
+      "effect": "Scaling, filter and square mode settings latch on the enable rising edge. Software must clear sqi_reset.",
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -15893,7 +16106,7 @@
       "space": "mmd",
       "address": "30:3",
       "name": "PHY x Vendor Specific MMD 1 Device ID 2 Register (PHY_VEND_SPEC_MMD1_DEVID2_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Reserved throughout. No functional fields.",
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
@@ -15965,7 +16178,7 @@
       "space": "mmd",
       "address": "30:5",
       "name": "PHY x Vendor Specific MMD 1 Devices Present 1 Register",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe MMD presence bits through the selected PHY.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -16061,7 +16274,7 @@
       "space": "mmd",
       "address": "30:6",
       "name": "PHY x Vendor Specific MMD 1 Devices Present 2 Register",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe MMD presence bits through the selected PHY.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -16142,7 +16355,7 @@
       "space": "mmd",
       "address": "30:8",
       "name": "PHY x Vendor Specific MMD 1 Status Register (PHY_VEND_SPEC_MMD1_STAT_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Read vendor MMD status.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -16217,7 +16430,7 @@
       "space": "mmd",
       "address": "3:0",
       "name": "PHY x PCS Control 1 Register (PHY_PCS_CTL1_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Reserved throughout. No functional fields.",
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
@@ -16269,7 +16482,7 @@
       "space": "mmd",
       "address": "3:1",
       "name": "PHY x PCS Status 1 Register (PHY_PCS_STAT1_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Reserved throughout. No functional fields.",
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
@@ -16321,7 +16534,7 @@
       "space": "mmd",
       "address": "3:20",
       "name": "PHY x EEE Capability Register (PHY_EEE_CAP_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe supported EEE modes.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -16439,7 +16652,7 @@
       "space": "mmd",
       "address": "3:32784",
       "name": "PHY x Wakeup Control and Status Register (PHY_WUCSR_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Arm wake sources and acknowledge saved causes. Recheck configuration after reset.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -16473,7 +16686,8 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed.",
+          "evidence_gap": "WoL sticky-bit text names power or pin reset only, conflicting with the NASR note on RESET_CTL. Recheck after reset, bench 77."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -16503,7 +16717,8 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed.",
+          "evidence_gap": "WoL sticky-bit text names power or pin reset only, conflicting with the NASR note on RESET_CTL. Recheck after reset, bench 77."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -16533,7 +16748,8 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed.",
+          "evidence_gap": "WoL sticky-bit text names power or pin reset only, conflicting with the NASR note on RESET_CTL. Recheck after reset, bench 77."
         }
       }
     },
@@ -16541,7 +16757,7 @@
       "space": "mmd",
       "address": "3:32785",
       "name": "PHY x Wakeup Filter Configuration Register A (PHY_WUF_CFGA_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter mode and frame offset. Writing one to bit 14 clears the triggered flag.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -16572,7 +16788,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -16599,7 +16815,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -16626,7 +16842,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -16634,7 +16850,7 @@
       "space": "mmd",
       "address": "3:32786",
       "name": "PHY x Wakeup Filter Configuration Register B (PHY_WUF_CFGB_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Program the wake filter CRC-16 comparison value.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -16659,7 +16875,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -16680,7 +16896,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -16701,7 +16917,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -16709,7 +16925,7 @@
       "space": "mmd",
       "address": "3:32801",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -16720,7 +16936,7 @@
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             182,
@@ -16735,14 +16951,14 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             245,
@@ -16757,14 +16973,14 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             266,
@@ -16779,7 +16995,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -16787,7 +17003,7 @@
       "space": "mmd",
       "address": "3:32802",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -16798,7 +17014,7 @@
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             182,
@@ -16813,14 +17029,14 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             245,
@@ -16835,14 +17051,14 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             266,
@@ -16857,7 +17073,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -16865,7 +17081,7 @@
       "space": "mmd",
       "address": "3:32803",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -16876,7 +17092,7 @@
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             182,
@@ -16891,14 +17107,14 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             245,
@@ -16913,14 +17129,14 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             266,
@@ -16935,7 +17151,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -16943,7 +17159,7 @@
       "space": "mmd",
       "address": "3:32804",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -16954,7 +17170,7 @@
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             182,
@@ -16969,14 +17185,14 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             245,
@@ -16991,14 +17207,14 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
           "count": 1,
           "stride_bytes": 2,
           "pdi_read": "yes",
-          "pdi_write": "conditional",
+          "pdi_write": "yes",
           "reset_default": "0000h",
           "source_pages": [
             266,
@@ -17013,7 +17229,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17021,7 +17237,7 @@
       "space": "mmd",
       "address": "3:32805",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -17038,7 +17254,7 @@
             183
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [63:48]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [63:48]", "R/W/ NASR Note 20", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17046,7 +17262,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -17059,7 +17275,7 @@
             246
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [63:48]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [63:48]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17067,7 +17283,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -17080,7 +17296,7 @@
             267
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [63:48]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [63:48]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17088,7 +17304,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17096,7 +17312,7 @@
       "space": "mmd",
       "address": "3:32806",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -17113,7 +17329,7 @@
             183
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [47:32]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [47:32]", "R/W/ NASR Note 20", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17121,7 +17337,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -17134,7 +17350,7 @@
             246
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [47:32]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [47:32]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17142,7 +17358,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -17155,7 +17371,7 @@
             267
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [47:32]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [47:32]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17163,7 +17379,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17171,7 +17387,7 @@
       "space": "mmd",
       "address": "3:32807",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -17188,7 +17404,7 @@
             183
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [31:16]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [31:16]", "R/W/ NASR Note 20", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17196,7 +17412,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -17209,7 +17425,7 @@
             246
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [31:16]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [31:16]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17217,7 +17433,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -17230,7 +17446,7 @@
             267
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [31:16]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [31:16]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17238,7 +17454,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17246,7 +17462,7 @@
       "space": "mmd",
       "address": "3:32808",
       "name": "PHY x Wakeup Filter Byte Mask Registers (PHY_WUF_MASK_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Select wake filter bytes using this 16-bit slice of the 128-bit mask.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -17263,7 +17479,7 @@
             183
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [15:0]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [15:0]", "R/W/ NASR Note 20", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17271,7 +17487,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -17284,7 +17500,7 @@
             246
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [15:0]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [15:0]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17292,7 +17508,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -17305,7 +17521,7 @@
             267
           ],
           "fields": [
-            ["15:0", "Wakeup Filter Byte Mask [15:0]", "R/W NASR", "0000h"]
+            ["15:0", "Wakeup Filter Byte Mask [15:0]", "R/W/ NASR Note 21", "0000h"]
           ],
           "instances": "PHY A and PHY B",
           "table": "mmd",
@@ -17313,7 +17529,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17321,7 +17537,7 @@
       "space": "mmd",
       "address": "3:32865",
       "name": "PHY x MAC Receive Address A Register (PHY_RX_ADDRA_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Program a 16-bit slice of the receive MAC address for wake matching.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -17346,7 +17562,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -17367,7 +17583,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -17388,7 +17604,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17396,7 +17612,7 @@
       "space": "mmd",
       "address": "3:32866",
       "name": "PHY x MAC Receive Address B Register (PHY_RX_ADDRB_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Program a 16-bit slice of the receive MAC address for wake matching.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -17421,7 +17637,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -17442,7 +17658,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -17463,7 +17679,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17471,7 +17687,7 @@
       "space": "mmd",
       "address": "3:32867",
       "name": "PHY x MAC Receive Address C Register (PHY_RX_ADDRC_x)",
-      "effect": "Wake source configuration or saved wake cause; preserve NASR and acknowledgement semantics.",
+      "effect": "Program a 16-bit slice of the receive MAC address for wake matching.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
@@ -17496,7 +17712,7 @@
             175,
             176
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -17517,7 +17733,7 @@
             235,
             236
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -17538,7 +17754,7 @@
             256,
             257
           ],
-          "reset_note": "NASR fields survive PHY Basic Control soft reset; RESET_CTL PHY reset restores defaults."
+          "reset_note": "PHY_SRST retains NASR fields. RESET_CTL retention disputed."
         }
       }
     },
@@ -17546,7 +17762,7 @@
       "space": "mmd",
       "address": "3:5",
       "name": "PHY x PCS MMD Devices Present 1 Register (PHY_PCS_MMD_PRESENT1_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe MMD presence bits through the selected PHY.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -17642,7 +17858,7 @@
       "space": "mmd",
       "address": "3:6",
       "name": "PHY x PCS MMD Devices Present 2 Register (PHY_PCS_MMD_PRESENT2_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe MMD presence bits through the selected PHY.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -17723,7 +17939,7 @@
       "space": "mmd",
       "address": "7:5",
       "name": "PHY x Auto-Negotiation MMD Devices Present 1 Register (PHY_AN_MMD_PRESENT1_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe MMD presence bits through the selected PHY.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -17819,7 +18035,7 @@
       "space": "mmd",
       "address": "7:6",
       "name": "PHY x Auto-Negotiation MMD Devices Present 2 Register (PHY_AN_MMD_PRESENT2_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe MMD presence bits through the selected PHY.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -17900,7 +18116,7 @@
       "space": "mmd",
       "address": "7:60",
       "name": "PHY x EEE Advertisement Register (PHY_EEE_ADV_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Set 100BASE-TX EEE advertisement only when enabled.",
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can configure EEE with PHY mode constraints.",
@@ -17958,7 +18174,7 @@
       "space": "mmd",
       "address": "7:61",
       "name": "PHY x EEE Link Partner Advertisement Register (PHY_EEE_LP_ADV_x)",
-      "effect": "MMD field access through selected PHY; respect type and reset qualifiers.",
+      "effect": "Observe partner 100BASE-TX EEE advertisement.",
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
@@ -18024,25 +18240,25 @@
       "space": "pin",
       "address": "EEPROM:emulation",
       "name": "EEPROM emulation",
-      "effect": "Service emulated EEPROM events per configured boot interface.",
+      "effect": "Service boot and runtime EEPROM command events using the assigned interface.",
       "owner_prompt": 62,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "test_names": [],
       "variants": {
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             367,
             369
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             389,
             391
@@ -18061,25 +18277,25 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             295
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             366
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             388
           ]
@@ -18097,30 +18313,33 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             261,
             262
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             332,
-            333
+            333,
+            334
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             353,
-            354
+            354,
+            355,
+            356
           ]
         }
       }
@@ -18138,7 +18357,7 @@
         "LAN9252": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, reserved bits unspecified",
           "source_pages": [
             82,
             83,
@@ -18155,7 +18374,7 @@
         "LAN9253": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, 16 = 0, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18168,12 +18387,13 @@
           "table": "hbi",
           "table_pages": [
             71
-          ]
+          ],
+          "condition": "In 16-bit direct core/RAM mode, bits 16 and 0 are active-low high and low byte enables."
         },
         "LAN9254": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, 16 = 0, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18186,7 +18406,8 @@
           "table": "hbi",
           "table_pages": [
             71
-          ]
+          ],
+          "condition": "In 16-bit direct core/RAM mode, bits 16 and 0 are active-low high and low byte enables."
         }
       }
     },
@@ -18268,7 +18489,7 @@
         "LAN9252": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, reserved bits unspecified",
           "source_pages": [
             82,
             83,
@@ -18285,7 +18506,7 @@
         "LAN9253": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, 16 = 0, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18298,12 +18519,13 @@
           "table": "hbi",
           "table_pages": [
             71
-          ]
+          ],
+          "condition": "In 16-bit direct core/RAM mode, bits 16 and 0 are active-low high and low byte enables."
         },
         "LAN9254": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, 16 = 0, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18316,7 +18538,8 @@
           "table": "hbi",
           "table_pages": [
             71
-          ]
+          ],
+          "condition": "In 16-bit direct core/RAM mode, bits 16 and 0 are active-low high and low byte enables."
         }
       }
     },
@@ -18398,7 +18621,7 @@
         "LAN9252": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, reserved bits unspecified",
           "source_pages": [
             82,
             83,
@@ -18415,7 +18638,7 @@
         "LAN9253": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, 16 = 0, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18428,12 +18651,13 @@
           "table": "hbi",
           "table_pages": [
             71
-          ]
+          ],
+          "condition": "In 16-bit direct core/RAM mode, bits 16 and 0 are active-low high and low byte enables."
         },
         "LAN9254": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00001234",
+          "reset_default": "15:0 = 0x1234, 16 = 0, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18445,8 +18669,9 @@
           "stride_bytes": 4,
           "table": "hbi",
           "table_pages": [
-            71
-          ]
+            72
+          ],
+          "condition": "In 16-bit direct core/RAM mode, bits 16 and 0 are active-low high and low byte enables."
         }
       }
     },
@@ -18510,7 +18735,7 @@
           "stride_bytes": 4,
           "table": "hbi",
           "table_pages": [
-            71
+            72
           ]
         }
       }
@@ -18532,7 +18757,8 @@
           "source_pages": [
             82,
             83,
-            84
+            84,
+            90
           ],
           "width_bytes": 4,
           "count": 1,
@@ -18550,7 +18776,8 @@
             71,
             72,
             73,
-            74
+            74,
+            75
           ],
           "width_bytes": 4,
           "count": 1,
@@ -18568,14 +18795,15 @@
             71,
             72,
             73,
-            74
+            74,
+            75
           ],
           "width_bytes": 4,
           "count": 1,
           "stride_bytes": 4,
           "table": "hbi",
           "table_pages": [
-            71
+            72
           ]
         }
       }
@@ -18593,7 +18821,7 @@
         "LAN9252": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00000000",
+          "reset_default": "0x0F0F0F0F mask resets to zero, reserved bits unspecified",
           "source_pages": [
             82,
             83,
@@ -18610,7 +18838,7 @@
         "LAN9253": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00000000",
+          "reset_default": "0x0F0F0F0F mask resets to zero, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18628,7 +18856,7 @@
         "LAN9254": {
           "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "0x00000000",
+          "reset_default": "0x0F0F0F0F mask resets to zero, reserved bits unspecified",
           "source_pages": [
             71,
             72,
@@ -18640,7 +18868,7 @@
           "stride_bytes": 4,
           "table": "hbi",
           "table_pages": [
-            71
+            72
           ]
         }
       }
@@ -18656,29 +18884,27 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
-            82
+            68
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
-            71,
             74
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
-            71,
-            74
+            75
           ]
         }
       }
@@ -18699,7 +18925,8 @@
           "reset_default": "EEPROM selection",
           "source_pages": [
             296
-          ]
+          ],
+          "condition": "Three-port configurations are SPI-only."
         },
         "LAN9253": {
           "pdi_read": "n/a",
@@ -18707,15 +18934,18 @@
           "reset_default": "EEPROM selection",
           "source_pages": [
             368
-          ]
+          ],
+          "condition": "Three-port configurations are SPI-only."
         },
         "LAN9254": {
           "pdi_read": "n/a",
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -18734,16 +18964,22 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
+            267,
+            315,
             368
-          ]
+          ],
+          "condition": "Direct mapped. Beckhoff framing only."
         },
         "LAN9254": {
           "pdi_read": "n/a",
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
+            288,
+            336,
             390
-          ]
+          ],
+          "condition": "Direct mapped. Beckhoff framing only."
         }
       }
     },
@@ -18844,8 +19080,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -18882,8 +19120,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -18920,8 +19160,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -18958,8 +19200,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -18996,8 +19240,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19034,8 +19280,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19054,8 +19302,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19074,8 +19324,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19103,8 +19355,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19132,8 +19386,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19161,8 +19417,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19190,8 +19448,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19219,8 +19479,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19248,8 +19510,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19268,8 +19532,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19288,8 +19554,10 @@
           "pdi_write": "configuration",
           "reset_default": "EEPROM selection",
           "source_pages": [
-            390
-          ]
+            390,
+            391
+          ],
+          "condition": "Three-port configurations are SPI-only."
         }
       }
     },
@@ -19297,32 +19565,32 @@
       "space": "pin",
       "address": "PDI:direct-image",
       "name": "Direct-mapped core and RAM access",
-      "effect": "Use core and RAM addresses directly in direct mode.",
+      "effect": "Direct mode maps core and RAM below 0x3000 and shared system registers in the upper window. No CSR or FIFO command ports.",
       "owner_prompt": 52,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "test_names": [],
       "variants": {
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
-            276,
-            279,
-            280,
-            281
+            281,
+            282,
+            283,
+            166
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
-            297,
-            300,
-            301,
-            302
+            302,
+            303,
+            304,
+            187
           ]
         }
       }
@@ -19338,22 +19606,30 @@
       "test_names": [],
       "variants": {
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "EE_EMUL 000=0x80, 001=0x95, 010=0x91, 011=0x93, 100=0x82, 101=0x05, 110/111=external EEPROM",
           "source_pages": [
             367,
-            369
-          ]
+            368,
+            369,
+            370,
+            371
+          ],
+          "condition": "WAIT_ACK initially disabled. Only SPI in three-port mode."
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "EE_EMUL 000=0x80, 001=0x97, 010=0x91, 011=0x93, 100=0x82, 101=0x05, 110/111=external EEPROM",
           "source_pages": [
             389,
-            391
-          ]
+            390,
+            391,
+            392,
+            393
+          ],
+          "condition": "WAIT_ACK initially disabled. Only SPI in three-port mode."
         }
       }
     },
@@ -19368,27 +19644,27 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "0 (self-clearing request)",
           "source_pages": [
             144,
             145
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "0 (self-clearing request)",
           "source_pages": [
             206,
             207
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "0 (self-clearing request)",
           "source_pages": [
             227,
             228
@@ -19519,8 +19795,8 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             136,
@@ -19530,8 +19806,8 @@
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             195,
@@ -19541,8 +19817,8 @@
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             216,
@@ -19564,8 +19840,8 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             144,
@@ -19573,8 +19849,8 @@
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             206,
@@ -19582,8 +19858,8 @@
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             227,
@@ -19603,16 +19879,16 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             140
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             202,
@@ -19620,8 +19896,8 @@
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
           "reset_default": "n/a",
           "source_pages": [
             223,
@@ -19641,27 +19917,27 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "0 (self-clearing request)",
           "source_pages": [
             144,
             145
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "0 (self-clearing request)",
           "source_pages": [
             206,
             207
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "0 (self-clearing request)",
           "source_pages": [
             227,
             228
@@ -19680,9 +19956,9 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             132,
             133,
@@ -19690,9 +19966,9 @@
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             191,
             192,
@@ -19700,9 +19976,9 @@
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             212,
             213,
@@ -19722,9 +19998,9 @@
       "test_names": [],
       "variants": {
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             279,
             280,
@@ -19733,9 +20009,9 @@
           "evidence_gap": "FIFO address limit conflicts with reported 8 KiB; bench 68."
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             300,
             301,
@@ -19770,6 +20046,7 @@
           "reset_default": "SPI",
           "source_pages": [
             142,
+            144,
             148
           ]
         },
@@ -19779,6 +20056,7 @@
           "reset_default": "SPI",
           "source_pages": [
             163,
+            165,
             169
           ]
         }
@@ -19876,6 +20154,7 @@
           "reset_default": "SPI",
           "source_pages": [
             103,
+            104,
             105
           ]
         },
@@ -19885,6 +20164,7 @@
           "reset_default": "SPI",
           "source_pages": [
             142,
+            144,
             149
           ]
         },
@@ -19894,6 +20174,7 @@
           "reset_default": "SPI",
           "source_pages": [
             163,
+            165,
             170
           ]
         }
@@ -20254,21 +20535,35 @@
       "test_names": [],
       "variants": {
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "no",
           "reset_default": "n/a",
           "source_pages": [
             145,
-            146
+            146,
+            172,
+            173,
+            174,
+            175,
+            176,
+            177,
+            178
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "no",
           "reset_default": "n/a",
           "source_pages": [
             166,
-            167
+            167,
+            193,
+            194,
+            195,
+            196,
+            197,
+            198,
+            199
           ]
         }
       }
@@ -20423,43 +20718,49 @@
       "space": "pin",
       "address": "external-phy",
       "name": "External PHY management",
-      "effect": "MII management can reach external PHY when assigned.",
+      "effect": "Access the declared external PHY via MII under assignment. Use address 0 in upstream mode 11 and 2 in downstream mode 10.",
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Only on declared three-port MII board and selected address.",
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "yes",
+          "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "board-defined",
+          "reset_default": "External PHY dependent",
           "source_pages": [
             120,
             203,
-            263,
-            266
+            264,
+            265,
+            266,
+            267
           ]
         },
         "LAN9253": {
-          "pdi_read": "yes",
+          "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "board-defined",
+          "reset_default": "External PHY dependent",
           "source_pages": [
             179,
             270,
             335,
+            336,
+            337,
             338
           ]
         },
         "LAN9254": {
-          "pdi_read": "yes",
+          "pdi_read": "conditional",
           "pdi_write": "conditional",
-          "reset_default": "board-defined",
+          "reset_default": "External PHY dependent",
           "source_pages": [
             200,
             291,
-            356,
-            359
+            357,
+            358,
+            359,
+            360
           ]
         }
       }
@@ -20468,7 +20769,7 @@
       "space": "pin",
       "address": "peer:DIO",
       "name": "Direct digital I/O network image",
-      "effect": "Network owns digital output updates; board configuration selects inputs.",
+      "effect": "Sample inputs, drive network outputs and apply watchdog and OUTVALID settings according to the loaded digital I/O configuration.",
       "owner_prompt": 42,
       "disposition": "peer",
       "reason": "Documented chip function; ownership and pin constraints apply.",
@@ -20491,7 +20792,8 @@
           "source_pages": [
             263,
             264,
-            265
+            265,
+            266
           ]
         },
         "LAN9254": {
@@ -20501,7 +20803,8 @@
           "source_pages": [
             284,
             285,
-            286
+            286,
+            287
           ]
         }
       }
@@ -20555,7 +20858,7 @@
       "space": "pin",
       "address": "phy:0[11]",
       "name": "General PHY power-down",
-      "effect": "Exiting power-down resets PHY.",
+      "effect": "Exit resets the transceiver without reloading PHY registers.",
       "owner_prompt": 48,
       "disposition": "operation",
       "reason": "Available per integrated PHY.",
@@ -20566,6 +20869,7 @@
           "pdi_write": "yes",
           "reset_default": "0",
           "source_pages": [
+            131,
             144
           ]
         },
@@ -20574,6 +20878,7 @@
           "pdi_write": "yes",
           "reset_default": "0",
           "source_pages": [
+            190,
             206
           ]
         },
@@ -20582,6 +20887,7 @@
           "pdi_write": "yes",
           "reset_default": "0",
           "source_pages": [
+            211,
             227
           ]
         }
@@ -20591,7 +20897,7 @@
       "space": "pin",
       "address": "phy:16[2]",
       "name": "Energy Efficient Ethernet",
-      "effect": "Changes EEE operation.",
+      "effect": "Enable PHY EEE before setting the 100BASE-TX advertisement. EtherCAT does not use EEE.",
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "53/54 EEE control and MMD negotiation fields.",
@@ -20629,7 +20935,7 @@
       "space": "pin",
       "address": "phy:17[13]",
       "name": "Energy-detect PHY power-down",
-      "effect": "Enable energy detection while PHY sleeps.",
+      "effect": "Signal energy wakes the transceiver and asserts INT7. Initial packets can be lost. PHY registers are retained.",
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Required for energy wake.",
@@ -20640,6 +20946,7 @@
           "pdi_write": "yes",
           "reset_default": "0",
           "source_pages": [
+            131,
             161
           ]
         },
@@ -20648,6 +20955,7 @@
           "pdi_write": "yes",
           "reset_default": "0",
           "source_pages": [
+            190,
             223
           ]
         },
@@ -20656,6 +20964,7 @@
           "pdi_write": "yes",
           "reset_default": "0",
           "source_pages": [
+            211,
             244
           ]
         }
@@ -20665,7 +20974,7 @@
       "space": "pin",
       "address": "phy:18[4:0]",
       "name": "PHY address rewrite",
-      "effect": "Rewriting address can break management access.",
+      "effect": "Silicon permits address changes, which can break ESC management access. Refuse rewrites.",
       "owner_prompt": 29,
       "disposition": "refusal",
       "reason": "ESC management expects assigned PHY addresses.",
@@ -20673,28 +20982,37 @@
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
-          "pdi_write": "refused",
-          "reset_default": "routing and straps",
+          "pdi_write": "yes",
+          "reset_default": "PHY A at 2 in mode 11 and 0 in other valid modes, PHY B at 1",
           "source_pages": [
+            120,
             162,
-            163
-          ]
+            163,
+            296
+          ],
+          "condition": "PHYADD is R/W in silicon. The driver refuses this change to retain ESC access."
         },
         "LAN9253": {
           "pdi_read": "yes",
-          "pdi_write": "refused",
-          "reset_default": "routing and straps",
+          "pdi_write": "yes",
+          "reset_default": "PHY A at 2 in mode 11 and 0 in other valid modes, PHY B at 1",
           "source_pages": [
-            224
-          ]
+            179,
+            224,
+            368
+          ],
+          "condition": "PHYADD is R/W in silicon. The driver refuses this change to retain ESC access."
         },
         "LAN9254": {
           "pdi_read": "yes",
-          "pdi_write": "refused",
-          "reset_default": "routing and straps",
+          "pdi_write": "yes",
+          "reset_default": "PHY A at 2 in mode 11 and 0 in other valid modes, PHY B at 1",
           "source_pages": [
-            245
-          ]
+            200,
+            245,
+            390
+          ],
+          "condition": "PHYADD is R/W in silicon. The driver refuses this change to retain ESC access."
         }
       }
     },
@@ -20711,18 +21029,20 @@
         "LAN9253": {
           "pdi_read": "n/a",
           "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "reset_default": "Enabled by CLK_25_EN strap",
           "source_pages": [
             45,
+            54,
             395
           ]
         },
         "LAN9254": {
           "pdi_read": "n/a",
           "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "reset_default": "Enabled by CLK_25_EN strap",
           "source_pages": [
             45,
+            54,
             417
           ]
         }
@@ -20732,34 +21052,34 @@
       "space": "pin",
       "address": "pin:GPIO",
       "name": "GPIO pin routing",
-      "effect": "Use general-purpose input/output when mux permits.",
+      "effect": "Route input or output in pin pairs and select the output buffer type through EEPROM configuration.",
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "configuration",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             201,
             293
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "configuration",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             267,
             364
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "configuration",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             288,
             386
@@ -20814,26 +21134,26 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             208
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             275,
             276
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             296,
             297
@@ -20852,18 +21172,18 @@
       "test_names": [],
       "variants": {
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "PME disabled and no pin mapped",
           "source_pages": [
             58,
             59
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "PME disabled and no pin mapped",
           "source_pages": [
             58,
             59
@@ -20882,9 +21202,9 @@
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "configuration",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             245,
             246,
@@ -20893,9 +21213,9 @@
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "configuration",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             316,
             317,
@@ -20904,13 +21224,14 @@
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "configuration",
+          "reset_default": "See the selected interface and register fields.",
           "source_pages": [
             337,
             338,
             374,
+            375,
             380
           ]
         }
@@ -20951,7 +21272,7 @@
         "LAN9252": {
           "pdi_read": "n/a",
           "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "reset_default": "CHIP_MODE 00 selects two ports. 01 is reserved. 10 selects downstream MII and 11 upstream MII.",
           "source_pages": [
             203,
             296
@@ -20960,7 +21281,7 @@
         "LAN9253": {
           "pdi_read": "n/a",
           "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "reset_default": "CHIP_MODE 0x selects two ports. 10 selects downstream MII and 11 upstream MII.",
           "source_pages": [
             270,
             368
@@ -20969,7 +21290,7 @@
         "LAN9254": {
           "pdi_read": "n/a",
           "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "reset_default": "CHIP_MODE 0x selects two ports. 10 selects downstream MII and 11 upstream MII.",
           "source_pages": [
             291,
             390
@@ -20981,16 +21302,16 @@
       "space": "pin",
       "address": "power:sleep-wake",
       "name": "Chip low-power states and wake",
-      "effect": "Select mode and separately enter sleep; initial access may wake.",
+      "effect": "Select D1, D2 or D3 and then issue the sleep command. D3 requires both PHYs powered down and manual wake.",
       "owner_prompt": 48,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "test_names": [],
       "variants": {
         "LAN9252": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "D0",
           "source_pages": [
             43,
             44,
@@ -20999,9 +21320,9 @@
           ]
         },
         "LAN9253": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "D0",
           "source_pages": [
             51,
             52,
@@ -21011,9 +21332,9 @@
           ]
         },
         "LAN9254": {
-          "pdi_read": "n/a",
-          "pdi_write": "n/a",
-          "reset_default": "n/a",
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "D0",
           "source_pages": [
             51,
             52,
@@ -21075,7 +21396,8 @@
           "pdi_write": "n/a",
           "reset_default": "n/a",
           "source_pages": [
-            39
+            39,
+            40
           ]
         },
         "LAN9253": {
@@ -21113,7 +21435,6 @@
           "source_pages": [
             51,
             52,
-            53,
             317
           ]
         },
@@ -21123,10 +21444,6 @@
           "reset_default": "n/a",
           "source_pages": [
             36,
-            37,
-            38,
-            39,
-            40,
             391
           ]
         },
@@ -21136,10 +21453,6 @@
           "reset_default": "n/a",
           "source_pages": [
             36,
-            37,
-            38,
-            39,
-            40,
             413
           ]
         }
@@ -21149,7 +21462,7 @@
       "space": "pin",
       "address": "system:0x0054[1]",
       "name": "IRQ clock output test mode",
-      "effect": "Switch IRQ output to clock; restore normal IRQ.",
+      "effect": "Select the crystal clock on IRQ with push-pull drive for testing. Restore the prior configuration after use.",
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Test mode requires declared pin and push-pull.",
@@ -21245,7 +21558,7 @@
       "space": "pin",
       "address": "system:0x0084[21]",
       "name": "ECAT_DIS",
-      "effect": "Two consecutive writes of one disable; zero resets sequence.",
+      "effect": "Two consecutive writes of one disable the EtherCAT core clocks. Writing zero resets the sequence.",
       "owner_prompt": 48,
       "disposition": "operation",
       "reason": "Host clock gate control.",
@@ -21281,7 +21594,7 @@
       "space": "pin",
       "address": "system:0x0084[26]",
       "name": "LED_DIS",
-      "effect": "Disable LED outputs.",
+      "effect": "Disable LED outputs. Open-drain or open-source pins float and push-pull pins drive inactive.",
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host LED gate.",
@@ -21310,6 +21623,213 @@
           "source_pages": [
             57
           ]
+        }
+      }
+    },
+    {
+      "space": "pin",
+      "address": "SPI:status",
+      "name": "SPI address and dummy phase status",
+      "owner_prompt": 22,
+      "disposition": "observation",
+      "reason": "Optional PDI configuration bit 2 enables earlier observations.",
+      "effect": "On SPI commands with single-lane addresses, sample AL Event Request bits 15:0 during the address and selected INT_STS bits in the first dummy byte when present.",
+      "test_names": [],
+      "variants": {
+        "LAN9253": {
+          "pdi_read": "conditional",
+          "pdi_write": "no",
+          "reset_default": "Disabled before configuration",
+          "source_pages": [
+            166,
+            315
+          ]
+        },
+        "LAN9254": {
+          "pdi_read": "conditional",
+          "pdi_write": "no",
+          "reset_default": "Disabled before configuration",
+          "source_pages": [
+            187,
+            336
+          ]
+        }
+      }
+    },
+    {
+      "space": "pin",
+      "address": "SPI:addressing",
+      "name": "SPI address progression",
+      "owner_prompt": 6,
+      "disposition": "operation",
+      "reason": "The selected instruction and address space determine the transfer unit.",
+      "effect": "Choose fixed, increasing or decreasing addresses. Account for register effects on every access.",
+      "test_names": [],
+      "variants": {
+        "LAN9252": {
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "Per command, DWORD addressing",
+          "source_pages": [
+            102,
+            106,
+            114
+          ]
+        },
+        "LAN9253": {
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "Per command, direct core/RAM supports byte and DWORD transfers",
+          "source_pages": [
+            150,
+            166,
+            167,
+            168,
+            169,
+            170,
+            171,
+            172
+          ]
+        },
+        "LAN9254": {
+          "pdi_read": "conditional",
+          "pdi_write": "conditional",
+          "reset_default": "Per command, direct core/RAM supports byte and DWORD transfers",
+          "source_pages": [
+            171,
+            187,
+            188,
+            189,
+            190,
+            191,
+            192,
+            193
+          ]
+        }
+      }
+    },
+    {
+      "space": "pin",
+      "address": "SPI:direct-buffering",
+      "name": "Direct SPI DWORD write buffering",
+      "owner_prompt": 52,
+      "disposition": "operation",
+      "reason": "Direct core and RAM write pacing differs from compatible CSR transfers.",
+      "effect": "Address control 11b accumulates consecutive data for DWORD writes. A partial final word may commit at chip select release.",
+      "test_names": [],
+      "variants": {
+        "LAN9253": {
+          "pdi_read": "no",
+          "pdi_write": "conditional",
+          "reset_default": "Per command",
+          "source_pages": [
+            171,
+            172,
+            173
+          ]
+        },
+        "LAN9254": {
+          "pdi_read": "no",
+          "pdi_write": "conditional",
+          "reset_default": "Per command",
+          "source_pages": [
+            192,
+            193,
+            194
+          ]
+        }
+      }
+    },
+    {
+      "space": "pin",
+      "address": "EEPROM:configuration",
+      "name": "ESC configuration area",
+      "owner_prompt": 42,
+      "disposition": "operation",
+      "reason": "Host prepares the configuration for the selected PDI.",
+      "effect": "Supply initial interface, pin, clock, alias and ASIC settings. Some fields load only after power-on reset.",
+      "test_names": [],
+      "variants": {
+        "LAN9252": {
+          "pdi_read": "configuration",
+          "pdi_write": "configuration",
+          "reset_default": "Image dependent",
+          "source_pages": [
+            201,
+            202,
+            295
+          ]
+        },
+        "LAN9253": {
+          "pdi_read": "configuration",
+          "pdi_write": "configuration",
+          "reset_default": "Image dependent",
+          "source_pages": [
+            268,
+            269,
+            366
+          ]
+        },
+        "LAN9254": {
+          "pdi_read": "configuration",
+          "pdi_write": "configuration",
+          "reset_default": "Image dependent",
+          "source_pages": [
+            289,
+            290,
+            388
+          ]
+        }
+      }
+    },
+    {
+      "space": "pin",
+      "address": "phy:17[6]",
+      "name": "Alternate PHY interrupt mode (ALTINT)",
+      "owner_prompt": 30,
+      "disposition": "operation",
+      "reason": "ALTINT is writable and changes how PHY 29 is acknowledged.",
+      "effect": "Select alternate mode. After source removal a one written to the corresponding PHY 29 flag requests a recheck. This write is disputed.",
+      "test_names": [],
+      "variants": {
+        "LAN9252": {
+          "pdi_read": "yes",
+          "pdi_write": "yes",
+          "reset_default": "0 (primary)",
+          "source_pages": [
+            129,
+            130,
+            131,
+            161,
+            170
+          ],
+          "evidence_gap": "PHY 29 is RO in the field table and unavailable for writes in Registers.h. Verify alternate acknowledgement and flag retention at bench 72."
+        },
+        "LAN9253": {
+          "pdi_read": "yes",
+          "pdi_write": "yes",
+          "reset_default": "0 (primary)",
+          "source_pages": [
+            188,
+            189,
+            190,
+            223,
+            230
+          ],
+          "evidence_gap": "PHY 29 is RO in the field table and unavailable for writes in Registers.h. Verify alternate acknowledgement and flag retention at bench 72."
+        },
+        "LAN9254": {
+          "pdi_read": "yes",
+          "pdi_write": "yes",
+          "reset_default": "0 (primary)",
+          "source_pages": [
+            209,
+            210,
+            211,
+            244,
+            251
+          ],
+          "evidence_gap": "PHY 29 is RO in the field table and unavailable for writes in Registers.h. Verify alternate acknowledgement and flag retention at bench 72."
         }
       }
     }
