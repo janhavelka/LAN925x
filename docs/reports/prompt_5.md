@@ -1,20 +1,27 @@
 # Prompt 5 — Build a scripted chip model for all host tests
 
 Status: PARTIAL
-Revision: 6a8497842e2537e56a283fb4b7d316d698151bdd
+Revision: af78f133dbc1e18dd933c2946b7e110315199575
 Output: chip-model
 Checks: PASS
 
 ## Evidence
 
-Phase b started on clean main at the revision above, aligned with origin/main
-at dispatch. [Prompt 4](prompt_4.md) closed in `44819ab`. Only its evidence
-and the changelog changed since its accepted source `0b10fc3`. The probe,
+Phase c reviewed the complete diff from the phase b base
+`6a8497842e2537e56a283fb4b7d316d698151bdd` through the revision above.
+The wrapper verified main equal to origin/main at dispatch. Its native
+checkpoint receipt covered the phase b working diff on that base. Inventory,
+whitespace, Release configure and build, all seven CTest suites, eligibility,
+reports, repository integrity and all 13 repository tests passed.
+
+[Prompt 4](prompt_4.md) closed in `44819ab`. Only its evidence and
+the changelog changed between its accepted source `0b10fc3` and the
+phase b base. The probe,
 port and operation result still match that source. The prompt checker
 selected 5. The inventory self-test passed with 309 rows, 122 selectors and
 11 rejected mutations. No inventory row belongs to prompt 5.
 
-### Working changes on this base
+### Phase b implementation
 
 - [ChipModel.h](../../tests/support/ChipModel.h) supplies the test port,
   controllable bus time, per-chip reset generation, READY and wake states,
@@ -59,7 +66,7 @@ MII and PHYs. Later tests should extend this model. Full peripheral behavior,
 multiword frames, electrical timing and actual reset defaults for undefined
 RAM remain outside this simulation.
 
-### Focused checks and review
+### Phase b focused checks and review
 
 - GCC 15.1.0 strict C++17 Debug with workflow warnings, exceptions and RTTI
   disabled, UBSan traps and libstdc++ assertions passed all seven registered
@@ -91,8 +98,55 @@ RAM remain outside this simulation.
   `esp-clangd`. The same 6.1.1 SDK at pin `051e4c4` built via its
   environment helper and `idf.py` with process-local tool paths.
 
-The checks above cover the phase b working diff. The wrapper's checkpoint
-receipt, full phase c review and clean phase d acceptance are pending.
+### Phase c independent review and fixes
+
+Two independent reviewers worked in parallel. One checked sources and
+PDI rights, the other checked vectors and coverage. The lead checked
+the original PDF figures and notes
+above, the original probe cases, driver, model, tests and package lists.
+All 32 cached documents verified offline. Expected wire bytes and identities
+are independent of the production decoder. Zero dummy data is a fixture
+convention. The SPI diagrams leave that input unspecified.
+
+- Both reviews found lost effects in direct BYTE-buffered writes.
+  On both direct maps the old model discarded the accepted AL Status Code
+  bytes at `0x0134–0x0135` when the next address was unmapped. It also
+  discarded repeated writes to the same user RAM byte. Both regressions
+  failed before the fix. `ChipModel.h` now applies and counts each byte in
+  order. The compatibility command address `0x0304` on these maps names
+  a PDI read-only RX counter (DS00003421B p. 325 and DS00003422B p. 347).
+- A partial system DWORD can corrupt its target on a rising CS in direct
+  mode (DS00003421B pp. 160, 166 and DS00003422B pp. 181, 187).
+  `systemWriteUncertain` records this risk even across a failed release.
+  No value is fabricated. Compatibility ignores an incomplete write
+  (also DS00001909A p. 113). `test_chip_model.cpp` checks each payload
+  boundary on all five maps and delayed release on both direct maps.
+- The lead reproduced 24 failures where a stuck-busy injection after
+  output began undid the scripted completion of a CSR poll. The fixture
+  steps the engine at DWORD output start. Later faults now preserve both
+  the sampled command and the AL Control acknowledgement. All 53 READ
+  and FASTREAD poll boundaries passed on the three compatibility maps.
+  The raw frame helper now checks exact physical and returned lengths.
+- The vector review identified missing frequency combinations.
+  `test_host_probe.cpp` now runs the original 20, 30, 30.000001, 40 and
+  80 MHz cases on each of the five profiles, including all eight original
+  vectors. All 25 identities and 606 early CS cuts passed. The isolated
+  reversed payload decoder failed all 25 identity checks, exit 1.
+
+### Phase c checks on the working changes
+
+GCC 15.1.0 strict C++17 Debug with the phase b warnings, UBSan traps and
+libstdc++ assertions passed all seven registered suites. A separate
+temporary harness passed 4,608 direct write cases combining constant and
+incrementing addresses, short clocks, lost replies, late return, release
+failure and reset. It checked the accepted byte count, RAM, generation,
+RX prefix, clock and bus ownership. The inventory self-test passed.
+All 27 exported files matched both phase b PlatformIO extractions and
+the ESP-IDF extraction, comparing YAML content for the manifest. None
+contained tests. Phase c changes only test code and evidence.
+
+Prompt 5 remains PARTIAL pending the wrapper's correction checkpoint and
+clean phase d acceptance. The prompt checker still selects 5.
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred.
 No local Clang or ASan run, hardware access, bench measurements,
 interoperability or conformance evidence.

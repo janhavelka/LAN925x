@@ -60,16 +60,7 @@ void vectors() {
     };
     constexpr auto compat = SpiPdi::Compatibility;
     constexpr auto direct = SpiPdi::Direct;
-    for (const auto& test : {
-        Case{compat52, Device::Lan9252, compat, 20'000'000, 0x92521234, 7, {3, 0, 0x64, 0, 0, 0, 0}},
-        Case{compat52, Device::Lan9252, compat, 30'000'000, 0x92521234, 7, {3, 0, 0x64, 0, 0, 0, 0}},
-        Case{compat52, Device::Lan9252, compat, 30'000'001, 0x92521234, 8, {11, 0, 0x64, 0, 0, 0, 0, 0}},
-        Case{compat52, Device::Lan9252, compat, 40'000'000, 0x92521234, 8, {11, 0, 0x64, 0, 0, 0, 0, 0}},
-        Case{compat53, Device::Lan9253, compat, 20'000'000, 0x92531234, 7, {3, 0, 0x64, 0, 0, 0, 255}},
-        Case{compat54, Device::Lan9254, compat, 40'000'000, 0x92541234, 9, {11, 0, 0x64, 4, 0, 0, 0, 0, 0}},
-        Case{direct53, Device::Lan9253, direct, 80'000'000, 0x92531234, 9, {11, 0x30, 0x64, 4, 0, 0, 0, 0, 0}},
-        Case{direct54, Device::Lan9254, direct, 30'000'000, 0x92541234, 7, {3, 0x30, 0x64, 0, 0, 0, 255}}
-    }) {
+    const auto replay = [](const Case& test) {
         ProbeChip chip(test.map);
         SpiProfile profile{test.device, test.pdi, 0x1234, 3, test.frequency, 80'000'000, true};
         const auto result = probeHost(profile, chip.port(test.length), 100, 1);
@@ -119,6 +110,24 @@ void vectors() {
         check(probeHost(profile, wake.port(), 100, 2).matched() && wake.log.size() == 4 &&
               wake.log[0].wake && wake.log[0].requested == test.first && wake.log[1].requested == test.first,
               "ignored initial command on every host map");
+    };
+    for (const auto hz : {20'000'000u, 30'000'000u}) {
+        const Bytes read{3, 0, 0x64, 0, 0, 0, 255};
+        const Bytes mapped{3, 0x30, 0x64, 0, 0, 0, 255};
+        replay({compat52, Device::Lan9252, compat, hz, 0x92521234, 7, {3, 0, 0x64, 0, 0, 0, 0}});
+        replay({compat53, Device::Lan9253, compat, hz, 0x92531234, 7, read});
+        replay({compat54, Device::Lan9254, compat, hz, 0x92541234, 7, read});
+        replay({direct53, Device::Lan9253, direct, hz, 0x92531234, 7, mapped});
+        replay({direct54, Device::Lan9254, direct, hz, 0x92541234, 7, mapped});
+    }
+    for (const auto hz : {30'000'001u, 40'000'000u, 80'000'000u}) {
+        const Bytes fast{11, 0, 0x64, 4, 0, 0, 0, 0, 0};
+        const Bytes mapped{11, 0x30, 0x64, 4, 0, 0, 0, 0, 0};
+        replay({compat52, Device::Lan9252, compat, hz, 0x92521234, 8, {11, 0, 0x64, 0, 0, 0, 0, 0}});
+        replay({compat53, Device::Lan9253, compat, hz, 0x92531234, 9, fast});
+        replay({compat54, Device::Lan9254, compat, hz, 0x92541234, 9, fast});
+        replay({direct53, Device::Lan9253, direct, hz, 0x92531234, 9, mapped});
+        replay({direct54, Device::Lan9254, direct, hz, 0x92541234, 9, mapped});
     }
 }
 

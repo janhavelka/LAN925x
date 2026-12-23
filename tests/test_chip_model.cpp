@@ -15,7 +15,9 @@ void check(bool ok, const char* label) {
 
 // Exercise only the port. Check physical progress independently of the
 // returned prefix, including untouched bytes after a lost reply.
-Session send(ChipModel& chip, const Bytes& tx, Error expected = Error::None, int native = 0) {
+Session send(ChipModel& chip, const Bytes& tx, Error expected = Error::None,
+             std::optional<std::size_t> clocked = {}, std::optional<std::size_t> received = {},
+             int native = 0) {
     const auto port = chip.port();
     Bytes rx(tx.size(), 0xA5);
     const auto calls = chip.log.size();
@@ -25,8 +27,9 @@ Session send(ChipModel& chip, const Bytes& tx, Error expected = Error::None, int
     check(chip.log.size() == calls + 1 && chip.bus.sessions == cs + (expected != Error::Refused) &&
           s.requested == tx && s.deadline == 1000, "one attempt and at most one CS");
     check(s.error == expected, "frame disposition");
-    check(s.clocked == s.miso.size() && reply.received <= s.miso.size() &&
-          (expected != Error::None || (reply.nativeError == native && (native || reply.sent == s.clocked))),
+    const auto wire = clocked.value_or(expected == Error::Refused ? 0 : tx.size());
+    check(s.clocked == wire && s.miso.size() == wire && reply.received == received.value_or(wire) &&
+          (native || reply.sent == wire) && (expected != Error::None || reply.nativeError == native),
           "wire and reported counts");
     for (std::size_t i = 0; i < rx.size(); ++i)
         check(rx[i] == (i < reply.received && i < s.miso.size() ? s.miso[i] : 0xA5),
@@ -105,7 +108,7 @@ void commands(Map map) {
     chip.core[0x220] = 0x41;
     send(chip, readControl);
     chip.fault(chip.log.size() + 1).loseAfter = 0;
-    const auto& lost = send(chip, cmd);
+    const auto& lost = send(chip, cmd, Error::None, 7, 0);
     check(lost.completed && lost.acknowledged == 1 && !lost.reported.received &&
           chip.core[0x220] == 0x40, "either AL byte consumes only its cause despite lost poll");
     send(chip, {2, 3, 4, 0x40, 4, 2, 0xC0});
@@ -117,19 +120,19 @@ void interruptions() {
         ChipModel chip(compat52);
         auto& f = chip.fault(1);
         f.stopAfter = f.releaseAfter = f.lateAfter = k;
-        const auto& s = send(chip, readPdi, k == 7 ? Error::None : Error::Short);
+        const auto& s = send(chip, readPdi, k == 7 ? Error::None : Error::Short, k);
         check(s.clocked == k && s.reported.received == k && s.reported.cleanupError == -6 &&
               chip.bus.nowUs == 1000 && s.launched == (k == 7), "early CS, deadline and release");
 
         ChipModel reset(compat53);
         reset.fault(1).resetAfter = k;
-        const auto& r = send(reset, readPdi, k == 7 ? Error::None : Error::Short);
+        const auto& r = send(reset, readPdi, k == 7 ? Error::None : Error::Short, k);
         check(r.reset && r.launched == (k == 7) && reset.generation == 5 &&
               !reset.busy() && reset.waitingForRise, "reset before or after acceptance");
 
         ChipModel stuck(compat54);
         stuck.fault(1).stickAfter = stuck.fault(1).loseAfter = k;
-        const auto& l = send(stuck, readPdi);
+        const auto& l = send(stuck, readPdi, Error::None, 7, k);
         check(l.launched && l.reported.received == k && l.reported.sent == 7 &&
               send(stuck, {3, 3, 4, 0, 0, 0, 255}).miso.back() == 0xC0 && stuck.busy(),
               "lost prefix independent of a stuck engine");
@@ -143,7 +146,7 @@ void interruptions() {
     check(send(chip, {3, 0, 0x64, 0, 0, 0, 0}).wake && !chip.asleep, "ignored wake cycle");
     send(chip, stage);
     chip.fault(4).report = lan925x::SpiTransfer{0, 0, -5, -6};
-    const auto& lost = send(chip, writeRam, Error::None, -5);
+    const auto& lost = send(chip, writeRam, Error::None, 7, 0, -5);
     Session completion;
     chip.advanceCsr(completion);
     check(!lost.reported.sent && !lost.reported.received && lost.launched &&
@@ -151,9 +154,30 @@ void interruptions() {
           "device finishes accepted command without replay");
 }
 
+void pollFaults(Map map) {
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    const Bytes fast = map.part == 0x9252 ? Bytes{11, 3, 4, 0, 0, 0, 0, 0}
+                                          : Bytes{11, 3, 4, 4, 0, 0, 0, 0, 0};
+    for (const auto& poll : {Bytes{3, 3, 4, 0, 0, 0, end}, fast}) {
+        for (std::size_t k = 0; k <= poll.size(); ++k) {
+            ChipModel chip(map);
+            chip.core[0x220] = 1;
+            send(chip, readControl);
+            chip.fault(2).stickAfter = k;
+            const auto s = send(chip, poll);
+            const bool completed = k > poll.size() - 4;
+            check(s.completed == completed && chip.busy() != completed &&
+                  s.miso.back() == (completed ? 0x40 : 0xC0) &&
+                  s.acknowledged == (completed ? 1 : 0) && chip.core[0x220] == (completed ? 0 : 1),
+                  "busy fault cannot undo a command completed at poll output start");
+        }
+    }
+}
+
 void directAccess(Map map) {
     ChipModel chip(map);
-    send(chip, readPdi, Error::Unsupported);
+    // On this map 0304h is a PDI read-only RX counter, not a command.
+    send(chip, readPdi, Error::Rights);
     check(!chip.busy(), "no indirect command engine on direct map");
     check(send(chip, {3, 0x41, 0x40, 255}).miso.back() == 0x82, "direct PDI");
     send(chip, {2, 0x41, 0x40, 0x80}, Error::Rights);
@@ -162,23 +186,71 @@ void directAccess(Map map) {
           Bytes{0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0x34, 0x12}, "padding excluded");
     chip.core[0x220] = 3;
     chip.fault(6).loseAfter = 3;
-    const auto& s = send(chip, {3, 0x41, 0x20, 0, 255});
+    const auto& s = send(chip, {3, 0x41, 0x20, 0, 255}, Error::None, 5, 3);
     check(s.acknowledged == 1 && s.reported.received == 3 && chip.core[0x220] == 2,
           "lost direct reply still consumes AL control");
     for (std::size_t k = 3; k <= 6; ++k) {
         chip.core[0x220] = 0x41;
         chip.fault(chip.log.size() + 1).stopAfter = k;
-        const auto cut = send(chip, {11, 0x41, 0x20, 2, 0, 0, 0}, k == 6 ? Error::Length : Error::Short);
+        const auto cut = send(chip, {11, 0x41, 0x20, 2, 0, 0, 0}, k == 6 ? Error::Length : Error::Short, k);
         check(cut.acknowledged == (k >= 4 ? 1 : 0) && chip.core[0x220] == (k >= 4 ? 0x40 : 0x41) &&
               (k != 6 || cut.miso.back() == 1), "FASTREAD fetch starts after length, before dummy");
     }
     chip.core[0x220] = 1;
     chip.fault(chip.log.size() + 1).stopAfter = 3;
-    check(send(chip, {3, 0x41, 0x20, 255}, Error::Short).acknowledged == 1,
+    check(send(chip, {3, 0x41, 0x20, 255}, Error::Short, 3).acknowledged == 1,
           "READ fetch precedes first data byte");
     chip.core[0x220] = 1;
     check(send(chip, {3, 0x41, 0x20, 0}, Error::Si).acknowledged == 1,
           "bad SI cannot undo the AL read");
+}
+
+void directWrites(Map map) {
+    ChipModel chip(map);
+    // BYTE buffering commits even when a subsequent address is unmapped.
+    const Bytes status{2, 0x41, 0x34, 0xAB, 0xCD, 0xEF};
+    for (std::size_t k = 3; k <= status.size(); ++k) {
+        chip.core[0x134] = chip.core[0x135] = 0;
+        chip.fault(chip.log.size() + 1).stopAfter = k;
+        const auto disposition = k == 3 ? Error::Short : k == 6 ? Error::Rights : Error::None;
+        const auto s = send(chip, status, disposition, k);
+        check(s.clocked == k && s.coreWrite == (k >= 4) && s.coreBytesWritten == (k < 5 ? k - 3 : 2) &&
+              chip.core[0x134] == (k >= 4 ? 0xAB : 0) &&
+              chip.core[0x135] == (k >= 5 ? 0xCD : 0) && !chip.core[0x136],
+              "earlier status bytes survive a rejected suffix");
+    }
+    const Bytes repeat{2, 0x0F, 0x82, 0xAA, 0xBB};
+    chip.fault(chip.log.size() + 1).loseAfter = 0;
+    const auto lost = send(chip, repeat, Error::None, 5, 0);
+    check(lost.coreBytesWritten == 2 && !lost.reported.received && chip.core[0xF82] == 0xBB &&
+          !chip.core[0xF83], "constant address writes both bytes to the same location");
+}
+
+void systemWrites(Map map, Byte high, bool direct) {
+    // Use INT_EN as an opaque hook to count complete DWORD writes.
+    const Bytes frame{2, high, 0x5C, 1, 2, 3, 4};
+    for (std::size_t k = 3; k <= frame.size(); ++k) {
+        ChipModel chip(map);
+        unsigned writes{};
+        chip.hooks.system = [&](std::uint16_t address, std::size_t width, bool write, Word& word) {
+            if (address != (direct ? 0x305C : 0x5C) || width != 4 || !write) return false;
+            ++writes;
+            return word == 0x04030201;
+        };
+        chip.fault(1).stopAfter = k;
+        const auto s = send(chip, frame, k == 7 ? Error::None : Error::Short, k);
+        const bool uncertain = direct && k > 3 && k < 7;
+        check(s.released && s.systemWriteUncertain == uncertain && writes == (k == 7 ? 1u : 0u),
+              "only direct system writes risk corruption on a partial DWORD");
+        if (!uncertain) continue;
+        chip.fault(2).stopAfter = chip.fault(2).releaseAfter = k;
+        const auto held = send(chip, frame, Error::Short, k);
+        check(!held.released && held.reported.cleanupError && chip.bus.selected == &chip &&
+              held.systemWriteUncertain, "partial DWORD still at risk on delayed CS rise");
+        chip.release();
+        check(!chip.bus.selected && chip.log.back().systemWriteUncertain && !writes,
+              "restoring CS cannot establish the corrupted value");
+    }
 }
 
 void wakeEdges() {
@@ -186,7 +258,7 @@ void wakeEdges() {
     const Bytes signature{3, 0, 0x64, 0, 0, 0, 255};
     chip.asleep = true;
     chip.fault(1).stopAfter = 0;
-    check(!send(chip, signature).wake && chip.asleep, "manual wake requires a clock");
+    check(!send(chip, signature, Error::None, 0).wake && chip.asleep, "manual wake requires a clock");
     chip.fault(2).releaseAfter = 7;
     const auto wake = send(chip, signature);
     check(wake.wake && !wake.released && chip.waitingForRise, "wake still needs rising CS");
@@ -195,7 +267,7 @@ void wakeEdges() {
     check(!chip.waitingForRise && send(chip, signature).miso.back() == 0x87, "restored CS");
     chip.reset();
     chip.fault(5).stopAfter = 0;
-    check(send(chip, signature).released && !chip.waitingForRise &&
+    check(send(chip, signature, Error::None, 0).released && !chip.waitingForRise &&
           send(chip, signature).miso.back() == 0x87, "CS pulse after initialization");
 }
 
@@ -240,7 +312,7 @@ void extensions() {
     };
     chip.hooks.reset = [&] { reads = 0; };
     chip.fault(1).stopAfter = 4;
-    check(send(chip, {3, 0, 0, 0, 0, 0, 0}, Error::Short).miso.back() == 0xDD && reads == 1,
+    check(send(chip, {3, 0, 0, 0, 0, 0, 0}, Error::Short, 4).miso.back() == 0xDD && reads == 1,
           "system hook consumes once when output starts");
     send(chip, {2, 3, 4, 0, 9, 4, 0xC0});
     check(send(chip, {3, 3, 4, 0, 0, 0, 0}).coreRead &&
@@ -254,8 +326,16 @@ void extensions() {
 
 int main() {
     framing();
-    for (auto map : {compat52, compat53, compat54}) commands(map);
-    for (auto map : {direct53, direct54}) directAccess(map);
+    for (auto map : {compat52, compat53, compat54}) {
+        commands(map);
+        pollFaults(map);
+        systemWrites(map, 0, false);
+    }
+    for (auto map : {direct53, direct54}) {
+        directAccess(map);
+        directWrites(map);
+        systemWrites(map, 0x30, true);
+    }
     interruptions();
     wakeEdges();
     sharing();

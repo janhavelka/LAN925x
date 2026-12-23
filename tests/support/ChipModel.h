@@ -66,10 +66,18 @@ struct Session {
     Bytes requested, miso;
     std::int64_t deadline{};
     std::size_t clocked{};
+    std::size_t coreBytesWritten{};
     Error error{};
     bool wake{}, staged{}, launched{}, completed{}, coreRead{}, coreWrite{}, reset{}, released{};
+    bool systemWriteUncertain{}; // Partial direct-map DWORD at risk on this or a later CS rise.
     Byte acknowledged{};
     lan925x::SpiTransfer reported{};
+
+    void recordCore(bool write, std::size_t width) {
+        if (write) coreBytesWritten += width;
+        coreWrite |= write;
+        coreRead |= !write;
+    }
 };
 
 // Extend these dispatch points for FIFO ports (system), SM buffers, events,
@@ -188,13 +196,11 @@ private:
                 s.acknowledged |= static_cast<Byte>(core[0x220] & f.ack);
                 core[0x220] &= static_cast<Byte>(~f.ack);
             }
-            s.coreWrite = write;
-            s.coreRead = !write;
+            s.recordCore(write, n);
             return true;
         }
         if (!hooks.core || !hooks.core(a, n, write, value)) return false;
-        s.coreWrite = write;
-        s.coreRead = !write;
+        s.recordCore(write, n);
         return true;
     }
 
@@ -280,7 +286,21 @@ private:
         }
     }
 
-    // One field, reset dummy counts. See DS00001909A
+    // BYTE buffering, DS00003421B p. 171 and DS00003422B p. 192.
+    // Each completed byte takes effect before the next address is checked.
+    Error directWrite(std::uint16_t a, bool increment, Session& s) {
+        if (s.clocked == 3) return Error::Short;
+        for (std::size_t i = 3; i < s.clocked; ++i) {
+            if (a >= 0x3000) return Error::Address;
+            Word data = s.requested[i];
+            const auto error = access(a, 1, true, data, s);
+            if (error != Error::None) return error;
+            if (increment) ++a;
+        }
+        return Error::None;
+    }
+
+    // One system DWORD, reset dummy counts. See DS00001909A
     // figures 10-4/5/11 and DS00003421B / DS00003422B figures 9-6/7/13.
     Error decode(Session& s, const Fault& f) {
         const auto& tx = s.requested;
@@ -303,7 +323,7 @@ private:
         const bool direct = map.pdi == 0x82 && a < 0x3000;
         if (!direct && (mode || (a & 3))) return Error::Address;
         if (direct && mode > 1) return Error::Address;
-        if (direct && !write) return directRead(a, mode == 1, s);
+        if (direct) return write ? directWrite(a, mode == 1, s) : directRead(a, mode == 1, s);
         std::size_t start = 3;
         if (fast) {
             if (modern) {
@@ -316,15 +336,20 @@ private:
         }
         if (n <= start) return Error::Short;
         const auto width = n - start;
-        if (direct && !mode && width != 1) return Error::Unsupported;
-        if (!direct && write && width < 4) return Error::Short;
-        const auto count = direct ? width : 4u;
-        if (count > 4) return Error::Unsupported;
+        constexpr std::size_t count = 4;
         Word data{};
         if (write) {
+            // Compatibility ignores a partial DWORD. On 0x82 the register
+            // may be corrupted at CS rise. Do not invent a value or call
+            // a full-width hook (DS00003421B pp. 160, 166 and DS00003422B pp. 181, 187).
+            s.systemWriteUncertain = map.pdi == 0x82 && width % count != 0;
+            if (width < count) return Error::Short;
             for (std::size_t i = 0; i < count; ++i)
                 data |= Word{tx[start + i]} << (8 * i);
         }
+        // A CMD poll steps the scripted engine when DWORD output starts.
+        // A fault after that point can only affect later steps.
+        if (!write && f.stickAfter && *f.stickAfter <= start) stuck = true;
         const auto error = access(a, count, write, data, s);
         if (error != Error::None) return error;
         if (write) return width == count ? Error::None : Error::Length;
@@ -357,8 +382,8 @@ private:
         s.clocked = (std::min)({n, f.stopAfter.value_or(n), f.resetAfter.value_or(n)});
         s.miso.resize(s.clocked, 0xDE); // poison address, status and dummy
         const auto reached = [&](std::optional<std::size_t> at) { return at && *at <= s.clocked; };
-        if (reached(f.stickAfter)) stuck = true;
         s.error = decode(s, f);
+        if (reached(f.stickAfter)) stuck = true;
         s.released = !reached(f.releaseAfter);
         if (s.released) release();
         if (reached(f.resetAfter)) {
