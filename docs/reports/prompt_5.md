@@ -1,25 +1,26 @@
 # Prompt 5 — Build a scripted chip model for all host tests
 
-Status: PARTIAL
-Revision: af78f133dbc1e18dd933c2946b7e110315199575
+Status: COMPLETE
+Revision: e7ff1cef485f04f36310724de65476cfd9b45462
 Output: chip-model
 Checks: PASS
 
 ## Evidence
 
-Phase c reviewed the complete diff from the phase b base
-`6a8497842e2537e56a283fb4b7d316d698151bdd` through the revision above.
-The wrapper verified main equal to origin/main at dispatch. Its native
-checkpoint receipt covered the phase b working diff on that base. Inventory,
+Phase d accepted the clean revision above on main, equal to origin/main
+at dispatch. The review covered the full diff from the phase b base
+`6a8497842e2537e56a283fb4b7d316d698151bdd` through the implementation at
+`af78f133dbc1e18dd933c2946b7e110315199575` and the phase c corrections.
+The wrapper's first native receipt covered the phase b working diff. Inventory,
 whitespace, Release configure and build, all seven CTest suites, eligibility,
 reports, repository integrity and all 13 repository tests passed.
 
 [Prompt 4](prompt_4.md) closed in `44819ab`. Only its evidence and
 the changelog changed between its accepted source `0b10fc3` and the
-phase b base. The probe,
-port and operation result still match that source. The prompt checker
-selected 5. The inventory self-test passed with 309 rows, 122 selectors and
-11 rejected mutations. No inventory row belongs to prompt 5.
+phase b base. The probe, port and operation result still match that source.
+The prompt checker selected 5 through phase c. The inventory self-test
+passed with 309 rows, 122 selectors and 11 rejected mutations. No inventory
+row belongs to prompt 5.
 
 ### Phase b implementation
 
@@ -100,10 +101,9 @@ RAM remain outside this simulation.
 
 ### Phase c independent review and fixes
 
-Two independent reviewers worked in parallel. One checked sources and
-PDI rights, the other checked vectors and coverage. The lead checked
-the original PDF figures and notes
-above, the original probe cases, driver, model, tests and package lists.
+Two independent reviewers worked in parallel on sources and PDI rights
+and on vectors and coverage. The lead checked the original PDF figures and
+notes above, the original probe cases, driver, model, tests and package lists.
 All 32 cached documents verified offline. Expected wire bytes and identities
 are independent of the production decoder. Zero dummy data is a fixture
 convention. The SPI diagrams leave that input unspecified.
@@ -145,8 +145,29 @@ All 27 exported files matched both phase b PlatformIO extractions and
 the ESP-IDF extraction, comparing YAML content for the manifest. None
 contained tests. Phase c changes only test code and evidence.
 
-Prompt 5 remains PARTIAL pending the wrapper's correction checkpoint and
-clean phase d acceptance. The prompt checker still selects 5.
+### Phase d acceptance
+
+- The wrapper passed the phase c checkpoint checks on the working changes
+  above `af78f13`, including both inventory checks and seven Release suites.
+  Its separate clean acceptance receipt for `e7ff1cef` passed whitespace,
+  strict C++17 Release configure and build, all seven CTest suites, prompt
+  eligibility and reports, repository integrity and all 13 repository tests.
+  The LAN9253 budget example reported 592 B and 640 B used as expected.
+- Two fresh independent reviews confirmed the corrected register rights,
+  byte and event effects, and the five-profile probe replay against the
+  cited sources. They found no acceptance blockers. The expected frames
+  and identities remain independent of production code.
+- On the accepted sources, the isolated reversed decoder failed all 25
+  identity cases as expected. The temporary UBSan write harness passed
+  all 4,608 cases again. Another 1,600 direct READ and FASTREAD cases on
+  LAN9253 and LAN9254 checked AL Control and watchdog acknowledgements
+  across early CS, lost replies, late return and failed release. Each
+  checked the received prefix and isolation of a second chip on the bus.
+- All 27 shipped files still matched the three phase b extractions, with
+  YAML content compared for the ESP-IDF manifest. Closure changes only
+  this report, the report index and the ledger. The checker selected
+  [prompt 6](../prompts/6_host-framing.md) after closure.
+
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred.
 No local Clang or ASan run, hardware access, bench measurements,
 interoperability or conformance evidence.
