@@ -1,0 +1,380 @@
+#pragma once
+
+// Only the SPI callback types cross the boundary to the driver.
+#include <LAN925x/HostProbe.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <limits>
+#include <optional>
+#include <vector>
+
+namespace fixture {
+
+using Byte = std::uint8_t;
+using Word = std::uint32_t;
+using Bytes = std::vector<Byte>;
+
+// Table 5-1 in DS00001909A, DS00003421B and DS00003422B.
+// Physical wiring and loaded configuration are independent of the caller's profile.
+struct Map {
+    std::uint16_t part;
+    Byte pdi;
+    std::uint16_t byteTest, hwCfg, idRev;
+};
+inline constexpr Map compat52{0x9252, 0x80, 0x0064, 0x0074, 0x0050};
+inline constexpr Map compat53{0x9253, 0x80, 0x0064, 0x0074, 0x0050};
+inline constexpr Map compat54{0x9254, 0x80, 0x0064, 0x0074, 0x0050};
+inline constexpr Map direct53{0x9253, 0x82, 0x3064, 0x3074, 0x3050};
+inline constexpr Map direct54{0x9254, 0x82, 0x3064, 0x3074, 0x3050};
+
+class ChipModel;
+
+struct Bus {
+    std::int64_t nowUs{10};
+    ChipModel* selected{};
+    std::size_t sessions{};
+
+    void advance(std::int64_t delta) {
+        using Limits = std::numeric_limits<std::int64_t>;
+        if (delta > 0 && nowUs > (Limits::max)() - delta) nowUs = (Limits::max)();
+        else if (delta < 0 && nowUs < (Limits::min)() - delta) nowUs = (Limits::min)();
+        else nowUs += delta;
+    }
+};
+
+// Offsets are counts of complete bytes from CS assertion, including the header.
+// stopAfter ends clocks. loseAfter drops MISO from that point, clocks continue.
+// Other faults latch if the wire reaches that boundary. report can even simulate
+// a lying adapter, without changing the device or the wire transcript.
+struct Fault {
+    bool refuse{};
+    std::optional<std::size_t> stopAfter, loseAfter, resetAfter, lateAfter, stickAfter, releaseAfter;
+    std::optional<lan925x::SpiTransfer> report;
+    std::optional<Word> corruptReply;
+};
+
+enum class Error {
+    None, Refused, Short, Opcode, Address, Length, Dummy, Si, NotReady, Busy, Command, Rights, Unsupported
+};
+
+struct Session {
+    Bytes requested, miso;
+    std::int64_t deadline{};
+    std::size_t clocked{};
+    Error error{};
+    bool wake{}, staged{}, launched{}, completed{}, coreRead{}, coreWrite{}, reset{}, released{};
+    Byte acknowledged{};
+    lan925x::SpiTransfer reported{};
+};
+
+// Extend these dispatch points for FIFO ports (system), SM buffers, events,
+// clocks, EEPROM and MII/PHY transactions (core). Return false for unmapped
+// accesses. The callback owns rights and effects for the fields it adds.
+using Access = std::function<bool(std::uint16_t address, std::size_t width, bool write, Word& data)>;
+struct Hooks {
+    Access system, core;
+    std::function<void()> reset, selected;
+};
+
+class ChipModel {
+    Bus privateBus{};
+public:
+    explicit ChipModel(Map wiring) : bus(privateBus), map(wiring) { load(); }
+    ChipModel(Map wiring, Bus& shared) : bus(shared), map(wiring) { load(); }
+    ChipModel(const ChipModel&) = delete;
+    ChipModel& operator=(const ChipModel&) = delete;
+
+    Bus& bus;
+    const Map map;
+    Hooks hooks{};
+    std::uint16_t revision{0x1234};
+    Word generation{4};
+    std::int64_t elapsed{3};
+    bool asleep{}, waitingForRise{}, stuck{};
+    std::size_t readyLowReads{}, busyReads{};
+    std::array<Byte, 4096> core{};
+    std::deque<Session> log;
+
+    Fault& fault(std::size_t call) { // one-based exchange attempt, including refusals
+        if (script.size() < call) script.resize(call);
+        return script.at(call - 1);
+    }
+
+    lan925x::SpiPort port(std::size_t cap = 64) {
+        return {this, cap, [](void* p) {
+            auto& chip = *static_cast<ChipModel*>(p);
+            return lan925x::SpiObservation{chip.bus.nowUs, chip.generation};
+        }, [](void* p, const Byte* tx, Byte* rx, std::size_t n, std::int64_t until) {
+            return static_cast<ChipModel*>(p)->exchange(tx, rx, n, until);
+        }};
+    }
+
+    void reset() {
+        ++generation;
+        command = staged = result = 0;
+        stuck = false;
+        asleep = false;
+        waitingForRise = true;
+        load();
+        if (hooks.reset) hooks.reset();
+    }
+
+    // The owner can restore CS after a failed release. A reset on either
+    // device does not release a shared bus.
+    void release() {
+        if (bus.selected != this) return;
+        bus.selected = nullptr;
+        waitingForRise = false;
+    }
+
+    bool busy() const { return (command & 0x80000000u) != 0; }
+
+    // One deterministic engine step. Tests can finish a command even if
+    // the host never polls again after a lost reply.
+    void advanceCsr(Session& s) {
+        if (!busy() || stuck) return;
+        const bool write = !(command & 0x40000000u);
+        Word value = write ? staged : 0xDEDEDEDEu;
+        if (!accessCore(static_cast<std::uint16_t>(command), (command >> 16) & 7u, write, value, s))
+            s.error = Error::Rights;
+        else if (!write) result = value;
+        command &= 0x7FFFFFFFu;
+        s.completed = true;
+    }
+
+private:
+    std::deque<Fault> script;
+    Word command{}, staged{}, result{};
+    std::size_t pollsLeft{};
+
+    void load() {
+        // Synthetic loaded external EEPROM, one address byte, no emulation.
+        // Core type/revision, resources, DL status, AL control and PDI.
+        core.fill(0);
+        const bool first = map.part == 0x9252;
+        core[0] = 0xC0;
+        core[1] = first ? 2 : 3;
+        core[4] = first ? 3 : 8;
+        core[5] = core[6] = first ? 4 : 8;
+        core[0x110] = core[0x120] = 1;
+        core[0x140] = map.pdi;
+        core[0x502] = first ? 0 : 0x40;
+    }
+
+    // Each admitted span must fit a single known field or bank. Unsupported
+    // writes (including special write-to-clear semantics) fail closed.
+    bool accessCore(std::uint16_t a, std::size_t n, bool write, Word& value, Session& s) {
+        struct Field { unsigned start, size; bool writable; Byte ack; };
+        // AL Control note 8 and watchdog status, pp. 239/259, 308/330, 329/352.
+        static constexpr Field fields[]{
+            {0, 4, false, 0}, {4, 3, false, 0}, {0x110, 2, false, 0},
+            {0x120, 2, false, 1}, {0x134, 2, true, 0}, {0x140, 1, false, 0},
+            {0x220, 4, false, 0}, {0x440, 2, false, 0x40}, {0x502, 2, false, 0},
+            {0xF80, 128, true, 0}
+        };
+        for (auto f : fields) {
+            if (a < f.start || a - f.start >= f.size) continue;
+            if (n > f.size - (a - f.start) || (write && !f.writable)) return false;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (write) core[a + i] = static_cast<Byte>(value >> (8 * i));
+                else value = (value & ~(0xFFu << (8 * i))) | (Word{core[a + i]} << (8 * i));
+            }
+            if (!write) {
+                s.acknowledged |= static_cast<Byte>(core[0x220] & f.ack);
+                core[0x220] &= static_cast<Byte>(~f.ack);
+            }
+            s.coreWrite = write;
+            s.coreRead = !write;
+            return true;
+        }
+        if (!hooks.core || !hooks.core(a, n, write, value)) return false;
+        s.coreWrite = write;
+        s.coreRead = !write;
+        return true;
+    }
+
+    // ECAT_CSR_DATA and CMD, pp. 217-218, 287-288, 308-309.
+    Error csr(bool cmd, bool write, Word& data, Session& s) {
+        if (busy() && (write || !cmd)) return Error::Busy;
+        if (!cmd) {
+            if (write) {
+                staged = data;
+                s.staged = true;
+            } else data = (command & 0x40000000u) ? result : staged;
+            return Error::None;
+        }
+        if (!write) {
+            if (busy() && pollsLeft) --pollsLeft;
+            else advanceCsr(s);
+            data = command;
+            return s.error;
+        }
+        const auto size = (data >> 16) & 7u;
+        const auto addr = data & 0xFFFFu;
+        if ((data & 0xBFF80000u) != 0x80000000u || (size != 1 && size != 2 && size != 4) ||
+            addr % size != 0) return Error::Command;
+        // The silicon also exposes process RAM via CSR. This model covers
+        // the register range only (pp. 209, 277, 298).
+        if (addr >= 0x1000) return Error::Unsupported;
+        command = data;
+        pollsLeft = busyReads;
+        s.launched = true;
+        return Error::None;
+    }
+
+    Error access(std::uint16_t a, std::size_t n, bool write, Word& data, Session& s) {
+        if (!write && a == map.byteTest) data = 0x87654321;
+        else if (!write && a == map.hwCfg) {
+            data = readyLowReads ? 0u : 0x08000004u;
+            if (readyLowReads) --readyLowReads;
+        } else if (readyLowReads) return Error::NotReady;
+        else if (a == map.idRev || a == map.byteTest || a == map.hwCfg) {
+            if (write) return Error::Rights;
+            data = (Word{map.part} << 16) | revision;
+        } else if (map.pdi == 0x80 && (a == 0x300 || a == 0x304)) {
+            return csr(a == 0x304, write, data, s);
+        } else if (map.pdi == 0x82 && a < 0x3000) {
+            if (!accessCore(a, n, write, data, s)) return Error::Rights;
+        } else if (!hooks.system || !hooks.system(a, n, write, data)) return Error::Address;
+        return Error::None;
+    }
+
+    // DS00003421B p. 167 and DS00003422B p. 188. Direct reads fetch
+    // before data clocks. Let the fetch consume an event even if CS rises
+    // before the reply. Limit FASTREAD to one DWORD for now.
+    Error directRead(std::uint16_t a, bool increment, Session& s) {
+        const auto& tx = s.requested;
+        const auto n = s.clocked;
+        Word data{};
+        if (tx[0] == 11) {
+            if (n < 4) return Error::Short;
+            const auto width = tx[3];
+            if (!width || width > 4) return Error::Length;
+            if (!increment && (width != 4 || (a & 3))) return Error::Address;
+            if (width > 4u - (a & 3u)) return Error::Unsupported;
+            const auto error = access(a, width, false, data, s);
+            if (error != Error::None) return error;
+            const std::size_t start = 5u + (a & 3u);
+            if (n <= start) return Error::Short;
+            for (std::size_t i = 0; i < width && i < n - start; ++i)
+                s.miso[start + i] = static_cast<Byte>(data >> (8 * i));
+            if (tx[4] != 0) return Error::Dummy;
+            return n - start == width ? Error::None : Error::Length;
+        }
+        // READ fetches a byte at address completion and another when
+        // the current shift starts with SI low.
+        for (std::size_t i = 3; ; ++i) {
+            if (a >= 0x3000) return Error::Address;
+            const auto error = access(a, 1, false, data, s);
+            if (i == n) return n == 3 ? Error::Short : Error::Si;
+            if (error != Error::None) return error;
+            s.miso[i] = static_cast<Byte>(data);
+            if (tx[i] == 255) return i == n - 1 ? Error::None : Error::Si;
+            if (tx[i]) return Error::Si;
+            if (increment) ++a;
+        }
+    }
+
+    // One field, reset dummy counts. See DS00001909A
+    // figures 10-4/5/11 and DS00003421B / DS00003422B figures 9-6/7/13.
+    Error decode(Session& s, const Fault& f) {
+        const auto& tx = s.requested;
+        const auto n = s.clocked;
+        if (asleep || waitingForRise) {
+            if (asleep && n) {
+                asleep = false;
+                waitingForRise = true;
+                s.wake = true;
+            }
+            std::fill(s.miso.begin(), s.miso.end(), 0);
+            return Error::None;
+        }
+        if (n < 3) return Error::Short;
+        const bool write = tx[0] == 2, fast = tx[0] == 11;
+        if (!write && !fast && tx[0] != 3) return Error::Opcode;
+        const auto mode = tx[1] >> 6;
+        const auto a = static_cast<std::uint16_t>((tx[1] & 63) * 256 + tx[2]);
+        const bool modern = map.part != 0x9252;
+        const bool direct = map.pdi == 0x82 && a < 0x3000;
+        if (!direct && (mode || (a & 3))) return Error::Address;
+        if (direct && mode > 1) return Error::Address;
+        if (direct && !write) return directRead(a, mode == 1, s);
+        std::size_t start = 3;
+        if (fast) {
+            if (modern) {
+                if (n <= start) return Error::Short;
+                if (!tx[start] || tx[start] > 4) return Error::Length;
+                ++start;
+            }
+            if (n <= start) return Error::Short;
+            if (tx[start++] != 0) return Error::Dummy;
+        }
+        if (n <= start) return Error::Short;
+        const auto width = n - start;
+        if (direct && !mode && width != 1) return Error::Unsupported;
+        if (!direct && write && width < 4) return Error::Short;
+        const auto count = direct ? width : 4u;
+        if (count > 4) return Error::Unsupported;
+        Word data{};
+        if (write) {
+            for (std::size_t i = 0; i < count; ++i)
+                data |= Word{tx[start + i]} << (8 * i);
+        }
+        const auto error = access(a, count, write, data, s);
+        if (error != Error::None) return error;
+        if (write) return width == count ? Error::None : Error::Length;
+        if (f.corruptReply) data = *f.corruptReply;
+        for (std::size_t i = 0; i < (std::min)(width, count); ++i)
+            s.miso[start + i] = static_cast<Byte>(data >> (8 * i));
+        if (width < count) return Error::Short;
+        if (width > count || (fast && modern && tx[3] != width)) return Error::Length;
+        // A bad termination does not undo a read already consumed.
+        if (modern && !fast) {
+            for (std::size_t i = start; i < n; ++i)
+                if (tx[i] != (i == n - 1 ? 0xFF : 0)) return Error::Si;
+        }
+        return Error::None;
+    }
+
+    lan925x::SpiTransfer exchange(const Byte* tx, Byte* rx, std::size_t n, std::int64_t until) {
+        using lan925x::ClockActivity;
+        const Fault f = log.size() < script.size() ? script[log.size()] : Fault{};
+        auto& s = log.emplace_back();
+        if (n) s.requested.assign(tx, tx + n);
+        s.deadline = until;
+        if (bus.selected || f.refuse) {
+            s.error = Error::Refused;
+            return s.reported = {0, 0, -9, 0, ClockActivity::NotStarted};
+        }
+        bus.selected = this;
+        ++bus.sessions;
+        if (hooks.selected) hooks.selected();
+        s.clocked = (std::min)({n, f.stopAfter.value_or(n), f.resetAfter.value_or(n)});
+        s.miso.resize(s.clocked, 0xDE); // poison address, status and dummy
+        const auto reached = [&](std::optional<std::size_t> at) { return at && *at <= s.clocked; };
+        if (reached(f.stickAfter)) stuck = true;
+        s.error = decode(s, f);
+        s.released = !reached(f.releaseAfter);
+        if (s.released) release();
+        if (reached(f.resetAfter)) {
+            reset();
+            s.reset = true;
+        }
+        bus.advance(elapsed);
+        if (reached(f.lateAfter)) bus.nowUs = (std::max)(until, bus.nowUs);
+        const auto received = (std::min)(s.clocked, f.loseAfter.value_or(n));
+        // A model violation fails loudly even on a bus with no hardware NACK.
+        const bool violation = s.error != Error::None && s.clocked == n;
+        s.reported = f.report.value_or(lan925x::SpiTransfer{
+            s.clocked, received, violation ? -1 : 0, s.released ? 0 : -6, ClockActivity::Possible});
+        std::copy_n(s.miso.begin(), (std::min)(received, s.reported.received), rx);
+        return s.reported;
+    }
+};
+
+} // namespace fixture

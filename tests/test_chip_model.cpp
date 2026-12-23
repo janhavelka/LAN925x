@@ -1,0 +1,264 @@
+#include "support/ChipModel.h"
+
+#include <cstdio>
+
+namespace {
+using namespace fixture;
+
+unsigned failures{};
+void check(bool ok, const char* label) {
+    if (!ok) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", label);
+    }
+}
+
+// Exercise only the port. Check physical progress independently of the
+// returned prefix, including untouched bytes after a lost reply.
+Session send(ChipModel& chip, const Bytes& tx, Error expected = Error::None, int native = 0) {
+    const auto port = chip.port();
+    Bytes rx(tx.size(), 0xA5);
+    const auto calls = chip.log.size();
+    const auto cs = chip.bus.sessions;
+    const auto reply = port.exchange(port.context, tx.data(), rx.data(), tx.size(), 1000);
+    const auto& s = chip.log.back();
+    check(chip.log.size() == calls + 1 && chip.bus.sessions == cs + (expected != Error::Refused) &&
+          s.requested == tx && s.deadline == 1000, "one attempt and at most one CS");
+    check(s.error == expected, "frame disposition");
+    check(s.clocked == s.miso.size() && reply.received <= s.miso.size() &&
+          (expected != Error::None || (reply.nativeError == native && (native || reply.sent == s.clocked))),
+          "wire and reported counts");
+    for (std::size_t i = 0; i < rx.size(); ++i)
+        check(rx[i] == (i < reply.received && i < s.miso.size() ? s.miso[i] : 0xA5),
+              "initialized MISO prefix");
+    return s;
+}
+
+void framing() {
+    ChipModel old(compat52);
+    const Bytes signature{0xDE, 0xDE, 0xDE, 0x21, 0x43, 0x65, 0x87};
+    check(send(old, {3, 0, 0x64, 0, 0, 0, 0}).miso == signature, "52 READ");
+    check(send(old, {11, 0, 0x50, 0, 0, 0, 0, 0}).miso ==
+          Bytes{0xDE, 0xDE, 0xDE, 0xDE, 0x34, 0x12, 0x52, 0x92}, "52 FASTREAD");
+    send(old, {11, 0, 0x64, 4, 0, 0, 0, 0, 0}, Error::Dummy);
+    send(old, {3, 0x64, 0, 0, 0, 0, 0}, Error::Address);
+    send(old, {2, 0, 0x50, 0, 0, 0, 0}, Error::Rights);
+    send(old, {3, 0x30, 0x64, 0, 0, 0, 0}, Error::Address);
+    send(old, {0xFF, 0, 0x64, 0, 0, 0, 0}, Error::Opcode);
+    old.readyLowReads = 1;
+    send(old, {3, 0, 0x50, 0, 0, 0, 0}, Error::NotReady);
+    send(old, {2, 3, 0, 1, 0, 0, 0}, Error::NotReady);
+    check(send(old, {3, 0, 0x74, 0, 0, 0, 0}).miso.back() == 0 &&
+          send(old, {3, 0, 0x74, 0, 0, 0, 0}).miso.back() == 8, "READY transition");
+
+    for (auto map : {compat53, compat54, direct53, direct54}) {
+        ChipModel chip(map);
+        const Byte hi = map.pdi == 0x82 ? 0x30 : 0;
+        check(send(chip, {3, hi, 0x64, 0, 0, 0, 255}).miso == signature, "READ termination");
+        check(send(chip, {11, hi, 0x64, 4, 0, 0, 0, 0, 0}).miso ==
+              Bytes{0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0x21, 0x43, 0x65, 0x87}, "length before dummy");
+        send(chip, {3, hi, 0x64, 0, 0, 0, 0}, Error::Si);
+        send(chip, {3, hi, 0x64, 0, 255, 0, 255}, Error::Si);
+        send(chip, {3, hi, 0x64, 0, 0, 255}, Error::Short);
+        send(chip, {11, hi, 0x64, 3, 0, 0, 0, 0, 0}, Error::Length);
+        send(chip, {11, hi, 0x64, 4, 0, 0, 0, 0}, Error::Short);
+        send(chip, {11, hi, 0x64, 4, 1, 0, 0, 0, 0}, Error::Dummy);
+    }
+}
+
+const Bytes readPdi{2, 3, 4, 0x40, 1, 1, 0xC0};
+const Bytes readControl{2, 3, 4, 0x21, 1, 1, 0xC0};
+const Bytes stage{2, 3, 0, 0x34, 0x12, 0, 0};
+const Bytes writeRam{2, 3, 4, 0x82, 0x0F, 2, 0x80};
+
+void commands(Map map) {
+    ChipModel chip(map);
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    const Bytes cmd{3, 3, 4, 0, 0, 0, end}, data{3, 3, 0, 0, 0, 0, end};
+    check(send(chip, cmd).miso.back() == 0, "initial idle");
+    chip.busyReads = 1;
+    check(send(chip, readPdi).launched && chip.busy(), "launch once");
+    send(chip, data, Error::Busy);
+    send(chip, stage, Error::Busy);
+    send(chip, writeRam, Error::Busy);
+    check(send(chip, cmd).miso.back() == 0xC0 && send(chip, cmd).miso.back() == 0x40 &&
+          send(chip, data).miso[3] == 0x80, "delayed PDI byte, high DATA ignored");
+    chip.busyReads = 0;
+    send(chip, {2, 3, 4, 0x10, 1, 2, 0xC0});
+    check(send(chip, cmd).coreRead && send(chip, data).miso[3] == 1, "external EEPROM loaded");
+    send(chip, {2, 3, 4, 0, 0, 4, 0xC0});
+    const Byte rev = map.part == 0x9252 ? 2 : 3;
+    check(send(chip, cmd).completed && send(chip, data).miso ==
+          Bytes{0xDE, 0xDE, 0xDE, 0xC0, rev, 0, 0}, "four-byte core identity");
+    check(send(chip, stage).staged && send(chip, writeRam).launched &&
+          chip.core[0xF82] == 0 && send(chip, cmd).coreWrite &&
+          chip.core[0xF82] == 0x34 && chip.core[0xF83] == 0x12, "staged little-endian write");
+    send(chip, {2, 3, 4, 0x40, 1, 1, 0x80});
+    send(chip, cmd, Error::Rights);
+    check(chip.core[0x140] == 0x80, "PDI cannot overwrite loaded selection");
+    for (const Bytes& invalid : {Bytes{2, 3, 4, 0, 0, 0, 0xC0}, Bytes{2, 3, 4, 4, 0, 3, 0xC0},
+                                Bytes{2, 3, 4, 1, 0, 2, 0xC0}, Bytes{2, 3, 4, 2, 0, 4, 0xC0},
+                                Bytes{2, 3, 4, 0, 0, 5, 0xC0}, Bytes{2, 3, 4, 0, 0, 9, 0xC0}})
+        check(!send(chip, invalid, Error::Command).launched && !chip.busy(), "bad command cannot launch");
+    send(chip, {2, 3, 4, 0, 0x10, 1, 0xC0}, Error::Unsupported);
+
+    chip.core[0x220] = 0x41;
+    send(chip, readControl);
+    chip.fault(chip.log.size() + 1).loseAfter = 0;
+    const auto& lost = send(chip, cmd);
+    check(lost.completed && lost.acknowledged == 1 && !lost.reported.received &&
+          chip.core[0x220] == 0x40, "either AL byte consumes only its cause despite lost poll");
+    send(chip, {2, 3, 4, 0x40, 4, 2, 0xC0});
+    check(send(chip, cmd).acknowledged == 0x40 && !chip.core[0x220], "watchdog acknowledgement");
+}
+
+void interruptions() {
+    for (std::size_t k = 0; k <= 7; ++k) {
+        ChipModel chip(compat52);
+        auto& f = chip.fault(1);
+        f.stopAfter = f.releaseAfter = f.lateAfter = k;
+        const auto& s = send(chip, readPdi, k == 7 ? Error::None : Error::Short);
+        check(s.clocked == k && s.reported.received == k && s.reported.cleanupError == -6 &&
+              chip.bus.nowUs == 1000 && s.launched == (k == 7), "early CS, deadline and release");
+
+        ChipModel reset(compat53);
+        reset.fault(1).resetAfter = k;
+        const auto& r = send(reset, readPdi, k == 7 ? Error::None : Error::Short);
+        check(r.reset && r.launched == (k == 7) && reset.generation == 5 &&
+              !reset.busy() && reset.waitingForRise, "reset before or after acceptance");
+
+        ChipModel stuck(compat54);
+        stuck.fault(1).stickAfter = stuck.fault(1).loseAfter = k;
+        const auto& l = send(stuck, readPdi);
+        check(l.launched && l.reported.received == k && l.reported.sent == 7 &&
+              send(stuck, {3, 3, 4, 0, 0, 0, 255}).miso.back() == 0xC0 && stuck.busy(),
+              "lost prefix independent of a stuck engine");
+    }
+
+    ChipModel chip(compat52);
+    chip.asleep = true;
+    chip.fault(1).refuse = true;
+    check(send(chip, stage, Error::Refused).reported.clocks == lan925x::ClockActivity::NotStarted &&
+          chip.asleep && !chip.bus.sessions, "pre-CS refusal cannot wake");
+    check(send(chip, {3, 0, 0x64, 0, 0, 0, 0}).wake && !chip.asleep, "ignored wake cycle");
+    send(chip, stage);
+    chip.fault(4).report = lan925x::SpiTransfer{0, 0, -5, -6};
+    const auto& lost = send(chip, writeRam, Error::None, -5);
+    Session completion;
+    chip.advanceCsr(completion);
+    check(!lost.reported.sent && !lost.reported.received && lost.launched &&
+          completion.coreWrite && chip.core[0xF82] == 0x34 && chip.bus.sessions == 3,
+          "device finishes accepted command without replay");
+}
+
+void directAccess(Map map) {
+    ChipModel chip(map);
+    send(chip, readPdi, Error::Unsupported);
+    check(!chip.busy(), "no indirect command engine on direct map");
+    check(send(chip, {3, 0x41, 0x40, 255}).miso.back() == 0x82, "direct PDI");
+    send(chip, {2, 0x41, 0x40, 0x80}, Error::Rights);
+    send(chip, {2, 0x4F, 0x82, 0x34, 0x12});
+    check(send(chip, {11, 0x4F, 0x82, 2, 0, 0, 0, 0, 0}).miso ==
+          Bytes{0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0x34, 0x12}, "padding excluded");
+    chip.core[0x220] = 3;
+    chip.fault(6).loseAfter = 3;
+    const auto& s = send(chip, {3, 0x41, 0x20, 0, 255});
+    check(s.acknowledged == 1 && s.reported.received == 3 && chip.core[0x220] == 2,
+          "lost direct reply still consumes AL control");
+    for (std::size_t k = 3; k <= 6; ++k) {
+        chip.core[0x220] = 0x41;
+        chip.fault(chip.log.size() + 1).stopAfter = k;
+        const auto cut = send(chip, {11, 0x41, 0x20, 2, 0, 0, 0}, k == 6 ? Error::Length : Error::Short);
+        check(cut.acknowledged == (k >= 4 ? 1 : 0) && chip.core[0x220] == (k >= 4 ? 0x40 : 0x41) &&
+              (k != 6 || cut.miso.back() == 1), "FASTREAD fetch starts after length, before dummy");
+    }
+    chip.core[0x220] = 1;
+    chip.fault(chip.log.size() + 1).stopAfter = 3;
+    check(send(chip, {3, 0x41, 0x20, 255}, Error::Short).acknowledged == 1,
+          "READ fetch precedes first data byte");
+    chip.core[0x220] = 1;
+    check(send(chip, {3, 0x41, 0x20, 0}, Error::Si).acknowledged == 1,
+          "bad SI cannot undo the AL read");
+}
+
+void wakeEdges() {
+    ChipModel chip(compat53);
+    const Bytes signature{3, 0, 0x64, 0, 0, 0, 255};
+    chip.asleep = true;
+    chip.fault(1).stopAfter = 0;
+    check(!send(chip, signature).wake && chip.asleep, "manual wake requires a clock");
+    chip.fault(2).releaseAfter = 7;
+    const auto wake = send(chip, signature);
+    check(wake.wake && !wake.released && chip.waitingForRise, "wake still needs rising CS");
+    send(chip, signature, Error::Refused);
+    chip.release();
+    check(!chip.waitingForRise && send(chip, signature).miso.back() == 0x87, "restored CS");
+    chip.reset();
+    chip.fault(5).stopAfter = 0;
+    check(send(chip, signature).released && !chip.waitingForRise &&
+          send(chip, signature).miso.back() == 0x87, "CS pulse after initialization");
+}
+
+void sharing() {
+    Bus bus;
+    ChipModel first(compat52, bus), second(direct54, bus);
+    const Bytes read{3, 0x30, 0x64, 0, 0, 0, 255};
+    first.hooks.selected = [&] {
+        const auto port = second.port();
+        Bytes rx(read.size());
+        const auto op = port.exchange(port.context, read.data(), rx.data(), read.size(), 1000);
+        check(op.clocks == lan925x::ClockActivity::NotStarted, "shared bus excludes nested CS");
+    };
+    send(first, readPdi);
+    check(send(second, read).miso.back() == 0x87 && first.busy() && !second.busy() &&
+          bus.sessions == 2 && bus.nowUs == 16, "shared clock, distinct chips");
+    first.hooks.selected = {};
+    first.fault(2).releaseAfter = 7;
+    send(first, {3, 3, 4, 0, 0, 0, 0});
+    send(second, read, Error::Refused);
+    first.reset();
+    check(bus.selected && second.generation == 4, "chip reset cannot repair bus release");
+    second.release();
+    check(bus.selected == &first, "other chip cannot release the bus");
+    first.release();
+    send(second, read);
+}
+
+void extensions() {
+    ChipModel chip(compat52);
+    unsigned reads{};
+    chip.hooks.system = [&](std::uint16_t address, std::size_t width, bool write, Word& word) {
+        if (address != 0 || width != 4 || write) return false;
+        ++reads;
+        word = 0xAABBCCDD;
+        return true;
+    };
+    chip.hooks.core = [](std::uint16_t address, std::size_t width, bool write, Word& word) {
+        if (address != 0x900 || width != 4 || write) return false;
+        word = 0x11223344;
+        return true;
+    };
+    chip.hooks.reset = [&] { reads = 0; };
+    chip.fault(1).stopAfter = 4;
+    check(send(chip, {3, 0, 0, 0, 0, 0, 0}, Error::Short).miso.back() == 0xDD && reads == 1,
+          "system hook consumes once when output starts");
+    send(chip, {2, 3, 4, 0, 9, 4, 0xC0});
+    check(send(chip, {3, 3, 4, 0, 0, 0, 0}).coreRead &&
+          send(chip, {3, 3, 0, 0, 0, 0, 0}).miso ==
+          Bytes{0xDE, 0xDE, 0xDE, 0x44, 0x33, 0x22, 0x11}, "core hook via CSR");
+    chip.reset();
+    check(!reads, "reset reaches extensions");
+}
+
+} // namespace
+
+int main() {
+    framing();
+    for (auto map : {compat52, compat53, compat54}) commands(map);
+    for (auto map : {direct53, direct54}) directAccess(map);
+    interruptions();
+    wakeEdges();
+    sharing();
+    extensions();
+    return failures ? 1 : 0;
+}

@@ -47,6 +47,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_probe_tests tests/test_host_probe.cpp)
     target_link_libraries(lan925x_probe_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME spi_host_probe COMMAND lan925x_probe_tests)
+    add_executable(lan925x_chip_tests tests/test_chip_model.cpp)
+    target_link_libraries(lan925x_chip_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME chip_model COMMAND lan925x_chip_tests)
     add_executable(lan925x_probe_compat tests/test_probe_compat.cpp)
     target_link_libraries(lan925x_probe_compat PRIVATE LAN925x::LAN925x)
     add_test(NAME probe_compatibility COMMAND lan925x_probe_compat)
@@ -54,7 +57,7 @@ if(LAN925X_BUILD_TESTS)
     target_link_libraries(lan925x_fifo_plan_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME fifo_burst_sizes COMMAND lan925x_fifo_plan_tests)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog spi_host_probe
-                         probe_compatibility fifo_burst_sizes
+                         chip_model probe_compatibility fifo_burst_sizes
                          PROPERTIES TIMEOUT 15)
 endif()
 

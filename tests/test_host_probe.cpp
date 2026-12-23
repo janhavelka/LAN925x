@@ -1,4 +1,4 @@
-#include <LAN925x/HostProbe.h>
+#include "support/ChipModel.h"
 
 #include <algorithm>
 #include <array>
@@ -16,11 +16,16 @@ void check(bool ok, const char* label) {
     }
 }
 
-using Bytes = std::array<std::uint8_t, 9>;
-constexpr std::uint32_t pattern = 0x87654321;
-constexpr std::uint32_t ready = 0x08000004;
-constexpr SpiProfile baseline{Device::Lan9252, SpiPdi::Compatibility, 0x1234, 0,
-                              40'000'000, 40'000'000, true};
+using namespace fixture;
+
+struct Profile {
+    Map map;
+    SpiProfile baseline;
+    std::size_t length;
+    std::uint16_t byteAddress;
+    Bytes hwFrame;
+};
+
 static_assert(SpiTransfer{0, 0, -1, 0}.clocks == ClockActivity::Unknown);
 static_assert(OperationCode::Pending != OperationCode::Success);
 
@@ -30,52 +35,23 @@ bool onlyReleaseOpen(const OpenConditions& open, bool releaseFailed) {
            !open.bufferPossiblyOpened && !open.writePossiblyCommitted;
 }
 
-struct Bus {
-    SpiObservation sample{10, 4};
-    std::array<std::uint32_t, 6> response{pattern, ready, 0x92521234};
-    std::array<Bytes, 6> frames{};
-    std::array<std::size_t, 6> lengths{};
-    std::size_t calls{}, sessions{}, failAt{}, resetAt{};
-    std::int64_t elapsed{3};
-    SpiTransfer failure{};
-    Bus* nested{};
-
-    SpiPort port(std::size_t cap = 64) {
-        return {this, cap, [](void* ctx) { return static_cast<Bus*>(ctx)->sample; }, exchange};
-    }
-
-    static SpiTransfer exchange(void* ctx, const std::uint8_t* tx, std::uint8_t* rx,
-                                std::size_t count, std::int64_t until) {
-        auto& self = *static_cast<Bus*>(ctx);
-        if (count < 7 || count > 9 || self.calls >= self.frames.size()) {
-            check(false, "unexpected call or length");
-            return {};
+// Every existing probe case also checks the physical CS history. A port
+// diagnostic alone must never mask a malformed request from the driver.
+struct ProbeChip : ChipModel {
+    explicit ProbeChip(Map wiring) : ChipModel(wiring) {}
+    ~ProbeChip() {
+        for (const auto& s : log) {
+            check(s.deadline == 100, "absolute deadline stays unchanged");
+            check(s.requested.size() >= 7 && s.requested.size() <= 9 &&
+                  (s.requested[0] == 3 || s.requested[0] == 11), "read opcodes only");
+            check(s.error == Error::None || s.error == Error::Refused, "valid probe frame");
         }
-        check(until == 100, "absolute deadline stays unchanged");
-        check(tx[0] == 3 || tx[0] == 11, "read opcodes only");
-        const auto i = self.calls++;
-        if (self.calls == self.failAt && self.failure.clocks == ClockActivity::NotStarted &&
-            !self.failure.sent && !self.failure.received) return self.failure;
-        ++self.sessions;
-        if (self.nested && i == 0) {
-            const auto inner = probeHost(baseline, self.nested->port(), 100, 1);
-            check(inner.status == ProbeStatus::WrongRevision, "independent nested probe");
-        }
-        std::copy_n(tx, count, self.frames[i].data());
-        self.lengths[i] = count;
-        // Incoming header/status bytes must never enter the word.
-        std::fill_n(rx, count, std::uint8_t{0xDE});
-        for (unsigned j = 0; j < 4; ++j)
-            rx[count - 4 + j] = static_cast<std::uint8_t>(self.response[i] >> (8 * j));
-        self.sample.nowUs += self.elapsed;
-        if (self.calls == self.resetAt) ++self.sample.generation;
-        if (self.calls == self.failAt) return self.failure;
-        return {count, count};
     }
 };
 
 void vectors() {
     struct Case {
+        Map map;
         Device device;
         SpiPdi pdi;
         std::uint32_t frequency, id;
@@ -85,21 +61,20 @@ void vectors() {
     constexpr auto compat = SpiPdi::Compatibility;
     constexpr auto direct = SpiPdi::Direct;
     for (const auto& test : {
-        Case{Device::Lan9252, compat, 20'000'000, 0x92521234, 7, {3, 0, 0x64}},
-        Case{Device::Lan9252, compat, 30'000'000, 0x92521234, 7, {3, 0, 0x64}},
-        Case{Device::Lan9252, compat, 30'000'001, 0x92521234, 8, {11, 0, 0x64, 0}},
-        Case{Device::Lan9252, compat, 40'000'000, 0x92521234, 8, {11, 0, 0x64, 0}},
-        Case{Device::Lan9253, compat, 20'000'000, 0x92531234, 7, {3, 0, 0x64, 0, 0, 0, 255}},
-        Case{Device::Lan9254, compat, 40'000'000, 0x92541234, 9, {11, 0, 0x64, 4, 0}},
-        Case{Device::Lan9253, direct, 80'000'000, 0x92531234, 9, {11, 0x30, 0x64, 4, 0}},
-        Case{Device::Lan9254, direct, 30'000'000, 0x92541234, 7, {3, 0x30, 0x64, 0, 0, 0, 255}}
+        Case{compat52, Device::Lan9252, compat, 20'000'000, 0x92521234, 7, {3, 0, 0x64, 0, 0, 0, 0}},
+        Case{compat52, Device::Lan9252, compat, 30'000'000, 0x92521234, 7, {3, 0, 0x64, 0, 0, 0, 0}},
+        Case{compat52, Device::Lan9252, compat, 30'000'001, 0x92521234, 8, {11, 0, 0x64, 0, 0, 0, 0, 0}},
+        Case{compat52, Device::Lan9252, compat, 40'000'000, 0x92521234, 8, {11, 0, 0x64, 0, 0, 0, 0, 0}},
+        Case{compat53, Device::Lan9253, compat, 20'000'000, 0x92531234, 7, {3, 0, 0x64, 0, 0, 0, 255}},
+        Case{compat54, Device::Lan9254, compat, 40'000'000, 0x92541234, 9, {11, 0, 0x64, 4, 0, 0, 0, 0, 0}},
+        Case{direct53, Device::Lan9253, direct, 80'000'000, 0x92531234, 9, {11, 0x30, 0x64, 4, 0, 0, 0, 0, 0}},
+        Case{direct54, Device::Lan9254, direct, 30'000'000, 0x92541234, 7, {3, 0x30, 0x64, 0, 0, 0, 255}}
     }) {
-        Bus bus;
-        bus.response[2] = test.id;
+        ProbeChip chip(test.map);
         SpiProfile profile{test.device, test.pdi, 0x1234, 3, test.frequency, 80'000'000, true};
-        const auto result = probeHost(profile, bus.port(test.length), 100, 1);
+        const auto result = probeHost(profile, chip.port(test.length), 100, 1);
         check(result.matched() && result.value == test.id && result.attempts == 3 &&
-              result.phase == SystemRegister::IdRev && bus.calls == 3, "strict identity match");
+              result.phase == SystemRegister::IdRev && chip.log.size() == 3, "strict identity match");
         const auto& d = result.detail;
         check(d.operation == Operation::HostProbe && d.code == OperationCode::Success &&
               d.phase == OperationPhase::IdRev && d.space == RegisterPath::System &&
@@ -110,26 +85,48 @@ void vectors() {
         constexpr std::array<std::uint8_t, 3> offsets{0x64, 0x74, 0x50};
         for (std::size_t i = 0; i < offsets.size(); ++i) {
             expected[2] = offsets[i];
-            check(bus.frames[i] == expected && bus.lengths[i] == test.length,
+            check(i < chip.log.size() && chip.log[i].requested == expected &&
+                  chip.log[i].miso.size() == test.length &&
+                  chip.log[i].reported.received == test.length,
                   "complete frame including SI termination, length and dummy");
+            for (std::size_t k = 0; k < test.length; ++k) {
+                ChipModel cut(test.map);
+                cut.fault(i + 1).stopAfter = k;
+                const auto shortRead = probeHost(profile, cut.port(), 100, 2);
+                check(shortRead.status == ProbeStatus::LengthMismatch && !shortRead.value &&
+                      shortRead.detail.sent == i * test.length + k &&
+                      shortRead.detail.received == shortRead.detail.sent &&
+                      cut.log.size() == i + 1 && cut.bus.sessions == i + 1 &&
+                      cut.log.back().requested == expected && cut.log.back().clocked == k &&
+                      cut.log.back().released && onlyReleaseOpen(shortRead.detail.open, false),
+                      "early CS stops the probe at the exact wire prefix");
+                if (!i && k > test.length - 4 && !cut.log.empty()) {
+                    constexpr std::array<Byte, 4> payload{0x21, 0x43, 0x65, 0x87};
+                    const auto& rx = cut.log.back().miso;
+                    check(rx.size() == k &&
+                          std::equal(rx.data() + (test.length - 4), rx.data() + k, payload.data()),
+                          "partial BYTE_TEST preserves bytes already clocked");
+                }
+            }
         }
-        Bus small;
+        ProbeChip small(test.map);
         const auto rejected = probeHost(profile, small.port(test.length - 1), 100, 1);
         check(rejected.status == ProbeStatus::FrameTooLarge &&
-              rejected.detail.code == OperationCode::FrameTooLarge && small.calls == 0,
+              rejected.detail.code == OperationCode::FrameTooLarge && small.log.empty(),
               "preflight counts every byte");
-        Bus wake;
-        wake.response = {0, pattern, ready, test.id};
-        check(probeHost(profile, wake.port(), 100, 2).matched() && wake.calls == 4 &&
-              wake.frames[0] == test.first && wake.frames[1] == test.first,
+        ProbeChip wake(test.map);
+        wake.asleep = true;
+        check(probeHost(profile, wake.port(), 100, 2).matched() && wake.log.size() == 4 &&
+              wake.log[0].wake && wake.log[0].requested == test.first && wake.log[1].requested == test.first,
               "ignored initial command on every host map");
     }
 }
 
-void invalid() {
-    Bus bus;
+void invalid(const Profile& test) {
+    const auto& baseline = test.baseline;
+    ProbeChip chip(test.map);
     auto reject = [&](SpiProfile p) {
-        const auto result = probeHost(p, bus.port(), 100, 1);
+        const auto result = probeHost(p, chip.port(), 100, 1);
         const auto& d = result.detail;
         check(result.status == ProbeStatus::InvalidProfile && d.code == OperationCode::InvalidRequest &&
               d.operation == Operation::HostProbe && d.phase == OperationPhase::Preflight &&
@@ -138,7 +135,7 @@ void invalid() {
     };
     auto p = baseline;
     p.device = static_cast<Device>(0); reject(p);
-    p = baseline; p.pdi = SpiPdi::Direct; reject(p);
+    p = baseline; p.device = Device::Lan9252; p.pdi = SpiPdi::Direct; reject(p);
     p = baseline; p.pdi = static_cast<SpiPdi>(5); reject(p);
     p = baseline; p.externalEepromDefaults = false; reject(p);
     p = baseline; p.revision.reset(); reject(p);
@@ -151,121 +148,133 @@ void invalid() {
     const auto missing = probeHost(baseline, {}, 100, 1);
     check(missing.status == ProbeStatus::InvalidPort && missing.detail.code == OperationCode::InvalidPort,
           "missing port");
-    check(probeHost(baseline, bus.port(), 100, 0).status == ProbeStatus::InvalidProfile,
+    check(probeHost(baseline, chip.port(), 100, 0).status == ProbeStatus::InvalidProfile,
           "no poll allowance");
-    check(probeHost(baseline, bus.port(), 12, 1).status == ProbeStatus::Deadline, "wire cannot fit");
-    check(probeHost(baseline, bus.port(), 14, 1).status == ProbeStatus::Deadline,
+    check(probeHost(baseline, chip.port(), 12, 1).status == ProbeStatus::Deadline, "wire cannot fit");
+    check(probeHost(baseline, chip.port(), 14, 1).status == ProbeStatus::Deadline,
           "all three mandatory reads must fit before the first assertion");
-    bus.sample.nowUs = -1;
-    const auto negative = probeHost(baseline, bus.port(), 100, 1);
+    chip.bus.nowUs = -1;
+    const auto negative = probeHost(baseline, chip.port(), 100, 1);
     check(negative.status == ProbeStatus::ClockError && negative.detail.code == OperationCode::ClockError &&
           negative.detail.attempt.invalidTime && !negative.detail.attempt.lateReturn(), "negative time");
-    bus.sample.nowUs = (std::numeric_limits<std::int64_t>::max)() - 1;
-    check(probeHost(baseline, bus.port(), (std::numeric_limits<std::int64_t>::max)(), 1).status ==
-          ProbeStatus::Deadline && bus.calls == 0, "preflight failures issue no traffic");
+    chip.bus.nowUs = (std::numeric_limits<std::int64_t>::max)() - 1;
+    check(probeHost(baseline, chip.port(), (std::numeric_limits<std::int64_t>::max)(), 1).status ==
+          ProbeStatus::Deadline && chip.log.empty(), "preflight failures issue no traffic");
 }
 
-void polling() {
-    Bus inner;
-    inner.response[2] = 0x92520001;
-    Bus outer;
-    outer.nested = &inner;
-    check(probeHost(baseline, outer.port(), 100, 1).matched() && outer.calls == 3 &&
-          inner.calls == 3, "a second instance cannot overwrite the outer session");
-    Bus slow;
-    slow.sample.nowUs = 94;
+void polling(const Profile& test) {
+    const auto& baseline = test.baseline;
+    const auto n = test.length;
+    ProbeChip inner(test.map);
+    inner.revision = 1;
+    ProbeChip outer(test.map);
+    outer.hooks.selected = [&] {
+        if (outer.log.size() == 1) {
+            const auto nested = probeHost(baseline, inner.port(), 100, 1);
+            check(nested.status == ProbeStatus::WrongRevision, "independent nested probe");
+        }
+    };
+    check(probeHost(baseline, outer.port(), 100, 1).matched() && outer.log.size() == 3 &&
+          inner.log.size() == 3, "a second instance cannot overwrite the outer session");
+    ProbeChip slow(test.map);
+    slow.bus.nowUs = n == 8 ? 94 : 93;
     slow.elapsed = 0;
-    slow.response[0] = 0;
+    slow.asleep = true;
     const auto stopped = probeHost(baseline, slow.port(), 100, 3);
     check(stopped.status == ProbeStatus::Deadline && stopped.detail.code == OperationCode::Deadline &&
-          slow.calls == 1 && !stopped.value && !stopped.detail.attempt.requested &&
+          slow.log.size() == 1 && !stopped.value && !stopped.detail.attempt.requested &&
           !stopped.detail.attempt.deadlineReached && !stopped.detail.attempt.lateReturn() &&
-          stopped.detail.sent == 8 && stopped.detail.received == 8 && stopped.detail.deviceEffectPossible,
+          stopped.detail.sent == n && stopped.detail.received == n && stopped.detail.deviceEffectPossible,
           "failed polls still cost clocks if time stops");
-    Bus cold;
-    cold.response = {0xFFFFFFFF, pattern, 0, ready, 0x92521234};
+    ProbeChip cold(test.map);
+    cold.fault(1).corruptReply = 0xFFFFFFFF;
+    cold.readyLowReads = 1;
     auto result = probeHost(baseline, cold.port(), 100, 2);
-    check(result.matched() && cold.calls == 5 && result.detail.attempts == 5 &&
-          result.detail.sent == 40 && result.detail.received == 40 && cold.frames[0] == cold.frames[1] &&
-          cold.frames[2] == cold.frames[3], "cold start re-polls one register per CS");
+    check(result.matched() && cold.log.size() == 5 && result.detail.attempts == 5 &&
+          result.detail.sent == 5 * n && result.detail.received == 5 * n &&
+          cold.log[0].requested == cold.log[1].requested &&
+          cold.log[2].requested == cold.log[3].requested, "cold start re-polls one register per CS");
     for (auto value : {0u, 0xFFFFFFFFu, 0x21436587u}) {
-        Bus stuck;
+        ProbeChip stuck(test.map);
         stuck.elapsed = 0;
-        stuck.response.fill(value);
+        for (unsigned call = 1; call <= 4; ++call) stuck.fault(call).corruptReply = value;
         result = probeHost(baseline, stuck.port(), 100, 4);
         check(result.status == ProbeStatus::ByteOrder && result.detail.code == OperationCode::ByteOrder &&
               result.value == value && result.detail.phase == OperationPhase::ByteTest &&
-              stuck.calls == 4 && result.address == 0x64, "finite work even if time stalls");
+              stuck.log.size() == 4 && result.address == test.byteAddress, "finite work even if time stalls");
     }
-    Bus second;
-    second.response[1] = 0xFFFFFFFF;
+    ProbeChip second(test.map);
+    second.fault(2).corruptReply = 0xFFFFFFFF;
     result = probeHost(baseline, second.port(), 100, 3);
     check(result.status == ProbeStatus::FloatingBus && result.detail.code == OperationCode::FloatingBus &&
-          second.calls == 2, "floating READY");
-    second = {};
-    second.response[1] = 0;
-    result = probeHost(baseline, second.port(), 100, 1);
+          second.log.size() == 2, "floating READY");
+    ProbeChip notReady(test.map);
+    notReady.readyLowReads = 1;
+    result = probeHost(baseline, notReady.port(), 100, 1);
     check(result.status == ProbeStatus::NotReady && result.detail.code == OperationCode::NotReady &&
-          second.calls == 2 &&
+          notReady.log.size() == 2 &&
           result.phase == SystemRegister::HwCfg, "no early ID read");
-    second = {};
-    second.response[2] = 0x92531234;
-    result = probeHost(baseline, second.port(), 100, 1);
+    ProbeChip different(test.map);
+    different.fault(3).corruptReply = test.map.part == 0x9253 ? 0x92521234 : 0x92531234;
+    result = probeHost(baseline, different.port(), 100, 1);
     check(result.status == ProbeStatus::WrongDevice && result.detail.code == OperationCode::WrongDevice,
           "separate owner rejects different part");
-    second = {};
-    second.response[2] = 0x92521235;
-    result = probeHost(baseline, second.port(), 100, 1);
+    ProbeChip revision(test.map);
+    revision.revision = 0x1235;
+    result = probeHost(baseline, revision.port(), 100, 1);
     check(result.status == ProbeStatus::WrongRevision && result.detail.code == OperationCode::WrongRevision,
           "exact silicon revision required");
 }
 
-void faults() {
+void faults(const Profile& test) {
+    const auto& baseline = test.baseline;
+    const auto n = test.length;
     for (std::size_t i = 1; i <= 3; ++i) {
-        for (auto failure : {SpiTransfer{8, 7}, SpiTransfer{3, 8}, SpiTransfer{9, 8},
-                             SpiTransfer{8, 8, -5, -6}, SpiTransfer{8, 8, 0, -6}}) {
-            Bus bus;
-            bus.failAt = i;
-            bus.failure = failure;
-            auto result = probeHost(baseline, bus.port(), 100, 3);
+        for (auto failure : {SpiTransfer{n, n - 1}, SpiTransfer{3, n}, SpiTransfer{n + 1, n},
+                             SpiTransfer{3, 1, -5, -6}, // positional caller in test_probe_compat.cpp
+                             SpiTransfer{n, n, -5, -6}, SpiTransfer{n, n, 0, -6}}) {
+            ProbeChip chip(test.map);
+            chip.fault(i).report = failure;
+            auto result = probeHost(baseline, chip.port(), 100, 3);
             auto expected = failure.nativeError ? ProbeStatus::TransferError :
                             failure.cleanupError ? ProbeStatus::CleanupError : ProbeStatus::LengthMismatch;
-            check(!result.value && result.status == expected && bus.calls == i &&
+            check(!result.value && result.status == expected && chip.log.size() == i &&
                   result.lastTransfer.nativeError == failure.nativeError &&
                   result.lastTransfer.cleanupError == failure.cleanupError &&
                   result.lastTransfer.sent == failure.sent && result.lastTransfer.received == failure.received,
                   "preserve progress and cleanup without publishing failed RX");
         }
-        Bus reset;
-        reset.resetAt = i;
+        ProbeChip reset(test.map);
+        reset.fault(i).resetAfter = n;
         auto out = probeHost(baseline, reset.port(), 100, 1);
         check(out.status == ProbeStatus::Invalidated && out.detail.code == OperationCode::Invalidated &&
-              !out.value && reset.calls == i, "reset invalidation");
+              !out.value && reset.log.size() == i, "reset invalidation");
     }
-    Bus late;
+    ProbeChip late(test.map);
     late.elapsed = 30;
-    late.failAt = 3;
-    late.failure = {8, 8, -5, -6};
+    late.fault(3).report = SpiTransfer{n, n, -5, -6};
     auto out = probeHost(baseline, late.port(), 100, 2);
     check(out.status == ProbeStatus::Deadline && !out.value && out.lastTransfer.nativeError == -5 &&
           out.lastTransfer.cleanupError == -6, "late final return keeps diagnostics");
-    Bus backwards;
+    ProbeChip backwards(test.map);
     backwards.elapsed = -1;
     check(probeHost(baseline, backwards.port(), 100, 1).status == ProbeStatus::ClockError,
           "non-monotonic clock");
 }
 
-void simultaneousFaults() {
+void simultaneousFaults(const Profile& test) {
+    const auto& baseline = test.baseline;
+    const auto n = test.length;
     for (const bool rollback : {false, true}) {
-        Bus stopped;
-        stopped.sample.nowUs = rollback ? 100 : 10;
+        ProbeChip stopped(test.map);
+        stopped.bus.nowUs = rollback ? 100 : 10;
         stopped.elapsed = rollback ? -1 : 90;
         auto port = stopped.port();
         port.observe = [](void* context) {
-            auto& bus = *static_cast<Bus*>(context);
-            const auto sample = bus.sample;
-            bus.sample.nowUs += bus.elapsed;
-            ++bus.sample.generation;
+            auto& chip = *static_cast<ChipModel*>(context);
+            const SpiObservation sample{chip.bus.nowUs, chip.generation};
+            chip.bus.advance(chip.elapsed);
+            ++chip.generation;
             return sample;
         };
         const auto blocked = probeHost(baseline, port, 100, 1);
@@ -273,99 +282,114 @@ void simultaneousFaults() {
         check(blocked.status == ProbeStatus::Invalidated && d.code == OperationCode::Invalidated &&
               d.attempt.generationChanged && d.attempt.invalidTime == rollback &&
               d.attempt.deadlineReached && !d.attempt.lateReturn() && !d.attempt.requested &&
-              !d.deviceEffectPossible && !stopped.calls && !d.attempts && !blocked.value,
+              !d.deviceEffectPossible && stopped.log.empty() && !d.attempts && !blocked.value,
               "reset preserves deadline on either admission sample without a late exchange");
     }
 
     for (const int native : {0, -5}) {
-        Bus bus;
-        bus.elapsed = 45; // 10 + 2 * 45 reaches the exclusive deadline.
-        bus.failAt = bus.resetAt = 2;
-        bus.failure = {6, 3, native, -6, ClockActivity::Possible};
-        const auto result = probeHost(baseline, bus.port(), 100, 3);
+        ProbeChip chip(test.map);
+        chip.elapsed = 45; // 10 + 2 * 45 reaches the exclusive deadline.
+        chip.fault(2).resetAfter = n;
+        chip.fault(2).report = SpiTransfer{6, 3, native, -6, ClockActivity::Possible};
+        const auto result = probeHost(baseline, chip.port(), 100, 3);
         const auto& d = result.detail;
         const auto& a = d.attempt;
         check(result.status == ProbeStatus::Invalidated && !result.matched() && !result.value &&
-              bus.calls == 2 && bus.sessions == 2 && bus.frames[1] == Bytes{11, 0, 0x74} &&
-              bus.lengths[1] == 8, "reset rejects staged READY without retry");
+              chip.log.size() == 2 && chip.bus.sessions == 2 && chip.log[1].requested == test.hwFrame &&
+              chip.log[1].miso.size() == n, "reset rejects staged READY without retry");
         check(d.code == (native ? OperationCode::TransferError : OperationCode::LengthMismatch) &&
-              d.phase == OperationPhase::HwCfg && d.space == RegisterPath::System && d.offset == 0x74 &&
-              d.attempts == 2 && d.sent == 14 && d.received == 11 && d.nativeError == native &&
+              d.phase == OperationPhase::HwCfg && d.space == RegisterPath::System &&
+              d.offset == test.byteAddress + 16u &&
+              d.attempts == 2 && d.sent == n + 6 && d.received == n + 3 && d.nativeError == native &&
               d.cleanupError == -6 && onlyReleaseOpen(d.open, true), "first failure survives release");
         check(a.generationChanged && a.deadlineReached && a.lateReturn() && !a.invalidTime &&
-              a.lengthMismatch && a.requested == 8 && a.sent == 6 && a.received == 3 &&
+              a.lengthMismatch && a.requested == n && a.sent == 6 && a.received == 3 &&
               a.clocks == ClockActivity::Possible && a.deviceEffectPossible && d.deviceEffectPossible,
               "coincident reset, deadline equality, effects and short prefixes");
     }
 
-    Bus backwards;
+    ProbeChip backwards(test.map);
     backwards.elapsed = -1;
-    backwards.failAt = backwards.resetAt = 1;
-    backwards.failure = {8, 8, 0, -7};
+    backwards.fault(1).resetAfter = n;
+    backwards.fault(1).report = SpiTransfer{n, n, 0, -7};
     const auto out = probeHost(baseline, backwards.port(), 100, 2);
     check(out.status == ProbeStatus::Invalidated && out.detail.code == OperationCode::CleanupError &&
           out.detail.attempt.invalidTime && out.detail.attempt.generationChanged &&
           !out.detail.attempt.lateReturn() && onlyReleaseOpen(out.detail.open, true) &&
-          !out.value && backwards.calls == 1, "generation change cannot hide invalid time or release");
+          !out.value && backwards.log.size() == 1, "generation change cannot hide invalid time or release");
 
-    Bus shortRead;
-    shortRead.failAt = 1;
-    shortRead.failure = {8, 0, 0, -6};
+    ProbeChip shortRead(test.map);
+    shortRead.fault(1).loseAfter = 0;
+    shortRead.fault(1).releaseAfter = n;
     const auto lost = probeHost(baseline, shortRead.port(), 100, 3);
     check(lost.status == ProbeStatus::CleanupError && lost.detail.code == OperationCode::LengthMismatch &&
-          lost.detail.sent == 8 && lost.detail.received == 0 && lost.detail.deviceEffectPossible &&
-          !lost.value && shortRead.calls == 1, "lost reply precedes release failure");
+          lost.detail.sent == n && lost.detail.received == 0 && lost.detail.deviceEffectPossible &&
+          !lost.value && shortRead.log.size() == 1, "lost reply precedes release failure");
 }
 
-void clockEvidence() {
+void clockEvidence(const Profile& test) {
+    const auto& baseline = test.baseline;
+    const auto n = test.length;
     for (const auto clocks : {ClockActivity::NotStarted, ClockActivity::Unknown, ClockActivity::Possible}) {
-        Bus bus;
-        bus.failAt = 1;
-        bus.failure = {0, 0, -9, 0, clocks};
-        const auto result = probeHost(baseline, bus.port(), 100, 3);
+        ProbeChip chip(test.map);
+        if (clocks == ClockActivity::NotStarted) chip.fault(1).refuse = true;
+        else chip.fault(1).report = SpiTransfer{0, 0, -9, 0, clocks};
+        const auto result = probeHost(baseline, chip.port(), 100, 3);
         const bool possible = clocks != ClockActivity::NotStarted;
         const auto& d = result.detail;
         check(!result.value && result.status == ProbeStatus::TransferError &&
-              d.code == OperationCode::TransferError && d.attempts == 1 && bus.calls == 1 &&
-              bus.sessions == (possible ? 1u : 0u) && !d.sent && !d.received &&
+              d.code == OperationCode::TransferError && d.attempts == 1 && chip.log.size() == 1 &&
+              chip.bus.sessions == (possible ? 1u : 0u) && !d.sent && !d.received &&
               d.deviceEffectPossible == possible && d.attempt.deviceEffectPossible == possible &&
               d.attempt.clocks == clocks && !d.attempt.clockConflict && onlyReleaseOpen(d.open, false),
               "zero progress alone cannot rule out clocks");
     }
 
-    Bus bus;
-    bus.failAt = 2;
-    bus.failure = {0, 0, -9, 0, ClockActivity::NotStarted};
-    auto result = probeHost(baseline, bus.port(), 100, 3);
-    check(bus.sessions == 1 && result.detail.sent == 8 && result.detail.received == 8 &&
+    ProbeChip chip(test.map);
+    chip.fault(2).refuse = true;
+    auto result = probeHost(baseline, chip.port(), 100, 3);
+    check(chip.bus.sessions == 1 && result.detail.sent == n && result.detail.received == n &&
           result.detail.deviceEffectPossible && !result.detail.attempt.deviceEffectPossible,
           "new refusal cannot erase an earlier wake cycle");
 
-    bus = {};
-    bus.failAt = 2;
-    bus.failure = {8, 8, 0, 0, ClockActivity::NotStarted};
-    result = probeHost(baseline, bus.port(), 100, 3);
-    check(bus.calls == 2 && !result.value && result.status == ProbeStatus::TransferError &&
+    ProbeChip conflict(test.map);
+    conflict.fault(2).report = SpiTransfer{n, n, 0, 0, ClockActivity::NotStarted};
+    result = probeHost(baseline, conflict.port(), 100, 3);
+    check(conflict.log.size() == 2 && !result.value && result.status == ProbeStatus::TransferError &&
           result.detail.attempt.clockConflict && result.detail.attempt.deviceEffectPossible &&
-          result.detail.attempt.sent == 8 && result.detail.sent == 8 && result.detail.received == 8,
+          result.detail.attempt.sent == n && result.detail.sent == n && result.detail.received == n,
           "contradictory clock evidence cannot publish a word or add known progress");
 
-    bus = {};
-    bus.failAt = 3;
-    bus.failure = {(std::numeric_limits<std::size_t>::max)(), 2};
-    result = probeHost(baseline, bus.port(), 100, 2);
+    ProbeChip overflow(test.map);
+    overflow.fault(3).report = SpiTransfer{(std::numeric_limits<std::size_t>::max)(), 2};
+    result = probeHost(baseline, overflow.port(), 100, 2);
     check(!result.value && result.detail.code == OperationCode::LengthMismatch &&
-          result.detail.sent == 16 && result.detail.received == 18 &&
-          result.detail.attempt.sent == bus.failure.sent, "impossible count cannot wrap totals");
+          result.detail.sent == 2 * n && result.detail.received == 2 * n + 2 &&
+          result.detail.attempt.sent == (std::numeric_limits<std::size_t>::max)(), "impossible count cannot wrap totals");
 }
 } // namespace
 
 int main() {
     vectors();
-    invalid();
-    polling();
-    faults();
-    simultaneousFaults();
-    clockEvidence();
+    constexpr auto c = SpiPdi::Compatibility;
+    constexpr auto d = SpiPdi::Direct;
+    for (const auto& test : {
+        Profile{compat52, {Device::Lan9252, c, 0x1234, 0, 40'000'000, 40'000'000, true},
+                8, 0x64, {11, 0, 0x74, 0, 0, 0, 0, 0}},
+        Profile{compat53, {Device::Lan9253, c, 0x1234, 0, 40'000'000, 40'000'000, true},
+                9, 0x64, {11, 0, 0x74, 4, 0, 0, 0, 0, 0}},
+        Profile{compat54, {Device::Lan9254, c, 0x1234, 0, 40'000'000, 40'000'000, true},
+                9, 0x64, {11, 0, 0x74, 4, 0, 0, 0, 0, 0}},
+        Profile{direct53, {Device::Lan9253, d, 0x1234, 0, 40'000'000, 40'000'000, true},
+                9, 0x3064, {11, 0x30, 0x74, 4, 0, 0, 0, 0, 0}},
+        Profile{direct54, {Device::Lan9254, d, 0x1234, 0, 40'000'000, 40'000'000, true},
+                9, 0x3064, {11, 0x30, 0x74, 4, 0, 0, 0, 0, 0}}
+    }) {
+        invalid(test);
+        polling(test);
+        faults(test);
+        simultaneousFaults(test);
+        clockEvidence(test);
+    }
     return failures ? 1 : 0;
 }
