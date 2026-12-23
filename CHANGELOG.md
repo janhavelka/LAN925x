@@ -1,30 +1,48 @@
-# Change log
+# Changelog
 
-## Unreleased · 0.1.0-dev.1
+All notable changes are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Development version `0.1.0-dev.1`. No physical profile or end-to-end
+EtherCAT cycle has been qualified.
+
+### Added
 
 - Added explicit LAN9252, LAN9253 and LAN9254 capability profiles and checked
   C++17 arithmetic for packed samples and buffered process RAM.
+- Added a typed catalog of 122 register selectors and an application-owned
+  SPI host probe with exact revision checks, READ and FASTREAD framing,
+  deadline and reset handling and separate cleanup errors.
+- Added offline compatibility FIFO burst sizing and guarded image tests
+  through 4 KiB, including unaligned transfers across byte 256.
+- Added `OperationResult` and `ProbeResult::detail` for concurrent faults,
+  known byte totals and open recovery actions. Existing positional SPI
+  initializers still compile. Rebuild callers and adapters together because
+  `SpiTransfer` and `ProbeResult` grew. Adapters can now report
+  `ClockActivity::NotStarted` on a guaranteed refusal before CS.
 - Added a host example, boundary tests, CMake and component metadata.
-- Recorded controller selection, board requirements, SPI differences, source
-  revisions and a staged implementation and qualification plan.
 - Added public version metadata, API documentation, a portable source list
   and offline CMake, PlatformIO and ESP-IDF measurement consumers.
+- Added independent header builds, measurement handoff tests and package checks.
+- Recorded controller selection, board requirements, SPI differences, source
+  revisions and a staged implementation and qualification plan.
+- Added rules for unattended runs with AgentCore.
+
+### Changed
+
 - Separated the planned read-only host probe from ESC configuration checks
   and defined bus ownership, transfer limits and publication on failure.
-- Added independent header builds, measurement handoff tests and package checks.
-- Audited the plan and decisions against the data sheets: scoped prompt 1 to
+- Audited the plan and decisions against the data sheets. Scoped prompt 1 to
   the revision policy, assigned the shared result, validation declaration
   and direct timing contract to later prompts, limited compatibility CSR
   access below process RAM and recorded additional board source conflicts.
 - Expanded the manufacturer and software references with annotated board,
   register, process data, interrupt, clock and ESP32-S3 guides. Added offline
   checks for documentation links, pinned GitHub sources and PDF index entries.
-- Added a typed catalog of 122 register selectors and an application-owned
-  SPI host probe with exact revision checks, READ and FASTREAD framing,
-  deadline and reset handling and separate cleanup errors.
-- Added offline compatibility FIFO burst sizing and guarded image tests
-  through 4 KiB, including unaligned transfers across byte 256.
-- Re-audited the remaining prompts for consumer firmware: recorded synchronous
+- Re-audited the remaining prompts for consumer firmware. Recorded synchronous
   bounded operations (L925-D15), kept external consumers read-only, required
   one owner, deadline and generation across validation, a driver-owned
   validation recipe and an additive shared result. Added read-side image
@@ -37,16 +55,16 @@
   bench captures (L925-D15 to L925-D20). Direct and multi-lane SPI, the
   parallel bus, Beckhoff SPI, EEPROM emulation, the ESC configuration area and
   signal quality are optional modules.
-- Removed the separate scope review promptset. Added rules for unattended runs
-  with AgentCore.
-- Corrected the guides: register wait table, direct SPI at a slow clock,
+
+### Fixed
+
+- Corrected guidance on the register wait table, direct SPI at a slow clock,
   reset scopes, Product ID straps, stale EEPROM command errors, AL event
   mask default, LATCH modes, clock ownership and time bases, wake flags on
   LAN9252 and the point at which a FIFO read can release a buffer.
-- Added `OperationResult` and `ProbeResult::detail` for concurrent faults,
-  known byte totals and open recovery actions. Existing positional SPI
-  initializers still compile. Rebuild callers and adapters together because
-  `SpiTransfer` and `ProbeResult` grew. Adapters can now report
-  `ClockActivity::NotStarted` on a guaranteed refusal before CS.
 
-No physical profile or end-to-end EtherCAT cycle has been qualified.
+### Removed
+
+- Removed the separate scope review promptset.
+
+[Unreleased]: https://github.com/janhavelka/LAN925x/tree/main
