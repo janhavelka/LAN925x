@@ -202,6 +202,27 @@ void refusals(Target t, SpiProfile p) {
     check(!hostReadBytes(p) && chip.log.empty() && !chip.bus.sessions, "no CS on refusal");
 }
 
+void reservations(Target t, SpiProfile p) {
+    // Frozen clock. Reserve the prior seven-byte write plus 65,536 reads.
+    // Round the combined wire time up once, then apply the exclusive deadline.
+    struct Case { std::uint32_t hz; std::int64_t wireUs; };
+    for (auto test : {Case{20'000'000, 183'504}, Case{40'000'000, t.modern ? 117'967 : 104'859}}) {
+        p.clockHz = p.boardLimitHz = test.hz;
+        for (bool fits : {false, true}) {
+            MaskChip chip(t.map);
+            chip.bus.nowUs = chip.elapsed = 0;
+            SpiSystem system(p, chip.port(), test.wireUs + (fits ? 1 : 0));
+            check(system.write(S::IntEn, 1).detail.code == C::Success, "reservation setup");
+            const auto r = system.read(S::IntEn, 0, UINT16_MAX);
+            check(r.detail.code == (fits ? C::Success : C::Deadline) &&
+                  r.value == (fits ? std::optional<Word>{1} : std::nullopt) &&
+                  r.detail.attempts == (fits ? 2u : 1u) && chip.bus.sessions == r.detail.attempts &&
+                  chip.writes == 1 && chip.reads == (fits ? 1u : 0u),
+                  "maximum reservation includes prior clocks without wrapping");
+        }
+    }
+}
+
 void faults(Target t, SpiProfile p) {
     enum FaultCase { Refusal, Short, Lost, Late, Reset, Held, Combined, Unknown };
     for (auto scenario : {Refusal, Short, Lost, Late, Reset, Held, Combined, Unknown}) {
@@ -269,6 +290,7 @@ int main() {
     for (const auto& t : targets) {
         SpiProfile p{t.device, t.pdi, 0x1234, 0, 40'000'000, 40'000'000, true};
         refusals(t, p);
+        reservations(t, p);
         faults(t, p);
         for (auto hz : {20'000'000u, 30'000'000u, 30'000'001u, 40'000'000u, 80'000'000u}) {
             p.clockHz = p.boardLimitHz = hz;

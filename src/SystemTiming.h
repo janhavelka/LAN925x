@@ -18,6 +18,7 @@ struct ReadDelay {
     std::uint32_t ns;
 };
 
+inline constexpr std::uint32_t defaultWriteDelayNs = 45;
 inline constexpr ReadDelay readDelays[]{
     {AccessKind::Write, SystemRegister::IrqCfg, SystemRegister::IrqCfg, 60},
     {AccessKind::Write, SystemRegister::IntEn, SystemRegister::IrqCfg, 90},
@@ -40,7 +41,7 @@ constexpr std::uint32_t readDelayNs(AccessKind after, SystemRegister previous,
         if (rule.after == after && rule.previous == previous && rule.next == next)
             return rule.ns;
     }
-    return after == AccessKind::Write ? 45u : 0u;
+    return after == AccessKind::Write ? defaultWriteDelayNs : 0u;
 }
 
 // Count only guaranteed idle time and complete clocks before the next access.
@@ -53,7 +54,7 @@ constexpr bool intervalFits(std::uint32_t requiredNs, std::uint32_t idleNs,
 // Tables 10-3 (52) and 9-4 (53/54). One CS per DWORD, 50 ns inactive,
 // then opcode and address. No credit for setup, hold, length or dummy.
 static_assert([] {
-    if (!intervalFits(45, 50, 24, spiLimitHz)) return false;
+    if (!intervalFits(defaultWriteDelayNs, 50, 24, spiLimitHz)) return false;
     for (const auto& rule : readDelays)
         if (!intervalFits(rule.ns, 50, 24, spiLimitHz)) return false;
     return true;

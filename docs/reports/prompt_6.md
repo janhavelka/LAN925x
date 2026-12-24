@@ -1,20 +1,24 @@
 # Prompt 6 — Share system register framing and timing checks
 
 Status: PARTIAL
-Revision: 1ebfa51be40aeb2fa9b1f07e4bfb1cd6f014f83b
+Revision: de3fcc22680a0ae2d50040b7e3878e012e19f2e3
 Output: host-frames
 Checks: PASS
 
 ## Evidence
 
-Phase b started on clean main at the revision above, equal to origin/main
-at dispatch. The prompt checker selected 6. The driver and public headers
-still matched [prompt 4](prompt_4.md) at `0b10fc38`. Only the ledger,
-index and report changed since [prompt 5](prompt_5.md) at `e7ff1cef`.
-PASS covers the focused checks on the working changes below. The wrapper
-checkpoint receipt, phase c review and clean acceptance remain pending.
+Phase c started on clean main at the revision above, equal to origin/main
+at dispatch. The review covered the full diff from the phase b base
+`1ebfa51be40aeb2fa9b1f07e4bfb1cd6f014f83b` and the corrections below.
+At that base the driver and public headers matched [prompt 4](prompt_4.md)
+at `0b10fc38`. Only the ledger, index and report had changed since
+[prompt 5](prompt_5.md) at `e7ff1cef`. The wrapper receipt on the phase b
+working changes passed both inventory checks, whitespace, Release configure
+and build, eight CTest suites, eligibility, reports and both repository
+checks. PASS includes the focused phase c checks. The new checkpoint and
+clean acceptance receipts remain pending. The checker still selects 6.
 
-### Changes on this base
+### Phase b implementation
 
 - [SystemAccess.h](../../src/SystemAccess.h) defines a private interface
   for one typed, aligned system DWORD at a time. [SystemAccess.cpp](../../src/SystemAccess.cpp)
@@ -50,7 +54,7 @@ All 32 cached PDFs verified offline. Pages below refer to the
 | --- | --- | --- | --- |
 | SPI pin mux, system map and INT_EN | 12–16, 34, 61 | 13–14, 42, 67 | 13–15, 42, 67 |
 | READ, FASTREAD and WRITE | 106–108, 113, figures 10-4/5/11 | 146–147, 152–153, 160–161, figures 9-6/7/13 | 167–168, 173–174, 181–182, figures 9-6/7/13 |
-| Optional output and upper system window | Unavailable | 66, 166, 323–324 | 66, 187, 345–346 |
+| Optional output and upper system window | Unavailable | 66, 166, 315, 323–324 | 66, 187, 336, 345–346 |
 | Tables 5-2/3 and pin timing | 35–36, 119 notes 3–5 | 43–44, 178 notes 11–12 | 43–44, 199 notes 11–12 |
 
 The independent INT_EN example writes `4C0A0001`. Its four payload bytes
@@ -102,6 +106,51 @@ The direct system window still requires the initial dummy clocks.
   esp-clangd. The same 6.1.1 SDK built through its environment helper
   and `idf.py` with process-local paths. SDK HEAD matched pin `051e4c4`
   despite Git ownership warnings.
+
+### Phase c independent review and fixes
+
+Two fresh parallel reviews checked the primary sources and access rights,
+and independently derived wire and interval vectors. The lead checked
+the cited tables, figures, timing notes, five maps, package inputs and
+probe fault priorities. All 32 cached PDFs verified offline. On 53/54
+PDI Configuration bit 2 enables both optional outputs. With one FASTREAD
+length byte, AL low and high finish at clocks 16 and 24, and packed INT_STS
+at clock 40. A cut at 16 clocks preserves only the first AL byte on the
+wire. The executor publishes neither sample on failure.
+
+- The vector review found that the reservation in `SystemAccess.cpp`
+  widened the byte count after arithmetic. With 16-bit `size_t` and
+  `int`, one read plus 65,535 following reads could wrap to zero.
+  An isolated simulation of the old unsigned 16-bit result admitted ten
+  reads at deadline equality. The executor now widens before multiplying
+  and adding. Discovery reserves at most two later reads and is unchanged.
+- The new `reservations` cases in `system_frames` freeze time after a
+  seven-byte write. Including the write, 65,536 reads need 183,504 µs
+  at 20 MHz or 104,859 µs on 52 and 117,967 µs on 53/54 at 40 MHz.
+  All 20 cases rejected equality or admitted the next read with one extra
+  microsecond as expected. No 16-bit target build was run.
+- Following the source review, `SystemTiming.h` shares the default
+  45 ns wait between the calculator and compile-time proof. Raising this
+  default to 351 ns in an isolated copy failed the assertion as expected.
+
+### Phase c checks on the corrected sources
+
+- Strict GCC 15.1.0 C++17 Debug with the phase b warning and UBSan settings
+  passed all eight suites. The inventory self-test passed again. The probe
+  harnesses repeated the 1,177,250 failure trials and maximum poll counts.
+  A separate UBSan harness passed 7,200 read-then-write cases on all five
+  maps and rates. It varied every write cut and received prefix with reset,
+  late completion and failed release. Checks covered changed AL samples,
+  exact wire bytes, cumulative progress, accepted writes, possible direct
+  corruption, all six open flags and no traffic after failure.
+- Repacked and verified 30 files per archive. Both PlatformIO Core versions
+  ran the native consumer, and both extracted CMake modes passed. The frame
+  suite and positional probe caller passed on all three extractions with
+  optimization, NDEBUG and UBSan. The separate ESP32-S3 example built
+  against the extracted component with Xtensa GCC 15.2.0. Activation via
+  `idf.cmd` could not find esp-clangd. The pinned 6.1.1 environment helper
+  and `idf.py` succeeded with process-local version and tool paths.
+  The SDK HEAD file matched the workflow pin despite Git ownership warnings.
 
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred.
 No local Clang or ASan run, hardware access, sampling qualification,
