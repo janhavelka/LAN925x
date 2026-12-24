@@ -1,0 +1,62 @@
+#pragma once
+
+#include "LAN925x/HostProbe.h"
+
+namespace lan925x::detail {
+
+struct SystemReply {
+    OperationResult detail{}; // Cumulative within one bounded operation.
+    std::optional<std::uint32_t> value{}; // Only a successful read.
+    std::optional<std::uint16_t> addressSample{};
+    std::optional<std::uint8_t> dummySample{};
+};
+
+// Borrowed for one operation. Each call transfers at most one typed DWORD.
+// The enclosing operation owns field masks, engine state and recovery.
+// followingReads reserves mandatory later reads in the same deadline.
+class SystemAccess {
+public:
+    [[nodiscard]] SystemReply read(SystemRegister reg, std::size_t index = 0,
+                                   std::uint16_t followingReads = 0) noexcept {
+        return transfer(reg, index, std::nullopt, followingReads);
+    }
+    [[nodiscard]] SystemReply write(SystemRegister reg, std::uint32_t data,
+                                    std::size_t index = 0) noexcept {
+        return transfer(reg, index, data, 0);
+    }
+
+protected:
+    ~SystemAccess() = default;
+
+private:
+    virtual SystemReply transfer(SystemRegister reg, std::size_t index,
+                                 std::optional<std::uint32_t> data,
+                                 std::uint16_t followingReads) noexcept = 0;
+};
+
+class SpiSystem final : public SystemAccess {
+public:
+    // Only opt into samples with the 53/54 PDI interrupt output enabled.
+    SpiSystem(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
+              bool sampleInterrupts = false) noexcept
+        : profile_(profile), port_(port), deadline_(deadlineUs), sample_(sampleInterrupts) {}
+    SpiSystem(const SpiSystem&) = delete;
+    SpiSystem& operator=(const SpiSystem&) = delete;
+
+private:
+    SystemReply transfer(SystemRegister reg, std::size_t index,
+                         std::optional<std::uint32_t> data,
+                         std::uint16_t followingReads) noexcept override;
+    OperationCode observe() noexcept;
+
+    SpiProfile profile_;
+    SpiPort port_;
+    std::int64_t deadline_;
+    bool sample_;
+    SpiObservation previous_{};
+    std::int64_t start_{};
+    OperationResult progress_{};
+    bool failed_{};
+};
+
+} // namespace lan925x::detail

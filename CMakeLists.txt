@@ -9,7 +9,7 @@ if(COMMAND idf_component_register)
 endif()
 
 project(LAN925x LANGUAGES CXX)
-add_library(LAN925x STATIC ${LAN925X_SOURCES} ${LAN925X_PUBLIC_HEADERS})
+add_library(LAN925x STATIC ${LAN925X_SOURCES} ${LAN925X_PUBLIC_HEADERS} ${LAN925X_PRIVATE_HEADERS})
 add_library(LAN925x::LAN925x ALIAS LAN925x)
 target_include_directories(LAN925x PUBLIC "$<BUILD_INTERFACE:${LAN925X_INCLUDE_DIR}>")
 target_compile_features(LAN925x PUBLIC cxx_std_17)
@@ -47,6 +47,10 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_probe_tests tests/test_host_probe.cpp)
     target_link_libraries(lan925x_probe_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME spi_host_probe COMMAND lan925x_probe_tests)
+    add_executable(lan925x_frame_tests tests/test_system_access.cpp)
+    target_include_directories(lan925x_frame_tests PRIVATE src)
+    target_link_libraries(lan925x_frame_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME system_frames COMMAND lan925x_frame_tests)
     add_executable(lan925x_chip_tests tests/test_chip_model.cpp)
     target_link_libraries(lan925x_chip_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME chip_model COMMAND lan925x_chip_tests)
@@ -57,7 +61,7 @@ if(LAN925X_BUILD_TESTS)
     target_link_libraries(lan925x_fifo_plan_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME fifo_burst_sizes COMMAND lan925x_fifo_plan_tests)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog spi_host_probe
-                         chip_model probe_compatibility fifo_burst_sizes
+                         system_frames chip_model probe_compatibility fifo_burst_sizes
                          PROPERTIES TIMEOUT 15)
 endif()
 

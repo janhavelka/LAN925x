@@ -13,4 +13,8 @@ set(LAN925X_PUBLIC_HEADERS
 set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.cpp")
+set(LAN925X_PRIVATE_HEADERS
+    "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.h"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/SystemTiming.h")

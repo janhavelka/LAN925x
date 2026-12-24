@@ -1,0 +1,157 @@
+#include "SystemAccess.h"
+#include "SystemTiming.h"
+
+#include <array>
+#include <limits>
+
+namespace lan925x {
+
+std::size_t hostReadBytes(const SpiProfile& p) noexcept {
+    if (!p.externalEepromDefaults || !p.revision || *p.revision == 0xFFFF ||
+        (p.mode != 0 && p.mode != 3) || !p.clockHz || p.clockHz > p.boardLimitHz ||
+        p.clockHz > detail::spiLimitHz || !registerInfo(p.device, p.pdi, SystemRegister::ByteTest)) {
+        return 0;
+    }
+    if (p.clockHz <= detail::readLimitHz) return 7;
+    return p.device == Device::Lan9252 ? 8 : 9;
+}
+
+namespace detail {
+namespace {
+
+using Frame = std::array<std::uint8_t, 9>;
+
+// DS00001909A figures 10-4/5/11, DS00003421B and DS00003422B figures
+// 9-6/7/13. Fixed address, reset dummy counts and no trailing dummy.
+Frame encode(Device device, std::uint16_t address, std::size_t size,
+             std::optional<std::uint32_t> data) noexcept {
+    Frame tx{};
+    tx[1] = static_cast<std::uint8_t>(address >> 8);
+    tx[2] = static_cast<std::uint8_t>(address);
+    if (data) {
+        tx[0] = 0x02;
+        for (unsigned i = 0; i < 4; ++i)
+            tx[3 + i] = static_cast<std::uint8_t>(*data >> (8 * i));
+    } else if (size == 7) {
+        tx[0] = 0x03;
+        if (device != Device::Lan9252) tx[6] = 0xFF; // End READ without prefetch.
+    } else {
+        tx[0] = 0x0B;
+        if (device != Device::Lan9252) tx[3] = 4; // Length precedes the dummy.
+    }
+    return tx;
+}
+
+std::uint32_t payload(const std::uint8_t* bytes) noexcept {
+    return std::uint32_t{bytes[0]} | (std::uint32_t{bytes[1]} << 8) |
+           (std::uint32_t{bytes[2]} << 16) | (std::uint32_t{bytes[3]} << 24);
+}
+
+void recordTransfer(OperationResult& detail, const SpiTransfer& transfer, std::size_t size) noexcept {
+    auto& attempt = detail.attempt;
+    attempt.requested = size;
+    attempt.sent = transfer.sent;
+    attempt.received = transfer.received;
+    attempt.clocks = transfer.clocks;
+    attempt.lengthMismatch = transfer.sent != size || transfer.received != size;
+    attempt.clockConflict = transfer.clocks == ClockActivity::NotStarted &&
+                            (transfer.sent != 0 || transfer.received != 0);
+    // Even a read can wake the part or change access-error diagnostics.
+    attempt.deviceEffectPossible = transfer.clocks != ClockActivity::NotStarted || attempt.clockConflict;
+    detail.deviceEffectPossible |= attempt.deviceEffectPossible;
+    detail.nativeError = transfer.nativeError;
+    detail.cleanupError = transfer.cleanupError;
+    detail.open.busNotReleased = transfer.cleanupError != 0;
+    // Admission reserves space for both totals. Never add an impossible count.
+    if (attempt.clockConflict) return;
+    if (transfer.sent <= size) detail.sent += static_cast<std::uint32_t>(transfer.sent);
+    if (transfer.received <= size) detail.received += static_cast<std::uint32_t>(transfer.received);
+}
+
+} // namespace
+
+OperationCode SpiSystem::observe() noexcept {
+    const auto now = port_.observe(port_.context);
+    auto& a = progress_.attempt;
+    a.generationChanged = now.generation != previous_.generation;
+    a.invalidTime = previous_.nowUs < 0 || now.nowUs < previous_.nowUs;
+    a.deadlineReached = previous_.nowUs >= deadline_ || now.nowUs >= deadline_;
+    if (a.generationChanged) return OperationCode::Invalidated;
+    if (a.invalidTime) return OperationCode::ClockError;
+    if (a.deadlineReached) return OperationCode::Deadline;
+    previous_ = now;
+    return OperationCode::Success;
+}
+
+SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
+                                std::optional<std::uint32_t> data,
+                                std::uint16_t followingReads) noexcept {
+    auto& d = progress_;
+    if (failed_) return {d};
+    const auto fail = [&](OperationCode code) {
+        failed_ = true;
+        d.code = code;
+        return SystemReply{d};
+    };
+    d.attempt = {};
+    d.space = RegisterPath::Invalid;
+    d.offset = 0;
+    const auto readSize = hostReadBytes(profile_);
+    const auto info = registerInfo(profile_.device, profile_.pdi, reg, index);
+    if (!readSize || (sample_ && profile_.device == Device::Lan9252) ||
+        !info || info->path != RegisterPath::System || info->widthBytes != 4 ||
+        info->address > 0x3FFC || (info->address & 3) ||
+        (data ? info->writeEffect == WriteEffect::Unavailable
+              : info->readEffect == ReadEffect::Unavailable))
+        return fail(OperationCode::InvalidRequest);
+    if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
+    const std::size_t size = data ? 7 : readSize;
+    if (size > port_.maxBytes) return fail(OperationCode::FrameTooLarge);
+
+    d.space = info->path;
+    d.offset = info->address;
+    if (!d.attempts) {
+        previous_ = port_.observe(port_.context);
+        start_ = previous_.nowUs;
+    }
+    const auto admission = observe();
+    if (admission != OperationCode::Success) return fail(admission);
+
+    // Prior successful attempts were full duplex. Reserve the remaining
+    // clocks even if the caller's clock stalls. Round the aggregate up once.
+    const auto wireUs = [&](std::int64_t bytes) {
+        return (bytes * 8'000'000 + profile_.clockHz - 1) / profile_.clockHz;
+    };
+    const auto pending = static_cast<std::int64_t>(size + followingReads * readSize);
+    if (size > (std::numeric_limits<std::uint32_t>::max)() - d.sent ||
+        deadline_ - previous_.nowUs <= wireUs(pending) ||
+        deadline_ - start_ <= wireUs(d.sent + pending))
+        return fail(OperationCode::Deadline);
+
+    const auto tx = encode(profile_.device, info->address, size, data);
+    Frame rx{};
+    ++d.attempts;
+    const auto op = port_.exchange(port_.context, tx.data(), rx.data(), size, deadline_);
+    recordTransfer(d, op, size);
+    const auto completion = observe();
+    if (op.nativeError || d.attempt.clockConflict) d.code = OperationCode::TransferError;
+    else if (d.attempt.lengthMismatch) d.code = OperationCode::LengthMismatch;
+    else if (op.cleanupError) d.code = OperationCode::CleanupError;
+    else d.code = completion;
+    if (d.code != OperationCode::Success) {
+        d.open.writePossiblyCommitted = data && d.attempt.deviceEffectPossible;
+        return fail(d.code);
+    }
+
+    SystemReply reply{d};
+    if (!data) reply.value = payload(rx.data() + size - 4);
+    if (sample_) {
+        // Section 9.2.7. These observations precede the register payload.
+        reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));
+        if (tx[0] == 0x0B) reply.dummySample = rx[4];
+    }
+    return reply;
+}
+
+} // namespace detail
+} // namespace lan925x

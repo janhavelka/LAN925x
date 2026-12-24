@@ -18991,7 +18991,10 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "PDI is declared from EEPROM and chip mode.",
-      "test_names": [],
+      "test_names": [
+        "spi_host_probe",
+        "system_frames"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",
@@ -20070,7 +20073,10 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
-      "test_names": [],
+      "test_names": [
+        "spi_host_probe",
+        "system_frames"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -20108,7 +20114,10 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
-      "test_names": [],
+      "test_names": [
+        "spi_host_probe",
+        "system_frames"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -20576,7 +20585,9 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
-      "test_names": [],
+      "test_names": [
+        "system_frames"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -21664,7 +21675,9 @@
       "disposition": "operation",
       "reason": "The selected instruction and address space determine the transfer unit.",
       "effect": "Choose fixed, increasing or decreasing addresses. Account for register effects on every access.",
-      "test_names": [],
+      "test_names": [
+        "system_frames"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",

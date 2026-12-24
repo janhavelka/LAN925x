@@ -104,6 +104,10 @@ public:
     Word generation{4};
     std::int64_t elapsed{3};
     bool asleep{}, waitingForRise{}, stuck{};
+    // Optional SO during SPI address and first dummy (53/54 section 9.2.7).
+    // Independent stimulus, including the already packed INT_STS sample.
+    bool interruptOutput{};
+    Byte dummyStatus{};
     std::size_t readyLowReads{}, busyReads{};
     std::array<Byte, 4096> core{};
     std::deque<Session> log;
@@ -314,12 +318,18 @@ private:
             std::fill(s.miso.begin(), s.miso.end(), 0);
             return Error::None;
         }
-        if (n < 3) return Error::Short;
+        if (n < 2) return Error::Short;
         const bool write = tx[0] == 2, fast = tx[0] == 11;
         if (!write && !fast && tx[0] != 3) return Error::Opcode;
+        const bool modern = map.part != 0x9252;
+        if (modern && interruptOutput) {
+            s.miso[1] = core[0x220];
+            if (n >= 3) s.miso[2] = core[0x221];
+            if (fast && n >= 5) s.miso[4] = dummyStatus;
+        }
+        if (n < 3) return Error::Short;
         const auto mode = tx[1] >> 6;
         const auto a = static_cast<std::uint16_t>((tx[1] & 63) * 256 + tx[2]);
-        const bool modern = map.part != 0x9252;
         const bool direct = map.pdi == 0x82 && a < 0x3000;
         if (!direct && (mode || (a & 3))) return Error::Address;
         if (direct && mode > 1) return Error::Address;

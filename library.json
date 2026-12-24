@@ -55,7 +55,10 @@
       "library.json",
       "src/Capabilities.cpp",
       "src/HostProbe.cpp",
-      "src/RamBudget.cpp"
+      "src/RamBudget.cpp",
+      "src/SystemAccess.cpp",
+      "src/SystemAccess.h",
+      "src/SystemTiming.h"
     ]
   }
 }

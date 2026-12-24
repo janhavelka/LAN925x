@@ -166,11 +166,24 @@ minimum time from one access until a dependent register reads correctly.
 | Write PMT_CTRL | INT_STS / PMT_CTRL / IRQ_CFG | 160 / 165 / 170 ns |
 | Write GPT_CFG | GPT_CFG / GPT_CNT | 55 / 170 ns |
 
-Ordinary four-wire commands always meet these limits. The next command
-needs 50 ns with CS inactive and 24 clocks for opcode and address before
-its data phase, which is about 350 ns even at 80 MHz. SQI needs only
-about 125 ns, so a four-lane port must check them. A BYTE_TEST dummy read
-is a complete command, distinct from dummy clocks inside a command.
+The [private system executor](../src/SystemAccess.cpp) transfers one
+aligned DWORD per CS. The [compile-time check](../src/SystemTiming.h)
+counts 50 ns with CS inactive and 24 clocks for the next opcode and address.
+Even at 80 MHz this provides 350 ns against a maximum requirement of 180 ns.
+SQI needs only about 125 ns, so a four-lane port must check the interval.
+A BYTE_TEST dummy read is a complete command, distinct from dummy clocks
+inside a command. The board owner certifies the sampling limit in
+`boardLimitHz`. The driver compares actual SCK against that frequency
+and the instruction ceiling.
+
+The [host probe](host-probe.md) uses only the executor's read path.
+Private writes require a writable system selector and a complete seven-byte
+exchange. The enclosing operation owns field permissions and any engine
+state. A failed write with possible bus activity leaves
+`writePossiblyCommitted` set. Verify device state before any repeat.
+In particular, raising CS during a partial direct-map system write can
+corrupt the target (53 p. 166, 54 p. 187). Restore CS and bus ownership
+first if `busNotReleased` is also set. A failed exchange ends that operation.
 
 ## Indirect access on 0x80
 
