@@ -1,22 +1,22 @@
 # Prompt 6 — Share system register framing and timing checks
 
-Status: PARTIAL
-Revision: de3fcc22680a0ae2d50040b7e3878e012e19f2e3
+Status: COMPLETE
+Revision: 611aee133f08ec7568993dedda9c7c989fdc7b93
 Output: host-frames
 Checks: PASS
 
 ## Evidence
 
-Phase c started on clean main at the revision above, equal to origin/main
+Phase d accepted the clean revision above on main, equal to origin/main
 at dispatch. The review covered the full diff from the phase b base
-`1ebfa51be40aeb2fa9b1f07e4bfb1cd6f014f83b` and the corrections below.
+`1ebfa51be40aeb2fa9b1f07e4bfb1cd6f014f83b` through the implementation at
+`de3fcc22680a0ae2d50040b7e3878e012e19f2e3` and the phase c corrections.
 At that base the driver and public headers matched [prompt 4](prompt_4.md)
 at `0b10fc38`. Only the ledger, index and report had changed since
 [prompt 5](prompt_5.md) at `e7ff1cef`. The wrapper receipt on the phase b
 working changes passed both inventory checks, whitespace, Release configure
 and build, eight CTest suites, eligibility, reports and both repository
-checks. PASS includes the focused phase c checks. The new checkpoint and
-clean acceptance receipts remain pending. The checker still selects 6.
+checks. The prompt checker selected 6 through phase c.
 
 ### Phase b implementation
 
@@ -151,6 +151,29 @@ wire. The executor publishes neither sample on failure.
   `idf.cmd` could not find esp-clangd. The pinned 6.1.1 environment helper
   and `idf.py` succeeded with process-local version and tool paths.
   The SDK HEAD file matched the workflow pin despite Git ownership warnings.
+
+### Phase d acceptance
+
+- The wrapper passed the phase c checkpoint checks above `de3fcc22`,
+  including both inventory checks and eight Release suites. Its separate
+  clean acceptance receipt for `611aee13` passed whitespace, strict C++17
+  Release configure and build, all eight CTest suites, prompt eligibility,
+  reports, repository integrity and all 13 repository tests. The LAN9253
+  budget example reported 592 B and 640 B used.
+- Two fresh independent reviews confirmed the access rights, wire vectors,
+  all 13 wait rows, deadline arithmetic and read-only probe behavior.
+  All 32 cached PDFs verified offline. Each of the three phase c package
+  extractions matched all 30 accepted files, comparing the ESP-IDF manifest
+  by YAML content.
+- A temporary GCC UBSan harness checked every count of following reads
+  from 0 to 65,535 on each of the five maps at all five rates. With the
+  deadline at the maximum signed 64-bit time, equality rejected the read
+  before CS and one extra microsecond admitted exactly one frame. All
+  3,276,800 cases passed, including frame and optional sample checks.
+  The 7,200 mixed transfers, 1,177,250 probe failure trials and maximum
+  poll run also passed again on the accepted sources.
+- Closure changes only this report, the index and the ledger. The checker
+  selected [prompt 7](../prompts/7_idf-port.md) after closure.
 
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred.
 No local Clang or ASan run, hardware access, sampling qualification,

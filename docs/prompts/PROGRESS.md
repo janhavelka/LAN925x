@@ -10,7 +10,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [3](3_chip-inventory.md) | Record every chip register and function in one inventory | COMPLETE [report](../reports/prompt_3.md) |
 | [4](4_operation-result.md) | Preserve independent operation and transfer outcomes | COMPLETE [report](../reports/prompt_4.md) |
 | [5](5_chip-model.md) | Build a scripted chip model for all host tests | COMPLETE [report](../reports/prompt_5.md) |
-| [6](6_host-framing.md) | Share system register framing and timing checks | PARTIAL [report](../reports/prompt_6.md) |
+| [6](6_host-framing.md) | Share system register framing and timing checks | COMPLETE [report](../reports/prompt_6.md) |
 | [7](7_idf-port.md) | Provide an ESP32-S3 SPI port and minimal bring-up app | NOT_STARTED |
 | [8](8_startup-recipe.md) | Define the closed startup validation recipe | NOT_STARTED |
 | [9](9_access-state.md) | Introduce the controller object and its access states | NOT_STARTED |
