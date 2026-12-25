@@ -1,22 +1,25 @@
 # Prompt 9 — Introduce the controller object and its access states
 
-Status: PARTIAL
-Revision: 1c5c2cda7bdf15baee2809adf3d8494f130bc698
+Status: COMPLETE
+Revision: bf5db38c2c8051d2f949286854c9f4f5ef14653e
 Output: access-state
 Checks: PASS
 
 ## Evidence
 
-Phase c reviewed the full diff from the phase b base
-`3bfbb9de9f17232e9bb8817fd9004a9a64a8fd7a` through the revision above,
-equal to origin/main at dispatch. The wrapper's phase b receipt covers
+Phase d accepted the clean revision above on main, equal to origin/main
+at dispatch. Review covered the full diff from the phase b base
+`3bfbb9de9f17232e9bb8817fd9004a9a64a8fd7a` through the implementation at
+`1c5c2cda7bdf15baee2809adf3d8494f130bc698` and the phase c test changes.
+The wrapper's phase b receipt covers
 the working changes on that base. Both inventory checks, whitespace,
 Release configure and build, all 11 CTest suites, eligibility, reports
-and both repository checks passed. The prompt checker selected 9 with
+and both repository checks passed. Before closure the checker selected 9 with
 eight prompts complete. [Prompt 5](prompt_5.md) still supplies the shared
 bus, per-device generation, fault scripts and independent wire decoder.
 The intervening model changes add interrupt samples and startup fields.
-Only closure records changed since [prompt 8](prompt_8.md) at `c63b3c27`.
+Only closure records changed between [prompt 8](prompt_8.md) acceptance
+at `c63b3c27` and the phase b base.
 Its ordered recipe and explicit board checks remain intact. No inventory
 row belongs to prompt 9.
 
@@ -135,8 +138,28 @@ Only the private seam can supply the recipe observations in this phase.
   72 bytes in the phase b Xtensa object. The three ESP32-S3 builds used
   those unchanged package inputs in phase b.
 
-This checkpoint changes only the controller test, report and index.
-Phase d needs the wrapper's clean acceptance receipt after the checkpoint.
-The wrapper owns Release and repository checks and Git writes. Hosted
-GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred. No local
-Clang or ASan run, hardware access, interoperability or conformance evidence.
+### Phase d acceptance
+
+- The wrapper passed the phase c checkpoint including both inventory
+  checks. Its clean acceptance receipt for `bf5db38c` passed whitespace,
+  strict C++17 Release configure and build, all 11 CTest suites, eligibility,
+  reports, repository integrity and all 13 repository tests. The offline
+  LAN9253 example reported 592 B and 640 B used.
+- Fresh parallel source and vector reviews found no blockers. All 32
+  cached PDFs verified offline. The caller must keep the port context
+  alive, serialize access and retire old references before generation reuse.
+  The shared bus owner must stop all traffic after a failed CS release.
+- The optimized NDEBUG controller suite passed with UBSan. A separate
+  assertion-enabled UBSan harness passed 252 publication cases across all
+  three parts at 20 and 40 MHz. It combined a match or six response failures
+  with reset, deadline equality, clock rollback and nested calls. The first
+  failure survived and every invalidated or expired word was suppressed.
+  All 24 maximum-poll cases passed again.
+- All 35 files in each phase b extraction matched the accepted checkout,
+  comparing the serialized component manifest as YAML. The 65,376 vectors
+  passed again per extraction. Closure changes only this report, the index
+  and the ledger. The checker selected [prompt 10](../prompts/10_csr-read.md).
+
+Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred.
+No local Clang or ASan run, hardware access, live startup, interoperability
+or conformance evidence.
