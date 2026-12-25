@@ -7,7 +7,7 @@ responsibilities below can coexist in one firmware build.
 | Owner | Responsibility | Example |
 | --- | --- | --- |
 | ESC silicon | Forwards frames in hardware, maps data and protects memory, runs its distributed clock. | Inserts the most recently published input image as the frame passes. |
-| LAN925x | Identifies the SPI host, models resources, resolves registers and sizes bursts. Core access and process transfers are planned. | Checks the declared silicon revision without issuing a write opcode. |
+| LAN925x | Identifies the SPI host, models resources, resolves registers and sizes bursts. Core access and process transfers are planned. | The read-only probe checks the design revision in `ID_REV`. The offline recipe checks the silicon revision in Product ID. |
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 

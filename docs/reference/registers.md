@@ -141,8 +141,8 @@ historical command errors. The maximum number of observations is 10 on
 On 53/54 the shared RUNLED pin supplies E2PSIZE and EE_EMUL0. One address
 byte selects `110`, two select `111` for EE_EMUL. Bit 2 of the strap word
 is derived from two of those inputs, so it travels with the reported word
-without a separate comparison. See 52 pp. 26, 243, 296 and 53/54 pp. 27–29,
-plus 53 pp. 312, 368–369 and 54 pp. 333, 390–391.
+without a separate comparison. See 52 pp. 26, 243, 245–246, 296 and 53/54
+pp. 26–29, plus 53 pp. 312, 368–369 and 54 pp. 333, 390–392.
 
 ## Reset scopes
 

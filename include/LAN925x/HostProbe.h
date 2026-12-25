@@ -15,7 +15,7 @@ namespace lan925x {
 struct SpiProfile {
     Device device{}; ///< Expected part.
     SpiPdi pdi{}; ///< Declared map. No automatic fallback.
-    std::optional<std::uint16_t> revision{}; ///< Exact expected ID_REV low half. No wildcard.
+    std::optional<std::uint16_t> revision{}; ///< Exact design revision in ID_REV[15:0]. No wildcard.
     std::uint8_t mode{}; ///< SPI mode 0 or 3, MSB first, separate MOSI and MISO.
     std::uint32_t clockHz{}; ///< Actual configured clock, not the requested rate.
     std::uint32_t boardLimitHz{}; ///< Caller limit for this board, route and load.
@@ -67,7 +67,7 @@ enum class ProbeStatus : std::uint8_t {
     NotReady,       ///< HW_CFG never asserted READY.
     FloatingBus,    ///< All ones after a valid BYTE_TEST.
     WrongDevice,    ///< Unexpected chip ID.
-    WrongRevision,  ///< Unexpected silicon revision.
+    WrongRevision,  ///< Unexpected design revision in ID_REV.
     HostMatched     ///< Host identification only.
 };
 

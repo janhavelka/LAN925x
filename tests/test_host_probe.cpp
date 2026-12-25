@@ -232,7 +232,7 @@ void polling(const Profile& test) {
     revision.revision = 0x1235;
     result = probeHost(baseline, revision.port(), 100, 1);
     check(result.status == ProbeStatus::WrongRevision && result.detail.code == OperationCode::WrongRevision,
-          "exact silicon revision required");
+          "exact ID_REV design revision required");
 }
 
 void faults(const Profile& test) {

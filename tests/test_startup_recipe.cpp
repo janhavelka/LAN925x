@@ -208,6 +208,18 @@ void polling(const Part& p, const Trace& trace) {
     auto r = replay({p.profile(), p.board(), 2}, fields);
     check(r.status == S::Matched && r.polls == 2 && r.dlStatus == 1 &&
           r.eepromStatus == fields[dl + 3].value, "refresh pair on final allowed poll");
+    auto skipped = fields;
+    skipped.erase(skipped.begin() + dl + 2);
+    r = replay({p.profile(), p.board(), 2}, skipped);
+    check(r.status == S::InvalidSample && r.polls == 1 && r.field.address == 0x110 &&
+          r.eepromStatus == 0x9F20, "busy requires another DL sample before EEPROM status");
+    auto failed = fields;
+    failed[dl + 2].value = 0;
+    failed[dl + 3].value |= 0x0800;
+    r = replay({p.profile(), p.board(), 3}, failed);
+    check(r.status == S::Mismatch && r.polls == 2 && r.field.address == 0x110 &&
+          r.value == 0 && r.dlStatus == 0 && r.eepromStatus == failed[dl + 3].value,
+          "idle pair retains simultaneous DL and checksum failures");
     for (Word fault : {0x1000u, 0x0800u, 0x0020u, 0x0080u}) {
         auto stale = fields;
         stale[dl + 3].value |= fault;
@@ -249,21 +261,23 @@ void modes(const Part& p) {
           "named unloaded, digital, Beckhoff, indexed and demultiplexed modes");
 }
 
-void wrongImage() {
+void wrongImage(const Part& p, Trace fields) {
     // A LAN9252 SPI image with zero sub-configuration (CRC byte E9 for
-    // 80 and thirteen zeros). Replay loaded fields on a 53 expecting events.
+    // 80 and thirteen zeros). Only the loaded fields enter the recipe.
     constexpr Byte area[]{0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xE9, 0};
-    const Part p{Device::Lan9253, compat53};
-    auto fields = baseline(p);
     fields[0].value = area[0];
     fields[1].value = area[1];
-    fields[2].value = area[2];
+    const bool first = p.map.part == 0x9252;
+    if (!first) fields[2].value = area[2];
     auto b = p.board();
+    const auto loaded = replay({p.profile(), b, 1}, fields);
+    check(loaded.status == S::Matched && loaded.eepromStatus == (first ? 0 : 0x40),
+          "clean image matches the intended 52 and indistinguishable loaded settings");
+    if (first) return;
     b.spiConfiguration = 4;
-    check(fields[4].value == 0x40, "checksum clear and external EEPROM");
     const auto r = replay({p.profile(), b, 1}, fields);
-    check(r.status == S::Mismatch && r.field.address == 0x150 && r.value == 0,
-          "clean image for another controller with the same PDI");
+    check(r.status == S::Mismatch && r.field.address == 0x150 && r.value == 0 && !r.polls,
+          "same PDI but missing event output on 53/54 fails before status polling");
 }
 } // namespace
 
@@ -275,7 +289,7 @@ int main() {
         mutations(p, trace);
         polling(p, trace);
         modes(p);
+        wrongImage(p, trace);
     }
-    wrongImage();
     return failures ? 1 : 0;
 }

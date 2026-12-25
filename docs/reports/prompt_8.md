@@ -1,17 +1,23 @@
 # Prompt 8 — Define the closed startup validation recipe
 
 Status: PARTIAL
-Revision: 5b7660aad73682acfe8754acc189c27c477aec77
+Revision: e15cc289a9f6b100d273c260226e4fbc3c91fca8
 Output: startup-recipe
 Checks: PASS
 
 ## Evidence
 
-Phase b tested the working changes above the dispatch revision on main,
-equal to origin/main at dispatch. The prompt checker selected 8. The
+Phase c reviewed the full diff from the phase b base
+`5b7660aad73682acfe8754acc189c27c477aec77` through the revision above on
+main, equal to origin/main at dispatch. The wrapper's native receipt on
+that base covers the phase b working changes. Both inventory checks,
+whitespace, strict C++17 Release configure and build, all ten CTest suites,
+eligibility, reports and both repository checks passed.
+
+At the start of phase c the prompt checker selected 8. The
 [profile matrix](prompt_1.md) still has five probe maps. The catalog,
-capabilities header and register tests match `57cf4954`. The probe and
-[operation result](prompt_4.md) headers match `0b10fc38`. The shared
+capabilities header and register tests matched `57cf4954`. The probe and
+[operation result](prompt_4.md) headers matched `0b10fc38`. The shared
 `hostReadBytes` preflight checks revision, external EEPROM defaults, map,
 mode and actual clock. The recipe further restricts the PDI to `0x80`.
 
@@ -101,8 +107,50 @@ The usage guide records that limitation.
 - Inventory self-test passed for 309 rows and 122 selectors with 11 rejected
   mutations. The prompt checker still selects 8.
 
-The checks above cover the phase b diff. Wrapper checkpoint checks,
-phase c independent review and clean phase d acceptance are outstanding.
+### Phase c independent review and corrections
+
+- The source and rights review and the independent vector review found
+  no behavior defect. Reverified all 32 cached PDFs. The PDI columns and
+  CSR alignment notes support every step. The [read list](../reference/registers.md#offline-read-order)
+  now also cites 52 pp. 245–246 for the absence of an SPI field, 53/54
+  p. 26 for EE_EMUL1 and 54 p. 392 for the external EEPROM strap choices.
+  The derived strap bit 2 remains diagnostic.
+- Corrected the [ownership table](../architecture.md),
+  [probe comments](../../include/LAN925x/HostProbe.h) and
+  [test diagnostic](../../tests/test_host_probe.cpp). The probe checks
+  the design revision in `ID_REV`. The recipe checks the silicon revision
+  in Product ID. No API or driver behavior changed.
+- Extended [startup_recipe](../../tests/test_startup_recipe.cpp) on all
+  three parts. Skipping DL after busy fails before consuming a second
+  EEPROM word. A simultaneous idle checksum fault and clear DL bit 0
+  preserve both words. The LAN9252 image matches its intended board and
+  the same observable settings on 53/54. Requiring event output on either
+  newer part rejects it at `0150` before polling. A separate calculation
+  on the test bytes reproduced `E9` and both reference results `CD`, `C6`.
+
+### Phase c focused checks
+
+- GCC 15.1 strict C++17 Debug with the phase b UBSan flags and all features
+  off and on passed all ten suites and isolated header compilation.
+  The inventory self-test passed with 309 rows, 122 selectors and 11
+  rejected mutations.
+- Verified 32 files in each fresh extraction. PlatformIO Core 6.2.0 and
+  6.1.19 ran the native 1.2.1 consumer. The latter reported an unavailable
+  upgrade check. Both extracted CMake client modes passed. Optimized
+  NDEBUG startup tests and a separate assertion-enabled UBSan harness
+  passed against both extracts and the ESP-IDF component. The harness
+  passed 3,015,424 cases per extraction, covering all PDI names, EEPROM
+  words, DL readiness states, strap words, modes and sizes, including
+  success on poll 65,535 and an explicit zero silicon revision.
+- The packaged consumer and both bring-up configurations built for
+  ESP32-S3 with Xtensa GCC 15.2.0. The SDK matched the workflow pin.
+  `idf.cmd` could not find esp-clangd. The first SDK Python invocation
+  lacked `ESP_IDF_VERSION`. Setting it to `6.1.1` with the side-by-side
+  helper and process-local tool paths resolved the build. No installation
+  or global change.
+
+The wrapper checkpoint for the phase c changes and clean phase d acceptance
+remain outstanding. Prompt 8 stays partial.
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs are deferred.
 No local Clang or ASan run, hardware access, live startup, physical timing,
 interoperability or conformance evidence.
