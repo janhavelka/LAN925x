@@ -12,7 +12,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [5](5_chip-model.md) | Build a scripted chip model for all host tests | COMPLETE [report](../reports/prompt_5.md) |
 | [6](6_host-framing.md) | Share system register framing and timing checks | COMPLETE [report](../reports/prompt_6.md) |
 | [7](7_idf-port.md) | Provide an ESP32-S3 SPI port and minimal bring-up app | COMPLETE [report](../reports/prompt_7.md) |
-| [8](8_startup-recipe.md) | Define the closed startup validation recipe | PARTIAL [report](../reports/prompt_8.md) |
+| [8](8_startup-recipe.md) | Define the closed startup validation recipe | COMPLETE [report](../reports/prompt_8.md) |
 | [9](9_access-state.md) | Introduce the controller object and its access states | NOT_STARTED |
 | [10](10_csr-read.md) | Read one core field through a shared access seam | NOT_STARTED |
 | [11](11_verify-compatibility.md) | Validate the loaded configuration before opening SPI 0x80 | NOT_STARTED |

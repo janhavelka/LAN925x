@@ -1,16 +1,18 @@
 # Prompt 8 — Define the closed startup validation recipe
 
-Status: PARTIAL
-Revision: e15cc289a9f6b100d273c260226e4fbc3c91fca8
+Status: COMPLETE
+Revision: c63b3c2782fc5fa3ce4712f61c5918c7ca2cde76
 Output: startup-recipe
 Checks: PASS
 
 ## Evidence
 
-Phase c reviewed the full diff from the phase b base
-`5b7660aad73682acfe8754acc189c27c477aec77` through the revision above on
-main, equal to origin/main at dispatch. The wrapper's native receipt on
-that base covers the phase b working changes. Both inventory checks,
+Phase d accepted the clean revision above on main, equal to origin/main
+at dispatch. Review covered the full diff from the phase b base
+`5b7660aad73682acfe8754acc189c27c477aec77` through the implementation at
+`e15cc289a9f6b100d273c260226e4fbc3c91fca8` and the phase c corrections.
+The wrapper's native receipt on the phase b base covers the implementation
+changes. Both inventory checks,
 whitespace, strict C++17 Release configure and build, all ten CTest suites,
 eligibility, reports and both repository checks passed.
 
@@ -56,11 +58,11 @@ columns and notes in the [pinned manuals](../reference/README.md).
 
 | Check | DS00001909A | DS00003421B | DS00003422B |
 | --- | --- | --- | --- |
-| Strap inputs and chip mode | 26, 296 | 27–29, 368–369 | 27–29, 390–391 |
+| Strap inputs and chip mode | 26, 296 | 26–29, 368–369 | 26–29, 390–392 |
 | EEPROM fields and CSR alignment note 4 | 201, 218 | 268, 288 | 289, 309 |
 | Type through RAM size | 227–228 | 297–298 | 318–319 |
 | DL Status including bit 0 | 238–239 | 307–308 | 328–329 |
-| PDI Control, ESC and SPI configuration | 242–243 | 311–312, 314–315 | 332–333, 335–336 |
+| PDI Control, ESC and SPI configuration | 242–243, 245–246 | 311–312, 314–315 | 332–333, 335–336 |
 | EEPROM status and command notes | 261–262 | 332–333 | 354–355 |
 | Product ID notes 40 or 44 and host ID | 292, 302 | 363, 376 | 385, 398 |
 
@@ -149,8 +151,29 @@ The usage guide records that limitation.
   helper and process-local tool paths resolved the build. No installation
   or global change.
 
-The wrapper checkpoint for the phase c changes and clean phase d acceptance
-remain outstanding. Prompt 8 stays partial.
+### Phase d acceptance
+
+- The wrapper passed the phase c checkpoint on the changes above
+  `e15cc289`, including both inventory checks and ten Release suites.
+  Its clean acceptance receipt for `c63b3c27` passed whitespace, strict
+  C++17 Release configure and build, all ten CTest suites, eligibility,
+  reports, repository integrity and all 13 repository tests. The LAN9253
+  budget example reported 592 B and 640 B used.
+- Fresh independent reviews found no blockers. The source review checked
+  the PDI read rights, alignment, effects, straps and independent revisions.
+  All 32 cached PDFs verified offline. The three PDI Control tables list
+  8, 16 and 20 encodings respectively, plus the unloaded default.
+- An independent GCC 15.1 UBSan harness passed 2,764,288 cases across
+  all three parts and both EEPROM address sizes. It checked field values,
+  PDI names, omitted observations, busy retries and both outcomes on
+  poll 65,535. The startup and chip model suites also passed with NDEBUG
+  and UBSan. The wrong-controller fixture checksum recomputed to `E9`.
+  Identical observed fields still cannot establish image identity.
+- All 32 files in each phase c package matched the accepted checkout,
+  comparing the serialized ESP-IDF manifest as YAML. Closure changes only
+  this report, the index and the ledger. The prompt checker selected
+  [prompt 9](../prompts/9_access-state.md) after closure.
+
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs are deferred.
 No local Clang or ASan run, hardware access, live startup, physical timing,
 interoperability or conformance evidence.
