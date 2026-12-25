@@ -1,15 +1,16 @@
 # Prompt 7 — Provide an ESP32-S3 SPI port and minimal bring-up app
 
-Status: PARTIAL
-Revision: 94dd2f456dea151169d06e2a37ac310de7dd239b
+Status: COMPLETE
+Revision: f2eea999e412cd70af071b49b3dad8905f678493
 Output: idf-port
 Checks: PASS
 
 ## Evidence
 
-Phase c reviewed the full change from the phase b base
-`4f3eaa0a5f0293811feaabefdcc5d59e6aa42e65` to the revision above on main,
-matching origin/main at dispatch, and tested the corrections below.
+Phase d accepted the clean revision above on main, equal to origin/main
+at dispatch. Review covered the full change from the phase b base
+`4f3eaa0a5f0293811feaabefdcc5d59e6aa42e65` through the implementation at
+`94dd2f456dea151169d06e2a37ac310de7dd239b` and the phase c corrections.
 At the phase b base only the ledger, index and
 [prompt 6 report](prompt_6.md) changed since host-frames acceptance at
 `611aee13`. The library sources, public API and package inventories are
@@ -129,8 +130,31 @@ or caller buffer to update. The descriptor and staging storage stay alive.
   the declared image links the probe, frequency check, acquisition, polling
   and release. No image links queued transmit or result retrieval.
 
-The checker still selects 7. The wrapper checks on these corrections and
-clean phase d acceptance remain outstanding. Hosted GCC, Clang,
+### Phase d acceptance
+
+- The phase c wrapper receipt passed both inventory checks, whitespace,
+  native configure and build, nine suites, eligibility, reports and both
+  repository checks. The clean acceptance receipt on `f2eea999` passed
+  whitespace, strict C++17 Release configure and build, all nine suites,
+  the budget example, eligibility, reports and both repository checks.
+  A separate Release run with `LAN925X_ENABLE_ALL=ON` also passed all nine
+  suites. Both budget runs reported 592 B and 640 B used on LAN9253.
+- Two fresh parallel reviews confirmed the pinned SDK waits, retirement,
+  source rights, failure vectors, board selection and build coverage.
+  All 32 cached PDFs verified offline. Both phase c package extractions
+  matched all 30 accepted files, comparing the component manifest by YAML
+  content. The three saved ESP32-S3 builds matched the example inputs.
+  Rechecked the selected header and the polling and queue symbols in the
+  linked images.
+- A temporary optimized GCC UBSan harness passed 11,868 cases on the five
+  maps at 20 and 40 MHz. At each probe phase it combined `NotStarted` with
+  TX and RX counts from zero through one past the frame length, with and
+  without native and cleanup errors. Each failure preserved the prior
+  totals, published no word, retired before release and prevented reuse.
+- Closure changes only this report, the index and the ledger. The checker
+  selected [prompt 8](../prompts/8_startup-recipe.md) after closure.
+
+Hosted GCC, Clang,
 sanitizer, package and ESP32-S3 jobs remain deferred. No local Clang or
 ASan run, hardware access, timing measurements, interoperability or
 conformance claim. Fixture admission and wire evidence await prompts 65–66.
