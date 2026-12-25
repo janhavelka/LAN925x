@@ -9,11 +9,13 @@ set(LAN925X_PUBLIC_HEADERS
     "${LAN925X_INCLUDE_DIR}/LAN925x/OperationResult.h"
     "${LAN925X_INCLUDE_DIR}/LAN925x/RamBudget.h"
     "${LAN925X_INCLUDE_DIR}/LAN925x/Registers.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/StartupRecipe.h"
     "${LAN925X_INCLUDE_DIR}/LAN925x/Version.h")
 set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/StartupRecipe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.cpp")
 set(LAN925X_PRIVATE_HEADERS
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.h"

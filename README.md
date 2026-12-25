@@ -11,7 +11,8 @@ a [read-only SPI probe](https://github.com/janhavelka/LAN925x/blob/main/docs/hos
 look up [registers and access effects](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/register-catalog.md)
 and budget process RAM and FIFO bursts offline. The first target is LAN9252
 with external serial EEPROM, Microchip SPI `0x80` and **40 MHz FASTREAD**.
-The host probe stops at ID_REV. Core validation, live process data,
+The host probe stops at ID_REV. An [offline startup recipe](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#offline-startup-recipe)
+checks core observations for all three parts. Live core validation, process data,
 interrupts and clock services remain open. No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)

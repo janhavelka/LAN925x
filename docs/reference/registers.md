@@ -113,6 +113,37 @@ the [expected PDI, configuration and checksum](../hardware.md#eeprom-and-initial
 as well. Test busy that never ends, checksum failure and a valid image
 for the wrong model independently.
 
+### Offline read order
+
+After separate host identification, the [offline recipe](../architecture.md#offline-startup-recipe)
+accepts only these indirect ESC observations in order. All are readable
+through the PDI. Each offset denotes a separate read. The PDI read of DL
+Status does not consume the network's DL Status event. The EEPROM command
+and acknowledgement bits are observed without a write.
+
+| ESC offsets | Bytes each | Required comparison |
+| --- | ---: | --- |
+| `0140` | 1 | PDI Control exactly `80`. Keep the part-specific name on a mismatch. |
+| `0141` | 1 | Always read. Report device emulation in bit 0, which controls AL Status handling. |
+| `0150` on 53/54 only | 1 | Compare bits 2–0 against the declared event enable, WAIT_ACK active high and open drain bits. |
+| `0110`, `0502` | 2 | Take a fresh pair each poll. Once idle, require DL bit 0 and compare EEPROM mask `98A0` with `0000` or `0080` for one or two address bytes. |
+| `0000`, `0001` | 1 | Type `C0`, Revision `02` on 52 or `03` on 53/54. |
+| `0002` | 2 | Build `0000`. |
+| `0004`, `0005`, `0006` | 1 | Exact FMMU, SyncManager and RAM bytes from the resource table above. |
+| `0E00`, `0E04` | 2 | Exact silicon revision, then sampled straps with mask `0007` on 52 or `00EB` on 53/54. |
+
+Busy on the final allowed poll yields `BusyLimit`. Earlier busy samples
+defer the pair's checks. An idle fault ends the recipe immediately, even
+with polls remaining. The result retains both status words, including
+historical command errors. The maximum number of observations is 10 on
+52 or 11 on 53/54 plus twice the nonzero poll limit.
+
+On 53/54 the shared RUNLED pin supplies E2PSIZE and EE_EMUL0. One address
+byte selects `110`, two select `111` for EE_EMUL. Bit 2 of the strap word
+is derived from two of those inputs, so it travels with the reported word
+without a separate comparison. See 52 pp. 26, 243, 296 and 53/54 pp. 27–29,
+plus 53 pp. 312, 368–369 and 54 pp. 333, 390–391.
+
 ## Reset scopes
 
 Table 6-1 and §6.2 (52 pp. 38–42, 53/54 pp. 46–50) give these effects.

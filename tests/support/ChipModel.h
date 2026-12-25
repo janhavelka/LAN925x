@@ -176,6 +176,13 @@ private:
         core[0x110] = core[0x120] = 1;
         core[0x140] = map.pdi;
         core[0x502] = first ? 0 : 0x40;
+        // Product ID notes 40 (52) and 44 (53/54). Different silicon and
+        // design revisions. Two ports, E2PSIZE low, EE_EMUL = 110 on 53/54.
+        core[0xE00] = 0x78;
+        core[0xE01] = 0x56;
+        core[0xE02] = static_cast<Byte>(map.part);
+        core[0xE03] = static_cast<Byte>(map.part >> 8);
+        core[0xE04] = first ? 0 : 0xC0;
     }
 
     // Each admitted span must fit a single known field or bank. Unsupported
@@ -186,11 +193,13 @@ private:
         static constexpr Field fields[]{
             {0, 4, false, 0}, {4, 3, false, 0}, {0x110, 2, false, 0},
             {0x120, 2, false, 1}, {0x134, 2, true, 0}, {0x140, 1, false, 0},
+            {0x141, 1, false, 0}, {0x150, 1, false, 0}, {0xE00, 8, false, 0},
             {0x220, 4, false, 0}, {0x440, 2, false, 0x40}, {0x502, 2, false, 0},
             {0xF80, 128, true, 0}
         };
         for (auto f : fields) {
             if (a < f.start || a - f.start >= f.size) continue;
+            if (a == 0x150 && map.part == 0x9252) return false;
             if (n > f.size - (a - f.start) || (write && !f.writable)) return false;
             for (std::size_t i = 0; i < n; ++i) {
                 if (write) core[a + i] = static_cast<Byte>(value >> (8 * i));

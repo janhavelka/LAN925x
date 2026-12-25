@@ -93,6 +93,19 @@ void commands(Map map) {
     const Byte rev = map.part == 0x9252 ? 2 : 3;
     check(send(chip, cmd).completed && send(chip, data).miso ==
           Bytes{0xDE, 0xDE, 0xDE, 0xC0, rev, 0, 0}, "four-byte core identity");
+    send(chip, {2, 3, 4, 0x41, 1, 1, 0xC0});
+    check(send(chip, cmd).coreRead && send(chip, data).miso[3] == 0, "ESC configuration");
+    send(chip, {2, 3, 4, 0x50, 1, 1, 0xC0});
+    if (map.part == 0x9252) send(chip, cmd, Error::Rights);
+    else check(send(chip, cmd).coreRead && send(chip, data).miso[3] == 0, "SPI configuration");
+    send(chip, {2, 3, 4, 0, 0xE, 2, 0xC0});
+    check(send(chip, cmd).coreRead && send(chip, data).miso ==
+          Bytes{0xDE, 0xDE, 0xDE, 0x78, 0x56, 0xDE, 0xDE}, "silicon revision pair");
+    send(chip, {2, 3, 4, 4, 0xE, 2, 0xC0});
+    check(send(chip, cmd).coreRead &&
+          send(chip, data).miso[3] == (map.part == 0x9252 ? 0 : 0xC0), "external straps");
+    send(chip, {2, 3, 4, 4, 0xE, 2, 0x80});
+    send(chip, cmd, Error::Rights);
     check(send(chip, stage).staged && send(chip, writeRam).launched &&
           chip.core[0xF82] == 0 && send(chip, cmd).coreWrite &&
           chip.core[0xF82] == 0x34 && chip.core[0xF83] == 0x12, "staged little-endian write");

@@ -8,6 +8,7 @@
 | ESP-IDF and PlatformIO packages | [Isolated clients](../examples/README.md) exercise portable code. No peripheral access. |
 | Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 93 ESC and 10 integrated PHY selectors, including rejected combinations. |
 | SPI host probe | [Scripted tests](../tests/test_host_probe.cpp) for all five part/PDI combinations, cold start, READ and FASTREAD, timing, reset generation and transfer faults. |
+| Offline SPI `0x80` startup | [Transcript tests](../tests/test_startup_recipe.cpp) cover the three parts, independent revisions, PDI names, EEPROM waits, resource and strap mismatches. Live validation remains open. |
 | Compatibility FIFO sizing | [Guarded image tests](../tests/test_fifo_plan.cpp) exercise both directions and unaligned edges. All calculations run in memory. |
 | Physical reset, CSR, live FIFO, direct core access, IRQ and distributed clock services | Planned in the [ordered prompts](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |

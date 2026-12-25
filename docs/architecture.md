@@ -108,9 +108,53 @@ and [physical placement of its four blocks](reference/process-data.md).
 - [`OperationResult`](host-probe.md#concurrent-faults-and-progress) preserves
   the first failed stage, concurrent observations and cumulative wire counts
   in `ProbeResult::detail`.
+- [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
+  for the declared compatibility profile. `pdiName` also decodes modes the
+  recipe refuses.
 - [`planFifoBurst`](spi.md#indirect-access-on-0x80) computes a single legal
   payload slice for given credits and frame capacity. It never advances an
   engine, checks live status or grants access.
+
+## Offline startup recipe
+
+Use [StartupRecipe.h](../include/LAN925x/StartupRecipe.h) with a four-wire
+SPI `0x80` profile and an external configuration EEPROM. The [host probe](host-probe.md)
+checks the part and the exact design revision in `SpiProfile::revision`.
+The recipe checks the separate Product ID silicon revision. Obtain both
+expectations independently of the replies. These synthetic LAN9253 values
+illustrate a two-port board with one EEPROM address byte, event output
+enabled and active-low push-pull WAIT_ACK.
+
+```cpp
+using namespace lan925x;
+SpiProfile spi{Device::Lan9253, SpiPdi::Compatibility, 0x1234,
+               3, 40'000'000, 40'000'000, true};
+StartupBoard board{0x5678, 0, 1, 4};
+StartupRecipe recipe(spi, board, 3);
+auto status = recipe.observe(RegisterPath::EscCsr, 0x0140, 1, 0x80);
+// Pending. The next observation must be ESC Configuration.
+auto required = recipe.next();
+```
+
+Declare all four values on LAN9253/54. Omit the fourth on LAN9252, which
+also reserves chip mode `01`. Use the actual chip mode pin levels. The
+[board guide](hardware.md#port-and-strap-review) explains their second
+function on two-port designs. A missing value differs from an explicit zero.
+
+Feed one complete field from the [ordered read list](reference/registers.md#offline-read-order)
+per call. Take its path, offset, width and little-endian value from the
+observation. `next()` describes the expected field and returns empty on
+failure or completion. Check `result().status` for `Matched` only after
+the entire transcript. Missing fields leave the recipe pending or cause an
+order error. An extra observation after a match invalidates it. For a
+mismatch inspect `field`, `value` and the available diagnostics.
+
+The recipe performs zero exchanges and cannot open a controller. Use only
+observations from one uninterrupted configuration and reset generation.
+Discard the transcript on a reload, reset, uncertain transfer or loss of
+ownership. A matching transcript cannot distinguish two images with identical
+checked fields. Verify the actual image separately. [Live startup](prompts/11_verify-compatibility.md)
+will own the session and clock deadline.
 
 ## Integrating a measurement node
 

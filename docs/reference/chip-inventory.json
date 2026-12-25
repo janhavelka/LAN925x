@@ -665,9 +665,10 @@
       "effect": "READY and part-specific link/LED controls; preserve straps.",
       "owner_prompt": 8,
       "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
+      "reason": "The host probe checks READY before ID_REV. The offline recipe issues no HW_CFG access.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "spi_host_probe"
       ],
       "variants": {
         "LAN9252": {
@@ -1726,7 +1727,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -1806,7 +1808,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -1886,7 +1889,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -1966,7 +1970,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -2046,7 +2051,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -2126,7 +2132,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -2204,9 +2211,10 @@
       "effect": "Read port types for the strapped topology.",
       "owner_prompt": 8,
       "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "reason": "PDI read-only. Excluded from the closed startup list because no comparison is required for this field.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -2293,9 +2301,10 @@
       "effect": "Read supported ESC features.",
       "owner_prompt": 8,
       "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "reason": "PDI read-only. Excluded from the closed startup list because no comparison is required for this field.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "startup_recipe"
       ],
       "variants": {
         "LAN9252": {
@@ -21277,8 +21286,10 @@
       "effect": "Declare straps, external MII and PHY address.",
       "owner_prompt": 8,
       "disposition": "board",
-      "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "reason": "Compare CHIP_MODE in Product ID. External MII wiring and PHY address remain board declarations.",
+      "test_names": [
+        "startup_recipe"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",
@@ -21436,8 +21447,10 @@
       "effect": "Sample straps on reset, declare package and wiring.",
       "owner_prompt": 8,
       "disposition": "board",
-      "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "reason": "Compare E2PSIZE and applicable EE_EMUL straps. Report other straps. Check physical clocks on the board.",
+      "test_names": [
+        "startup_recipe"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",

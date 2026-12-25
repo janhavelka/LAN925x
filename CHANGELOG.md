@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added an offline startup recipe for external EEPROM and SPI `0x80`,
+  including part-specific PDI names, bounded EEPROM status checks and
+  independent silicon and host revision expectations.
 - Added explicit LAN9252, LAN9253 and LAN9254 capability profiles and checked
   C++17 arithmetic for packed samples and buffered process RAM.
 - Added a typed catalog of 122 register selectors and an application-owned
