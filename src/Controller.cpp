@@ -20,6 +20,13 @@ bool Controller::invalidate() noexcept {
     return true;
 }
 
+bool Controller::notify(OwnerEvent event) noexcept {
+    if (busy_ || (event != OwnerEvent::PowerLoss && event != OwnerEvent::ExternalReset &&
+                  event != OwnerEvent::BusLoss)) return false;
+    if (state_ == AccessState::Ready) revokedGeneration_ = last_.generation;
+    return invalidate();
+}
+
 ProbeResult Controller::probeHost(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept {
     return Session(*this, deadlineUs, pollsPerPhase).finish();
 }
@@ -43,6 +50,18 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     owner.busy_ = active_ = true;
     owner.state_ = AccessState::Validating;
     if (prior_ == AccessState::Ready) system_.resume(owner.last_);
+    if (owner.revokedGeneration_) {
+        const auto now = owner.port_.observe(owner.port_.context);
+        if (now.generation == *owner.revokedGeneration_) {
+            result_.status = ProbeStatus::Invalidated;
+            result_.detail.code = OperationCode::Invalidated;
+            owner.state_ = prior_;
+            owner.busy_ = active_ = false;
+            return;
+        }
+        owner.revokedGeneration_.reset();
+        system_.resume(now);
+    }
 }
 
 Controller::Session::~Session() {

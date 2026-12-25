@@ -77,7 +77,8 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
 
 CoreReply Controller::Session::launchCore() noexcept {
     const bool write = field_.data.has_value();
-    auto idle = system_.read(Reg::CsrCmd, 0, write ? 1 : 2, write ? 2 : 1);
+    const std::uint16_t reads = key_ == Key::Final ? 0 : write ? 1 : 2;
+    auto idle = system_.read(Reg::CsrCmd, 0, reads, write ? 2 : 1);
     // A masked update has two commands for the same field. Preserve
     // the completed read sample if the second idle check fails.
     if (!idle.value) return publishCore(idle, Phase::CsrIdle, false);
@@ -87,10 +88,10 @@ CoreReply Controller::Session::launchCore() noexcept {
         return publishCore(idle, Phase::CsrIdle, true);
     }
     if (write) {
-        const auto stage = system_.write(Reg::CsrData, *field_.data, 0, 1, 1);
+        const auto stage = system_.write(Reg::CsrData, *field_.data, 0, reads, 1);
         if (stage.detail.code != Code::Success) return publishCore(stage, Phase::CsrStage, false);
     }
-    auto launch = system_.write(Reg::CsrCmd, commandWord(field_), 0, write ? 1 : 2);
+    auto launch = system_.write(Reg::CsrCmd, commandWord(field_), 0, reads);
     if (launch.detail.code == Code::Success) launch.detail.code = Code::Pending;
     return publishCore(launch, Phase::CsrLaunch, launch.detail.attempt.deviceEffectPossible);
 }
@@ -136,6 +137,11 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
     CoreReply result{d, field_, std::nullopt, command_};
     if (d.code == Code::Pending) {
         step_ = Step::Pending;
+        return result;
+    }
+    if (key_ != Key::None) {
+        // Reset owns release, including a failed key.
+        step_ = Step::Idle;
         return result;
     }
     if (d.code == Code::Success && !field_.data) {

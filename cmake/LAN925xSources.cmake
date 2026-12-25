@@ -20,6 +20,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/Reset.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/StartupRecipe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.cpp")
 set(LAN925X_PRIVATE_HEADERS

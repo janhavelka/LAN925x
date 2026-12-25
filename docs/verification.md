@@ -15,6 +15,7 @@
 | Private compatibility CSR reads | [Host tests](../tests/test_csr_read.cpp) exercise exact frames, recipe ordering, busy limits, interrupted reads, acknowledgement and fault reporting on all three models. |
 | Compatibility FIFO sizing | [Guarded image tests](../tests/test_fifo_plan.cpp) exercise both directions and unaligned edges. All calculations run in memory. |
 | Compatibility User RAM | [Model tests](../tests/test_csr_write.cpp) cover exact indirect frames, masked updates, bounds, faults and ambiguous write completion on all three parts. |
+| Compatibility resets | [Host simulation](../tests/test_reset.cpp) covers reset scopes, command interruption, host reboot and bounded recovery on all three parts. |
 | Physical reset, live FIFO, direct core access, IRQ and distributed clock services | Planned in the [ordered prompts](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |

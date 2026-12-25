@@ -191,6 +191,7 @@ host maps. Both allow at most twice the poll limit plus one exchanges.
 For N exchanges the member probe normally samples time and generation
 2N + 2 times, once at entry, around each exchange and before publication.
 An admission failure can add a sample before an unstarted frame.
+Discovery after revocation takes one extra generation sample before CS.
 Invalid declarations and reentry require no samples.
 
 On a ready controller, a host probe that has to poll BYTE_TEST or
@@ -219,7 +220,7 @@ reentry and cannot clear physical obligations. The caller advances the
 32-bit generation on every reset, reload or loss of ownership, including
 one observed during a callback. For a driver-initiated chip, core or
 digital reset, close before issuing the command and advance the generation
-after the reset check ends. Reset commands belong to [prompt 14](prompts/14_reset-recovery.md).
+after the reset check ends. See [resets](#resets).
 Discard old results before reusing a generation. If the count could wrap
 back to a still-referenced value, quiesce the bus, invalidate every affected
 binding and discard outstanding work first. Equality cannot detect a full
@@ -349,6 +350,67 @@ abandoned operation after possible traffic closes access. If
 more traffic. Resolve the engine or reset and repeat startup before
 verifying RAM. Never replay a possible write automatically.
 
+## Resets
+
+After [compatibility startup](#compatibility-startup), check the
+[reset net and straps](hardware.md#oscillator-and-reset) before requesting
+a reset. A chip reset drives RST# low for **at least 80 ms**. It can reset
+the MCU as well. Keep outputs inhibited as required by the product.
+
+```cpp
+lan925x::Controller::Reset reset(controller);
+auto result = reset.start(lan925x::ResetScope::Digital, deadlineUs, 8);
+// Keep reset and result alive. In each later service slot, while Pending,
+// schedule no earlier than checkAfterUs when that timestamp is present.
+if (result.detail.code == lan925x::OperationCode::Pending) {
+    result = reset.check();
+}
+```
+
+Start checks BYTE_TEST and READY once each. A sleeping part can ignore
+the first access, so a failed check ends the request before any write.
+Keep the chip awake and the port exclusive across calls. Report any
+intervening power or ownership change through the generation. Start
+uses at most two exchanges. Each check uses at most three. Choose a
+nonzero poll limit N for each phase and one exclusive deadline covering
+wire time, reset, scheduling and cleanup. No call sleeps.
+
+| `ResetScope` | Request and completion | Maximum exchanges |
+| --- | --- | --- |
+| `Chip` | Three separate core byte writes to PDI 0041. Wait for host recovery as described below. | 12 + 4N |
+| `Digital`, `EtherCatCore` | One RESET_CTL write with bit 0 or 6. Poll BYTE_TEST then HW_CFG.READY. Allow for an ignored first read. | 3 + 2N |
+| `PhyA`, `PhyB` | One RESET_CTL write with bit 1 or 2. Poll only that bit until clear. The PHY hold is at least 102 µs. Space checks accordingly. | 3 + N |
+| `Network`, unknown values | Refused before CS. Only EtherCAT may write 0040. | 0 |
+
+For `Chip`, each of `52 45 53` (hex) gets a separate idle check, DATA
+stage and CMD launch. Only the first two get matching completion polls.
+After the third launch use `checkAfterUs` to schedule the first recovery
+read. Calling early takes no CS and the Nth early call ends with
+`NotReady`. The first BYTE_TEST transaction supplies a CS rise. A live
+signature on that very first read could mean the last command stalled,
+so the operation ends with `Invalidated` and an outstanding command.
+Otherwise poll BYTE_TEST then READY. This conservative test needs
+[bench verification](prompts/73_load-recovery.md). Successful recovery
+shows host responsiveness. It cannot prove the pulse width, strap levels
+or loaded image.
+
+Inspect `key`, `lastCommand` and `sample` for the current byte, reliable
+CMD observation and current recovery word. `straps` describes the
+[expected sampling](reference/registers.md#reset-scopes). Chip reset
+resamples all straps except XTAL_MODE and CLK_25_EN on LAN9253/54.
+All RESET_CTL scopes leave straps alone. Chip, core and digital reset
+reload the external EEPROM. PHY reset affects only the selected PHY,
+including its NASR bits, and preserves readiness on success. PHY Basic
+Control soft reset has different effects and belongs to PHY management.
+
+Chip, core and digital requests close access before the first exchange.
+Only the active reset may continue. After its last call or abandonment,
+resolve [open conditions](#recovery), advance the generation and run a
+new startup. A wholly unstarted refusal that preserved readiness needs
+no generation change. The controller rejects discovery in a revoked
+generation before CS. A changed generation during the operation ends it
+at the next observation. Never resume a previous command or key.
+
 ## Integrating a measurement node
 
 Only a fitted controller on an enabled product needs an ESC binding. Omitting
@@ -407,9 +469,41 @@ backend. Require a finite return or an independently bounded recovery path.
 Retire transfers before reusing storage. After late completion, short transfer
 or uncertain CS release, discard staged reads. The result names what is
 still open, for example an unretired transfer, an outstanding CSR command,
-an active FIFO engine or a possibly opened buffer. A recovery table gives
-the only legal action for each. [Prompt 14](prompts/14_reset-recovery.md)
-adds it here. Never retry a side-effecting operation blindly.
+an active FIFO engine or a possibly opened buffer. Never retry a
+side-effecting operation blindly.
+
+### Recovery
+
+Retain the last result, including after abandonment. While pending,
+follow only the pending row. Once the operation ends or is abandoned,
+apply **all** matching terminal rows in order. A successful recovery
+produces a new result and leaves the old record intact. Only the owner can restore the physical bus.
+Set a finite deadline for that work and each new startup. Stop on failure.
+
+| Condition | Only allowed actions and clearance | When to require external reset |
+| --- | --- | --- |
+| `busNotReleased` | Stop every chip on the bus. Inspect saved results, invalidate bindings and restore CS inactive and exclusive control within the adapter bound. Account for possible clocks before proceeding. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
+| `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
+| Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
+| `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
+| `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM through a bounded read with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
+| Invalidated or uncertain without open flags | Discard stale work. Report the event, restore known board and port settings and use a fresh bounded startup. A probe alone cannot restore access. | Require an external reset if power, framing or reset state remains unknown. |
+
+The synchronous port returns only retired transfers. It cannot raise
+`transferNotRetired`. An adapter unable to retire a transfer must isolate
+the bus and retain its own storage until retirement before it can serve
+this interface. FIFO and buffer flags have no producers yet.
+
+On a host-only reboot, regain exclusive CS and establish the previous
+interface and power state before discovery. Treat surviving writes as
+unconfirmed. Never infer an idle engine from a live host ID. If the MCU
+may have restarted during a chip reset or lost a key sequence, establish
+a known external reset before startup. Use `controller.notify(event)`
+between operations with `OwnerEvent::PowerLoss`, `ExternalReset` or
+`BusLoss`. This closes the binding without I/O. Advance generation on
+each event even when busy and notification returns false. External pin
+control, delays, power cycling and any decision to try again stay with
+the owner.
 
 At application level tag images with a sequence, sample time, validity and
 configuration generation. A fresh frame can carry repeated data. Repetition

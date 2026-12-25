@@ -1146,7 +1146,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "chip_model"
+        "chip_model",
+        "reset_recovery"
       ],
       "variants": {
         "LAN9252": {
@@ -2934,7 +2935,8 @@
       "test_names": [
         "register_catalog",
         "field_access",
-        "chip_model"
+        "chip_model",
+        "reset_recovery"
       ],
       "variants": {
         "LAN9252": {
@@ -3021,7 +3023,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "chip_model"
+        "chip_model",
+        "reset_recovery"
       ],
       "variants": {
         "LAN9252": {
@@ -21453,7 +21456,9 @@
       "owner_prompt": 14,
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "test_names": [
+        "reset_recovery"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",
@@ -21489,7 +21494,9 @@
       "owner_prompt": 14,
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "test_names": [
+        "reset_recovery"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",

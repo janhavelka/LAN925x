@@ -7,7 +7,8 @@ namespace lan925x {
 
 namespace detail {
 // Only the enclosing named operation can select a field and its effects.
-// A supplied value denotes a write, including zero. Only User RAM has a write grant.
+// A supplied value denotes a write, including zero. Only User RAM can
+// supply one through startCore. Reset owns a fixed sequence separately.
 struct CoreRequest {
     std::uint32_t address;
     std::uint32_t width;
@@ -47,6 +48,9 @@ public:
     [[nodiscard]] detail::SystemReply readSystem(SystemRegister reg) noexcept;
 
 private:
+    friend class Controller::Reset;
+    enum class Key { None, Intermediate, Final };
+    Key key_{};
     enum class Step { Idle, Running, Pending, WriteReady, Ended };
     detail::CoreReply launchCore() noexcept;
     void checkpoint() noexcept;

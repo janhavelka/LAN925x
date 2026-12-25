@@ -161,7 +161,8 @@ PDI. After the third byte the host interface itself resets, so the last CSR
 command cannot be seen to complete. Poll BYTE_TEST, then READY, then repeat
 the whole startup validation. A PHY reset ends when its bit clears, after
 about 102 µs. The 53/54 table omits the core reset column. The text and
-RESET_CTL describe it on all parts.
+RESET_CTL describe it on all parts. See [stepped resets](../architecture.md#resets)
+for the admission checks, host recovery sequence and poll limits.
 
 ## Indirect core registers
 

@@ -44,6 +44,20 @@ struct FieldResult {
     std::optional<std::uint32_t> lastCommand{}; ///< Last trustworthy CSR command sample.
 };
 
+enum class OwnerEvent : std::uint8_t { PowerLoss, ExternalReset, BusLoss };
+enum class ResetScope : std::uint8_t { Chip, Digital, EtherCatCore, PhyA, PhyB, Network };
+enum class StrapSampling : std::uint8_t { Unchanged, All, ExceptClock };
+
+struct ResetResult {
+    OperationResult detail{};
+    ResetScope scope{};
+    StrapSampling straps{}; ///< Expected for this request, not measured.
+    std::uint8_t key{}; ///< Current PDI command byte, or zero outside the sequence.
+    std::optional<std::uint32_t> lastCommand{}; ///< Last reliable CSR sample.
+    std::optional<std::uint32_t> sample{}; ///< Current recovery register, if valid.
+    std::optional<std::int64_t> checkAfterUs{}; ///< Earliest chip recovery read.
+};
+
 /// Bind one physical chip. Copies the declarations and port without calling it.
 /// The caller owns serialization and keeps the context and callbacks alive.
 /// Advance the generation on reset or loss of ownership. Never reuse a generation
@@ -63,6 +77,11 @@ public:
     /// Close access without I/O. During a call, advance the port generation instead.
     /// Returns false on reentry. Does not retire a transfer or restore the bus.
     [[nodiscard]] bool invalidate() noexcept;
+
+    /// Notify between operations. Advance generation even when busy, so the
+    /// active operation detects the loss at its next observation.
+    [[nodiscard]] bool notify(OwnerEvent event) noexcept;
+    class Reset;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -99,6 +118,38 @@ private:
     SpiObservation last_{};
     AccessState state_{AccessState::Closed};
     bool busy_{};
+    std::optional<std::uint32_t> revokedGeneration_{};
+};
+
+/// One reset after compatibility startup. Never write the network reset.
+/// Chip reset drives RST# for at least 80 ms and may restart the host.
+/// Hold exclusive ownership across Pending. After a chip, digital or core
+/// reset advance the generation and run a new startup, even on uncertainty.
+class Controller::Reset final {
+public:
+    explicit Reset(Controller& owner) noexcept : owner_(owner) {}
+    ~Reset();
+    Reset(const Reset&) = delete;
+    Reset& operator=(const Reset&) = delete;
+
+    /// Nonzero polls per phase. At most three exchanges per call.
+    [[nodiscard]] ResetResult start(ResetScope scope, std::int64_t deadlineUs,
+                                    std::uint16_t polls) noexcept;
+    [[nodiscard]] ResetResult check() noexcept;
+
+private:
+    enum class Step { Guard, Request, Key, WaitKey, Hold, ByteTest, Ready, Phy };
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    ResetResult result_{};
+    Step step_{};
+    std::uint16_t limit_{}, left_{};
+    std::uint8_t keyIndex_{};
+    bool running_{};
+    void guard() noexcept;
+    void advanceKey() noexcept;
+    void recover() noexcept;
 };
 
 /// Keep the controller and exclusive bus ownership alive across Pending.

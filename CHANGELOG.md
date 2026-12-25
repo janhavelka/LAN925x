@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added stepped chip, core, digital and PHY resets and owner notifications
+  for compatibility SPI. Rebuild callers for the controller layout change
+  and appended operation and phase values. Advance the generation after
+  chip, core or digital reset before starting up again.
 - Added stepped and blocking User RAM reads, writes and masked updates
   after compatibility startup. Rebuild callers for the appended operation
   and staging identifiers. Only a matching completion confirms a write.

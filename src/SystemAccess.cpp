@@ -142,8 +142,8 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
                          static_cast<std::int64_t>(readSize) * (std::int64_t{followingReads} + reservedReads_) +
                          static_cast<std::int64_t>(writeSize) * (std::int64_t{followingWrites} + reservedWrites_);
     if (pending > (std::numeric_limits<std::uint32_t>::max)() - d.sent ||
-        deadline_ - previous_.nowUs <= wireUs(pending) ||
-        deadline_ - start_ <= wireUs(d.sent + pending))
+        deadline_ - previous_.nowUs <= wireUs(pending) + reservedHoldUs_ ||
+        deadline_ - start_ <= wireUs(d.sent + pending) + reservedHoldUs_ + elapsedHoldUs_)
         return fail(OperationCode::Deadline);
 
     const auto tx = encode(profile_.device, info->address, size, data);

@@ -82,6 +82,9 @@ at a time. Reads that acknowledge events stay with their owning operations.
 Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
 for a checked byte, word or DWORD read or write. Coordinate with EtherCAT
 writers and initialize assigned bytes before relying on their contents.
+Use [stepped resets](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#resets)
+only after checking the board reset net. A chip reset can also restart
+the host. Keep the port exclusive through the last check.
 
 ## Run on a host
 

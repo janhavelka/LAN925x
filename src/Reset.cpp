@@ -1,0 +1,242 @@
+#include "ControllerSession.h"
+#include "FieldAccess.h"
+
+#include <initializer_list>
+#include <new>
+
+namespace lan925x {
+namespace {
+using Code = OperationCode;
+using Phase = OperationPhase;
+using Scope = ResetScope;
+using Reg = SystemRegister;
+
+// DS00001909A pp. 38-42, 235 and DS00003421B/3422B pp. 46-50, 304/325.
+constexpr std::uint32_t chipHoldUs = 80'000;
+constexpr std::uint32_t phyHoldUs = 102;
+constexpr std::uint8_t keys[]{0x52, 0x45, 0x53};
+
+std::uint32_t request(Scope scope) noexcept {
+    switch (scope) {
+    case Scope::Digital: return 1;
+    case Scope::PhyA: return 2;
+    case Scope::PhyB: return 4;
+    case Scope::EtherCatCore: return 0x40;
+    default: return 0;
+    }
+}
+
+bool phy(Scope scope) noexcept {
+    return scope == Scope::PhyA || scope == Scope::PhyB;
+}
+
+ResetResult refused(Scope scope, Code code) noexcept {
+    ResetResult result{};
+    result.detail.operation = Operation::Reset;
+    result.detail.code = code;
+    result.scope = scope;
+    return result;
+}
+} // namespace
+
+Controller::Reset::~Reset() {
+    if (session_) session_->~Session();
+}
+
+ResetResult Controller::Reset::start(Scope scope, std::int64_t deadlineUs,
+                                     std::uint16_t polls) noexcept {
+    if (session_ || owner_.busy_) return refused(scope, Code::Busy);
+    const auto& p = owner_.profile_;
+    const bool chip = scope == Scope::Chip;
+    const auto reg = chip ? FieldSelector{EscRegister::PdiReset} : FieldSelector{Reg::ResetCtl};
+    const auto rule = detail::fieldRule(p.device, p.pdi, reg, 0);
+    if (!polls || (!chip && !request(scope)) || p.pdi != SpiPdi::Compatibility ||
+        rule.writer != detail::FieldOwner::Reset || rule.field.writeEffect != WriteEffect::Reset ||
+        rule.field.path != (chip ? RegisterPath::EscCsr : RegisterPath::System) ||
+        rule.field.widthBytes != (chip ? 1 : 4)) return refused(scope, Code::InvalidRequest);
+    if (owner_.state_ != AccessState::Ready) return refused(scope, Code::NotReady);
+
+    static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(Reset));
+    session_ = ::new (storage_) Session(owner_, deadlineUs);
+    session_->system_.resume(owner_.last_);
+    owner_.busy_ = session_->active_ = true;
+    if (!phy(scope)) {
+        owner_.state_ = AccessState::Closed;
+        owner_.revokedGeneration_ = owner_.last_.generation;
+    }
+    result_ = {};
+    result_.scope = scope;
+    limit_ = left_ = polls;
+    keyIndex_ = 0;
+    step_ = Step::Guard;
+    if (chip) {
+        result_.straps = p.device == Device::Lan9252 ? StrapSampling::All : StrapSampling::ExceptClock;
+        session_->field_ = {rule.field.address, 1};
+    }
+    return check();
+}
+
+void Controller::Reset::guard() noexcept {
+    // An ignored write could look successful when a sleeping part wakes.
+    // Require a live signature and READY before even staging a command.
+    const auto scope = result_.scope;
+    const bool chip = scope == Scope::Chip;
+    auto& system = session_->system_;
+    system.reserve(chip ? 8 : phy(scope) ? 1 : 2, chip ? 6 : 1,
+                   chip ? chipHoldUs : phy(scope) ? phyHoldUs : 0);
+    auto& d = result_.detail;
+    for (const auto reg : {Reg::ByteTest, Reg::HwCfg}) {
+        const auto reply = system.read(reg, 0, reg == Reg::ByteTest ? 1 : 0);
+        d = reply.detail;
+        d.phase = reg == Reg::ByteTest ? Phase::ByteTest : Phase::HwCfg;
+        system.publish(d);
+        if (d.code != Code::Success) return;
+        d.code = detail::checkHostSample(owner_.profile_, reg, *reply.value);
+        if (d.code != Code::Success) {
+            result_.sample = reply.value;
+            return;
+        }
+    }
+    step_ = chip ? Step::Key : Step::Request;
+    d.code = Code::Pending;
+}
+
+void Controller::Reset::advanceKey() noexcept {
+    auto& s = *session_;
+    const bool final = keyIndex_ == 2;
+    // Later keys need idle, DATA, CMD and (except the last) a matching
+    // completion. Reserve an ignored CS, BYTE_TEST and READY after RST#.
+    const std::uint16_t reads = keyIndex_ == 0 ? 6 : final ? 3 : 4;
+    const std::uint16_t writes = keyIndex_ == 0 ? 4 : final ? 0 : 2;
+    s.system_.reserve(reads, writes, chipHoldUs);
+    result_.key = keys[keyIndex_];
+    detail::CoreReply reply{};
+    if (step_ == Step::Key) {
+        s.key_ = final ? Session::Key::Final : Session::Key::Intermediate;
+        s.field_.data = result_.key;
+        s.left_ = limit_;
+        reply = s.launchCore();
+    } else {
+        reply = s.checkCore();
+    }
+    result_.lastCommand = reply.lastCommand;
+    auto& d = result_.detail;
+    d = reply.detail;
+    if (d.code == Code::Success) {
+        ++keyIndex_;
+        step_ = Step::Key;
+        d.code = Code::Pending;
+    } else if (d.code == Code::Pending) {
+        if (!final) {
+            step_ = Step::WaitKey;
+        } else if (!s.system_.canWait(chipHoldUs)) {
+            d.code = Code::Deadline;
+        } else {
+            // No CMD completion is expected. Schedule from the last
+            // observation after CS release, with no delay inside a call.
+            result_.checkAfterUs = s.system_.last().nowUs + chipHoldUs;
+            step_ = Step::Hold;
+            s.system_.finishHold();
+        }
+    }
+}
+
+void Controller::Reset::recover() noexcept {
+    auto& system = session_->system_;
+    auto& d = result_.detail;
+    const auto scope = result_.scope;
+    result_.key = 0;
+    result_.sample.reset();
+    if (step_ == Step::Request) {
+        system.reserve(0, 0, phy(scope) ? phyHoldUs : 0);
+        d = system.write(Reg::ResetCtl, request(scope), 0, phy(scope) ? 1 : 2).detail;
+        system.reserve(0, 0);
+        d.phase = Phase::ResetRequest;
+        system.publish(d);
+        if (d.code == Code::Success) {
+            d.code = Code::Pending;
+            step_ = phy(scope) ? Step::Phy : Step::ByteTest;
+        }
+        return;
+    }
+    if (step_ == Step::Hold) {
+        d.phase = Phase::ResetHold;
+        d.attempt = {};
+        system.publish(d);
+        if (d.code != Code::Pending) return;
+        if (system.last().nowUs < *result_.checkAfterUs) {
+            if (!--left_) d.code = Code::NotReady;
+            return;
+        }
+        result_.checkAfterUs.reset();
+        left_ = limit_;
+    }
+
+    const bool wake = step_ == Step::Hold;
+    const auto reg = step_ == Step::Phy ? Reg::ResetCtl :
+                     step_ == Step::Ready ? Reg::HwCfg : Reg::ByteTest;
+    const auto reply = system.read(reg, 0, wake ? 2 : reg == Reg::ByteTest ? 1 : 0);
+    d = reply.detail;
+    d.phase = reg == Reg::ResetCtl ? Phase::ResetPoll :
+              reg == Reg::HwCfg ? Phase::HwCfg : Phase::ByteTest;
+    system.publish(d);
+    if (d.code != Code::Success) return;
+    result_.sample = reply.value;
+    const auto word = *reply.value;
+    if (reg == Reg::ResetCtl) {
+        if (word == 0xFFFFFFFFu) d.code = Code::FloatingBus;
+        else if (word & request(scope)) d.code = --left_ ? Code::Pending : Code::NotReady;
+        return;
+    }
+    d.code = detail::checkHostSample(owner_.profile_, reg, word);
+    if (wake) {
+        // The interface ignores pins until a rising CS after initialization.
+        // An uninterrupted live signature could be a stuck final command.
+        if (d.code == Code::Success) d.code = Code::Invalidated;
+        else {
+            step_ = Step::ByteTest;
+            d.code = Code::Pending;
+        }
+    } else if (d.code == Code::Success && step_ == Step::ByteTest) {
+        step_ = Step::Ready;
+        left_ = limit_;
+        d.code = Code::Pending;
+    } else if ((d.code == Code::ByteOrder || d.code == Code::NotReady) && --left_) {
+        d.code = Code::Pending;
+    }
+}
+
+ResetResult Controller::Reset::check() noexcept {
+    if (running_) return refused(result_.scope, Code::Busy);
+    if (!session_) return refused(result_.scope, Code::InvalidRequest);
+    running_ = true;
+    const bool key = step_ == Step::Key || step_ == Step::WaitKey;
+    const bool guardStep = step_ == Step::Guard;
+    const bool recovering = !guardStep && !key && step_ != Step::Request;
+    if (guardStep) guard();
+    else if (key) advanceKey();
+    else recover();
+    auto& d = result_.detail;
+    d.operation = Operation::Reset;
+    if (d.code != Code::Success) {
+        // A later refusal cannot undo an earlier key or reset request.
+        if (keyIndex_ || recovering ||
+            (d.phase == Phase::ResetRequest && d.attempt.deviceEffectPossible))
+            d.open.writePossiblyCommitted = true;
+        if (recovering && result_.scope == Scope::Chip) d.open.csrCommandOutstanding = true;
+    }
+    if (d.code != Code::Pending) {
+        if (!d.deviceEffectPossible && !d.open.busNotReleased && !d.attempt.generationChanged &&
+            !d.attempt.invalidTime) {
+            owner_.state_ = session_->prior_;
+            owner_.revokedGeneration_.reset();
+        }
+        session_->releaseField(d);
+        session_->~Session();
+        session_ = nullptr;
+    }
+    running_ = false;
+    return result_;
+}
+
+} // namespace lan925x

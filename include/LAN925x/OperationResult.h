@@ -32,9 +32,10 @@ enum class OperationCode : std::uint8_t {
 };
 
 enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilityStartup, FieldRead,
-                                      CoreWrite, UserRamRead, UserRamWrite };
+                                      CoreWrite, UserRamRead, UserRamWrite, Reset };
 enum class OperationPhase : std::uint8_t {
-    Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage
+    Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
+    ResetRequest, ResetHold, ResetPoll
 };
 
 /// Only a positive refusal before CS rules out both clocks and a wake cycle.

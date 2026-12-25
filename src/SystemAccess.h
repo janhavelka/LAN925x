@@ -50,8 +50,18 @@ public:
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
     void publish(OperationResult& detail) noexcept;
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
-    // Budget later mandatory fields in addition to the current step.
-    void reserve(std::uint16_t reads, std::uint16_t writes) noexcept {
+    // After an enforced wait, keep its cost in the full operation budget
+    // but no longer charge it against the time remaining at each read.
+    void finishHold() noexcept {
+        elapsedHoldUs_ = reservedHoldUs_;
+        reserve(0, 0);
+    }
+    bool canWait(std::uint32_t us) const noexcept {
+        return previous_.nowUs >= 0 && deadline_ > previous_.nowUs &&
+               deadline_ - previous_.nowUs > us;
+    }
+    void reserve(std::uint16_t reads, std::uint16_t writes, std::uint32_t holdUs = 0) noexcept {
+        reservedHoldUs_ = holdUs;
         reservedReads_ = reads;
         reservedWrites_ = writes;
     }
@@ -72,6 +82,8 @@ private:
     bool anchored_{};
     std::uint16_t reservedReads_{};
     std::uint16_t reservedWrites_{};
+    std::uint32_t reservedHoldUs_{};
+    std::uint32_t elapsedHoldUs_{};
 };
 
 struct Discovery {
