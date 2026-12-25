@@ -1,0 +1,15 @@
+# LAN925x functional bug audit
+
+2026-12-25 · [`main` at `202864da1258`](https://github.com/janhavelka/LAN925x/commit/202864da12586fa71aa28b62b44c87fd0fea0f20)
+
+No hard functional bug was confirmed in the paths reviewed. No code change is recommended on this evidence.
+
+## Scope and evidence
+
+Portable host discovery and transfer admission, controller lifetime and startup, CSR read/write and masked User RAM operations, register and field rules, FIFO planning and RAM arithmetic, ESP-IDF example port
+
+Independent static review of source, caller contracts and corresponding tests. Traced zero and maximum-width inputs, range and overflow guards, frozen and regressing clocks, generation changes, poll exhaustion, callbacks refused before CS, short transfers, failed release, CSR command mismatch and completion, masked read-modify-write, and abandoned sessions. Compared the ESP-IDF example pin validation with the installed ESP32-S3 SDK masks. No physical hardware was exercised.
+
+A separate Debug build with CMake, Ninja and MinGW GCC 15.1 on Windows passed all 15 selected native CTest cases that directly launch built executables.
+
+[`src/SystemAccess.cpp:9-171`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/SystemAccess.cpp#L9-L171) · [`src/HostProbe.cpp:20-111`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/HostProbe.cpp#L20-L111) · [`src/Controller.cpp:5-105`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/Controller.cpp#L5-L105) · [`src/CompatibilityStartup.cpp:21-94`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/CompatibilityStartup.cpp#L21-L94) · [`src/StartupRecipe.cpp:20-169`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/StartupRecipe.cpp#L20-L169) · [`src/CoreAccess.cpp:24-180`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/CoreAccess.cpp#L24-L180) · [`src/FieldAccess.cpp:172-381`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/FieldAccess.cpp#L172-L381) · [`include/LAN925x/Registers.h:209-446`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/include/LAN925x/Registers.h#L209-L446) · [`include/LAN925x/FifoPlan.h:28-47`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/include/LAN925x/FifoPlan.h#L28-L47) · [`src/RamBudget.cpp:10-55`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/src/RamBudget.cpp#L10-L55) · [`examples/esp_idf_bringup/main/Port.h:19-131`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/examples/esp_idf_bringup/main/Port.h#L19-L131) · [`tests/test_csr_write.cpp:243-368`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/tests/test_csr_write.cpp#L243-L368) · [`tests/test_csr_read.cpp:100-260`](https://github.com/janhavelka/LAN925x/blob/202864da12586fa71aa28b62b44c87fd0fea0f20/tests/test_csr_read.cpp#L100-L260)
