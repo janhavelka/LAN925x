@@ -1,7 +1,7 @@
 # Prompt 15 — Expose link and application register handshakes
 
-Status: PARTIAL
-Revision: b892d4c8b05968ab416e8f8aa2fdb2ad68fb5dcc
+Status: COMPLETE
+Revision: 8a6a693ec0bc0eedc84b69190463351908d71054
 Output: al-dl
 Checks: PASS
 
@@ -144,7 +144,7 @@ a blocker. Rechecked the 32 cached PDFs offline and compared the
 three device manuals with the implementation and tests.
 
 The lead reproduced two descriptor inconsistencies on all three parts
-and verified these corrections on top of the revision above.
+and verified these corrections on top of `b892d4c`.
 
 - A standalone read of `3F` on a two-port binding returned the sample
   and still allowed an alias write. [StartupRecipe.cpp](../../src/StartupRecipe.cpp)
@@ -196,8 +196,39 @@ and verified these corrections on top of the revision above.
   version discovery reported SDK ownership warnings. Verified the
   SDK HEAD directly and the version in all three build descriptions.
 
-Phase c review is complete. Wrapper checks on these corrections and
-clean phase d acceptance remain pending. The ledger stays PARTIAL.
+### Phase d acceptance
+
+The wrapper passed both inventory checks and the native checks on
+the phase c changes. It verified main equal to origin/main at
+`8a6a693`. The clean acceptance receipt for that revision passed
+whitespace, strict C++17 Release configure and build, all 17 CTest
+suites, eligibility, repository integrity and all 13 repository tests.
+The offline LAN9253 example used 592 B for 96 B of input and 640 B
+for 112 B, with four SyncManagers in each case.
+
+Two fresh parallel read-only reviews found no blocker. Rechecked
+the descriptor and reset changes, PDI rights, Device Emulation,
+request acknowledgement and independent write progress against the
+manuals and tests. All 41 files in each phase c extraction matched
+the accepted checkout, comparing the serialized component manifest
+as YAML. Verified all eleven component objects in each ESP32-S3 build.
+
+A temporary optimized NDEBUG UBSan test ran on each extraction with
+all three chip models, both APIs, one and three polls and the five
+clock rates above. Each extraction passed both sets of cases.
+
+- In 360 races, request B arrived at the first observation after A
+  was acknowledged. B and the watchdog and SM2 events survived
+  normal completion, lost or inconsistent CMD replies, failed CS
+  release and lost or late DATA. After any required recovery, only
+  the caller's second consume returned B. No status write followed.
+- In 360 paired writes, a conflicting address, width or direction
+  on the final Code or Status poll left the command outstanding and
+  the write possible. A confirmed Code stayed complete on a Status
+  fault. No command was replayed.
+
+Closure changes only the ledger, index and this report. Eligibility
+selected [prompt 16](../prompts/16_mappings.md) with 15 complete.
 Hosted GCC, Clang, sanitizer, package and target jobs remain
 deferred. No local Clang or ASan run, hardware, physical timing, master
 interoperability or conformance evidence. Peer measurements remain with
