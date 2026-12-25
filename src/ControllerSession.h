@@ -28,6 +28,8 @@ class Controller::Session final {
 public:
     // Discovery and ordered validation share one ownership interval.
     Session(Controller& owner, std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    Session(Controller& owner, std::int64_t deadlineUs, StartupLimits limits) noexcept;
+    [[nodiscard]] CompatibilityResult advanceStartup() noexcept;
     [[nodiscard]] StartupRecipe* validation() noexcept;
     [[nodiscard]] ProbeResult finish() noexcept;
 
@@ -45,6 +47,7 @@ public:
 private:
     enum class Step { Idle, Running, Pending, Ended };
     void checkpoint() noexcept;
+    void releaseDiscovery(const OperationResult& detail) noexcept;
     detail::CoreReply publishCore(detail::SystemReply reply, OperationPhase phase,
                                   bool outstanding) noexcept;
 
@@ -60,6 +63,8 @@ private:
     detail::CoreRequest field_{};
     std::uint16_t left_{};
     std::optional<std::uint32_t> command_{};
+    detail::Discovery discovery_{};
+    StartupLimits limits_{};
 };
 
 } // namespace lan925x

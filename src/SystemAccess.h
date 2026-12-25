@@ -49,6 +49,11 @@ public:
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
     void publish(OperationResult& detail) noexcept;
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
+    // Budget later mandatory fields in addition to the current step.
+    void reserve(std::uint16_t reads, std::uint16_t writes) noexcept {
+        reservedReads_ = reads;
+        reservedWrites_ = writes;
+    }
 
 private:
     SystemReply transfer(SystemRegister reg, std::size_t index,
@@ -64,6 +69,15 @@ private:
     OperationResult progress_{};
     bool failed_{};
     bool anchored_{};
+    std::uint16_t reservedReads_{};
+    std::uint16_t reservedWrites_{};
+};
+
+struct Discovery {
+    SystemRegister next{SystemRegister::ByteTest};
+    std::uint16_t polls{};
+    ProbeResult advance(const SpiProfile& profile, SystemAccess& system,
+                        std::uint16_t pollsPerPhase) noexcept;
 };
 
 ProbeResult identifyHost(const SpiProfile& profile, SystemAccess& system,

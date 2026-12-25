@@ -110,7 +110,7 @@ public:
     // Independent stimulus, including the already packed INT_STS sample.
     bool interruptOutput{};
     Byte dummyStatus{};
-    std::size_t readyLowReads{}, busyReads{};
+    std::size_t readyLowReads{}, busyReads{}, eepromBusyReads{};
     std::array<Byte, 4096> core{};
     std::deque<Session> log;
 
@@ -211,6 +211,13 @@ private:
                 else value = (value & ~(0xFFu << (8 * i))) | (Word{core[a + i]} << (8 * i));
             }
             if (!write) {
+                // A loading external EEPROM can keep DL bit 0 low until
+                // a later status pair. Count complete status observations.
+                if (eepromBusyReads && a == 0x110) value &= ~Word{1};
+                if (eepromBusyReads && a == 0x502 && n == 2) {
+                    value |= 0x9000u;
+                    --eepromBusyReads;
+                }
                 s.acknowledged |= static_cast<Byte>(core[0x220] & f.ack);
                 core[0x220] &= static_cast<Byte>(~f.ack);
             }

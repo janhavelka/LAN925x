@@ -2,8 +2,6 @@
 
 #include "SystemAccess.h"
 
-#include <initializer_list>
-
 namespace lan925x {
 namespace {
 
@@ -45,61 +43,62 @@ ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
 
 ProbeResult detail::identifyHost(const SpiProfile& profile, SystemAccess& system,
                                  std::uint16_t pollsPerPhase) noexcept {
+    Discovery discovery;
+    ProbeResult result;
+    do {
+        result = discovery.advance(profile, system, pollsPerPhase);
+    } while (result.detail.code == OperationCode::Pending);
+    return result;
+}
+
+ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& system,
+                                       std::uint16_t pollsPerPhase) noexcept {
     ProbeResult result{};
     auto& d = result.detail;
     d.operation = Operation::HostProbe;
     if (!pollsPerPhase) return result;
 
-    std::uint16_t followingReads = 2;
-    struct Step { SystemRegister reg; OperationPhase phase; };
-    for (const auto step : {Step{SystemRegister::ByteTest, OperationPhase::ByteTest},
-                            Step{SystemRegister::HwCfg, OperationPhase::HwCfg},
-                            Step{SystemRegister::IdRev, OperationPhase::IdRev}}) {
-        result.phase = step.reg;
-        for (std::uint16_t left = pollsPerPhase; left; --left) {
-            const auto reply = system.read(step.reg, 0, followingReads);
-            d = reply.detail;
-            d.operation = Operation::HostProbe;
-            if (d.space == RegisterPath::System) d.phase = step.phase;
-            result.address = static_cast<std::uint16_t>(d.offset);
-            result.attempts = d.attempts;
-            result.lastTransfer = {d.attempt.sent, d.attempt.received, d.nativeError,
-                                   d.cleanupError, d.attempt.clocks};
-            result.value = reply.value;
-            if (!reply.value) {
-                result.status = probeFailure(d);
-                return result;
-            }
+    const bool byteTest = next == SystemRegister::ByteTest;
+    const bool ready = next == SystemRegister::HwCfg;
+    result.phase = next;
+    const auto reply = system.read(next, 0, byteTest ? 2 : ready ? 1 : 0);
+    d = reply.detail;
+    d.operation = Operation::HostProbe;
+    if (d.space == RegisterPath::System)
+        d.phase = byteTest ? OperationPhase::ByteTest : ready ? OperationPhase::HwCfg : OperationPhase::IdRev;
+    result.address = static_cast<std::uint16_t>(d.offset);
+    result.attempts = d.attempts;
+    result.lastTransfer = {d.attempt.sent, d.attempt.received, d.nativeError,
+                           d.cleanupError, d.attempt.clocks};
+    result.value = reply.value;
+    if (!reply.value) {
+        result.status = probeFailure(d);
+        return result;
+    }
 
-            const auto word = *reply.value;
-            if (step.reg == SystemRegister::ByteTest) {
-                // Initialization can ignore the first CS session. Re-poll this address only.
-                if (word == 0x87654321) break;
-                result.status = ProbeStatus::ByteOrder;
-                d.code = OperationCode::ByteOrder;
-            } else if (word == 0xFFFFFFFF) {
-                result.status = ProbeStatus::FloatingBus;
-                d.code = OperationCode::FloatingBus;
-                return result;
-            } else if (step.reg == SystemRegister::HwCfg) {
-                if (word & (std::uint32_t{1} << 27)) break;
-                result.status = ProbeStatus::NotReady;
-                d.code = OperationCode::NotReady;
-            } else {
-                if ((word >> 16) != chipId(profile.device)) {
-                    result.status = ProbeStatus::WrongDevice;
-                    d.code = OperationCode::WrongDevice;
-                } else if ((word & 0xFFFF) != *profile.revision) {
-                    result.status = ProbeStatus::WrongRevision;
-                    d.code = OperationCode::WrongRevision;
-                } else {
-                    result.status = ProbeStatus::HostMatched;
-                }
-                return result;
-            }
-            if (left == 1) return result;
+    const auto word = *reply.value;
+    if (!byteTest && word == 0xFFFFFFFF) {
+        result.status = ProbeStatus::FloatingBus;
+        d.code = OperationCode::FloatingBus;
+    } else if (byteTest || ready) {
+        // Initialization can ignore the first CS. Poll only the current address.
+        if (byteTest ? word == 0x87654321 : (word & (std::uint32_t{1} << 27)) != 0) {
+            next = byteTest ? SystemRegister::HwCfg : SystemRegister::IdRev;
+            polls = 0;
+        } else if (++polls == pollsPerPhase) {
+            result.status = byteTest ? ProbeStatus::ByteOrder : ProbeStatus::NotReady;
+            d.code = byteTest ? OperationCode::ByteOrder : OperationCode::NotReady;
+            return result;
         }
-        --followingReads;
+        d.code = OperationCode::Pending;
+    } else if ((word >> 16) != chipId(profile.device)) {
+        result.status = ProbeStatus::WrongDevice;
+        d.code = OperationCode::WrongDevice;
+    } else if ((word & 0xFFFF) != *profile.revision) {
+        result.status = ProbeStatus::WrongRevision;
+        d.code = OperationCode::WrongRevision;
+    } else {
+        result.status = ProbeStatus::HostMatched;
     }
     return result;
 }

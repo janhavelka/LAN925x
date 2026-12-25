@@ -4,7 +4,7 @@ For a compact new two-port instrument evaluate **LAN9253**. The first
 [driver verification path](decisions.md) is LAN9252 in compatibility mode.
 It also suits existing SPI designs and fiber links. Choose LAN9254 when its
 extra parallel pins solve a board constraint. See the [host probe matrix](host-probe.md)
-for implemented combinations. The [offline startup recipe](architecture.md#offline-startup-recipe)
+for implemented combinations. [Compatibility startup](architecture.md#compatibility-startup)
 checks external EEPROM and SPI `0x80` observations on all three parts.
 A product still needs an explicit part,
 revision, board and EEPROM declaration.

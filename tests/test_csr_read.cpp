@@ -7,7 +7,7 @@ namespace lan925x {
 struct ControllerTest {
     using Session = Controller::Session;
 
-    // Isolate one post-validation operation. No public call opens access.
+    // Isolate one post-validation operation from the startup exchanges.
     static void ready(Controller& owner) {
         owner.last_ = owner.port_.observe(owner.port_.context);
         owner.state_ = AccessState::Ready;

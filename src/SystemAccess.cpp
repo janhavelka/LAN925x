@@ -139,8 +139,8 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
     };
     // Widen before multiplying even when size_t and int are both 16 bits.
     const auto pending = static_cast<std::int64_t>(size) +
-                         static_cast<std::int64_t>(readSize) * followingReads +
-                         static_cast<std::int64_t>(writeSize) * followingWrites;
+                         static_cast<std::int64_t>(readSize) * (std::int64_t{followingReads} + reservedReads_) +
+                         static_cast<std::int64_t>(writeSize) * (std::int64_t{followingWrites} + reservedWrites_);
     if (pending > (std::numeric_limits<std::uint32_t>::max)() - d.sent ||
         deadline_ - previous_.nowUs <= wireUs(pending) ||
         deadline_ - start_ <= wireUs(d.sent + pending))

@@ -27,10 +27,11 @@ enum class OperationCode : std::uint8_t {
     FloatingBus = 13,
     WrongDevice = 14,
     WrongRevision = 15,
-    Busy = 16
+    Busy = 16,
+    ConfigurationMismatch = 17
 };
 
-enum class Operation : std::uint8_t { None, HostProbe, CoreRead };
+enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilityStartup };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData
 };

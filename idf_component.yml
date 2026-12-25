@@ -31,6 +31,7 @@ files:
     - "include/LAN925x/Version.h"
     - "library.json"
     - "src/Capabilities.cpp"
+    - "src/CompatibilityStartup.cpp"
     - "src/Controller.cpp"
     - "src/ControllerSession.h"
     - "src/CoreAccess.cpp"

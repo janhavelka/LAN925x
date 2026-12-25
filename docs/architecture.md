@@ -7,7 +7,7 @@ responsibilities below can coexist in one firmware build.
 | Owner | Responsibility | Example |
 | --- | --- | --- |
 | ESC silicon | Forwards frames in hardware, maps data and protects memory, runs its distributed clock. | Inserts the most recently published input image as the frame passes. |
-| LAN925x | Identifies the SPI host, models resources, resolves registers and sizes bursts. Compatibility core reads are private. Process transfers are planned. | The read-only probe checks the design revision in `ID_REV`. The offline recipe checks the silicon revision in Product ID. |
+| LAN925x | Identifies the SPI host, validates compatibility startup, resolves registers and sizes bursts. Process transfers are planned. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 
@@ -112,6 +112,7 @@ and [physical placement of its four blocks](reference/process-data.md).
 - [`Controller`](../include/LAN925x/Controller.h) binds one SPI port, profile
   and startup board declaration. Its member probe checks the declaration
   and keeps ownership through a final time and generation check.
+  [Compatibility startup](#compatibility-startup) also reads the core fields.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
   for the declared compatibility profile. `pdiName` also decodes modes the
   recipe refuses.
@@ -157,8 +158,7 @@ The recipe performs zero exchanges and cannot open a controller. Use only
 observations from one uninterrupted configuration and reset generation.
 Discard the transcript on a reload, reset, uncertain transfer or loss of
 ownership. A matching transcript cannot distinguish two images with identical
-checked fields. Verify the actual image separately. [Live startup](prompts/11_verify-compatibility.md)
-will own the session and clock deadline.
+checked fields. Verify the actual image separately.
 
 ## Controller lifetime
 
@@ -189,13 +189,13 @@ Invalid declarations and reentry require no samples.
 | --- | --- |
 | `Closed` | Initial or invalidated. A host match alone leaves it closed. |
 | `Validating` | Busy with discovery or a check. No competing operation may start. |
-| `Ready` | One uninterrupted startup passed. The transition is private until [live startup](prompts/11_verify-compatibility.md). |
+| `Ready` | One uninterrupted [startup](#compatibility-startup) passed the final time and generation check. |
 | `Uncertain` | A failure followed possible clocks or bus release failed. Discard staged data and inspect all open conditions. |
 
 `state()` is diagnostic. When ready it samples the port once without CS
 and closes on a generation change or clock regression. A confirmed
 refusal before the first CS preserves readiness if the generation is
-unchanged and the bus was released. A later refusal cannot erase earlier
+unchanged, time remains monotonic and the bus was released. A later refusal cannot erase earlier
 possible effects. If `detail.open.busNotReleased` is set, stop traffic
 to **every** chip on that bus until the owner restores CS and exclusive
 ownership. No controller can enforce this for another device.
@@ -210,6 +210,51 @@ Discard old results before reusing a generation. If the count could wrap
 back to a still-referenced value, quiesce the bus, invalidate every affected
 binding and discard outstanding work first. Equality cannot detect a full
 wrap. Neither a saved probe nor an offline recipe can reopen access.
+
+## Compatibility startup
+
+For four-wire SPI `0x80` with external EEPROM, use the declarations above
+and supply three nonzero poll limits. The controller must outlive the
+work space. Keep the same bus owner across all calls including the gaps.
+The caller can schedule each check in a later slot.
+
+```cpp
+lan925x::StartupLimits limits{8, 4, 3};
+lan925x::Controller::Startup operation(controller);
+auto result = operation.start(deadlineUs, limits);
+while (result.detail.code == lan925x::OperationCode::Pending) {
+    result = operation.check();
+}
+```
+
+The blocking equivalent is `controller.startup(deadlineUs, limits)`.
+Start attempts one BYTE_TEST read at most. A check takes one host read
+or one [core step](#private-core-reads), at most two exchanges. The
+absolute deadline includes time between calls. Admission reserves
+the minimum wire time still needed for a match at the declared clock.
+Each extra poll consumes more time even when the clock stops.
+
+For host limit H, EEPROM pair limit E and per-command limit C, the
+maximum exchange count is `2H + 1 + (F + 2E) * (C + 3)`. F is 10 on
+LAN9252 and 11 on LAN9253/54. A 32-bit cumulative byte count that
+cannot accommodate the minimum remaining frames ends with `Deadline`
+before the next CS. Choose limits for the actual board and scheduler.
+
+Only `detail.code == Success` confirms readiness at return. Host failures
+report the physical phase and any valid `hostValue`. For a failed indirect
+transfer inspect `target`, `lastCommand` and the [open conditions](#private-core-reads).
+The only writes are read commands to system `0304` after the ID match.
+Destroying pending work leaves access uncertain. Retain the last result
+and resolve its obligations before reuse.
+
+`validation` describes the [recipe observations](#offline-startup-recipe).
+A configuration mismatch preserves the raw word in `validation.value`
+and its comparison in `validation.field`. A failed DL check can therefore
+name DL while `target` names the following EEPROM read. Both status words
+remain available. EEPROM poll exhaustion reports `NotReady` with
+`BusyLimit`. Even a matching transcript is diagnostic if the final
+deadline or generation check fails. Startup grants no application state,
+image identity or permission to drive outputs.
 
 ## Private core reads
 

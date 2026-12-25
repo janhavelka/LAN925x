@@ -66,7 +66,7 @@ bool onlyRelease(const OpenConditions& o, bool release) {
            !o.fifoEngineActive && !o.bufferPossiblyOpened && !o.writePossiblyCommitted;
 }
 
-// Model memory stands in for future live CSR reads. Keep the actual recipe.
+// Isolate the access transition from CSR reads. Keep the actual recipe.
 void feed(StartupRecipe& recipe, const Chip& chip) {
     for (unsigned i = 0; i < 13; ++i) {
         const auto field = recipe.next();

@@ -55,6 +55,9 @@ public:
     /// A step is available only while Pending. Inspect status to distinguish failure from completion.
     [[nodiscard]] std::optional<StartupRead> next() const noexcept;
 
+    /// Fields still required for a match assuming the next EEPROM sample is idle.
+    [[nodiscard]] std::uint8_t minimumReads() const noexcept;
+
     /// Supply exactly one complete, zero-extended little-endian field. Failure is terminal.
     [[nodiscard]] StartupStatus observe(RegisterPath path, std::uint16_t address,
                                         std::uint8_t widthBytes, std::uint32_t value) noexcept;

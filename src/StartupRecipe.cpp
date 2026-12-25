@@ -109,6 +109,12 @@ std::optional<StartupRead> StartupRecipe::next() const noexcept {
     return checkFor(device_, board_, step_);
 }
 
+std::uint8_t StartupRecipe::minimumReads() const noexcept {
+    if (result_.status != S::Pending) return 0;
+    const bool skipSpi = device_ == Device::Lan9252 && step_ < 2;
+    return static_cast<std::uint8_t>(std::size(order) - step_ - (skipSpi ? 1u : 0u));
+}
+
 StartupStatus StartupRecipe::observe(RegisterPath path, std::uint16_t address,
                                      std::uint8_t widthBytes, std::uint32_t value) noexcept {
     auto& r = result_;

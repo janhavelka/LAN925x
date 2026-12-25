@@ -25,20 +25,24 @@ ProbeResult Controller::probeHost(std::int64_t deadlineUs, std::uint16_t pollsPe
 }
 
 Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, std::uint16_t polls) noexcept
+    : Session(owner, deadlineUs, StartupLimits{polls, polls, 1}) {
+    if (active_) result_ = detail::identifyHost(owner.profile_, system_, polls);
+}
+
+Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, StartupLimits limits) noexcept
     : owner_(owner), prior_(owner.state_), system_(owner.profile_, owner.port_, deadlineUs),
-      recipe_(owner.profile_, owner.board_, polls) {
+      recipe_(owner.profile_, owner.board_, limits.eeprom), limits_(limits) {
     result_.detail.operation = Operation::HostProbe;
     if (owner.busy_) {
         result_.status = ProbeStatus::Busy;
         result_.detail.code = OperationCode::Busy;
         return;
     }
-    if (recipe_.result().status != StartupStatus::Pending) return;
+    if (!limits.host || !limits.csr || recipe_.result().status != StartupStatus::Pending) return;
 
     owner.busy_ = active_ = true;
     owner.state_ = AccessState::Validating;
     if (prior_ == AccessState::Ready) system_.resume(owner.last_);
-    result_ = detail::identifyHost(owner.profile_, system_, polls);
 }
 
 Controller::Session::~Session() {
@@ -79,21 +83,24 @@ ProbeResult Controller::Session::finish() noexcept {
     auto& d = result_.detail;
     // A selected register means port preflight passed and the generation
     // has been sampled. Retain the first failed stage and all later faults.
-    if (d.space == RegisterPath::System) {
-        checkpoint();
-        if (!d.attempt.invalidTime) owner_.last_ = system_.last();
-    }
+    if (d.space == RegisterPath::System) checkpoint();
+    releaseDiscovery(d);
+    return result_;
+}
 
+void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
+    if (d.space == RegisterPath::System && !d.attempt.invalidTime) owner_.last_ = system_.last();
     auto next = prior_;
     if (d.open.busNotReleased) next = AccessState::Uncertain;
-    else if (d.attempt.generationChanged) next = AccessState::Closed;
-    else if (!result_.matched() && d.deviceEffectPossible) next = AccessState::Uncertain;
+    else if (d.attempt.generationChanged || (d.attempt.invalidTime && !d.deviceEffectPossible))
+        next = AccessState::Closed;
+    else if (d.deviceEffectPossible && (!result_.matched() || d.attempt.invalidTime ||
+                                        d.attempt.deadlineReached)) next = AccessState::Uncertain;
     else if (validating_)
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
     owner_.state_ = next;
     owner_.busy_ = active_ = false;
     step_ = Step::Ended;
-    return result_;
 }
 
 } // namespace lan925x

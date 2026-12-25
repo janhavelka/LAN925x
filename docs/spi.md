@@ -1,7 +1,8 @@
 # MCU interface and SPI limits
 
-The [implemented host probe](host-probe.md) uses the system read vectors.
-Core operations and process RAM commands below are design examples.
+The [host probe](host-probe.md) uses the system read vectors.
+[Compatibility startup](architecture.md#compatibility-startup) adds the required
+indirect core reads. Process RAM commands below are design examples.
 No board captures or timing qualifications are available. The [register
 reference](reference/registers.md) gives field meanings, access effects,
 source pages and worked CSR and FIFO transactions. Throughout this guide
@@ -49,7 +50,7 @@ alone cannot confirm the loaded PDI or authorize application writes.
 
 Steps 4–6 require the mode-specific access path. In 0x80 even a core *read*
 requires a host write to ECAT_CSR_CMD. After a host match, [indirect
-validation](prompts/11_verify-compatibility.md) may issue only the reviewed read commands
+validation](architecture.md#compatibility-startup) may issue only the reviewed read commands
 needed for validation. Check idle before issuing each command, poll busy
 with a bound and read the data only on completion. Use legal widths of
 1, 2 or 4 bytes with the required alignment. Read the three capability

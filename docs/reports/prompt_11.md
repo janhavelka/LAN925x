@@ -1,0 +1,119 @@
+# Prompt 11 — Validate the loaded configuration before opening SPI 0x80
+
+Status: PARTIAL
+Revision: d40cc6d649387821e939e1731a6f389b9edd8fb5
+Output: validated-compatibility
+Checks: PASS
+
+## Evidence
+
+Phase b tested the working changes above the dispatch revision. The
+wrapper verified main equal to origin/main at that base. The checker
+selected 11 with ten complete. Rechecked the [recipe](prompt_8.md),
+[access state](prompt_9.md) and [CSR read](prompt_10.md) reports against
+the current sources and tests. No inventory row has owner 11. The
+existing field and command entries retain their producer tests.
+
+### Delivery
+
+- [Controller.h](../../include/LAN925x/Controller.h) and
+  [CompatibilityStartup.cpp](../../src/CompatibilityStartup.cpp) expose
+  caller-owned `Controller::Startup` and blocking `Controller::startup`.
+  [HostProbe.cpp](../../src/HostProbe.cpp) shares one discovery step
+  with both existing probes. The session keeps one generation, deadline
+  and ownership interval through the final time and generation sample.
+  The work space occupies 544 bytes on Windows x86-64 GCC 15.1.
+  The private session fits inline, checked at compile time. No heap.
+- [StartupRecipe.cpp](../../src/StartupRecipe.cpp) counts the minimum
+  fields remaining. [SystemAccess.cpp](../../src/SystemAccess.cpp)
+  reserves their wire time across host and CSR polls. Start takes at
+  most one exchange and check at most two. The [contract](../architecture.md#compatibility-startup)
+  gives the total bound and the cumulative byte limit. The source list,
+  both package manifests, README, change log and support guides reflect
+  the new operation.
+- The [core seam](../../src/CoreAccess.cpp) permits only the next
+  validation read after host match. The result distinguishes the last
+  physical phase, indirect target and first failed comparison, including
+  both words when DL and EEPROM fail together. Inspect the operation
+  code even with a matching transcript. No general write or PRAM command.
+- Preserve `csrCommandOutstanding` on ambiguous launch or unresolved
+  completion. Resolve the engine or reset before reuse. An uncertain
+  launch can also set `writePossiblyCommitted`. Never replay it blindly.
+  After confirmed completion a failed DATA read discards the sample.
+  For `busNotReleased` stop the entire bus until the owner restores CS
+  and exclusive control. No transfer retention, FIFO or buffer obligations
+  arise. The recovery table belongs to prompt 14.
+
+### Source and trace review
+
+Verified all 32 cached PDFs offline. Reviewed the [startup order](../spi.md#cold-start-and-register-spaces)
+and [field list](../reference/registers.md#offline-read-order) against
+the [pinned manuals](../reference/README.md). Synthetic revisions only.
+
+| Evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| SPI pins, straps, host map and wake | 12–16, 26, 34, 46 | 13–14, 26–29, 42, 55 | 13–15, 26–29, 42, 55 |
+| Read flow and alignment note 4 | 209 fig. 12-10, 218 | 277 fig. 11-12, 288 | 298 fig. 11-12, 309 |
+| Core identity, resources and DL | 227–228, 238–239 | 297–298, 307–308 | 318–319, 328–329 |
+| PDI, configuration and EEPROM | 242–243, 261–262 | 311–312, 314–315, 332–333 | 332–333, 335–336, 354–355 |
+| Product ID notes 40 or 44 and host ID through READY | 292, 302–304 | 363, 376–377 | 385, 398–399 |
+
+Two independent parallel reviews checked source rights and ordered
+vectors. PDI reads here have no acknowledgement effect. The DL event
+clears on the network side. Compare DL bit 0 and idle EEPROM mask
+`98A0`, then exact resources `03 04 04` or `08 08 08`. Only 53/54
+compare `0150[2:0]`. Strap masks are `0007` and `00EB` respectively.
+The host design revision and Product ID silicon revision are independent.
+
+After `0064 0074 0050`, each field uses idle, one CMD write, a matching
+clear poll and DATA. Order in hex is `0140 0141`, then `0150` on 53/54,
+`0110 0502` repeated while busy, then `0000 0001 0002 0004 0005 0006
+0E00 0E04`. At 40 MHz with no waits the independent totals are 51 CS
+sessions and 396 bytes each way on 52, 55 and 469 on 53/54. With an
+ignored wake, one extra READY read, one busy poll per command and one
+extra DL/EEPROM pair the totals are 75 and 586 or 80 and 690.
+Wrong PDI stops at frame 7. A wrong address strap stops at 51 or 55.
+
+Both reviews identified a pre-CS clock regression during revalidation.
+Reproduced on all three parts before the fix. Restoring time could
+restore prior readiness. [Controller.cpp](../../src/Controller.cpp)
+now closes on that observation while preserving readiness for a confirmed
+first refusal with valid time and generation. Also corrected a test
+expectation after a clear CMD poll. The second sample there admits
+DATA, so expiry has zero requested bytes and no late return.
+
+### Phase b checks
+
+- Strict GCC 15.1 C++17 Debug, workflow warnings, trapping UBSan,
+  libstdc++ assertions, no RTTI or exceptions, features off and on.
+  All 13 CTest suites and isolated headers passed in each build.
+  Inventory self-test passed with 309 rows, 122 selectors and 11 rejected
+  mutations. Whitespace passed.
+- [compatibility_startup](../../tests/test_compatibility.cpp) checks
+  literal READ and FASTREAD frames, effects, full-duplex counts, all
+  field bit flips, both address sizes, all eight SPI settings on 53/54,
+  silent refusals, bounded waits and equivalent stepped and blocking
+  outcomes. The [model](../../tests/support/ChipModel.h) can delay
+  EEPROM completion and DL readiness. Faults at every baseline exchange
+  include refusal, short, lost response, late return, reset, failed
+  release and combined errors. Covered nested calls, two controllers,
+  abandonment, publication expiry, clock rollback and generation changes.
+- Verified 37 files per extraction. Managed PlatformIO Core 6.2.0 and
+  isolated 6.1.19 passed the native 1.2.1 consumer. The latter reported
+  an unavailable upgrade check. Both extracted CMake client modes passed.
+  On both PlatformIO extractions and the ESP-IDF component, optimized
+  NDEBUG startup tests passed with UBSan. A separate assertion-enabled
+  frozen-clock peer passed 30 cases per extraction at 80 MHz. Exercised
+  65,535 polls for BYTE_TEST, READY, the first CSR command and EEPROM,
+  including success after 720,925 or 720,929 exchanges.
+- ESP-IDF 6.1.1 matched the workflow pin `051e4c4e`. Activation through
+  `idf.cmd` could not locate esp-clangd. The side-by-side environment
+  helper, SDK Python and process-local paths built the packaged consumer
+  and both bring-up configurations for ESP32-S3 with Xtensa GCC 15.2.
+  Each compiled the new source. No installation or global change.
+
+Pending the wrapper's checkpoint checks, fresh phase c review and
+phase d acceptance on the exact clean revision. Hosted CI deferred.
+No local Clang or ASan run, hardware access, timing qualification,
+interoperability or conformance evidence. Physical startup readback
+belongs to prompt 67.
