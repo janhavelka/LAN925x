@@ -22,8 +22,9 @@ public:
         return transfer(reg, index, std::nullopt, followingReads, followingWrites);
     }
     [[nodiscard]] SystemReply write(SystemRegister reg, std::uint32_t data,
-                                    std::size_t index = 0, std::uint16_t followingReads = 0) noexcept {
-        return transfer(reg, index, data, followingReads, 0);
+                                    std::size_t index = 0, std::uint16_t followingReads = 0,
+                                    std::uint16_t followingWrites = 0) noexcept {
+        return transfer(reg, index, data, followingReads, followingWrites);
     }
 
 protected:

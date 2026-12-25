@@ -119,6 +119,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   before using a sample. A successful read can report a loss of readiness.
   If the sample contradicts startup, the controller closes until startup
   succeeds again.
+- [User RAM](#user-ram) has named read and write calls after startup.
+  A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
   for the declared compatibility profile. `pdiName` also decodes modes the
   recipe refuses.
@@ -298,6 +300,54 @@ and closes access without reopening the command. Do not retry. Resolve
 the engine or reset before reuse. An abandoned pending session leaves the
 controller uncertain. The bus owner must still handle a failed CS release
 across the whole bus.
+
+## User RAM
+
+After compatibility startup use a byte index from 0 through 127, relative
+to core `0x0F80`. Choose width 1, 2 or 4 and align the index to that width.
+The whole value must fit below `0x1000`. These checks apply equally to
+LAN9252, LAN9253 and LAN9254. The [manuals](reference/README.md) on
+pp. 293, 364 and 386 give both EtherCAT and the PDI write access.
+Initial contents are undefined. Coordinate ownership and initialize
+the assigned bytes before interpreting them.
+
+```cpp
+// The caller assigned bytes 2 and 3 and excluded other writers.
+auto sent = controller.writeUserRam(2, 2, 0x1234, deadlineUs, 3);
+if (sent.detail.code == lan925x::OperationCode::Success) {
+    auto sample = controller.readUserRam(2, 2, deadlineUs, 3);
+    // Only a successful read supplies sample.value.
+}
+```
+
+The optional last write argument selects a nonzero mask within the width.
+Supply the new bits in place with all other bits zero. For example, value
+`0x0050` under mask `0x00F0` changes the initialized word above to `0x1254`.
+A partial mask performs one read and one write under continuous ownership.
+It cannot prevent an EtherCAT writer from changing the value between
+commands. Full replacement skips the read. No other selector accepts
+this operation. Writes return no value. Inspect `target` for the core span,
+`mask` for the requested bits and `detail` for physical progress.
+
+Use `Controller::UserRam` with `startRead` or `startWrite` and the same
+arguments for stepped access. Call `check()` only while Pending. Keep the
+controller and exclusive bus ownership across all steps. Each call uses
+at most three exchanges. One command with a nonzero poll limit N takes at
+most N + 3 exchanges. A partial write takes at most 2(N + 3) under one
+absolute deadline. It yields between reading DATA and checking idle again.
+
+The [write sequence](reference/registers.md#indirect-core-registers)
+checks idle, stages the low DATA bits, launches CMD once and polls for
+matching completion. A busy engine at entry leaves a prior command
+outstanding and DATA untouched. On a failed `CsrStage`, a possible write
+refers only to system DATA. A confirmed refusal before CMD means no new
+core command. Once a write might have launched, retain both
+`writePossiblyCommitted` and `csrCommandOutstanding` until a matching
+BUSY-clear reply passes the time and generation checks. A failed or
+abandoned operation after possible traffic closes access. If
+`busNotReleased` is set, restore CS and exclusive ownership before any
+more traffic. Resolve the engine or reset and repeat startup before
+verifying RAM. Never replay a possible write automatically.
 
 ## Integrating a measurement node
 

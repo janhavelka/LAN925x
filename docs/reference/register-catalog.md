@@ -62,7 +62,7 @@ requires an explicit index. All indices are checked before offset arithmetic.
 | `DcSyncStatus`, `DcCycleTime`, `DcLatch*` | 0–1 | 0–1 | SYNC or LATCH channel. |
 | `PramReadData`, `PramWriteData` | 0–7 | 0–7 | Compatibility DWORD alias. Each set addresses one FIFO. Use the live credit count separately. |
 | `PhyRegister` | 0–1 | 0–1 | On-chip PHY A or B. Default MII address for A depends on device mode (0 or 2), B uses 1. |
-| `UserRam` | 0–127 | 0–127 | One byte at `0x0F80 + index`. Contents after reset are undefined. Access belongs to [prompt 13](../prompts/13_csr-write.md). |
+| `UserRam` | 0–127 | 0–127 | One byte at `0x0F80 + index`. Contents after reset are undefined. [User RAM operations](../architecture.md#user-ram) can combine aligned pairs and groups of four. |
 
 LAN9253/54 sections 11.16.60 and 11.16.61 retain smaller ranges in
 headings. The catalog uses the eight concrete base addresses in tables

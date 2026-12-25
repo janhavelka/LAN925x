@@ -16,14 +16,18 @@ enum class FieldOwner {
 
 enum class Direction { Read, Write };
 
+constexpr std::uint32_t csrMask(std::size_t width) noexcept {
+    return width == 1 ? 0xFFu : width == 2 ? 0xFFFFu : width == 4 ? 0xFFFFFFFFu : 0u;
+}
+
 struct FieldRule {
     RegisterInfo field{};
     FieldOwner reader{FieldOwner::Unavailable};
     FieldOwner writer{FieldOwner::Unavailable};
     std::uint32_t passiveMask{};
 
-    // Only the reviewed read grants exist. Match the entire bus access,
-    // even if just one bit of the result will be reported.
+    // Match the entire bus access. Only User RAM permits combining
+    // adjacent byte selectors or updating part of the selected bits.
     [[nodiscard]] bool permits(FieldOwner operation, Direction direction, RegisterPath route,
                                std::size_t width, std::uint32_t mask) const noexcept;
 };

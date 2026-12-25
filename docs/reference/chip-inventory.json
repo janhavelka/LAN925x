@@ -1236,7 +1236,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "csr_read"
+        "csr_read",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -1311,7 +1312,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "csr_read"
+        "csr_read",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12942,13 +12944,14 @@
       "space": "ram",
       "address": "0x0F80",
       "name": "USER RAM",
-      "effect": "Byte storage.",
+      "effect": "Shared storage with undefined initial data. Exclude concurrent writers during a masked update.",
       "owner_prompt": 13,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "field_access"
+        "field_access",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {

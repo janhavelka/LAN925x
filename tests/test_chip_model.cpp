@@ -117,8 +117,9 @@ void commands(Map map) {
           send(chip, data).miso[3] == (map.part == 0x9252 ? 0 : 0xC0), "external straps");
     send(chip, {2, 3, 4, 4, 0xE, 2, 0x80});
     send(chip, cmd, Error::Rights);
+    const auto old = chip.core[0xF82];
     check(send(chip, stage).staged && send(chip, writeRam).launched &&
-          chip.core[0xF82] == 0 && send(chip, cmd).coreWrite &&
+          chip.core[0xF82] == old && send(chip, cmd).coreWrite &&
           chip.core[0xF82] == 0x34 && chip.core[0xF83] == 0x12, "staged little-endian write");
     send(chip, {2, 3, 4, 0x40, 1, 1, 0x80});
     send(chip, cmd, Error::Rights);
@@ -244,10 +245,11 @@ void directWrites(Map map) {
               "earlier status bytes survive a rejected suffix");
     }
     const Bytes repeat{2, 0x0F, 0x82, 0xAA, 0xBB};
+    const auto neighbor = chip.core[0xF83];
     chip.fault(chip.log.size() + 1).loseAfter = 0;
     const auto lost = send(chip, repeat, Error::None, 5, 0);
     check(lost.coreBytesWritten == 2 && !lost.reported.received && chip.core[0xF82] == 0xBB &&
-          !chip.core[0xF83], "constant address writes both bytes to the same location");
+          chip.core[0xF83] == neighbor, "constant address writes both bytes to the same location");
 }
 
 void systemWrites(Map map, Byte high, bool direct) {

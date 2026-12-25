@@ -7,7 +7,7 @@ namespace lan925x {
 
 namespace detail {
 // Only the enclosing named operation can select a field and its effects.
-// A supplied value denotes a write, currently refused even for zero.
+// A supplied value denotes a write, including zero. Only User RAM has a write grant.
 struct CoreRequest {
     std::uint32_t address;
     std::uint32_t width;
@@ -40,13 +40,15 @@ public:
     Session& operator=(const Session&) = delete;
 
     // The same seam serves both contexts. Keep the session alive while
-    // Pending. Start uses at most two exchanges, each check at most two.
-    [[nodiscard]] detail::CoreReply startCore(detail::CoreRequest field, std::uint16_t polls) noexcept;
+    // Pending. At most two exchanges per call for reads, three for writes.
+    [[nodiscard]] detail::CoreReply startCore(detail::CoreRequest field, std::uint16_t polls,
+                                              std::uint32_t writeMask = 0) noexcept;
     [[nodiscard]] detail::CoreReply checkCore() noexcept;
     [[nodiscard]] detail::SystemReply readSystem(SystemRegister reg) noexcept;
 
 private:
-    enum class Step { Idle, Running, Pending, Ended };
+    enum class Step { Idle, Running, Pending, WriteReady, Ended };
+    detail::CoreReply launchCore() noexcept;
     void checkpoint() noexcept;
     void releaseDiscovery(const OperationResult& detail) noexcept;
     void releaseField(const OperationResult& detail) noexcept;
@@ -64,6 +66,9 @@ private:
     Step step_{Step::Idle};
     detail::CoreRequest field_{};
     std::uint16_t left_{};
+    std::uint16_t writePolls_{};
+    std::uint32_t mergeMask_{};
+    std::uint32_t mergeValue_{};
     std::optional<std::uint32_t> command_{};
     detail::Discovery discovery_{};
     StartupLimits limits_{};

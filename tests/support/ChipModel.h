@@ -174,6 +174,10 @@ private:
         // Synthetic loaded external EEPROM, one address byte, no emulation.
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
+        // Undefined after reset (pp. 293/364/386). Use changing poison
+        // so neither cleared nor retained RAM is a model guarantee.
+        for (unsigned i = 0xF80; i <= 0xFFF; ++i)
+            core[i] = static_cast<Byte>(i ^ generation);
         changedManagers = 0;
         const bool first = map.part == 0x9252;
         core[0] = 0xC0;

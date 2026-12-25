@@ -31,9 +31,10 @@ enum class OperationCode : std::uint8_t {
     ConfigurationMismatch = 17
 };
 
-enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilityStartup, FieldRead };
+enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilityStartup, FieldRead,
+                                      CoreWrite, UserRamRead, UserRamWrite };
 enum class OperationPhase : std::uint8_t {
-    Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead
+    Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage
 };
 
 /// Only a positive refusal before CS rules out both clocks and a wake cycle.

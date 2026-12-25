@@ -11,12 +11,14 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added stepped and blocking User RAM reads, writes and masked updates
+  after compatibility startup. Rebuild callers for the appended operation
+  and staging identifiers. Only a matching completion confirms a write.
 - Added stepped and blocking passive field reads after compatibility
   startup. Rebuild callers with the appended selector, operation and phase
   values. A passive sample that contradicts startup revokes readiness.
   A host probe that observes a byte order mismatch or READY low also
-  revokes prior readiness even if a later poll matches. User RAM has
-  byte selectors only. No public write access.
+  revokes prior readiness even if a later poll matches.
 
 - Added stepped and blocking compatibility startup on all three parts.
   Only a complete, timely match opens the controller. An observed clock

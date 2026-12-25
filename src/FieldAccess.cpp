@@ -192,6 +192,16 @@ FieldRule fieldRule(Device device, SpiPdi pdi, FieldSelector reg, std::size_t in
 
 bool FieldRule::permits(FieldOwner operation, Direction direction, RegisterPath route,
                         std::size_t width, std::uint32_t mask) const noexcept {
+    if (operation == O::UserRam) {
+        const auto full = csrMask(width);
+        if (!full || !mask || (mask & ~full) || route != RegisterPath::EscCsr ||
+            field.path != route || field.widthBytes != 1 || field.index > 128u - width ||
+            field.address != 0xF80u + field.index || field.address % width ||
+            reader != operation || field.readEffect != ReadEffect::Observe) return false;
+        if (direction == Direction::Read) return mask == full;
+        return direction == Direction::Write && writer == operation &&
+               field.writeEffect == WriteEffect::Fields;
+    }
     return direction == Direction::Read && operation == O::Passive && reader == operation &&
            field.readEffect == ReadEffect::Observe && route == field.path &&
            ((route == RegisterPath::System && width == 4) ||
@@ -204,9 +214,9 @@ bool FieldRule::permits(FieldOwner operation, Direction direction, RegisterPath 
 namespace {
 using Code = OperationCode;
 
-FieldResult outcome(Code code) noexcept {
+FieldResult outcome(Code code, Operation op = Operation::FieldRead) noexcept {
     FieldResult result{};
-    result.detail.operation = Operation::FieldRead;
+    result.detail.operation = op;
     result.detail.code = code;
     return result;
 }
@@ -292,6 +302,82 @@ FieldResult Controller::readField(FieldSelector reg, std::int64_t deadlineUs,
                                   std::uint16_t polls, std::size_t index) noexcept {
     FieldRead operation(*this);
     auto result = operation.start(reg, deadlineUs, polls, index);
+    while (result.detail.code == Code::Pending) result = operation.check();
+    return result;
+}
+
+Controller::UserRam::~UserRam() {
+    if (session_) session_->~Session();
+}
+
+FieldResult Controller::UserRam::startRead(std::size_t index, std::size_t width,
+                                          std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    return start(index, width, std::nullopt, deadlineUs, polls, std::nullopt);
+}
+
+FieldResult Controller::UserRam::startWrite(std::size_t index, std::size_t width, std::uint32_t value,
+                                           std::int64_t deadlineUs, std::uint16_t polls,
+                                           std::optional<std::uint32_t> mask) noexcept {
+    return start(index, width, value, deadlineUs, polls, mask);
+}
+
+FieldResult Controller::UserRam::start(std::size_t index, std::size_t width,
+                                      std::optional<std::uint32_t> value, std::int64_t deadlineUs,
+                                      std::uint16_t polls, std::optional<std::uint32_t> mask) noexcept {
+    const auto op = value ? Operation::UserRamWrite : Operation::UserRamRead;
+    if (running_ || session_ || owner_.busy_) return outcome(Code::Busy, op);
+    const auto& profile = owner_.profile_;
+    const auto rule = detail::fieldRule(profile.device, profile.pdi, EscRegister::UserRam, index);
+    const auto direction = value ? detail::Direction::Write : detail::Direction::Read;
+    const auto bits = mask.value_or(detail::csrMask(width));
+    if (!polls || (value && (*value & ~bits)) ||
+        !rule.permits(detail::FieldOwner::UserRam, direction, RegisterPath::EscCsr, width, bits))
+        return outcome(Code::InvalidRequest, op);
+    if (owner_.state_ != AccessState::Ready) return outcome(Code::NotReady, op);
+
+    running_ = true;
+    operation_ = op;
+    target_ = rule.field;
+    target_.widthBytes = static_cast<std::uint8_t>(width);
+    mask_ = bits;
+    static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(UserRam));
+    session_ = ::new (storage_) Session(owner_, deadlineUs);
+    const auto r = session_->startCore({target_.address, target_.widthBytes, value},
+                                        polls, value ? bits : 0);
+    return finishStep({r.detail, target_, r.value, mask_, r.lastCommand});
+}
+
+FieldResult Controller::UserRam::check() noexcept {
+    if (running_) return outcome(Code::Busy, operation_);
+    if (!session_) return outcome(Code::InvalidRequest, operation_);
+    running_ = true;
+    const auto r = session_->checkCore();
+    return finishStep({r.detail, target_, r.value, mask_, r.lastCommand});
+}
+
+FieldResult Controller::UserRam::finishStep(FieldResult result) noexcept {
+    result.detail.operation = operation_;
+    if (result.detail.code != Code::Pending) {
+        session_->~Session();
+        session_ = nullptr;
+    }
+    running_ = false;
+    return result;
+}
+
+FieldResult Controller::readUserRam(std::size_t index, std::size_t width, std::int64_t deadlineUs,
+                                    std::uint16_t polls) noexcept {
+    UserRam operation(*this);
+    auto result = operation.startRead(index, width, deadlineUs, polls);
+    while (result.detail.code == Code::Pending) result = operation.check();
+    return result;
+}
+
+FieldResult Controller::writeUserRam(std::size_t index, std::size_t width, std::uint32_t value,
+                                     std::int64_t deadlineUs, std::uint16_t polls,
+                                     std::optional<std::uint32_t> mask) noexcept {
+    UserRam operation(*this);
+    auto result = operation.startWrite(index, width, value, deadlineUs, polls, mask);
     while (result.detail.code == Code::Pending) result = operation.check();
     return result;
 }

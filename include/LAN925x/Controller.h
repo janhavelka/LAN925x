@@ -78,6 +78,17 @@ public:
     [[nodiscard]] FieldResult readField(FieldSelector reg, std::int64_t deadlineUs,
                                         std::uint16_t polls, std::size_t index = 0) noexcept;
 
+    class UserRam;
+    /// One naturally aligned 1, 2 or 4 byte access at byte index 0..127 after startup.
+    /// Initial contents are undefined. At most polls + 3 exchanges per command.
+    [[nodiscard]] FieldResult readUserRam(std::size_t index, std::size_t width,
+                                          std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// Omit mask to replace the whole value. Bits outside the mask must be zero.
+    /// A partial mask requires two commands. Exclude network writers throughout.
+    [[nodiscard]] FieldResult writeUserRam(std::size_t index, std::size_t width, std::uint32_t value,
+                                           std::int64_t deadlineUs, std::uint16_t polls,
+                                           std::optional<std::uint32_t> mask = {}) noexcept;
+
 private:
     friend struct ControllerTest;
     class Session;
@@ -112,6 +123,36 @@ private:
     std::uint32_t mask_{};
     EscRegister core_{};
     bool running_{};
+    FieldResult finishStep(FieldResult result) noexcept;
+};
+
+/// Stepped User RAM access. Keep the controller and bus exclusive until done.
+/// At most three exchanges per call. Abandoning Pending leaves access uncertain.
+class Controller::UserRam final {
+public:
+    explicit UserRam(Controller& owner) noexcept : owner_(owner) {}
+    ~UserRam();
+    UserRam(const UserRam&) = delete;
+    UserRam& operator=(const UserRam&) = delete;
+
+    [[nodiscard]] FieldResult startRead(std::size_t index, std::size_t width,
+                                        std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] FieldResult startWrite(std::size_t index, std::size_t width, std::uint32_t value,
+                                         std::int64_t deadlineUs, std::uint16_t polls,
+                                         std::optional<std::uint32_t> mask = {}) noexcept;
+    [[nodiscard]] FieldResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    RegisterInfo target_{};
+    std::uint32_t mask_{};
+    Operation operation_{};
+    bool running_{};
+    FieldResult start(std::size_t index, std::size_t width, std::optional<std::uint32_t> value,
+                      std::int64_t deadlineUs, std::uint16_t polls,
+                      std::optional<std::uint32_t> mask) noexcept;
     FieldResult finishStep(FieldResult result) noexcept;
 };
 

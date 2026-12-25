@@ -79,6 +79,9 @@ for a blocking call. Both issue only the indirect read commands needed
 to validate the configuration after a host match. Once ready, use
 `controller.readField` for one [passive field](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/register-catalog.md#passive-reads)
 at a time. Reads that acknowledge events stay with their owning operations.
+Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
+for a checked byte, word or DWORD read or write. Coordinate with EtherCAT
+writers and initialize assigned bytes before relying on their contents.
 
 ## Run on a host
 

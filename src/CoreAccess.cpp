@@ -1,4 +1,5 @@
 #include "ControllerSession.h"
+#include "FieldAccess.h"
 
 namespace lan925x {
 namespace {
@@ -13,21 +14,27 @@ constexpr std::uint32_t busy = 0x80000000u;
 CoreReply reject(CoreRequest field, Code code) noexcept {
     CoreReply reply{};
     reply.field = field;
-    reply.detail.operation = Operation::CoreRead;
+    reply.detail.operation = field.data ? Operation::CoreWrite : Operation::CoreRead;
     reply.detail.code = code;
     return reply;
 }
 
 // DS00001909A table 12-14, DS00003421B and DS00003422B table 11-17.
 // Only registers, never process RAM. The caller selects the field rights.
-bool readable(CoreRequest field) noexcept {
+bool valid(CoreRequest field, const SpiProfile& profile, std::uint32_t writeMask) noexcept {
     const auto width = field.width;
-    return !field.data && (width == 1 || width == 2 || width == 4) &&
-           field.address <= 0x1000u - width && field.address % width == 0;
+    if (!detail::csrMask(width) || field.address > 0x1000u - width || field.address % width)
+        return false;
+    if (!field.data) return !writeMask;
+    if (field.address < 0xF80u || (*field.data & ~writeMask)) return false;
+    const auto rule = detail::fieldRule(profile.device, profile.pdi, EscRegister::UserRam,
+                                        field.address - 0xF80u);
+    return rule.permits(detail::FieldOwner::UserRam, detail::Direction::Write,
+                        RegisterPath::EscCsr, width, writeMask);
 }
 
-std::uint32_t readCommand(CoreRequest field) noexcept {
-    return 0xC0000000u | (field.width << 16) | field.address;
+std::uint32_t commandWord(CoreRequest field) noexcept {
+    return (field.data ? 0x80000000u : 0xC0000000u) | (field.width << 16) | field.address;
 }
 } // namespace
 
@@ -35,9 +42,11 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs) noexcep
     : owner_(owner), prior_(owner.state_), system_(owner.profile_, owner.port_, deadlineUs),
       recipe_(owner.profile_, owner.board_, 1), standalone_(true) {}
 
-CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls) noexcept {
+CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
+                                          std::uint32_t writeMask) noexcept {
     if (step_ != Step::Idle || (standalone_ && owner_.busy_)) return reject(field, Code::Busy);
-    if (!polls || !readable(field) || owner_.profile_.pdi != SpiPdi::Compatibility)
+    if (!polls || owner_.profile_.pdi != SpiPdi::Compatibility || (field.data && !standalone_) ||
+        !valid(field, owner_.profile_, writeMask))
         return reject(field, Code::InvalidRequest);
     if (standalone_) {
         if (owner_.state_ != AccessState::Ready) return reject(field, Code::NotReady);
@@ -52,30 +61,55 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls)
 
     step_ = Step::Running;
     field_ = field;
+    command_.reset();
     left_ = polls;
-    // One idle check, one launch, at least one poll and one DATA read.
-    auto idle = system_.read(Reg::CsrCmd, 0, 2, 1);
+    if (field.data && writeMask != detail::csrMask(field.width)) {
+        // Only ordinary User RAM can enter this read/merge/write path.
+        // Reserve a second idle, DATA stage, launch and completion poll.
+        system_.reserve(2, 2);
+        mergeMask_ = writeMask;
+        mergeValue_ = *field.data;
+        writePolls_ = polls;
+        field_.data.reset();
+    }
+    return launchCore();
+}
+
+CoreReply Controller::Session::launchCore() noexcept {
+    const bool write = field_.data.has_value();
+    auto idle = system_.read(Reg::CsrCmd, 0, write ? 1 : 2, write ? 2 : 1);
+    // A masked update has two commands for the same field. Preserve
+    // the completed read sample if the second idle check fails.
+    if (!idle.value) return publishCore(idle, Phase::CsrIdle, false);
     command_ = idle.value;
-    if (!command_) return publishCore(idle, Phase::CsrIdle, false);
     if (*command_ & busy) {
         idle.detail.code = Code::Busy;
         return publishCore(idle, Phase::CsrIdle, true);
     }
-    auto launch = system_.write(Reg::CsrCmd, readCommand(field), 0, 2);
+    if (write) {
+        const auto stage = system_.write(Reg::CsrData, *field_.data, 0, 1, 1);
+        if (stage.detail.code != Code::Success) return publishCore(stage, Phase::CsrStage, false);
+    }
+    auto launch = system_.write(Reg::CsrCmd, commandWord(field_), 0, write ? 1 : 2);
     if (launch.detail.code == Code::Success) launch.detail.code = Code::Pending;
     return publishCore(launch, Phase::CsrLaunch, launch.detail.attempt.deviceEffectPossible);
 }
 
 CoreReply Controller::Session::checkCore() noexcept {
+    if (step_ == Step::WriteReady) {
+        step_ = Step::Running;
+        system_.reserve(0, 0);
+        return launchCore();
+    }
     if (step_ != Step::Pending)
         return reject(field_, step_ == Step::Running ? Code::Busy : Code::InvalidRequest);
     step_ = Step::Running;
-    auto poll = system_.read(Reg::CsrCmd, 0, 1);
+    auto poll = system_.read(Reg::CsrCmd, 0, field_.data ? 0 : 1);
     if (!poll.value) return publishCore(poll, Phase::CsrWait, true);
     command_ = poll.value;
     // Only BUSY self-clears. A conflicting direction, size or address on
     // any poll breaks ownership, even if a later sample would match.
-    if ((*command_ & 0x4007FFFFu) != (readCommand(field_) & ~busy)) {
+    if ((*command_ & 0x4007FFFFu) != (commandWord(field_) & ~busy)) {
         poll.detail.code = Code::Invalidated;
         return publishCore(poll, Phase::CsrWait, true);
     }
@@ -83,25 +117,38 @@ CoreReply Controller::Session::checkCore() noexcept {
         poll.detail.code = --left_ ? Code::Pending : Code::NotReady;
         return publishCore(poll, Phase::CsrWait, true);
     }
+    if (field_.data) return publishCore(poll, Phase::CsrWait, false);
     return publishCore(system_.read(Reg::CsrData), Phase::CsrData, false);
 }
 
 CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phase,
                                            bool outstanding) noexcept {
     auto& d = reply.detail;
-    d.operation = Operation::CoreRead;
+    d.operation = field_.data ? Operation::CoreWrite : Operation::CoreRead;
     d.phase = phase;
-    d.open.csrCommandOutstanding = outstanding;
     if (d.space == RegisterPath::System) system_.publish(d);
+    // A clean launch or a failed poll cannot confirm a write. Retain
+    // both obligations through Pending and any failed publication.
+    if (field_.data && phase == Phase::CsrWait && d.code != Code::Success) outstanding = true;
+    d.open.csrCommandOutstanding = outstanding;
+    if (field_.data && outstanding && phase != Phase::CsrIdle)
+        d.open.writePossiblyCommitted = true;
     CoreReply result{d, field_, std::nullopt, command_};
     if (d.code == Code::Pending) {
         step_ = Step::Pending;
         return result;
     }
-    if (d.code == Code::Success) {
+    if (d.code == Code::Success && !field_.data) {
         // All four DATA bytes update even for narrow reads. Ignore the rest.
-        const auto mask = field_.width == 1 ? 0xFFu : field_.width == 2 ? 0xFFFFu : 0xFFFFFFFFu;
-        result.value = *reply.value & mask;
+        const auto value = *reply.value & detail::csrMask(field_.width);
+        if (mergeMask_) {
+            field_.data = (value & ~mergeMask_) | mergeValue_;
+            left_ = writePolls_;
+            step_ = Step::WriteReady;
+            result.detail.code = Code::Pending;
+            return result;
+        }
+        result.value = value;
         if (validating_) {
             (void)recipe_.observe(RegisterPath::EscCsr, static_cast<std::uint16_t>(field_.address),
                                   static_cast<std::uint8_t>(field_.width), *result.value);

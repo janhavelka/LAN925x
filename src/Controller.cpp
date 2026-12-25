@@ -72,7 +72,7 @@ void Controller::Session::checkpoint() noexcept {
 }
 
 ProbeResult Controller::Session::finish() noexcept {
-    if (step_ == Step::Running || step_ == Step::Pending) {
+    if (step_ == Step::Running || step_ == Step::Pending || step_ == Step::WriteReady) {
         ProbeResult blocked{};
         blocked.status = ProbeStatus::Busy;
         blocked.detail.code = OperationCode::Busy;
