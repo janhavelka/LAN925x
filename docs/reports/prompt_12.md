@@ -1,7 +1,7 @@
 # Prompt 12 — Enforce register ownership and read side effects
 
-Status: PARTIAL
-Revision: 977c872e31c2acf0f3934624ea42a8896f101319
+Status: COMPLETE
+Revision: 205b4544eb43ece2e16eea0df4397c8442327821
 Output: field-access
 Checks: PASS
 
@@ -10,10 +10,10 @@ Checks: PASS
 Phase c reviewed the full diff from the phase b base
 `2b66785767b1f01e784ae756808d123fbcbb6199` through
 `ddbf4e541ae0bd97be0f477f2dbb820e0ab792cb` and tested the first
-correction, committed at the revision above. The wrapper verified clean
-main equal to origin/main at dispatch. Its native receipt for the phase b
-working changes passed both inventory checks, whitespace, Release configure
-and build, 14 CTest suites, prompt eligibility, reports, repository checks
+correction, committed at `977c872e31c2acf0f3934624ea42a8896f101319`.
+The wrapper verified clean main equal to origin/main at dispatch.
+The phase b changes passed both inventory checks, whitespace, Release
+configure and build, 14 CTest suites, prompt eligibility, reports, repository checks
 and 13 repository tests. Eligibility selected 12 with eleven complete.
 Checked the [inventory](prompt_3.md) and [compatibility startup](prompt_11.md)
 contracts against the current catalog, session, model and tests.
@@ -234,10 +234,43 @@ See manual wake, SPI polling and BYTE_TEST in DS00001909A pp. 46, 104,
   the component root and the Controller, HostProbe and FieldAccess
   objects in all three builds.
 
-### Remaining work
+### Phase d final acceptance
 
-The wrapper must check the correction and supply a fresh clean acceptance
-receipt before closure. Prompt 12 remains selected with eleven complete.
+The wrapper verified clean main equal to origin/main at the revision
+above, including the recovered probe correction. The native checkpoint
+passed both inventory checks. Clean acceptance passed whitespace, strict
+C++17 Release configure and build, all 14 CTest suites, the LAN9253
+budget example (592 B and 640 B used), eligibility, reports, repository
+integrity and all 13 repository tests.
+
+- Two fresh parallel reviews found no blocker. The source review checked
+  PDI rights, masks, bank bounds and effects. The vector review checked
+  invalid casts, fault flags and the corrected probe. A recovered match
+  closes prior access, an uninterrupted match preserves it and only full
+  startup can restore it.
+- Reverified the 32 cached PDFs offline and checked wake polling, READY,
+  alignment and event effects on the pages above. The inventory self-test
+  rejected all 11 mutations. Across five SPI maps the 132 selectors matched
+  all 1,874 instances by address, width and direction. All 111 passive
+  masks matched.
+- Each extraction matched the 39 accepted inputs with the component
+  manifest compared as YAML. Both PlatformIO clients and both CMake modes
+  passed again. Each extraction passed optimized UBSan catalog and field
+  tests, 24 maximum host poll cases, 810 probe cases, 12 maximum field
+  poll cases, 35,520 single-bit cases and 1,350 observation faults.
+  Verified the three preceding ESP32-S3 builds used these same inputs.
+- A separate optimized UBSan model test passed 20,480 cases covering
+  every SM Status byte in every legal bank on all three parts, through
+  both APIs at 20 MHz READ and 40 MHz FASTREAD. Each CSR command read one
+  byte at +5 with result mask `0xFB`. The changed manager and AL event
+  request stayed pending. An SM Activate request at +6 was then refused
+  without another CS session.
+
+Closure changes only the ledger, report and index. Eligibility selected
+[prompt 13](../prompts/13_csr-write.md) with twelve complete.
+
+### Verification limits
+
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware access, timing qualification, master
 interoperability or conformance evidence. Physical manager, event, clock
