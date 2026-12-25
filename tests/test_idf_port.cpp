@@ -220,6 +220,30 @@ void faults() {
     Fake slow;
     slow.chip.fault(1).lateAfter = 7;
     check(run(slow, "BFAL.SE.H.U").status == ProbeStatus::Deadline, "late end discards word");
+    Fake noClocks;
+    noClocks.chip.fault(1).refuse = true;
+    const auto refused = run(noClocks, "BFAL.SE.H.U");
+    check(refused.detail.attempt.clocks == ClockActivity::Possible &&
+          refused.detail.deviceEffectPossible && !refused.detail.attempt.clockConflict,
+          "zero progress after manual CS cannot rule out wake");
+
+    for (const auto counts : {SpiTransfer{7, 7}, SpiTransfer{7, 0}, SpiTransfer{0, 7}}) {
+        Fake conflict;
+        conflict.chip.fault(2).report = SpiTransfer{counts.sent, counts.received, 0, 0,
+                                                  ClockActivity::NotStarted};
+        Owner owner(conflict);
+        check(!owner.open(declaration), "open for conflicting completion");
+        const auto probe = probeHost(declaration.profile, owner.port(), 1000, 3);
+        const auto& d = probe.detail;
+        check(probe.status == ProbeStatus::TransferError && !probe.value && probe.attempts == 2 &&
+              d.attempt.clockConflict && d.attempt.deviceEffectPossible &&
+              d.attempt.sent == counts.sent && d.attempt.received == counts.received &&
+              d.sent == 7 && d.received == 7 && !conflict.pendingTx && !conflict.pendingRx,
+              "contradictory completion cannot publish or add known progress");
+        check(!probeHost(declaration.profile, owner.port(), 2000, 3).matched() &&
+              conflict.trace == "BFAL.SE.H.UAL.SE.H.U", "conflict retires and closes the port");
+    }
+
     for (std::size_t cut = 0; cut < 7; ++cut) {
         Fake lost;
         lost.chip.asleep = true;

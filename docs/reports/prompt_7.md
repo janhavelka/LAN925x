@@ -1,14 +1,16 @@
 # Prompt 7 — Provide an ESP32-S3 SPI port and minimal bring-up app
 
 Status: PARTIAL
-Revision: 4f3eaa0a5f0293811feaabefdcc5d59e6aa42e65
+Revision: 94dd2f456dea151169d06e2a37ac310de7dd239b
 Output: idf-port
 Checks: PASS
 
 ## Evidence
 
-Phase b tested the changes below over the dispatch revision on main,
-matching origin/main at dispatch. Only the ledger, index and
+Phase c reviewed the full change from the phase b base
+`4f3eaa0a5f0293811feaabefdcc5d59e6aa42e65` to the revision above on main,
+matching origin/main at dispatch, and tested the corrections below.
+At the phase b base only the ledger, index and
 [prompt 6 report](prompt_6.md) changed since host-frames acceptance at
 `611aee13`. The library sources, public API and package inventories are
 unchanged. No chip inventory row belongs to prompt 7.
@@ -46,7 +48,7 @@ unchanged. No chip inventory row belongs to prompt 7.
   CS minima are 5/5/50 ns. READ stops at 30 MHz. Output validity depends
   on load and voltage, so the divider check cannot establish timing margin.
 
-### Focused checks on the working changes
+### Phase b checks
 
 - [idf_port](../../tests/test_idf_port.cpp) passed against the chip model
   on LAN9252/53/54 with external EEPROM and PDI 0x80, plus 53/54 on 0x82,
@@ -88,8 +90,47 @@ unchanged. No chip inventory row belongs to prompt 7.
   Python and `idf.py`. The SDK HEAD file matched `051e4c4e` despite Git
   ownership warnings. No tool installation or global configuration change.
 
-Phase b checks above passed. The wrapper checkpoint receipt, fresh phase c
-review and clean phase d acceptance are outstanding. Hosted GCC, Clang,
+The phase b wrapper receipt on the working changes passed both inventory
+checks, whitespace, native configure and build, nine CTest suites,
+eligibility, reports and both repository checks.
+
+### Phase c independent review and fixes
+
+Two fresh parallel reviews covered sources and rights, and independent
+test vectors and build integration. The source review found no blocking
+issue. All 32 cached PDFs verified offline. Rechecked the timing pages
+and notes above, the S3 GPIO masks, 64-byte limit and SDK waits at
+`051e4c4e`. The wait audit now covers the minimal console and two additional
+unbounded configuration updates during first device registration. After
+polling end the SDK can retain internal addresses, but has no live transfer
+or caller buffer to update. The descriptor and staging storage stay alive.
+
+- The vector review found that the adapter could turn contradictory
+  progress into a match. Injecting `NotStarted` on HW_CFG with 7/7, 7/0
+  or 0/7 reported bytes reproduced four failing assertions before correction.
+  The port now preserves the conflict through cleanup and stays closed.
+  The probe reports `TransferError`, keeps the raw counts and credits only
+  the preceding BYTE_TEST. A zero-count refusal after manual CS still
+  leaves a possible wake. The S3 backend never generates this conflict.
+- A temporary `main/BoardConfig.h` masked the explicit board selection.
+  The app now searches the generated include directory first. With a
+  deliberate compile error in the local copy, Xtensa include traces
+  confirmed the selected header under SDK defaults and C++17. A host
+  stub with the same conflict passed 11 console inputs per build, including
+  repeated requests, CR, CRLF, embedded NUL and malformed lines.
+- Strict GCC C++17 Debug with trapping UBSan and libstdc++ assertions
+  passed all nine suites with all features off and on. Rechecked the
+  synthetic parent project through off, on and off again.
+- Both fresh extractions verified 30 files. The managed PlatformIO archive
+  contents matched phase b. Core 6.1.19 ran the native consumer and both
+  extracted CMake client modes passed. With the same `idf.cmd` activation
+  limitation, the process-local 6.1.1 environment built all three ESP32-S3
+  images against the extracted component. ELF symbols confirmed that only
+  the declared image links the probe, frequency check, acquisition, polling
+  and release. No image links queued transmit or result retrieval.
+
+The checker still selects 7. The wrapper checks on these corrections and
+clean phase d acceptance remain outstanding. Hosted GCC, Clang,
 sanitizer, package and ESP32-S3 jobs remain deferred. No local Clang or
 ASan run, hardware access, timing measurements, interoperability or
 conformance claim. Fixture admission and wire evidence await prompts 65–66.

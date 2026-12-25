@@ -2,7 +2,8 @@
 
 #ifdef LAN925X_BOARD_DECLARED
 #include "Port.h"
-#include "BoardConfig.h"
+// Use the header selected by CMake even if main/ contains a private copy.
+#include <BoardConfig.h>
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"

@@ -105,6 +105,11 @@ private:
                         result.received = transfer.received;
                         result.nativeError = transfer.nativeError;
                         result.cleanupError = transfer.cleanupError;
+                        // CS was asserted, even if the backend reports no progress.
+                        // Preserve contradictory counts for the caller's clockConflict check.
+                        if (transfer.clocks == ClockActivity::NotStarted &&
+                            (transfer.sent || transfer.received))
+                            result.clocks = ClockActivity::NotStarted;
                     }
                 } else {
                     result.nativeError = refused;
@@ -118,6 +123,7 @@ private:
         const int unlock = sdk.release();
         if (!result.cleanupError) result.cleanupError = unlock;
         if (result.received <= n) std::memcpy(rx, incoming, result.received);
+        if (result.clocks == ClockActivity::NotStarted) return result;
         const auto end = sdk.observe();
         ready = !result.nativeError && !result.cleanupError && result.sent == n &&
                 result.received == n && end.generation == generation &&
