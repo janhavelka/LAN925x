@@ -26,7 +26,8 @@ enum class OperationCode : std::uint8_t {
     NotReady = 12,
     FloatingBus = 13,
     WrongDevice = 14,
-    WrongRevision = 15
+    WrongRevision = 15,
+    Busy = 16
 };
 
 enum class Operation : std::uint8_t { None, HostProbe };
@@ -61,8 +62,11 @@ struct AttemptResult {
     bool generationChanged{};
     bool invalidTime{}; ///< Negative or decreasing clock sample.
     bool deadlineReached{}; ///< Sample at or beyond the exclusive deadline.
+    bool deadlineAfterReturn{}; ///< First reached after a timely exchange completion sample.
 
-    [[nodiscard]] bool lateReturn() const noexcept { return requested != 0 && deadlineReached; }
+    [[nodiscard]] bool lateReturn() const noexcept {
+        return requested != 0 && deadlineReached && !deadlineAfterReturn;
+    }
 };
 
 /// First failure, cumulative wire progress and independent terminal observations.

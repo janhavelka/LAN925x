@@ -1,0 +1,92 @@
+#include "ControllerSession.h"
+
+namespace lan925x {
+
+AccessState Controller::state() noexcept {
+    if (busy_) return AccessState::Validating;
+    if (state_ != AccessState::Ready) return state_;
+    busy_ = true;
+    const auto now = port_.observe(port_.context);
+    if (now.generation != last_.generation || now.nowUs < last_.nowUs)
+        state_ = AccessState::Closed;
+    last_ = now;
+    busy_ = false;
+    return state_;
+}
+
+bool Controller::invalidate() noexcept {
+    if (busy_) return false;
+    state_ = AccessState::Closed;
+    return true;
+}
+
+ProbeResult Controller::probeHost(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept {
+    return Session(*this, deadlineUs, pollsPerPhase).finish();
+}
+
+Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, std::uint16_t polls) noexcept
+    : owner_(owner), prior_(owner.state_), system_(owner.profile_, owner.port_, deadlineUs),
+      recipe_(owner.profile_, owner.board_, polls) {
+    result_.detail.operation = Operation::HostProbe;
+    if (owner.busy_) {
+        result_.status = ProbeStatus::Busy;
+        result_.detail.code = OperationCode::Busy;
+        return;
+    }
+    if (recipe_.result().status != StartupStatus::Pending) return;
+
+    owner.busy_ = active_ = true;
+    owner.state_ = AccessState::Validating;
+    if (prior_ == AccessState::Ready) system_.resume(owner.last_);
+    result_ = detail::identifyHost(owner.profile_, system_, polls);
+}
+
+Controller::Session::~Session() {
+    // Abandoning a session can never publish readiness.
+    if (active_) {
+        owner_.state_ = AccessState::Uncertain;
+        owner_.busy_ = false;
+    }
+}
+
+StartupRecipe* Controller::Session::validation() noexcept {
+    if (!active_ || !result_.matched()) return nullptr;
+    checkpoint();
+    validating_ = result_.matched();
+    return validating_ ? &recipe_ : nullptr;
+}
+
+void Controller::Session::checkpoint() noexcept {
+    auto& d = result_.detail;
+    const bool timelyReturn = d.attempt.requested && !d.attempt.deadlineReached;
+    const auto final = system_.checkpoint(d.attempt);
+    if (timelyReturn && d.attempt.deadlineReached) d.attempt.deadlineAfterReturn = true;
+    if (final != OperationCode::Success) {
+        if (d.code == OperationCode::Success) d.code = final;
+        result_.status = detail::probeFailure(d);
+        result_.value.reset();
+    }
+}
+
+ProbeResult Controller::Session::finish() noexcept {
+    if (!active_) return result_;
+    auto& d = result_.detail;
+    // A selected register means port preflight passed and the generation
+    // has been sampled. Retain the first failed stage and all later faults.
+    if (d.space == RegisterPath::System) {
+        checkpoint();
+        if (!d.attempt.invalidTime) owner_.last_ = system_.last();
+    }
+
+    auto next = prior_;
+    if (d.open.busNotReleased) next = AccessState::Uncertain;
+    else if (d.attempt.generationChanged) next = AccessState::Closed;
+    else if (!result_.matched() && d.deviceEffectPossible) next = AccessState::Uncertain;
+    else if (validating_)
+        next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
+    owner_.state_ = next;
+    owner_.busy_ = active_ = false;
+    return result_;
+}
+
+} // namespace lan925x

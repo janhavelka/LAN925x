@@ -68,7 +68,8 @@ enum class ProbeStatus : std::uint8_t {
     FloatingBus,    ///< All ones after a valid BYTE_TEST.
     WrongDevice,    ///< Unexpected chip ID.
     WrongRevision,  ///< Unexpected design revision in ID_REV.
-    HostMatched     ///< Host identification only.
+    HostMatched,    ///< Host identification only.
+    Busy            ///< Reentry on the same controller.
 };
 
 /// A successful host match never authorizes ESC configuration writes or process data.

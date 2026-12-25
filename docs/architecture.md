@@ -79,7 +79,8 @@ need this library.
 ## Current API
 
 Include `<LAN925x/LAN925x.h>` and link `LAN925x::LAN925x` from CMake.
-Only `probeHost` calls the supplied port. The other helpers perform no I/O.
+The free host probe and the [controller](#controller-lifetime) use the
+supplied port. The calculation and transcript helpers perform no I/O.
 
 - `VERSION` is the package version including any prerelease suffix.
   `VERSION_MAJOR`, `VERSION_MINOR` and `VERSION_PATCH` are numeric components.
@@ -108,6 +109,9 @@ and [physical placement of its four blocks](reference/process-data.md).
 - [`OperationResult`](host-probe.md#concurrent-faults-and-progress) preserves
   the first failed stage, concurrent observations and cumulative wire counts
   in `ProbeResult::detail`.
+- [`Controller`](../include/LAN925x/Controller.h) binds one SPI port, profile
+  and startup board declaration. Its member probe checks the declaration
+  and keeps ownership through a final time and generation check.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
   for the declared compatibility profile. `pdiName` also decodes modes the
   recipe refuses.
@@ -155,6 +159,57 @@ Discard the transcript on a reload, reset, uncertain transfer or loss of
 ownership. A matching transcript cannot distinguish two images with identical
 checked fields. Verify the actual image separately. [Live startup](prompts/11_verify-compatibility.md)
 will own the session and clock deadline.
+
+## Controller lifetime
+
+Construct `Controller controller(port, spi, board)` with the declarations
+above. Construction copies all three values and calls neither callback.
+Keep the controller at a fixed address. It cannot be copied or moved.
+Keep the borrowed context, both callbacks and the clock and generation
+sources valid through the last call. Finish all calls before destroying
+the binding or changing its physical settings.
+
+The bus owner serializes the whole operation, including discovery, every
+validation step and result delivery. Use one controller per physical chip.
+Never interleave another access through a separate binding or the free
+probe. Two chips may have the same generation. There is no global lock.
+Reentering the same controller's probe returns `Busy` without callbacks.
+This guard does not synchronize threads. An ISR signals the owner.
+
+Call `controller.probeHost(deadlineUs, pollsPerPhase)` for the
+[read-only host check](host-probe.md) with the external EEPROM and
+four-wire SPI `0x80` declaration. The free probe still supports all five
+host maps. Both allow at most twice the poll limit plus one exchanges.
+For N exchanges the member probe normally samples time and generation
+2N + 2 times, once at entry, around each exchange and before publication.
+An admission failure can add a sample before an unstarted frame.
+Invalid declarations and reentry require no samples.
+
+| `state()` | Meaning |
+| --- | --- |
+| `Closed` | Initial or invalidated. A host match alone leaves it closed. |
+| `Validating` | Busy with discovery or a check. No competing operation may start. |
+| `Ready` | One uninterrupted startup passed. The transition is private until [live startup](prompts/11_verify-compatibility.md). |
+| `Uncertain` | A failure followed possible clocks or bus release failed. Discard staged data and inspect all open conditions. |
+
+`state()` is diagnostic. When ready it samples the port once without CS
+and closes on a generation change or clock regression. A confirmed
+refusal before the first CS preserves readiness if the generation is
+unchanged and the bus was released. A later refusal cannot erase earlier
+possible effects. If `detail.open.busNotReleased` is set, stop traffic
+to **every** chip on that bus until the owner restores CS and exclusive
+ownership. No controller can enforce this for another device.
+
+Call `invalidate()` between calls to close without traffic. It refuses
+reentry and cannot clear physical obligations. The caller advances the
+32-bit generation on every reset, reload or loss of ownership, including
+one observed during a callback. For a driver-initiated chip, core or
+digital reset, close before issuing the command and advance the generation
+after the reset check ends. Reset commands belong to [prompt 14](prompts/14_reset-recovery.md).
+Discard old results before reusing a generation. If the count could wrap
+back to a still-referenced value, quiesce the bus, invalidate every affected
+binding and discard outstanding work first. Equality cannot detect a full
+wrap. Neither a saved probe nor an offline recipe can reopen access.
 
 ## Integrating a measurement node
 

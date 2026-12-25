@@ -70,16 +70,15 @@ void recordTransfer(OperationResult& detail, const SpiTransfer& transfer, std::s
 
 } // namespace
 
-OperationCode SpiSystem::observe() noexcept {
+OperationCode SpiSystem::checkpoint(AttemptResult& a) noexcept {
     const auto now = port_.observe(port_.context);
-    auto& a = progress_.attempt;
-    a.generationChanged = now.generation != previous_.generation;
-    a.invalidTime = previous_.nowUs < 0 || now.nowUs < previous_.nowUs;
-    a.deadlineReached = previous_.nowUs >= deadline_ || now.nowUs >= deadline_;
+    a.generationChanged |= now.generation != previous_.generation;
+    a.invalidTime |= previous_.nowUs < 0 || now.nowUs < previous_.nowUs;
+    a.deadlineReached |= previous_.nowUs >= deadline_ || now.nowUs >= deadline_;
+    previous_.nowUs = now.nowUs;
     if (a.generationChanged) return OperationCode::Invalidated;
     if (a.invalidTime) return OperationCode::ClockError;
     if (a.deadlineReached) return OperationCode::Deadline;
-    previous_ = now;
     return OperationCode::Success;
 }
 
@@ -111,10 +110,15 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
     d.space = info->path;
     d.offset = info->address;
     if (!d.attempts) {
-        previous_ = port_.observe(port_.context);
+        if (anchored_) {
+            const auto entry = checkpoint(d.attempt);
+            if (entry != OperationCode::Success) return fail(entry);
+        } else {
+            previous_ = port_.observe(port_.context);
+        }
         start_ = previous_.nowUs;
     }
-    const auto admission = observe();
+    const auto admission = checkpoint(d.attempt);
     if (admission != OperationCode::Success) return fail(admission);
 
     // Prior successful attempts were full duplex. Reserve the remaining
@@ -135,7 +139,7 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
     ++d.attempts;
     const auto op = port_.exchange(port_.context, tx.data(), rx.data(), size, deadline_);
     recordTransfer(d, op, size);
-    const auto completion = observe();
+    const auto completion = checkpoint(d.attempt);
     if (op.nativeError || d.attempt.clockConflict) d.code = OperationCode::TransferError;
     else if (d.attempt.lengthMismatch) d.code = OperationCode::LengthMismatch;
     else if (op.cleanupError) d.code = OperationCode::CleanupError;

@@ -86,7 +86,7 @@ struct Session {
 using Access = std::function<bool(std::uint16_t address, std::size_t width, bool write, Word& data)>;
 struct Hooks {
     Access system, core;
-    std::function<void()> reset, selected;
+    std::function<void()> reset, selected, observing;
 };
 
 class ChipModel {
@@ -120,6 +120,7 @@ public:
     lan925x::SpiPort port(std::size_t cap = 64) {
         return {this, cap, [](void* p) {
             auto& chip = *static_cast<ChipModel*>(p);
+            if (chip.hooks.observing) chip.hooks.observing();
             return lan925x::SpiObservation{chip.bus.nowUs, chip.generation};
         }, [](void* p, const Byte* tx, Byte* rx, std::size_t n, std::int64_t until) {
             return static_cast<ChipModel*>(p)->exchange(tx, rx, n, until);

@@ -122,6 +122,13 @@ admission and response codes share the legacy names. The bounded probe
 never returns `Pending`. A split operation uses that code to request a later
 check by the caller.
 
+The [controller member probe](architecture.md#controller-lifetime) adds
+`Busy` on reentry and checks the clock and generation again before
+publishing the result. If the exchange returned in time but that check
+reaches the deadline, `deadlineReached` and `deadlineAfterReturn` are true
+and `lateReturn()` is false. The word is discarded in either timeout case.
+The first failed stage and cleanup diagnostics survive the final check.
+
 Inspect `attempt.generationChanged`, `invalidTime`, `deadlineReached`,
 `lengthMismatch`, `deviceEffectPossible` and both error numbers independently.
 If the entry sample reaches the deadline and the next sample moves backward,

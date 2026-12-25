@@ -17,9 +17,11 @@ std::uint16_t chipId(Device device) noexcept {
     }
 }
 
+} // namespace
+
 // The legacy status prioritizes observations after release over callback
 // failures, and cleanup over a short transfer (see docs/host-probe.md).
-ProbeStatus probeFailure(const OperationResult& d) noexcept {
+ProbeStatus detail::probeFailure(const OperationResult& d) noexcept {
     if (d.attempt.generationChanged) return ProbeStatus::Invalidated;
     if (d.attempt.invalidTime) return ProbeStatus::ClockError;
     if (d.attempt.deadlineReached) return ProbeStatus::Deadline;
@@ -35,16 +37,19 @@ ProbeStatus probeFailure(const OperationResult& d) noexcept {
     }
 }
 
-} // namespace
-
 ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
                       std::uint16_t pollsPerPhase) noexcept {
+    detail::SpiSystem system(profile, port, deadlineUs);
+    return detail::identifyHost(profile, system, pollsPerPhase);
+}
+
+ProbeResult detail::identifyHost(const SpiProfile& profile, SystemAccess& system,
+                                 std::uint16_t pollsPerPhase) noexcept {
     ProbeResult result{};
     auto& d = result.detail;
     d.operation = Operation::HostProbe;
     if (!pollsPerPhase) return result;
 
-    detail::SpiSystem system(profile, port, deadlineUs);
     std::uint16_t followingReads = 2;
     struct Step { SystemRegister reg; OperationPhase phase; };
     for (const auto step : {Step{SystemRegister::ByteTest, OperationPhase::ByteTest},

@@ -71,6 +71,11 @@ explain setup and errors. A match identifies the host interface only.
 Keep all general writes and image traffic disabled until the loaded PDI,
 EEPROM status and resources have also been verified.
 
+For four-wire SPI `0x80`, [Controller](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#controller-lifetime)
+binds one port, SPI profile and startup board declaration. Its read-only
+probe checks the reset generation and deadline again before returning.
+Live validation is still pending. No public call opens access.
+
 ## Run on a host
 
 From a full checkout, use a C++17 compiler and CMake 3.20 or newer for these commands.

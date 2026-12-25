@@ -43,11 +43,15 @@ public:
     SpiSystem(const SpiSystem&) = delete;
     SpiSystem& operator=(const SpiSystem&) = delete;
 
+    // Continue a validated generation across calls. Check again at publication.
+    void resume(SpiObservation last) noexcept { previous_ = last; anchored_ = true; }
+    OperationCode checkpoint(AttemptResult& attempt) noexcept;
+    [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
+
 private:
     SystemReply transfer(SystemRegister reg, std::size_t index,
                          std::optional<std::uint32_t> data,
                          std::uint16_t followingReads) noexcept override;
-    OperationCode observe() noexcept;
 
     SpiProfile profile_;
     SpiPort port_;
@@ -57,6 +61,11 @@ private:
     std::int64_t start_{};
     OperationResult progress_{};
     bool failed_{};
+    bool anchored_{};
 };
+
+ProbeResult identifyHost(const SpiProfile& profile, SystemAccess& system,
+                         std::uint16_t pollsPerPhase) noexcept;
+ProbeStatus probeFailure(const OperationResult& detail) noexcept;
 
 } // namespace lan925x::detail

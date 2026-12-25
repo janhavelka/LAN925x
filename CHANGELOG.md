@@ -11,6 +11,11 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added a noncopyable SPI controller with generation checks, reentry
+  refusal and a final deadline check. Host identification alone leaves
+  access closed. The new Busy outcomes preserve existing enum values.
+  Rebuild adapters and callers together for the appended
+  `AttemptResult::deadlineAfterReturn` flag.
 - Added an offline startup recipe for external EEPROM and SPI `0x80`,
   including part-specific PDI names, bounded EEPROM status checks and
   independent silicon and host revision expectations.

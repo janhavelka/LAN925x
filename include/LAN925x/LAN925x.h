@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LAN925x/Capabilities.h"
+#include "LAN925x/Controller.h"
 #include "LAN925x/FifoPlan.h"
 #include "LAN925x/HostProbe.h"
 #include "LAN925x/OperationResult.h"
