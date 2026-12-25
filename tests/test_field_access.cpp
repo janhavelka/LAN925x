@@ -111,7 +111,7 @@ void success(Part part, Word hz, bool stepped) {
                 if (address == 0x74) raw = 0x08000004;
             } else {
                 // Preserve startup identity and the loaded PDI on a healthy binding.
-                if (address <= 6 || address == 0x140) {
+                if (address <= 7 || address == 0x140) {
                     raw = chip.core[address];
                     if (v.width == 2) raw |= Word{chip.core[address + 1]} << 8;
                 } else raw = 0xEDCBA9FF;
@@ -163,7 +163,8 @@ void lostBinding(Part p, bool stepped) {
         {S::IdRev,0x92511234}, {S::IdRev,(Word{p.map.part} << 16) | 0x1235},
         {E::PdiControl,0x82}, {E::DlStatus,0x3F76}, {E::Type,0xC1},
         {E::Revision,0}, {E::Build,0x100}, {E::FmmuCount,0},
-        {E::SyncManagerCount,0}, {E::RamSize,0}
+        {E::SyncManagerCount,0}, {E::RamSize,0},
+        {E::PortDescriptor,0x3F}, {E::PortDescriptor,0xFF}
     };
     for (auto change : changes) {
         Rig rig(p);
@@ -189,6 +190,7 @@ void lostBinding(Part p, bool stepped) {
         const auto host = rig.owner.readField(S::IdRev, deadline, 1);
         const auto core = read.start(E::Type, deadline, 1);
         check(host.detail.code == C::NotReady && core.detail.code == C::NotReady &&
+              rig.owner.writeStationAlias(123,deadline,1).detail.code == C::NotReady &&
               !samples && chip.log.size() == calls, "no traffic after lost binding");
         chip.hooks.observing = {};
         check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&

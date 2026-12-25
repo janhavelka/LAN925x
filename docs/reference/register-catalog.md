@@ -103,7 +103,8 @@ revalidates startup nor proves that a pin is routed or driven.
 After a successful read, a contradiction of the startup checks closes
 the binding. The masked sample remains available for diagnosis. This
 includes a changed byte test, host identity, PDI, core identity or resource
-count, a clear DL Status bit 0 or a clear HW_CFG READY bit. While READY
+count, a port descriptor inconsistent with the verified chip mode,
+a clear DL Status bit 0 or a clear HW_CFG READY bit. While READY
 is low, even an ID or CSR read is forbidden (52 p. 304, 53 p. 377,
 54 p. 399). An all-ones HW_CFG or ID word returns `FloatingBus` with
 no value and leaves access uncertain. Check the hardware and repeat

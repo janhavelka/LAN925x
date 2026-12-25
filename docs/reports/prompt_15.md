@@ -1,7 +1,7 @@
 # Prompt 15 — Expose link and application register handshakes
 
 Status: PARTIAL
-Revision: 6565010dbed71251555e4c0c06f1c4fd0567fe76
+Revision: b892d4c8b05968ab416e8f8aa2fdb2ad68fb5dcc
 Output: al-dl
 Checks: PASS
 
@@ -9,8 +9,8 @@ Checks: PASS
 
 ### Phase b implementation
 
-The wrapper reported clean main equal to origin/main at the revision
-above. Eligibility selected 15 with 14 complete. Rechecked the
+Phase b started on clean main at `6565010dbed71251555e4c0c06f1c4fd0567fe76`,
+matching origin/main. Eligibility selected 15 with 14 complete. Rechecked the
 [checked-writes producer](prompt_13.md), its DATA staging and
 single-launch behavior, [startup](prompt_11.md), field ownership and
 [recovery](prompt_14.md) against the current source, tests and manifests.
@@ -126,9 +126,79 @@ in the changelog and AlDl.cpp differed. Reran both UBSan modes.
 All 1,793 documentation links passed the offline check. Whitespace
 passed and eligibility still selected 15 with 14 complete.
 
-Phase c still requires independent review of the full checkpoint.
-Wrapper Release and repository receipts and phase d acceptance are
-pending. Hosted GCC, Clang, sanitizer, package and target jobs remain
+### Phase c review and corrections
+
+The wrapper reported clean main equal to origin/main at `b892d4c`.
+Its native receipt on the phase b base covered the working changes.
+Both inventory checks, whitespace, Release configure and build, all
+17 suites, eligibility, repository integrity and 13 repository tests
+passed. The receipt recorded `clean_source: false`.
+
+Two fresh parallel read-only reviews covered the complete phase b diff.
+The source review confirmed the PDI directions, pin mux, masks and
+notes 8–9 above. The independent vectors confirmed the single consume,
+the second request surviving DATA loss, the emulation gates and the
+gap between writes. At one poll, exchanges 7 and 11 launch Code and
+Status. After exchange 8 only Code has completed. Neither review found
+a blocker. Rechecked the 32 cached PDFs offline and compared the
+three device manuals with the implementation and tests.
+
+The lead reproduced two descriptor inconsistencies on all three parts
+and verified these corrections on top of the revision above.
+
+- A standalone read of `3F` on a two-port binding returned the sample
+  and still allowed an alias write. [StartupRecipe.cpp](../../src/StartupRecipe.cpp)
+  now compares the descriptor with the verified Product ID straps for
+  both [single reads](../reference/register-catalog.md#passive-reads)
+  and [snapshots](../architecture.md#link-and-al-registers). A single
+  read retains the diagnostic value and closes access on mismatch.
+  The snapshot discards the partial result. The startup transcript
+  and wire counts are unchanged. Extended `field_access` to check
+  both APIs and refusal of the following write without callbacks.
+- The model latched mode 2 at reset but kept descriptor `1F`.
+  [ChipModel.h](../../tests/support/ChipModel.h) now derives the
+  descriptor from the latched bits. [chip_model](../../tests/test_chip_model.cpp)
+  checks external and chip reset sampling and retention across digital
+  and core resets. Reviewed reset domains on pp. 38–42, 46–50 and
+  46–50, and Product ID notes 40, 44 and 44 on pp. 292, 363 and 385.
+- Added the vector reviewer's publication case to `al_dl`. A generation
+  change after timely DATA at observation 11 leaves the consume
+  completed, returns no word and closes access with no outstanding
+  command. Request B and the SM2 event survive. Only a separate
+  consume after startup releases B.
+
+### Phase c verification
+
+- Strict GCC C++17 Debug with trapping UBSan, libstdc++ assertions,
+  workflow warnings, no exceptions or RTTI passed isolated headers
+  and all 17 suites with features OFF and ON. Both reproductions
+  passed after correction in each build. Inventory checks passed
+  309 rows, 132 selectors and all 11 mutation refusals. All 1,798
+  links and Git whitespace passed. Eligibility still selects 15.
+- Repacked 41 files each with PlatformIO 6.2.0, 6.1.19 and ESP-IDF
+  6.1.1. Both native PlatformIO clients and both CMake consumer
+  modes passed. Used separate cached SCons copies. The offline
+  PlatformIO upgrade check was unavailable.
+- On each extraction an optimized NDEBUG UBSan harness passed
+  `al_dl`, 24 maximum-poll cases, 5,632 link mask combinations,
+  and 5,632 descriptor cases covering all byte values, 11 valid
+  part/mode combinations and both read paths. Another 9,360 cases
+  per extraction injected generation loss, deadline equality or
+  rollback at every observation of the one-poll operations through
+  both APIs at 20, 30, 30.000001, 40 and 80 MHz. The first rollback
+  stimulus subtracted 1 µs during a 3 µs advance. Held simulated time
+  steady between samples to produce a real regression and reran.
+- ESP-IDF 6.1.1 at `051e4c4e` and Xtensa GCC 15.2 built the ESP32-S3
+  consumer, offline and declared configurations. Checked all eleven
+  extracted source paths, objects and application outputs for each.
+  Activation still lacked esp-clangd. Used the pinned environment
+  helper with process-local tools and compiler caching off. Git
+  version discovery reported SDK ownership warnings. Verified the
+  SDK HEAD directly and the version in all three build descriptions.
+
+Phase c review is complete. Wrapper checks on these corrections and
+clean phase d acceptance remain pending. The ledger stays PARTIAL.
+Hosted GCC, Clang, sanitizer, package and target jobs remain
 deferred. No local Clang or ASan run, hardware, physical timing, master
 interoperability or conformance evidence. Peer measurements remain with
 [prompt 69](../prompts/69_manager-capture.md).

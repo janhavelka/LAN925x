@@ -328,7 +328,9 @@ The EEPROM alias loads on the first load after power-on.
 
 The descriptor must agree with the verified chip mode (`1F` for two
 ports, `3F` for three). A mismatch or a clear PDI operational bit
-discards the snapshot and requires new startup. The
+discards the snapshot and requires new startup. A standalone
+`readField` of either register keeps the diagnostic sample and also
+closes access on a contradiction. The
 [masked registers](reference/register-catalog.md#passive-reads) keep
 their documented bits. In `physicalLink`, `loopClosed` and
 `communication`, bit n represents configured ESC port n. Unconfigured

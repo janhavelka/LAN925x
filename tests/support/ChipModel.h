@@ -208,17 +208,24 @@ private:
             static_cast<std::uint64_t>(bus.nowUs) - static_cast<std::uint64_t>(*start) < duration);
     }
 
+    // Port Descriptor (pp. 229/299/320) follows the latched chip mode,
+    // including across core and digital resets that leave the straps alone.
+    void setLatchedLow(Byte low) {
+        core[0xE04] = low;
+        core[7] = (low & 2) ? 0x3F : 0x1F;
+    }
+
     // Product ID notes 40 (52) and 44 (53/54). The two leading bits
     // on 52 are zero. On 53/54 bit 2 is the NAND of EE_EMUL[2:1]
     // and only POR samples the clocks (p. 47).
     void latchStraps() {
         if (map.part == 0x9252) {
-            core[0xE04] = static_cast<Byte>(strapInputs & 0x3F);
+            setLatchedLow(static_cast<Byte>(strapInputs & 0x3F));
             core[0xE05] = 0;
             return;
         }
         const auto derived = (strapInputs & 0xC0) == 0xC0 ? 0 : 4;
-        core[0xE04] = static_cast<Byte>((strapInputs & 0xFB) | derived);
+        setLatchedLow(static_cast<Byte>((strapInputs & 0xFB) | derived));
         core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
     }
 
@@ -231,7 +238,7 @@ private:
         ++ramEpoch;
         const Byte low = core[0xE04], high = core[0xE05];
         load();
-        core[0xE04] = low;
+        setLatchedLow(low);
         core[0xE05] = high;
         if (chip) {
             phyNasrModified = {};
@@ -255,7 +262,6 @@ private:
         core[1] = first ? 2 : 3;
         core[4] = first ? 3 : 8;
         core[5] = core[6] = first ? 4 : 8;
-        core[7] = 0x1F;
         core[0x100] = 1;
         core[0x102] = 7;
         core[0x110] = core[0x120] = core[0x130] = 1;
@@ -267,7 +273,7 @@ private:
         core[0xE01] = 0x56;
         core[0xE02] = static_cast<Byte>(map.part);
         core[0xE03] = static_cast<Byte>(map.part >> 8);
-        core[0xE04] = first ? 0 : 0xC0;
+        setLatchedLow(first ? 0 : 0xC0);
     }
 
     // Each admitted span must fit a single known field or bank. Unsupported

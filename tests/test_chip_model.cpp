@@ -332,7 +332,8 @@ void systemReset(Map map) {
         pins.setStrapInputs(inputs);
         pins.reset();
         const auto low = first ? (inputs & 0x3F) : inputs == 0xFF ? 0xFB : inputs | 4;
-        check(pins.core[0xE04] == low, "Product ID reserved and derived bits after RST#");
+        check(pins.core[0xE04] == low && pins.core[7] == (inputs == 0xFF ? 63 : 31),
+              "Product ID and port descriptor after RST#");
     }
     const Byte end = first ? 0 : 255;
     const Bytes cmd{3,3,4,0,0,0,end}, launch{2,3,4,0x41,0,1,0x80};
@@ -393,10 +394,17 @@ void systemReset(Map map) {
         check(chip.drivingReset() && send(chip, signature).miso == Bytes(7,0), "RST# minimum hold");
         chip.bus.advance(1);
         chip.setStrapInputs(0);
-        check(chip.core[0xE04] == (first ? 2 : 0xC2) && chip.core[0xE05] == (first ? 0 : 0x31),
+        check(chip.core[0xE04] == (first ? 2 : 0xC2) && chip.core[0xE05] == (first ? 0 : 0x31) &&
+              chip.core[7] == 63,
               "latch at reset release except for POR clocks");
         check(!chip.drivingReset() && send(chip, signature).miso == Bytes(7,0) &&
               send(chip, signature).miso.back() == 0x87, "post-reset CS rise before host recovery");
+        for (Byte bit : Bytes{1,0x40}) {
+            check(send(chip, {2,1,0xF8,bit,0,0,0}).reset && chip.core[7] == 63,
+                  "module reset keeps three ports despite changed strap inputs");
+            send(chip, signature); // First CS rise after reload.
+            send(chip, {3,0,0x74,0,0,0,end});
+        }
     }
 }
 

@@ -136,9 +136,10 @@ void Controller::AlDl::observe(std::uint32_t value) noexcept {
     case E::AlControl: result_.control = word; break;
     case E::PortDescriptor:
         link_.descriptor = static_cast<std::uint8_t>(value);
-        link_.portCount = (*owner_.board_.chipMode & 2) ? 3 : 2;
-        if (value != (link_.portCount == 3 ? 0x3Fu : 0x1Fu))
+        if (detail::contradictsStartup(owner_.profile_.device, owner_.board_, result_.target, value))
             result_.detail.code = Code::ConfigurationMismatch;
+        else
+            link_.portCount = (value & 0x20) ? 3 : 2;
         break;
     case E::StationAddress: link_.stationAddress = word; break;
     case E::StationAlias: link_.stationAlias = word; break;

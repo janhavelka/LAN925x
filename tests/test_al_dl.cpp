@@ -171,7 +171,9 @@ void success(Part p, Word hz, bool stepped, Byte mode) {
     }
 }
 
-void race(Part p, bool lost) {
+enum class Reply { Valid, Lost, Invalidated };
+
+void race(Part p, Reply reply) {
     Rig rig(p);
     auto& m = rig.chip;
     auto& c = rig.owner;
@@ -181,12 +183,22 @@ void race(Part p, bool lost) {
         if (m.log.size() == 3) check(!m.requestAl(8), "still pending before poll");
         if (m.log.size() == 4) check(m.requestAl(8), "next request before DATA");
     };
-    if (lost) m.fault(4).loseAfter = 0;
+    if (reply == Reply::Lost) m.fault(4).loseAfter = 0;
+    unsigned samples{};
+    if (reply == Reply::Invalidated) {
+        // Opening sample, four pairs of wire samples and two publications.
+        // Change generation after a timely DATA return, before publication.
+        m.hooks.observing = [&] { if (++samples == 11) ++m.generation; };
+    }
     const auto r = c.consumeAlControl(deadline,1);
+    m.hooks.observing = {};
     check(r.controlRead == F::Completed && flags(r.detail.open) && m.log.size() == 4 &&
           m.core[0x220] == 1 && m.core[0x221] == 4 && m.core[0x130] == 1, "new event survives");
-    if (lost) {
-        check(r.detail.code == C::LengthMismatch && !r.control && c.state() == A::Uncertain &&
+    if (reply != Reply::Valid) {
+        const bool changed = reply == Reply::Invalidated;
+        check(r.detail.code == (changed ? C::Invalidated : C::LengthMismatch) &&
+              r.detail.attempt.generationChanged == changed && !r.control &&
+              c.state() == (changed ? A::Closed : A::Uncertain) &&
               c.consumeAlControl(deadline,1).detail.code == C::NotReady && m.log.size() == 4,
               "lost read cannot be repeated");
         check(c.startup(deadline,{1,1,1}).detail.code == C::Success, "revalidate after loss");
@@ -399,8 +411,7 @@ int main() {
             for (Byte mode = 0; mode < 4; ++mode)
                 if (mode != 1 || !p.first())
                     for (bool stepped : {false,true}) success(p,hz,stepped,mode);
-        race(p,false);
-        race(p,true);
+        for (auto reply : {Reply::Valid, Reply::Lost, Reply::Invalidated}) race(p,reply);
         ownership(p);
         refusals(p);
         for (auto op : operations) faults(p,op);
