@@ -82,9 +82,18 @@ OperationCode SpiSystem::checkpoint(AttemptResult& a) noexcept {
     return OperationCode::Success;
 }
 
+void SpiSystem::publish(OperationResult& d) noexcept {
+    const bool timelyReturn = d.attempt.requested && !d.attempt.deadlineReached;
+    const auto final = checkpoint(d.attempt);
+    if (timelyReturn && d.attempt.deadlineReached) d.attempt.deadlineAfterReturn = true;
+    if (final != OperationCode::Success &&
+        (d.code == OperationCode::Success || d.code == OperationCode::Pending))
+        d.code = final;
+}
+
 SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
                                 std::optional<std::uint32_t> data,
-                                std::uint16_t followingReads) noexcept {
+                                std::uint16_t followingReads, std::uint16_t followingWrites) noexcept {
     auto& d = progress_;
     if (failed_) return {d};
     const auto fail = [&](OperationCode code) {
@@ -104,8 +113,10 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
               : info->readEffect == ReadEffect::Unavailable))
         return fail(OperationCode::InvalidRequest);
     if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
-    const std::size_t size = data ? 7 : readSize;
-    if (size > port_.maxBytes) return fail(OperationCode::FrameTooLarge);
+    constexpr std::size_t writeSize = 7;
+    const std::size_t size = data ? writeSize : readSize;
+    if (size > port_.maxBytes || (followingReads && readSize > port_.maxBytes))
+        return fail(OperationCode::FrameTooLarge);
 
     d.space = info->path;
     d.offset = info->address;
@@ -128,8 +139,9 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
     };
     // Widen before multiplying even when size_t and int are both 16 bits.
     const auto pending = static_cast<std::int64_t>(size) +
-                         static_cast<std::int64_t>(readSize) * followingReads;
-    if (size > (std::numeric_limits<std::uint32_t>::max)() - d.sent ||
+                         static_cast<std::int64_t>(readSize) * followingReads +
+                         static_cast<std::int64_t>(writeSize) * followingWrites;
+    if (pending > (std::numeric_limits<std::uint32_t>::max)() - d.sent ||
         deadline_ - previous_.nowUs <= wireUs(pending) ||
         deadline_ - start_ <= wireUs(d.sent + pending))
         return fail(OperationCode::Deadline);

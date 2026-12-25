@@ -50,26 +50,32 @@ Controller::Session::~Session() {
 }
 
 StartupRecipe* Controller::Session::validation() noexcept {
-    if (!active_ || !result_.matched()) return nullptr;
+    if (!active_ || step_ != Step::Idle || !result_.matched()) return nullptr;
+    step_ = Step::Running;
     checkpoint();
+    step_ = Step::Idle;
     validating_ = result_.matched();
     return validating_ ? &recipe_ : nullptr;
 }
 
 void Controller::Session::checkpoint() noexcept {
     auto& d = result_.detail;
-    const bool timelyReturn = d.attempt.requested && !d.attempt.deadlineReached;
-    const auto final = system_.checkpoint(d.attempt);
-    if (timelyReturn && d.attempt.deadlineReached) d.attempt.deadlineAfterReturn = true;
-    if (final != OperationCode::Success) {
-        if (d.code == OperationCode::Success) d.code = final;
+    system_.publish(d);
+    if (d.attempt.generationChanged || d.attempt.invalidTime || d.attempt.deadlineReached) {
         result_.status = detail::probeFailure(d);
         result_.value.reset();
     }
 }
 
 ProbeResult Controller::Session::finish() noexcept {
+    if (step_ == Step::Running || step_ == Step::Pending) {
+        ProbeResult blocked{};
+        blocked.status = ProbeStatus::Busy;
+        blocked.detail.code = OperationCode::Busy;
+        return blocked;
+    }
     if (!active_) return result_;
+    step_ = Step::Running;
     auto& d = result_.detail;
     // A selected register means port preflight passed and the generation
     // has been sampled. Retain the first failed stage and all later faults.
@@ -86,6 +92,7 @@ ProbeResult Controller::Session::finish() noexcept {
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
     owner_.state_ = next;
     owner_.busy_ = active_ = false;
+    step_ = Step::Ended;
     return result_;
 }
 

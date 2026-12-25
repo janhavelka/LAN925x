@@ -1235,7 +1235,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "csr_read"
       ],
       "variants": {
         "LAN9252": {
@@ -1309,7 +1310,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "csr_read"
       ],
       "variants": {
         "LAN9252": {

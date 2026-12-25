@@ -67,6 +67,8 @@ struct Session {
     std::int64_t deadline{};
     std::size_t clocked{};
     std::size_t coreBytesWritten{};
+    std::uint16_t csrAddress{};
+    std::size_t csrWidth{};
     Error error{};
     bool wake{}, staged{}, launched{}, completed{}, coreRead{}, coreWrite{}, reset{}, released{};
     bool systemWriteUncertain{}; // Partial direct-map DWORD at risk on this or a later CS rise.
@@ -153,7 +155,9 @@ public:
         if (!busy() || stuck) return;
         const bool write = !(command & 0x40000000u);
         Word value = write ? staged : 0xDEDEDEDEu;
-        if (!accessCore(static_cast<std::uint16_t>(command), (command >> 16) & 7u, write, value, s))
+        s.csrAddress = static_cast<std::uint16_t>(command);
+        s.csrWidth = (command >> 16) & 7u;
+        if (!accessCore(s.csrAddress, s.csrWidth, write, value, s))
             s.error = Error::Rights;
         else if (!write) result = value;
         command &= 0x7FFFFFFFu;

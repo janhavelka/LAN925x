@@ -5,20 +5,48 @@
 
 namespace lan925x {
 
-// Keep discovery and the recipe in the same scope. Only the controller and
-// its test can name this type. Neither a probe nor a transcript is an input.
+namespace detail {
+// Only the enclosing named operation can select a field and its effects.
+// A supplied value denotes a write, currently refused even for zero.
+struct CoreRequest {
+    std::uint32_t address;
+    std::uint32_t width;
+    std::optional<std::uint32_t> data{};
+};
+
+struct CoreReply {
+    OperationResult detail{}; // Physical failure location and cumulative session progress.
+    CoreRequest field{};
+    std::optional<std::uint32_t> value{};
+    std::optional<std::uint32_t> lastCommand{}; // Last trustworthy CMD sample.
+};
+} // namespace detail
+
+// Only the controller and its tests can name this type. Neither a probe
+// nor a transcript is an input.
 class Controller::Session final {
 public:
+    // Discovery and ordered validation share one ownership interval.
     Session(Controller& owner, std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] StartupRecipe* validation() noexcept;
+    [[nodiscard]] ProbeResult finish() noexcept;
+
+    // One field on an already validated controller. No callbacks until start.
+    Session(Controller& owner, std::int64_t deadlineUs) noexcept;
     ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
-    [[nodiscard]] StartupRecipe* validation() noexcept;
-    [[nodiscard]] ProbeResult finish() noexcept;
+    // The same seam serves both contexts. Keep the session alive while
+    // Pending. Start uses at most two exchanges, each check at most two.
+    [[nodiscard]] detail::CoreReply startCore(detail::CoreRequest field, std::uint16_t polls) noexcept;
+    [[nodiscard]] detail::CoreReply checkCore() noexcept;
 
 private:
+    enum class Step { Idle, Running, Pending, Ended };
     void checkpoint() noexcept;
+    detail::CoreReply publishCore(detail::SystemReply reply, OperationPhase phase,
+                                  bool outstanding) noexcept;
 
     Controller& owner_;
     AccessState prior_;
@@ -27,6 +55,11 @@ private:
     ProbeResult result_{};
     bool active_{};
     bool validating_{};
+    bool standalone_{};
+    Step step_{Step::Idle};
+    detail::CoreRequest field_{};
+    std::uint16_t left_{};
+    std::optional<std::uint32_t> command_{};
 };
 
 } // namespace lan925x

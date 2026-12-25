@@ -13,16 +13,17 @@ struct SystemReply {
 
 // Borrowed for one operation. Each call transfers at most one typed DWORD.
 // The enclosing operation owns field masks, engine state and recovery.
-// followingReads reserves mandatory later reads in the same deadline.
+// Reserve mandatory later DWORDs in the same deadline.
 class SystemAccess {
 public:
     [[nodiscard]] SystemReply read(SystemRegister reg, std::size_t index = 0,
-                                   std::uint16_t followingReads = 0) noexcept {
-        return transfer(reg, index, std::nullopt, followingReads);
+                                   std::uint16_t followingReads = 0,
+                                   std::uint16_t followingWrites = 0) noexcept {
+        return transfer(reg, index, std::nullopt, followingReads, followingWrites);
     }
     [[nodiscard]] SystemReply write(SystemRegister reg, std::uint32_t data,
-                                    std::size_t index = 0) noexcept {
-        return transfer(reg, index, data, 0);
+                                    std::size_t index = 0, std::uint16_t followingReads = 0) noexcept {
+        return transfer(reg, index, data, followingReads, 0);
     }
 
 protected:
@@ -31,7 +32,7 @@ protected:
 private:
     virtual SystemReply transfer(SystemRegister reg, std::size_t index,
                                  std::optional<std::uint32_t> data,
-                                 std::uint16_t followingReads) noexcept = 0;
+                                 std::uint16_t followingReads, std::uint16_t followingWrites) noexcept = 0;
 };
 
 class SpiSystem final : public SystemAccess {
@@ -46,12 +47,13 @@ public:
     // Continue a validated generation across calls. Check again at publication.
     void resume(SpiObservation last) noexcept { previous_ = last; anchored_ = true; }
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
+    void publish(OperationResult& detail) noexcept;
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
 
 private:
     SystemReply transfer(SystemRegister reg, std::size_t index,
                          std::optional<std::uint32_t> data,
-                         std::uint16_t followingReads) noexcept override;
+                         std::uint16_t followingReads, std::uint16_t followingWrites) noexcept override;
 
     SpiProfile profile_;
     SpiPort port_;

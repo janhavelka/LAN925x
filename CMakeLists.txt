@@ -73,6 +73,10 @@ if(LAN925X_BUILD_TESTS)
     target_include_directories(lan925x_controller_tests PRIVATE src)
     target_link_libraries(lan925x_controller_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME access_state COMMAND lan925x_controller_tests)
+    add_executable(lan925x_csr_tests tests/test_csr_read.cpp)
+    target_include_directories(lan925x_csr_tests PRIVATE src)
+    target_link_libraries(lan925x_csr_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME csr_read COMMAND lan925x_csr_tests)
     add_executable(lan925x_idf_port_tests tests/test_idf_port.cpp)
     target_include_directories(lan925x_idf_port_tests PRIVATE examples/esp_idf_bringup/main)
     target_link_libraries(lan925x_idf_port_tests PRIVATE LAN925x::LAN925x)
@@ -91,7 +95,7 @@ if(LAN925X_BUILD_TESTS)
     target_link_libraries(lan925x_fifo_plan_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME fifo_burst_sizes COMMAND lan925x_fifo_plan_tests)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog spi_host_probe
-                         startup_recipe access_state idf_port system_frames chip_model probe_compatibility fifo_burst_sizes
+                         startup_recipe access_state csr_read idf_port system_frames chip_model probe_compatibility fifo_burst_sizes
                          PROPERTIES TIMEOUT 15)
 endif()
 

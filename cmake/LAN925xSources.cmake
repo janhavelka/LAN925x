@@ -15,6 +15,7 @@ set(LAN925X_PUBLIC_HEADERS
 set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Controller.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/CoreAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/StartupRecipe.cpp"

@@ -58,6 +58,7 @@
       "src/Capabilities.cpp",
       "src/Controller.cpp",
       "src/ControllerSession.h",
+      "src/CoreAccess.cpp",
       "src/HostProbe.cpp",
       "src/RamBudget.cpp",
       "src/StartupRecipe.cpp",

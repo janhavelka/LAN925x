@@ -7,7 +7,7 @@ responsibilities below can coexist in one firmware build.
 | Owner | Responsibility | Example |
 | --- | --- | --- |
 | ESC silicon | Forwards frames in hardware, maps data and protects memory, runs its distributed clock. | Inserts the most recently published input image as the frame passes. |
-| LAN925x | Identifies the SPI host, models resources, resolves registers and sizes bursts. Core access and process transfers are planned. | The read-only probe checks the design revision in `ID_REV`. The offline recipe checks the silicon revision in Product ID. |
+| LAN925x | Identifies the SPI host, models resources, resolves registers and sizes bursts. Compatibility core reads are private. Process transfers are planned. | The read-only probe checks the design revision in `ID_REV`. The offline recipe checks the silicon revision in Product ID. |
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 
@@ -210,6 +210,34 @@ Discard old results before reusing a generation. If the count could wrap
 back to a still-referenced value, quiesce the bus, invalidate every affected
 binding and discard outstanding work first. Equality cannot detect a full
 wrap. Neither a saved probe nor an offline recipe can reopen access.
+
+## Private core reads
+
+The [controller session](../src/ControllerSession.h) owns one core field
+from submission through the last time and generation check. During
+validation only the recipe's next field can start. A successful transfer
+feeds the recipe once. Check its verdict separately. Outside validation,
+a named operation must first establish access rights on a ready controller.
+The private test can simulate readiness. There is no public raw access.
+
+For [compatibility SPI](reference/registers.md#indirect-core-registers)
+`startCore` checks idle once and writes CMD once. Each `checkCore` reads
+CMD once and reads DATA only on matching completion. With a nonzero poll
+limit N, a field takes at most N + 3 exchanges. Each call uses at most two
+exchanges. Keep the same session and absolute deadline across `Pending`.
+The wire budget includes the minimum remaining frames, even if time stops.
+Counts include earlier discovery and fields in the same session.
+
+A busy engine at entry returns `Busy` with `csrCommandOutstanding`.
+Exhausted polls return `NotReady` with the same flag. A missing or
+inconsistent completion leaves the command unresolved. Even a read can
+acknowledge an event before the host retrieves DATA. Keep the core reply
+for recovery. An ambiguous CMD write also sets `writePossiblyCommitted`.
+Once the host confirms completion, a failed DATA read discards the value
+and closes access without reopening the command. Do not retry. Resolve
+the engine or reset before reuse. An abandoned pending session leaves the
+controller uncertain. The bus owner must still handle a failed CS release
+across the whole bus.
 
 ## Integrating a measurement node
 

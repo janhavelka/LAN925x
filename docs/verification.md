@@ -10,8 +10,9 @@
 | SPI host probe | [Scripted tests](../tests/test_host_probe.cpp) for all five part/PDI combinations, cold start, READ and FASTREAD, timing, reset generation and transfer faults. |
 | Offline SPI `0x80` startup | [Transcript tests](../tests/test_startup_recipe.cpp) cover the three parts, independent revisions, PDI names, EEPROM waits, resource and strap mismatches. Live validation remains open. |
 | Controller access state | [Host tests](../tests/test_controller.cpp) cover ownership, generation, publication time and shared CS faults. A private test supplies model fields to the recipe. No public call opens access. |
+| Private compatibility CSR reads | [Host tests](../tests/test_csr_read.cpp) exercise exact frames, recipe ordering, busy limits, interrupted reads, acknowledgement and fault reporting on all three models. |
 | Compatibility FIFO sizing | [Guarded image tests](../tests/test_fifo_plan.cpp) exercise both directions and unaligned edges. All calculations run in memory. |
-| Physical reset, CSR, live FIFO, direct core access, IRQ and distributed clock services | Planned in the [ordered prompts](prompts/README.md). |
+| Physical reset, CSR writes, live FIFO, direct core access, IRQ and distributed clock services | Planned in the [ordered prompts](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 

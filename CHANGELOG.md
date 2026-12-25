@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added bounded private compatibility CSR reads and appended core read
+  and CSR phase identifiers to the operation diagnostics. Existing enum
+  values are unchanged. Public startup and field access remain pending.
 - Added a noncopyable SPI controller with generation checks, reentry
   refusal and a final deadline check. Host identification alone leaves
   access closed. The new Busy outcomes preserve existing enum values.

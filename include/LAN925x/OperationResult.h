@@ -30,8 +30,10 @@ enum class OperationCode : std::uint8_t {
     Busy = 16
 };
 
-enum class Operation : std::uint8_t { None, HostProbe };
-enum class OperationPhase : std::uint8_t { Preflight, ByteTest, HwCfg, IdRev };
+enum class Operation : std::uint8_t { None, HostProbe, CoreRead };
+enum class OperationPhase : std::uint8_t {
+    Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData
+};
 
 /// Only a positive refusal before CS rules out both clocks and a wake cycle.
 enum class ClockActivity : std::uint8_t {
