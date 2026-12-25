@@ -1,14 +1,18 @@
 # Prompt 10 — Read one core field through a shared access seam
 
 Status: PARTIAL
-Revision: 16112087303dd015685eb1a5f3ca17e86d22f124
+Revision: 151c18632084bc8fa2c02c6caaf9bac57190caf3
 Output: csr-read
 Checks: PASS
 
 ## Evidence
 
-Phase b tested the changes below on the dispatch revision, then equal
-to origin/main. Only the ledger, index and previous report changed after
+Phase c reviewed the full diff from the phase b base
+`16112087303dd015685eb1a5f3ca17e86d22f124` through the revision above,
+equal to origin/main at dispatch. The wrapper receipt on the phase b
+working changes passed both inventory checks, whitespace, Release configure
+and build, all 12 CTest suites, eligibility, reports and both repository
+checks. Only the ledger, index and previous report changed after
 [prompt 9](prompt_9.md) acceptance at `bf5db38c`. Checked the private
 session, generation and exclusive ownership contract and the
 [prompt 6](prompt_6.md) system executor against their current callers.
@@ -20,9 +24,10 @@ session, generation and exclusive ownership contract and the
   start and check calls and a reply with the field, last CMD sample,
   optional value and session progress. The [access contract](../architecture.md#private-core-reads)
   limits an N-poll read to N + 3 exchanges and at most two per call.
-  An idle check precedes the single launch. A busy poll yields or ends
-  at the limit. A clear sample must retain direction, width and address
-  before DATA is usable. Reserved bits are ignored. This guard cannot
+  An idle check precedes the single launch. Every poll must retain
+  direction, width and address. A matching busy poll yields or ends at
+  the limit. Only a matching clear sample permits DATA. Reserved bits
+  are ignored. This guard cannot
   detect replacement by an identical command. Exclusive ownership and
   reset notification remain necessary.
 - [Controller.cpp](../../src/Controller.cpp) holds the same session through
@@ -116,8 +121,51 @@ each way depending on the read frame.
   The initial harness expected one extra poll. Computing whole-frame
   capacity from the exclusive deadline confirmed the earlier refusal.
 
-The checker still selects 10. Phase c independent review and phase d
-acceptance remain open. The wrapper owns the Release suite, repository
-checks and Git checkpoint. Hosted CI is deferred. No local Clang or ASan,
+### Phase c independent review and correction
+
+Two fresh parallel reviews checked primary sources and access rights,
+and reconstructed the wire vectors independently. The lead verified all
+32 cached PDFs offline and checked the cited read flow diagrams, CMD
+tables, alignment notes, SPI framing, timing, mux and AL acknowledgement.
+With two busy polls and a third clear poll, the six sessions use one
+seven-byte write and five reads, or 42, 47 or 52 bytes each way. The
+deadline reserves the write and minimum remaining reads at admission,
+then charges each additional poll while retaining room for DATA.
+
+Both reviews found that `checkCore()` ignored a conflicting command
+while BUSY was set. For example, after a PDI Control launch a poll
+returning `C0020110` identified DL Status. A subsequent `40010140`
+could still permit DATA. The new `busyAndStale` regression failed for
+four conflicting replies on each part before the fix. [CoreAccess.cpp](../../src/CoreAccess.cpp)
+now checks the command fields before handling BUSY. A conflict at the
+first poll ends after three exchanges with `Invalidated`, the sampled
+CMD and `csrCommandOutstanding`. The controller becomes uncertain.
+The [contract](../architecture.md#private-core-reads) and tests cover
+the refusal to poll again, read DATA or launch a second command.
+Changing only reserved bits still permits a later matching completion.
+
+### Phase c checks on the corrected sources
+
+- The focused optimized NDEBUG regression passed. GCC 15.1 strict C++17
+  Debug with the phase b UBSan flags passed all 12 suites and isolated
+  headers with features off and on.
+- Verified 36 files per fresh extraction. Both PlatformIO versions ran
+  the native consumer and both CMake client modes passed. The packaged
+  consumer, offline app and declared compile-only app built for ESP32-S3
+  with Xtensa GCC 15.2. The SDK HEAD file matched the workflow pin
+  despite Git ownership warnings. `idf.cmd` could not find esp-clangd.
+  The pinned 6.1.1 environment helper, SDK Python and process-local paths
+  ran the build list.
+- On each extraction the optimized UBSan `csr_read` suite, 45 maximum-poll
+  cases and 20,664 prefix trials passed. A temporary assertion-enabled
+  harness passed 3,720 validation cases per extraction. It flipped each
+  bit below BUSY on busy and clear samples at the first or third poll,
+  both at the limit and with a poll left. It checked reentry at observation
+  callbacks, exact counts, reserved bits, suppression of stale host matches
+  and that only successful reads advanced the recipe.
+
+The checker still selects 10. The wrapper owns the phase c checkpoint
+and phase d acceptance on clean sources. Hosted GCC, Clang, sanitizer,
+package and target jobs remain deferred. No local Clang or ASan,
 hardware access, timing qualification, interoperability or conformance
 evidence. Physical startup readback belongs to prompt 67.

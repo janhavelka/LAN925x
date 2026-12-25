@@ -222,8 +222,11 @@ The private test can simulate readiness. There is no public raw access.
 
 For [compatibility SPI](reference/registers.md#indirect-core-registers)
 `startCore` checks idle once and writes CMD once. Each `checkCore` reads
-CMD once and reads DATA only on matching completion. With a nonzero poll
-limit N, a field takes at most N + 3 exchanges. Each call uses at most two
+CMD once. Every poll must match the requested direction, width and address,
+including while BUSY is set. Ignore reserved bits. A mismatch ends the
+operation with `Invalidated` and `csrCommandOutstanding`. Only a matching
+sample with BUSY clear permits a DATA read. With a nonzero poll limit N,
+a field takes at most N + 3 exchanges. Each call uses at most two
 exchanges. Keep the same session and absolute deadline across `Pending`.
 The wire budget includes the minimum remaining frames, even if time stops.
 Counts include earlier discovery and fields in the same session.

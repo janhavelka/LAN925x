@@ -257,6 +257,30 @@ void busyAndStale(Part part) {
               sample.value.has_value() == same && flags(sample.detail.open, !same) &&
               other.chip.bus.sessions == (same ? 4u : 3u), "ignore reserved bits only");
     }
+    // The next poll would match and clear BUSY. A conflicting first
+    // sample already calls ownership into question, even while busy.
+    for (Word echo : {0xC0020110u, 0xC0010141u, 0xC0020140u, 0x80010140u, 0xFFF90140u}) {
+        Rig other(part, 40'000'000);
+        other.chip.busyReads = 1;
+        other.chip.fault(3).corruptReply = echo;
+        Access access(other.owner, deadline);
+        check(access.startCore(pdi, 2).detail.code == C::Pending, "launch before busy echo");
+        const auto poll = access.checkCore();
+        const bool same = echo == 0xFFF90140u;
+        check(poll.lastCommand == echo && poll.detail.phase == P::CsrWait &&
+              poll.detail.code == (same ? C::Pending : C::Invalidated) &&
+              !poll.value && flags(poll.detail.open, true) && other.chip.bus.sessions == 3 &&
+              other.chip.busy(), "verify busy command identity before another poll");
+        const auto next = access.checkCore();
+        if (same) {
+            check(next.value == 0x80 && other.chip.bus.sessions == 5,
+                  "reserved bits during busy do not prevent completion");
+        } else {
+            check(!next.value && other.owner.state() == A::Uncertain &&
+                  read(other.owner, dl).detail.code == C::NotReady && other.chip.log.size() == 3,
+                  "no further poll, DATA or relaunch after a conflicting busy sample");
+        }
+    }
     Rig abandoned(part, 20'000'000);
     {
         Access access(abandoned.owner, deadline);

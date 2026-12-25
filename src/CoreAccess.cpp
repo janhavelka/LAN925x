@@ -73,14 +73,14 @@ CoreReply Controller::Session::checkCore() noexcept {
     auto poll = system_.read(Reg::CsrCmd, 0, 1);
     if (!poll.value) return publishCore(poll, Phase::CsrWait, true);
     command_ = poll.value;
-    if (*command_ & busy) {
-        poll.detail.code = --left_ ? Code::Pending : Code::NotReady;
-        return publishCore(poll, Phase::CsrWait, true);
-    }
-    // Only BUSY self-clears. Check R_nW, size and address, ignoring reserved
-    // bits. A different command cannot establish whose DATA is available.
+    // Only BUSY self-clears. A conflicting direction, size or address on
+    // any poll breaks ownership, even if a later sample would match.
     if ((*command_ & 0x4007FFFFu) != (readCommand(field_) & ~busy)) {
         poll.detail.code = Code::Invalidated;
+        return publishCore(poll, Phase::CsrWait, true);
+    }
+    if (*command_ & busy) {
+        poll.detail.code = --left_ ? Code::Pending : Code::NotReady;
         return publishCore(poll, Phase::CsrWait, true);
     }
     return publishCore(system_.read(Reg::CsrData), Phase::CsrData, false);
