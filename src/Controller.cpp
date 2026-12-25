@@ -26,7 +26,7 @@ ProbeResult Controller::probeHost(std::int64_t deadlineUs, std::uint16_t pollsPe
 
 Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, std::uint16_t polls) noexcept
     : Session(owner, deadlineUs, StartupLimits{polls, polls, 1}) {
-    if (active_) result_ = detail::identifyHost(owner.profile_, system_, polls);
+    if (active_) result_ = discovery_.run(owner.profile_, system_, polls);
 }
 
 Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, StartupLimits limits) noexcept
@@ -98,6 +98,8 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
                                         d.attempt.deadlineReached)) next = AccessState::Uncertain;
     else if (validating_)
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
+    else if (prior_ == AccessState::Ready && discovery_.repolled)
+        next = AccessState::Closed;
     owner_.state_ = next;
     owner_.busy_ = active_ = false;
     step_ = Step::Ended;

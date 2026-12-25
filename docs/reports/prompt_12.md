@@ -1,15 +1,16 @@
 # Prompt 12 — Enforce register ownership and read side effects
 
 Status: PARTIAL
-Revision: ddbf4e541ae0bd97be0f477f2dbb820e0ab792cb
+Revision: 977c872e31c2acf0f3934624ea42a8896f101319
 Output: field-access
 Checks: PASS
 
 ## Evidence
 
 Phase c reviewed the full diff from the phase b base
-`2b66785767b1f01e784ae756808d123fbcbb6199` through the revision above
-and tested the corrections described below. The wrapper verified clean
+`2b66785767b1f01e784ae756808d123fbcbb6199` through
+`ddbf4e541ae0bd97be0f477f2dbb820e0ab792cb` and tested the first
+correction, committed at the revision above. The wrapper verified clean
 main equal to origin/main at dispatch. Its native receipt for the phase b
 working changes passed both inventory checks, whitespace, Release configure
 and build, 14 CTest suites, prompt eligibility, reports, repository checks
@@ -180,10 +181,63 @@ effects and separation of the two `030C` targets.
   separately with the same extracted component. Both passed. Verified
   all three targets compiled FieldAccess.cpp and used the intended root.
 
+### Phase d review and correction
+
+The wrapper verified main equal to origin/main at `977c872e`. Its phase c
+checkpoint passed both inventory checks and the native checks. The clean
+acceptance receipt for `977c872e` passed whitespace, strict C++17 Release
+configure and build, all 14 suites, the budget example (592 B and 640 B
+used on LAN9253), eligibility, reports, repository integrity and all 13
+repository tests. That receipt predates the following change.
+
+Two fresh parallel reviews checked source rights and test vectors. The
+source review confirmed the masks, banks, PDI effects and direct field
+invalidation. Reverified 32 cached PDFs offline and checked the READY
+restriction, alignment, GPIO widths and acknowledgement notes above.
+The vector review found that a member probe could observe READY low,
+poll until it rose and retain the earlier validated state. A failed
+BYTE_TEST followed by a match had the same problem. The
+[regression](../../tests/test_field_access.cpp) failed against the
+accepted component. A host match cannot validate the loaded configuration.
+See manual wake, SPI polling and BYTE_TEST in DS00001909A pp. 46, 104,
+303, DS00003421B pp. 55, 145, 376 and DS00003422B pp. 55, 166, 398.
+
+- [Discovery](../../src/SystemAccess.h) retains the observation across
+  polls. [HostProbe.cpp](../../src/HostProbe.cpp) runs the existing
+  bounded steps on the session's discovery object.
+  [Controller.cpp](../../src/Controller.cpp) closes prior readiness
+  after a recovered host match. An uninterrupted match preserves it.
+  Full startup can validate again. No change to public types, final
+  probe results, exchange counts or failure priorities. Updated the
+  architecture and change log.
+- `probeAfterStartup` covers 24 combinations of wake, low READY, part
+  and READ or FASTREAD. After a recovered probe both field APIs refuse
+  without callbacks. A second host match leaves access closed. Startup
+  with a delayed READY sample can reopen it after full validation.
+- The working correction passed all 14 strict GCC UBSan suites and
+  isolated headers with features OFF and ON. Each of three fresh
+  extractions matched all 39 package inputs, comparing the serialized
+  component manifest as YAML. Both PlatformIO native clients and both
+  CMake client modes passed.
+- Each extraction passed optimized UBSan catalog and field tests, the
+  phase c bit, observation and maximum field poll cases, and 24 maximum
+  host poll cases with assertions enabled. A further 810 model cases
+  per extraction checked exact frames at the five rates above, zero to
+  two mismatches at each polling stage, ID refusal, lost reply, failed
+  CS release, generation change and publication expiry. After a recovered
+  host match, startup rejected a changed PDI at exchange seven.
+- ESP-IDF 6.1.1 at the workflow pin used the same process-local setup
+  because activation still lacked esp-clangd. The packaged ESP32-S3
+  consumer built. The first offline build stopped while archiving
+  the SDK SPI driver without further diagnostics. It passed on retry
+  with unchanged inputs. The declared-board build also passed. Verified
+  the component root and the Controller, HostProbe and FieldAccess
+  objects in all three builds.
+
 ### Remaining work
 
-Wrapper checkpoint checks for the correction and clean phase d acceptance
-are pending. The phase b receipt does not cover the correction.
+The wrapper must check the correction and supply a fresh clean acceptance
+receipt before closure. Prompt 12 remains selected with eleven complete.
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware access, timing qualification, master
 interoperability or conformance evidence. Physical manager, event, clock

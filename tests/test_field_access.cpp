@@ -192,6 +192,47 @@ void lostBinding(Part p, bool stepped) {
     }
 }
 
+void probeAfterStartup(Part p, Word hz) {
+    for (bool wake : {false,true}) {
+        for (bool low : {false,true}) {
+            Rig rig(p,hz);
+            auto& chip = rig.chip;
+            chip.asleep = wake;
+            chip.readyLowReads = low ? 1 : 0;
+            const auto probe = rig.owner.probeHost(deadline,2);
+            const unsigned calls = 3u + unsigned(wake) + unsigned(low);
+            const auto bytes = calls * (hz == 20'000'000 ? 7u : p.first() ? 8u : 9u);
+            check(probe.matched() && probe.detail.code == C::Success &&
+                  probe.value == ((Word{p.map.part} << 16) | 0x1234) &&
+                  probe.attempts == calls && probe.detail.sent == bytes &&
+                  probe.detail.received == bytes && flags(probe.detail.open) &&
+                  chip.log.size() == calls && chip.bus.sessions == calls &&
+                  chip.log.front().wake == wake, "host probe still reports the final match");
+            if (!wake && !low) {
+                check(rig.owner.state() == A::Ready &&
+                      rig.owner.readField(E::Type,deadline,1).value == 0xC0,
+                      "uninterrupted host match preserves access");
+                continue;
+            }
+            unsigned samples{};
+            chip.hooks.observing = [&] { ++samples; };
+            const auto core = rig.owner.readField(E::Type,deadline,1);
+            Controller::FieldRead read(rig.owner);
+            const auto host = read.start(S::IdRev,deadline,1);
+            check(core.detail.code == C::NotReady && host.detail.code == C::NotReady &&
+                  rig.owner.state() == A::Closed && !samples && chip.log.size() == calls,
+                  "recovered host probe cannot preserve the old startup");
+            chip.hooks.observing = {};
+            check(rig.owner.probeHost(deadline,1).matched() && rig.owner.state() == A::Closed,
+                  "later host match alone cannot restore access");
+            chip.readyLowReads = 1;
+            check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
+                  rig.owner.readField(E::Type,deadline,1).value == 0xC0,
+                  "full validation after polling restores access");
+        }
+    }
+}
+
 void refusals(Part p) {
     Rig rig(p);
     auto& chip = rig.chip;
@@ -335,6 +376,8 @@ int main() {
             success(p, 40'000'000, stepped);
             lostBinding(p, stepped);
         }
+        probeAfterStartup(p, 20'000'000);
+        probeAfterStartup(p, 40'000'000);
         refusals(p);
         faults(p, true);
         faults(p, false);

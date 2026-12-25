@@ -75,16 +75,17 @@ private:
 
 struct Discovery {
     SystemRegister next{SystemRegister::ByteTest};
+    bool repolled{}; // A later match cannot erase a failed BYTE_TEST or low READY.
     std::uint16_t polls{};
     ProbeResult advance(const SpiProfile& profile, SystemAccess& system,
                         std::uint16_t pollsPerPhase) noexcept;
+    ProbeResult run(const SpiProfile& profile, SystemAccess& system,
+                    std::uint16_t pollsPerPhase) noexcept;
 };
 
 // Compare one complete word without polling or advancing discovery.
 OperationCode checkHostSample(const SpiProfile& profile, SystemRegister reg,
                               std::uint32_t word) noexcept;
-ProbeResult identifyHost(const SpiProfile& profile, SystemAccess& system,
-                         std::uint16_t pollsPerPhase) noexcept;
 ProbeStatus probeFailure(const OperationResult& detail) noexcept;
 
 } // namespace lan925x::detail

@@ -191,6 +191,12 @@ For N exchanges the member probe normally samples time and generation
 An admission failure can add a sample before an unstarted frame.
 Invalid declarations and reentry require no samples.
 
+On a ready controller, a host probe that has to poll BYTE_TEST or
+HW_CFG again loses the earlier startup validation. Even if the probe
+eventually returns `HostMatched`, field access stays closed until a full
+startup succeeds. A match on the first attempt at each register preserves
+readiness. The caller still reports resets and reloads through the generation.
+
 | `state()` | Meaning |
 | --- | --- |
 | `Closed` | Initial or invalidated. A host match alone leaves it closed. |

@@ -56,15 +56,14 @@ ProbeStatus detail::probeFailure(const OperationResult& d) noexcept {
 ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
                       std::uint16_t pollsPerPhase) noexcept {
     detail::SpiSystem system(profile, port, deadlineUs);
-    return detail::identifyHost(profile, system, pollsPerPhase);
+    return detail::Discovery{}.run(profile, system, pollsPerPhase);
 }
 
-ProbeResult detail::identifyHost(const SpiProfile& profile, SystemAccess& system,
-                                 std::uint16_t pollsPerPhase) noexcept {
-    Discovery discovery;
+ProbeResult detail::Discovery::run(const SpiProfile& profile, SystemAccess& system,
+                                    std::uint16_t pollsPerPhase) noexcept {
     ProbeResult result;
     do {
-        result = discovery.advance(profile, system, pollsPerPhase);
+        result = advance(profile, system, pollsPerPhase);
     } while (result.detail.code == OperationCode::Pending);
     return result;
 }
@@ -102,6 +101,7 @@ ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& 
     } else if ((d.code == OperationCode::ByteOrder || d.code == OperationCode::NotReady) &&
                ++polls < pollsPerPhase) {
         // Initialization can ignore the first CS. Poll only the current address.
+        repolled = true;
         d.code = OperationCode::Pending;
     } else if (d.code == OperationCode::Success) {
         result.status = ProbeStatus::HostMatched;
