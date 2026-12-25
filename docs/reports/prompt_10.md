@@ -1,15 +1,17 @@
 # Prompt 10 — Read one core field through a shared access seam
 
-Status: PARTIAL
-Revision: 151c18632084bc8fa2c02c6caaf9bac57190caf3
+Status: COMPLETE
+Revision: 29c87ece11139ebf70fd92be27088a333ae67f0f
 Output: csr-read
 Checks: PASS
 
 ## Evidence
 
-Phase c reviewed the full diff from the phase b base
-`16112087303dd015685eb1a5f3ca17e86d22f124` through the revision above,
-equal to origin/main at dispatch. The wrapper receipt on the phase b
+Phase d accepted the clean revision above on main, equal to origin/main
+at dispatch. Review covered the full diff from the phase b base
+`16112087303dd015685eb1a5f3ca17e86d22f124` through the implementation at
+`151c18632084bc8fa2c02c6caaf9bac57190caf3` and the phase c correction.
+The wrapper receipt on the phase b
 working changes passed both inventory checks, whitespace, Release configure
 and build, all 12 CTest suites, eligibility, reports and both repository
 checks. Only the ledger, index and previous report changed after
@@ -27,9 +29,8 @@ session, generation and exclusive ownership contract and the
   An idle check precedes the single launch. Every poll must retain
   direction, width and address. A matching busy poll yields or ends at
   the limit. Only a matching clear sample permits DATA. Reserved bits
-  are ignored. This guard cannot
-  detect replacement by an identical command. Exclusive ownership and
-  reset notification remain necessary.
+  are ignored. This guard cannot detect replacement by an identical
+  command. Exclusive ownership and reset notification remain necessary.
 - [Controller.cpp](../../src/Controller.cpp) holds the same session through
   validation. Only the next observation can advance the recipe. A supplied
   write value, invalid width, misalignment, crossing, process RAM, direct
@@ -164,8 +165,33 @@ Changing only reserved bits still permits a later matching completion.
   callbacks, exact counts, reserved bits, suppression of stale host matches
   and that only successful reads advanced the recipe.
 
-The checker still selects 10. The wrapper owns the phase c checkpoint
-and phase d acceptance on clean sources. Hosted GCC, Clang, sanitizer,
-package and target jobs remain deferred. No local Clang or ASan,
+### Phase d acceptance
+
+- The wrapper passed the phase c checkpoint including both inventory
+  checks. Its clean acceptance receipt for `29c87ece` passed whitespace,
+  strict C++17 Release configure and build, all 12 CTest suites, prompt
+  eligibility, reports, repository integrity and all 13 repository tests.
+  The LAN9253 budget example reported 592 B and 640 B used.
+- Two fresh parallel reviews found no blockers. The source review
+  confirmed field rights, timing and command identity on busy and clear
+  samples. The vector review independently reconstructed the seven
+  launch frames and six read templates. All 32 cached PDFs verified
+  offline. Rechecked the CSR read sequence and AN1995 interruption case.
+- All 36 files in each phase c extraction matched the accepted checkout,
+  comparing the serialized ESP-IDF manifest by YAML content. Reran the
+  optimized CSR suite, 3,720 validation cases, 45 maximum-poll cases and
+  20,664 prefix trials successfully on each extraction.
+- A temporary GCC UBSan harness checked every naturally aligned byte,
+  pair and DWORD in User RAM (`0F80`–`0FFF`) on all three parts at the
+  five rates above. With a frozen clock and the maximum signed 64-bit
+  deadline, 3,360 reads passed with one microsecond beyond rounded wire
+  time. All 3,360 equality cases stopped before CS and 8,610 invalid
+  spans made no callbacks. Each successful read matched the independently
+  constructed four frames, low bytes, effect and cumulative counts.
+- Closure changes only this report, the index and the ledger. The checker
+  selected [prompt 11](../prompts/11_verify-compatibility.md).
+
+Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
+No local Clang or ASan,
 hardware access, timing qualification, interoperability or conformance
 evidence. Physical startup readback belongs to prompt 67.
