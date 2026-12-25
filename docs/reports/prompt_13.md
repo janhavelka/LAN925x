@@ -1,19 +1,20 @@
 # Prompt 13 — Execute checked system and indirect register writes
 
 Status: PARTIAL
-Revision: 53d0b72b31eb1bb7aec43cf6004a1acbfebcbff6
+Revision: e9fbff9cec466944fea87d2e0a0779bc6edaa15c
 Output: checked-writes
 Checks: PASS
 
 ## Evidence
 
-Phase b tested the working changes on the revision above. The wrapper
-verified main equal to origin/main at dispatch. The prompt checker
-selected 13 with twelve complete. Rechecked the [CSR read seam](prompt_10.md),
+Phase b started at `53d0b72b31eb1bb7aec43cf6004a1acbfebcbff6`.
+The wrapper verified main equal to origin/main at the phase c revision
+above. The prompt checker selected 13 with twelve complete.
+Rechecked the [CSR read seam](prompt_10.md),
 [compatibility startup](prompt_11.md) and [ownership rules](prompt_12.md)
 against the controller, chip model, registered tests and package inputs.
-PASS covers the focused local checks below. Wrapper verification of
-this checkpoint, phase c review and clean acceptance remain open.
+PASS covers the focused checks below, including the phase c correction.
+Wrapper checks on the correction and clean phase d acceptance remain open.
 
 ### Access and recovery
 
@@ -112,6 +113,67 @@ revalidation permits DATA staging.
   consumer, offline bring-up and declared compile-only ESP32-S3 builds
   passed. Verified all nine library sources came from the corrected
   component in each build.
+
+### Phase c independent review and correction
+
+The wrapper's native receipt on the phase b working tree passed both
+inventory checks, whitespace, Release configure and build, all 15 CTest
+suites, eligibility, reports, repository integrity and 13 repository
+tests. It predates the following correction.
+
+Two fresh parallel reviews covered source rights and independent vectors.
+Rechecked all 32 cached PDFs offline and inspected the pages above,
+including the pin tables, SPI write figures 10-11 and 9-13, the CSR flow
+diagrams and alignment note 4. In compatibility mode the full DWORD must
+arrive before the register write takes effect. The launch and opposite
+device outcomes above agree with that rule. A single-poll masked update
+costs 56 bytes each way with READ, 61 with FASTREAD on LAN9252 and 66
+with FASTREAD on LAN9253/54.
+
+The vector review found that [csrMask](../../src/FieldAccess.h) took
+`size_t` even for a private 32-bit core request. With 16-bit `size_t`,
+width `0x10001` appeared to be one byte. The subsequent range subtraction
+wrapped and address zero passed alignment. Public requests already had
+validated widths. The helper now takes `std::uintmax_t` to preserve both
+input types through validation. No public API change.
+
+Extended [csr_read refusals](../../tests/test_csr_read.cpp) with widths
+`0x10001`, `0x10002` and `0x10004`. In a disposable copy of the preceding
+component, substituting a 16-bit parameter for the old helper reproduced
+traffic for all nine part and width combinations. The corrected builds
+refused them without observations or CS. This simulated the conversion
+on the host. No 16-bit target build was run.
+
+### Phase c checks
+
+- Strict GCC 15.1 C++17 with trapping UBSan and libstdc++ assertions
+  passed ten isolated headers and all 15 suites with features OFF and ON.
+  The inventory self-test passed 309 rows, 132 selectors and 11 mutations.
+- Repacked with both PlatformIO versions and ESP-IDF. All 39 inputs
+  matched per extraction, comparing the component manifest as YAML.
+  Both native clients and both CMake consumer modes passed.
+- Each extraction passed optimized NDEBUG UBSan CSR read and write tests
+  and the phase b span, prefix and maximum poll cases. Additional temporary
+  model checks passed at the same five rates on each extraction.
+  - 180 width cases rejected oversized private reads and public writes.
+  - 360 launch cases paired six and seven clocked bytes with identical
+    unknown progress reports, with and without release failure. Only seven
+    bytes launched. Both outcomes kept both obligations and closed access.
+  - 75 masked writes encountered BUSY, a dropped reply, clock regression,
+    a generation change or deadline equality at the second idle check.
+    A fresh BUSY sample replaced the read CMD. The other cases retained
+    `40040FFC`. None staged DATA.
+  - 1,610 revalidation cases injected refusal or reply loss at each
+    startup exchange. Only a confirmed refusal before the first CS
+    preserved a previously ready binding. Every other case refused the
+    following User RAM write without traffic. The PDI mismatch and
+    host-only probe sequence above also passed.
+- SDK 6.1.1 at the workflow pin still lacked esp-clangd during activation.
+  Used the side-by-side helper and process-local paths as in phase b.
+  Git rejected SDK ownership under the sandbox account. Verified the
+  detached SDK HEAD directly against the workflow. The consumer, offline
+  and declared compile-only ESP32-S3 builds passed. Checked all nine
+  source paths and objects against the new component in each build.
 
 Hosted CI remains deferred. No local Clang or ASan run, hardware,
 timing measurement, master interoperability or conformance evidence.

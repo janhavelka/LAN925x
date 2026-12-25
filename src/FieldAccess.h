@@ -16,7 +16,8 @@ enum class FieldOwner {
 
 enum class Direction { Read, Write };
 
-constexpr std::uint32_t csrMask(std::size_t width) noexcept {
+// Preserve both public size_t and private uint32_t widths until validated.
+constexpr std::uint32_t csrMask(std::uintmax_t width) noexcept {
     return width == 1 ? 0xFFu : width == 2 ? 0xFFFFu : width == 4 ? 0xFFFFFFFFu : 0u;
 }
 

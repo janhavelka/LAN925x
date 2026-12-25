@@ -145,7 +145,9 @@ void refusals(Part part) {
     rig.chip.hooks.observing = [&] { ++samples; };
     for (auto field : {CoreRequest{0,0}, {0,3}, {0,5}, {0x111,2}, {0x111,4}, {0x112,4},
                        {0xFFF,2}, {0xFFE,4}, {0x1000,1}, {0x2000,4}, {0x10000,1},
-                       {UINT32_MAX,1}, {0,UINT32_MAX}, {0x140,1,0}}) {
+                       {UINT32_MAX,1}, {0,UINT32_MAX}, {0x140,1,0},
+                       // Low 16 bits alone would look like a legal width.
+                       {0,0x10001u}, {0,0x10002u}, {0,0x10004u}}) {
         const auto r = read(rig.owner, field);
         check(r.detail.code == C::InvalidRequest && !r.value && !r.detail.attempts,
               "invalid span or write");
