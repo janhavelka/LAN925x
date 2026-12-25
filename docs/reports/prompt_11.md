@@ -1,14 +1,16 @@
 # Prompt 11 — Validate the loaded configuration before opening SPI 0x80
 
-Status: PARTIAL
-Revision: 94acc3cec5db3b8ec672db22c6ad9e28f1c4af97
+Status: COMPLETE
+Revision: 69c9c0fe1c1efe1620304ce5dd783c841ffea7ab
 Output: validated-compatibility
 Checks: PASS
 
 ## Evidence
 
-Phase c reviewed the full diff from the phase b base
-`d40cc6d649387821e939e1731a6f389b9edd8fb5` to the revision above.
+Phase d accepted the clean revision above. Review covered the full diff
+from the phase b base `d40cc6d649387821e939e1731a6f389b9edd8fb5`
+through the implementation at `94acc3cec5db3b8ec672db22c6ad9e28f1c4af97`
+and the phase c test changes.
 The wrapper verified main equal to origin/main at dispatch. Its native
 receipt on the phase b working changes passed both inventory checks,
 whitespace, strict C++17 Release configure and build, all 13 CTest
@@ -130,7 +132,7 @@ one BYTE_TEST read per CS after wake (52 p. 104, 53 p. 145, 54 p. 166).
 
 The vector review identified cases covered only in the offline recipe.
 Extended [compatibility_startup](../../tests/test_compatibility.cpp)
-on top of the dispatch revision. Production and package inputs are
+on top of the phase b implementation. Production and package inputs are
 unchanged. Both stepped and blocking calls now exercise these cases.
 
 - `wrongInterface` rejects all 255 other PDI bytes per part at exchange
@@ -164,8 +166,35 @@ unchanged. Both stepped and blocking calls now exercise these cases.
   Rollback before CS revoked prior readiness even after clock recovery.
   A fault at final publication left a matching transcript diagnostic.
 
-Pending the wrapper's phase c checkpoint and clean phase d acceptance.
-The ledger remains PARTIAL. Hosted CI is deferred for all jobs.
+### Phase d acceptance
+
+- The wrapper passed the phase c checkpoint including both inventory
+  checks. The clean acceptance receipt for `69c9c0fe` passed whitespace,
+  strict C++17 Release configure and build, all 13 CTest suites, prompt
+  eligibility, reports, repository integrity and all 13 repository tests.
+  The LAN9253 budget example reported 592 B and 640 B used.
+- Fresh parallel reviews confirmed the register rights, command order,
+  failure boundaries, recovery flags and final readiness check. Neither
+  found a blocker. Verified all 32 cached PDFs offline and rechecked
+  the CSR flow, alignment, resources, DL and EEPROM effects and strap
+  notes on the pages above.
+- All 37 files per phase b extraction matched the accepted checkout,
+  comparing the serialized component manifest as YAML. Reran the
+  optimized compatibility suite, 31,080 observation fault cases and
+  30 maximum-poll cases successfully on each extraction.
+- A separate assertion-enabled GCC UBSan test passed 5,360 ordered
+  traces against the chip model. Both APIs exercised every valid chip
+  mode strap, all eight `0150[2:0]` settings on 53/54, both EEPROM
+  address sizes and the five clock rates above in SPI mode 3.
+  Each run checked MOSI, RX length, CS count, effects
+  and open conditions for success, wrong PDI, wrong address strap or
+  exhausted EEPROM polls. At 40 MHz with all three limits set to three
+  and every poll used, a match took 103 CS sessions and 808 bytes each
+  way on 52 or 109 sessions and 947 bytes each way on 53/54.
+- Closure changes only this report, the index and the ledger. The
+  checker selected [prompt 12](../prompts/12_field-access.md).
+
+Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware access, timing qualification,
 interoperability or conformance evidence. Physical startup readback
 belongs to prompt 67.
