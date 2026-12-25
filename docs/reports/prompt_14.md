@@ -1,7 +1,7 @@
 # Prompt 14 — Provide chip resets and one recovery table
 
-Status: PARTIAL
-Revision: 7daaa8de30f9e6b86f61e294fe6e8d43369d4539
+Status: COMPLETE
+Revision: 34a2ef0efcdc71b02a1148baee72f7f2340218a0
 Output: reset-recovery
 Checks: PASS
 
@@ -226,7 +226,8 @@ final CMD poll, generation changes and recovery obligations.
 
 ### Phase d review and timing correction
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at
+`7daaa8de30f9e6b86f61e294fe6e8d43369d4539`.
 Its phase c checkpoint passed both inventory checks. Clean acceptance
 at `7daaa8d` passed whitespace, strict C++17 Release configure and build,
 all 16 suites, the LAN9253 budget example (592 B and 640 B used),
@@ -272,8 +273,46 @@ The [timing check](../architecture.md#resets) cannot prove pulse width.
   with independent 0, 1 and 120 µs delays before admission and after
   completion, at ordinary times and near the signed 64-bit clock limit.
 
-Prompt 14 remains PARTIAL. Phase d needs clean wrapper acceptance
-on the corrected revision before closure. Eligibility still selects 14
-with 13 complete. Hosted GCC, Clang, sanitizer, package and target
-jobs remain deferred. No local Clang or ASan run, hardware, physical
-timing, interoperability or conformance evidence.
+### Phase d final acceptance
+
+The wrapper verified main equal to origin/main at the accepted revision
+`34a2ef0`. The timing correction passed both inventory checks. Clean
+acceptance passed whitespace, strict C++17 Release configure and build,
+all 16 CTest suites, the LAN9253 budget example (592 B and 640 B used),
+eligibility, reports, repository integrity and 13 repository tests.
+
+Two fresh parallel reviews found no blocker. Rechecked Table 6-1,
+RESET_CTL self-clearing and ignored writes, PDI rights, the clock strap
+exceptions and the conflicting wake notes on the pages above. The
+timing correction excludes both delays from the PHY hold check and
+preserves the publication checks. All 32 cached PDFs verified offline.
+The inventory self-test rejected all 11 mutations.
+
+- Reran all 16 UBSan suites with features OFF and ON. All 40 files per
+  extraction matched the accepted tree, comparing the component manifest
+  as YAML. Both PlatformIO native clients and both CMake modes passed.
+  Verified the SDK pin, application inputs and ten library sources and
+  objects in each of the three ESP32-S3 builds from the correction.
+- Each extraction again passed the optimized reset and system access
+  suites, 30 maximum-poll cases, 5,130 observation faults and 56,160
+  PHY timing cases.
+- A separate temporary UBSan test passed 1,680 interrupted writes per
+  extraction across the three chips and five clock rates. Each key launch
+  and RESET_CTL request saw zero through seven clocked bytes, with and
+  without failed CS release. The adapter reported zero known progress
+  and the same native error throughout. Only the 210 complete frames
+  took effect. All cases preserved possible writes, outstanding commands
+  where applicable and separate cleanup status. No replay occurred.
+  Startup succeeded after bus restoration and simulated external reset.
+- The registered model vector changes strap inputs at the simulated
+  release timestamp to test latch ordering. It cannot establish physical
+  setup or hold. Another 15 cases per extraction kept inputs stable for
+  1 µs on each side of release and confirmed the same sampled values.
+  The manuals specify 200 ns setup and 10 ns hold on pp. 317/391/413.
+
+Closure changes only the ledger, index and this report. Eligibility
+selected [prompt 15](../prompts/15_al-dl.md) with 14 complete.
+Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
+No local Clang or ASan run, hardware, physical timing, interoperability
+or conformance evidence. Physical reset checks remain with
+[prompt 73](../prompts/73_load-recovery.md).
