@@ -1,4 +1,5 @@
 #include "LAN925x/StartupRecipe.h"
+#include "FieldAccess.h"
 
 #include <iterator>
 
@@ -17,8 +18,7 @@ constexpr E order[]{
 };
 
 std::optional<StartupRead> checkFor(Device device, const StartupBoard& board,
-                                    std::uint8_t step) noexcept {
-    const auto reg = order[step];
+                                    E reg, bool straps = false) noexcept {
     const auto info = registerInfo(device, SpiPdi::Compatibility, reg);
     if (!info || info->path != RegisterPath::EscCsr || info->readEffect != ReadEffect::Observe)
         return std::nullopt;
@@ -47,7 +47,7 @@ std::optional<StartupRead> checkFor(Device device, const StartupBoard& board,
     case E::RamSize: read.expected = part->processRamBytes / 1024; break;
     case E::ProductId:
         read.widthBytes = 2;
-        if (step == std::size(order) - 1) {
+        if (straps) {
             // DS00001909A note 40, DS00003421B/3422B note 44. On 53/54
             // EESCL and EESDA must sample high. EE_EMUL0 shares E2PSIZE.
             read.address += 4;
@@ -63,6 +63,14 @@ std::optional<StartupRead> checkFor(Device device, const StartupBoard& board,
     return read;
 }
 } // namespace
+
+bool detail::contradictsStartup(Device device, const StartupBoard& board,
+                                EscRegister reg, std::uint32_t value) noexcept {
+    // Product ID uses two partial reads, never a passive field.
+    if (reg == E::ProductId) return false;
+    const auto read = checkFor(device, board, reg);
+    return read && (value & read->mask) != read->expected;
+}
 
 std::string_view pdiName(Device device, std::uint8_t value) noexcept {
     // PDI Control, DS00001909A p. 242, DS00003421B p. 311, DS00003422B p. 332.
@@ -106,7 +114,7 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
 
 std::optional<StartupRead> StartupRecipe::next() const noexcept {
     if (result_.status != S::Pending) return std::nullopt;
-    return checkFor(device_, board_, step_);
+    return checkFor(device_, board_, order[step_], step_ == std::size(order) - 1);
 }
 
 std::uint8_t StartupRecipe::minimumReads() const noexcept {
@@ -144,7 +152,7 @@ StartupStatus StartupRecipe::observe(RegisterPath path, std::uint16_t address,
             return S::Pending;
         }
         if (!(*r.dlStatus & 1)) {
-            r.field = *checkFor(device_, board_, static_cast<std::uint8_t>(step_ - 1));
+            r.field = *checkFor(device_, board_, E::DlStatus);
             r.value = *r.dlStatus;
             return r.status = S::Mismatch;
         }

@@ -17,6 +17,19 @@ std::uint16_t chipId(Device device) noexcept {
 
 } // namespace
 
+OperationCode detail::checkHostSample(const SpiProfile& profile, SystemRegister reg,
+                                      std::uint32_t word) noexcept {
+    using Code = OperationCode;
+    if (reg == SystemRegister::ByteTest)
+        return word == 0x87654321 ? Code::Success : Code::ByteOrder;
+    if (word == 0xFFFFFFFF) return Code::FloatingBus;
+    if (reg == SystemRegister::HwCfg)
+        return (word & (std::uint32_t{1} << 27)) ? Code::Success : Code::NotReady;
+    if (reg != SystemRegister::IdRev || !profile.revision) return Code::InvalidRequest;
+    if ((word >> 16) != chipId(profile.device)) return Code::WrongDevice;
+    return (word & 0xFFFF) == *profile.revision ? Code::Success : Code::WrongRevision;
+}
+
 // The legacy status prioritizes observations after release over callback
 // failures, and cleanup over a short transfer (see docs/host-probe.md).
 ProbeStatus detail::probeFailure(const OperationResult& d) noexcept {
@@ -31,6 +44,11 @@ ProbeStatus detail::probeFailure(const OperationResult& d) noexcept {
     case OperationCode::CleanupError: return ProbeStatus::CleanupError;
     case OperationCode::LengthMismatch:
         return d.cleanupError ? ProbeStatus::CleanupError : ProbeStatus::LengthMismatch;
+    case OperationCode::ByteOrder: return ProbeStatus::ByteOrder;
+    case OperationCode::NotReady: return ProbeStatus::NotReady;
+    case OperationCode::FloatingBus: return ProbeStatus::FloatingBus;
+    case OperationCode::WrongDevice: return ProbeStatus::WrongDevice;
+    case OperationCode::WrongRevision: return ProbeStatus::WrongRevision;
     default: return ProbeStatus::InvalidProfile;
     }
 }
@@ -76,29 +94,19 @@ ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& 
         return result;
     }
 
-    const auto word = *reply.value;
-    if (!byteTest && word == 0xFFFFFFFF) {
-        result.status = ProbeStatus::FloatingBus;
-        d.code = OperationCode::FloatingBus;
-    } else if (byteTest || ready) {
-        // Initialization can ignore the first CS. Poll only the current address.
-        if (byteTest ? word == 0x87654321 : (word & (std::uint32_t{1} << 27)) != 0) {
-            next = byteTest ? SystemRegister::HwCfg : SystemRegister::IdRev;
-            polls = 0;
-        } else if (++polls == pollsPerPhase) {
-            result.status = byteTest ? ProbeStatus::ByteOrder : ProbeStatus::NotReady;
-            d.code = byteTest ? OperationCode::ByteOrder : OperationCode::NotReady;
-            return result;
-        }
+    d.code = checkHostSample(profile, next, *reply.value);
+    if (d.code == OperationCode::Success && (byteTest || ready)) {
+        next = byteTest ? SystemRegister::HwCfg : SystemRegister::IdRev;
+        polls = 0;
         d.code = OperationCode::Pending;
-    } else if ((word >> 16) != chipId(profile.device)) {
-        result.status = ProbeStatus::WrongDevice;
-        d.code = OperationCode::WrongDevice;
-    } else if ((word & 0xFFFF) != *profile.revision) {
-        result.status = ProbeStatus::WrongRevision;
-        d.code = OperationCode::WrongRevision;
-    } else {
+    } else if ((d.code == OperationCode::ByteOrder || d.code == OperationCode::NotReady) &&
+               ++polls < pollsPerPhase) {
+        // Initialization can ignore the first CS. Poll only the current address.
+        d.code = OperationCode::Pending;
+    } else if (d.code == OperationCode::Success) {
         result.status = ProbeStatus::HostMatched;
+    } else {
+        result.status = probeFailure(d);
     }
     return result;
 }

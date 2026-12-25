@@ -13,7 +13,8 @@ EtherCAT cycle has been qualified.
 
 - Added stepped and blocking passive field reads after compatibility
   startup. Rebuild callers with the appended selector, operation and phase
-  values. User RAM has byte selectors only. No public write access.
+  values. A passive sample that contradicts startup revokes readiness.
+  User RAM has byte selectors only. No public write access.
 
 - Added stepped and blocking compatibility startup on all three parts.
   Only a complete, timely match opens the controller. An observed clock

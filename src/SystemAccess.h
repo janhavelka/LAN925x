@@ -80,6 +80,9 @@ struct Discovery {
                         std::uint16_t pollsPerPhase) noexcept;
 };
 
+// Compare one complete word without polling or advancing discovery.
+OperationCode checkHostSample(const SpiProfile& profile, SystemRegister reg,
+                              std::uint32_t word) noexcept;
 ProbeResult identifyHost(const SpiProfile& profile, SystemAccess& system,
                          std::uint16_t pollsPerPhase) noexcept;
 ProbeStatus probeFailure(const OperationResult& detail) noexcept;

@@ -219,6 +219,16 @@ detail::SystemReply Controller::Session::readSystem(SystemRegister reg) noexcept
     auto& d = reply.detail;
     d.phase = OperationPhase::SystemRead;
     if (d.space == RegisterPath::System) system_.publish(d);
+    if (d.code == Code::Success) {
+        // Check before masking. All ones on HW_CFG would look ready.
+        const auto status = detail::checkHostSample(owner_.profile_, reg, *reply.value);
+        if (status == Code::FloatingBus) {
+            d.code = status;
+            reply.value.reset();
+        } else if (status != Code::Success) {
+            owner_.state_ = AccessState::Closed;
+        }
+    }
     releaseField(d);
     return reply;
 }
@@ -248,6 +258,7 @@ FieldResult Controller::FieldRead::start(FieldSelector reg, std::int64_t deadlin
         const auto reply = session_->readSystem(*host);
         return finishStep({reply.detail, target_, reply.value, mask_});
     }
+    core_ = std::get<EscRegister>(reg);
     const auto reply = session_->startCore({target_.address, target_.widthBytes}, polls);
     return finishStep({reply.detail, target_, reply.value, mask_, reply.lastCommand});
 }
@@ -263,7 +274,12 @@ FieldResult Controller::FieldRead::check() noexcept {
 FieldResult Controller::FieldRead::finishStep(FieldResult result) noexcept {
     result.detail.operation = Operation::FieldRead;
     if (result.detail.code != Code::Success) result.value.reset();
-    else *result.value &= mask_;
+    else {
+        if (target_.path == RegisterPath::EscCsr &&
+            detail::contradictsStartup(owner_.profile_.device, owner_.board_, core_, *result.value))
+            owner_.state_ = AccessState::Closed;
+        *result.value &= mask_;
+    }
     if (result.detail.code != Code::Pending) {
         session_->~Session();
         session_ = nullptr;

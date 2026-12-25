@@ -116,7 +116,9 @@ and [physical placement of its four blocks](reference/process-data.md).
 - After startup, `controller.readField` and `Controller::FieldRead` read one
   [passive field](reference/register-catalog.md#passive-reads) by selector.
   Keep the bus exclusive across checks and inspect the operation result
-  before using a sample.
+  before using a sample. A successful read can report a loss of readiness.
+  If the sample contradicts startup, the controller closes until startup
+  succeeds again.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
   for the declared compatibility profile. `pdiName` also decodes modes the
   recipe refuses.

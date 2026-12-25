@@ -106,7 +106,11 @@ void success(Part part, Word hz, bool stepped) {
                 if (address == 0x50) raw = (Word{part.map.part} << 16) | 0x1234;
                 if (address == 0x74) raw = 0x08000004;
             } else {
-                raw = 0xEDCBA9FF;
+                // Preserve startup identity and the loaded PDI on a healthy binding.
+                if (address <= 6 || address == 0x140) {
+                    raw = chip.core[address];
+                    if (v.width == 2) raw |= Word{chip.core[address + 1]} << 8;
+                } else raw = 0xEDCBA9FF;
                 for (unsigned i = 0; i < v.width; ++i)
                     chip.core[address + i] = Byte(raw >> (8 * i));
             }
@@ -143,6 +147,48 @@ void success(Part part, Word hz, bool stepped) {
                       s.launched == (i == 1) && s.coreRead == (i == 3), "wire and effects");
             }
         }
+    }
+}
+
+void lostBinding(Part p, bool stepped) {
+    // No reset notification from the caller. A completed sample can itself
+    // contradict the binding. Keep the evidence but close before another CS.
+    struct Change { FieldSelector reg; Word sample; };
+    const Change changes[]{
+        {S::HwCfg,0}, {S::HwCfg,0xFFFFFFFF}, {S::IdRev,0xFFFFFFFF}, {S::ByteTest,0x21436587},
+        {S::IdRev,0x92511234}, {S::IdRev,(Word{p.map.part} << 16) | 0x1235},
+        {E::PdiControl,0x82}, {E::DlStatus,0x3F76}, {E::Type,0xC1},
+        {E::Revision,0}, {E::Build,0x100}, {E::FmmuCount,0},
+        {E::SyncManagerCount,0}, {E::RamSize,0}
+    };
+    for (auto change : changes) {
+        Rig rig(p);
+        auto& chip = rig.chip;
+        const unsigned calls = std::holds_alternative<S>(change.reg) ? 1 : 4;
+        if (!change.sample && change.reg == FieldSelector{S::HwCfg}) chip.readyLowReads = 2;
+        else chip.fault(calls).corruptReply = change.sample;
+        Controller::FieldRead read(rig.owner);
+        auto r = stepped ? read.start(change.reg, deadline, 1)
+                         : rig.owner.readField(change.reg, deadline, 1);
+        if (stepped && calls == 4) {
+            check(r.detail.code == C::Pending && flags(r.detail.open,true), "launch before change");
+            r = read.check();
+        }
+        const bool floating = change.sample == 0xFFFFFFFF;
+        check(r.detail.code == (floating ? C::FloatingBus : C::Success) &&
+              (floating ? !r.value : r.value == (change.sample & r.mask)) &&
+              r.detail.attempts == calls && flags(r.detail.open) && chip.bus.sessions == calls &&
+              rig.owner.state() == (floating ? A::Uncertain : A::Closed),
+              "contradictory observation closes binding");
+        unsigned samples{};
+        chip.hooks.observing = [&] { ++samples; };
+        const auto host = rig.owner.readField(S::IdRev, deadline, 1);
+        const auto core = read.start(E::Type, deadline, 1);
+        check(host.detail.code == C::NotReady && core.detail.code == C::NotReady &&
+              !samples && chip.log.size() == calls, "no traffic after lost binding");
+        chip.hooks.observing = {};
+        check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
+              rig.owner.readField(E::Type, deadline, 1).value == 0xC0, "fresh startup required");
     }
 }
 
@@ -287,6 +333,7 @@ int main() {
         for (bool stepped : {false,true}) {
             success(p, 20'000'000, stepped);
             success(p, 40'000'000, stepped);
+            lostBinding(p, stepped);
         }
         refusals(p);
         faults(p, true);

@@ -1,18 +1,21 @@
 # Prompt 12 — Enforce register ownership and read side effects
 
 Status: PARTIAL
-Revision: 2b66785767b1f01e784ae756808d123fbcbb6199
+Revision: ddbf4e541ae0bd97be0f477f2dbb820e0ab792cb
 Output: field-access
 Checks: PASS
 
 ## Evidence
 
-Phase b tested the working changes above the dispatch revision. The
-wrapper reported clean main equal to origin/main at that base. Eligibility
-selected 12 with eleven complete. Checked the [inventory](prompt_3.md)
-and [compatibility startup](prompt_11.md) contracts against the current
-catalog, session, model and tests. The wrapper's previous acceptance
-covers prompt 11 only. This report records focused phase b checks.
+Phase c reviewed the full diff from the phase b base
+`2b66785767b1f01e784ae756808d123fbcbb6199` through the revision above
+and tested the corrections described below. The wrapper verified clean
+main equal to origin/main at dispatch. Its native receipt for the phase b
+working changes passed both inventory checks, whitespace, Release configure
+and build, 14 CTest suites, prompt eligibility, reports, repository checks
+and 13 repository tests. Eligibility selected 12 with eleven complete.
+Checked the [inventory](prompt_3.md) and [compatibility startup](prompt_11.md)
+contracts against the current catalog, session, model and tests.
 
 ### Delivery
 
@@ -67,7 +70,7 @@ supplement the [catalog evidence](../reference/register-catalog.md#primary-evide
 | PHY interrupt, SYNC and latch hazards | 170, 284, 289 | 230, 355, 360 | 251, 377, 382 |
 | Digital data, GPIO, User RAM and host identification | 292–294, 302–304 | 363–365, 376–378 | 385–387, 398–400 |
 
-Two fresh read-only reviews ran in parallel. The source review confirmed
+Two phase b read-only reviews ran in parallel. The source review confirmed
 the rights, masks and exclusions. The vector review confirmed 31 targets
 on 52 and 40 each on 53/54 including banks. Both found no driver blocker.
 Added the suggested positive acknowledgement control in
@@ -80,12 +83,14 @@ clears AL bit 4. Core `030C` launches `02 03 04 0C 03 01 C0`. System
 `030C`, FIFO aliases, AL Control, SM Activate, watchdog, SYNC, latch and
 PHY requests make no callbacks through passive access.
 
-### Focused checks on the working changes
+### Phase b checks
 
 - GCC 15.1 strict C++17 Debug, no exceptions or RTTI, trapping UBSan
   and libstdc++ assertions passed isolated headers and all 14 CTest
-  suites with features off and on. Corrected an integer conversion in
-  the test model and a reset expectation. A reset after one byte reports
+  suites. Both phase b caches stored literal `$mode` for the feature
+  switch. Phase c repeated the matrix with verified values.
+  Corrected a test model conversion and a reset expectation.
+  A reset after one byte reports
   short length plus generation change. A full return with reset reports
   invalidation. The tests now cover both at each exchange.
 - [register_catalog](../../tests/test_registers.cpp) checks five maps,
@@ -114,10 +119,71 @@ PHY requests make no callbacks through passive access.
   The ESP32-S3 packaged consumer and both bring-up builds compiled
   FieldAccess.cpp. No installations or global changes.
 
+### Phase c independent review and correction
+
+Two fresh parallel reviews checked source rights and independent wire
+vectors. Both found that reading HW_CFG with READY clear left the
+controller ready for an ID or CSR read. The new regression failed against
+the phase b library. DS00001909A p. 304, DS00003421B p. 377 and
+DS00003422B p. 399 forbid those reads and all writes while READY is low.
+Reverified the 32 cached PDFs offline and checked the pin mux, CSR flow,
+alignment, PDI columns and acknowledgement notes on the pages above.
+The reviewers confirmed the passive masks, bank bounds, adjacent SM
+effects and separation of the two `030C` targets.
+
+- [HostProbe.cpp](../../src/HostProbe.cpp) and
+  [SystemAccess.h](../../src/SystemAccess.h) share the single-word
+  comparison between discovery and field reads. Polling stays with
+  discovery. [FieldAccess.cpp](../../src/FieldAccess.cpp) checks the
+  original host word before masking. An all-ones HW_CFG or ID_REV
+  returns `FloatingBus`, no value and `Uncertain`.
+- [StartupRecipe.cpp](../../src/StartupRecipe.cpp) shares the core
+  comparison through [FieldAccess.h](../../src/FieldAccess.h).
+  [FieldRead](../../include/LAN925x/Controller.h) retains the core selector
+  across checks. A successful sample that contradicts host readiness,
+  byte order, identity, PDI, DL bit 0 or resources closes the binding
+  and preserves the masked diagnostic value. No extra traffic or retry.
+  Only fresh startup can restore readiness. Updated the catalog,
+  architecture and change log.
+- [lostBinding](../../tests/test_field_access.cpp) exercises 14 changes
+  per part through both APIs. With two low READY samples scripted,
+  the first closes access. Both subsequent field calls make zero callbacks.
+  Startup sees the second low sample and then succeeds. Healthy wire
+  vectors retain the validated identity and PDI.
+
+### Phase c checks
+
+- Strict GCC 15.1 Debug with the UBSan flags above passed isolated headers
+  and all 14 suites in each build. Verified `LAN925X_ENABLE_ALL` OFF and
+  ON in the respective caches. Inventory self-test passed all 11 mutations.
+  A temporary comparison of the compiled rules with 132 inventory selectors
+  across five SPI maps matched 1,874 instances by address, width and
+  direction availability, including conditional owners. The 111 passive
+  masks matched the defined read bits across all legal banks.
+- Verified 39 files in each fresh extraction. Both PlatformIO versions
+  above passed the native consumer, with an unavailable upgrade check on
+  6.1.19. Both CMake client modes passed against the pinned extraction.
+  On each extraction the optimized NDEBUG UBSan catalog and field suites
+  and the 12 maximum-poll cases passed. FieldRead remains 560 bytes.
+- Temporary UBSan tests per extraction passed 35,520 single-bit changes
+  across the 111 targets, both APIs and 20, 30, 30.000001, 40 and 80 MHz.
+  All 3,900 contradictions closed access and suppressed further traffic.
+  Another 1,350 cases combined a contradictory sample with generation
+  change, deadline equality or clock regression at each observation.
+  Checked fault precedence, late return, state, counts and open flags.
+  The first rollback stimulus subtracted only one microsecond from a
+  three-microsecond transfer. Subtracting four produced actual regression.
+- The pinned ESP-IDF 6.1.1 toolchain again needed the process-local
+  activation described above. The packaged ESP32-S3 consumer built.
+  Component Manager stopped during offline bring-up configuration
+  without a diagnostic. Reran the offline and declared-board builds
+  separately with the same extracted component. Both passed. Verified
+  all three targets compiled FieldAccess.cpp and used the intended root.
+
 ### Remaining work
 
-Phase c must independently review the full prompt diff and rerun affected
-checks. Wrapper checkpoint checks and clean phase d acceptance are pending.
+Wrapper checkpoint checks for the correction and clean phase d acceptance
+are pending. The phase b receipt does not cover the correction.
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware access, timing qualification, master
 interoperability or conformance evidence. Physical manager, event, clock

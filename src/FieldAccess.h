@@ -31,4 +31,8 @@ struct FieldRule {
 [[nodiscard]] FieldRule fieldRule(Device device, SpiPdi pdi, FieldSelector reg,
                                   std::size_t index) noexcept;
 
+// A passive observation may revoke, but can never establish, readiness.
+[[nodiscard]] bool contradictsStartup(Device device, const StartupBoard& board,
+                                      EscRegister reg, std::uint32_t value) noexcept;
+
 } // namespace lan925x::detail

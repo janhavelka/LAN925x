@@ -74,6 +74,7 @@ public:
 
     class FieldRead;
     /// One passive field after startup. One system exchange or at most polls + 3 for CSR.
+    /// A successful sample that contradicts startup closes access and retains its value.
     [[nodiscard]] FieldResult readField(FieldSelector reg, std::int64_t deadlineUs,
                                         std::uint16_t polls, std::size_t index = 0) noexcept;
 
@@ -109,6 +110,7 @@ private:
     Session* session_{};
     RegisterInfo target_{};
     std::uint32_t mask_{};
+    EscRegister core_{};
     bool running_{};
     FieldResult finishStep(FieldResult result) noexcept;
 };
