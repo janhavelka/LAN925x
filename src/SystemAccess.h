@@ -9,6 +9,7 @@ struct SystemReply {
     std::optional<std::uint32_t> value{}; // Only a successful read.
     std::optional<std::uint16_t> addressSample{};
     std::optional<std::uint8_t> dummySample{};
+    std::int64_t admittedUs{}; // Last clock sample before a successful exchange.
 };
 
 // Borrowed for one operation. Each call transfers at most one typed DWORD.

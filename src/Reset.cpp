@@ -145,6 +145,7 @@ void Controller::Reset::readPhyReset() noexcept {
     auto& system = session_->system_;
     const bool before = step_ == Step::Request;
     const auto reply = system.read(Reg::ResetCtl, 0, before ? 1 : 0, before ? 1 : 0);
+    const auto completedUs = system.last().nowUs;
     auto& d = result_.detail;
     d = reply.detail;
     d.phase = Phase::ResetPoll;
@@ -162,7 +163,7 @@ void Controller::Reset::readPhyReset() noexcept {
         // completion of an earlier request as our own.
         if (before) d.code = Code::Busy;
         else d.code = --left_ ? Code::Pending : Code::NotReady;
-    } else if (!before && system.last().nowUs - beforePhyWriteUs_ < phyHoldUs) {
+    } else if (!before && completedUs - beforePhyWriteUs_ < phyHoldUs) {
         // Even counting the write and read, the minimum hold cannot fit.
         d.code = Code::Invalidated;
     }
@@ -181,13 +182,14 @@ void Controller::Reset::recover() noexcept {
             readPhyReset();
             if (d.code != Code::Success) return;
             result_.sample.reset();
-            beforePhyWriteUs_ = system.last().nowUs;
         }
-        d = system.write(Reg::ResetCtl, request(scope), 0, phy(scope) ? 1 : 2).detail;
+        const auto reply = system.write(Reg::ResetCtl, request(scope), 0, phy(scope) ? 1 : 2);
+        d = reply.detail;
         system.reserve(0, 0);
         d.phase = Phase::ResetRequest;
         system.publish(d);
         if (d.code == Code::Success) {
+            if (phy(scope)) beforePhyWriteUs_ = reply.admittedUs;
             d.code = Code::Pending;
             step_ = phy(scope) ? Step::Phy : Step::ByteTest;
         }

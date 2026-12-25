@@ -402,7 +402,8 @@ All RESET_CTL scopes leave straps alone. Chip, core and digital reset
 reload the external EEPROM. Digital reset preserves system NASR bits.
 PHY reset affects only the selected PHY, including its NASR bits, and
 preserves host readiness on success. It does not reload the PHY strap
-settings. Reconfigure the PHY as needed before relying on its settings.
+settings. Reconfigure the PHY as needed and verify
+[Wake-on-LAN settings](reference/registers.md#reset-scopes) before use.
 PHY Basic Control soft reset has different effects and belongs to PHY
 management.
 
@@ -411,9 +412,11 @@ same call. An asserted target bit means the chip would ignore that write.
 The call returns `Busy` with the sampled word and no write. The other
 PHY's bit is independent. A digital or core reset bit during the
 initial read or a poll invalidates the generation. Advance it before
-restarting. A clear reply less than 102 µs from the
-observation just before the write contradicts the minimum hold and
-returns `Invalidated`. All PHY status reads use `ResetPoll`. Failures
+restarting. A clear bit returns `Invalidated` if less than 102 µs
+elapsed from write admission to poll completion. Delays before
+admission or after completion cannot satisfy the hold. This check can
+reject an impossible result but cannot measure the physical pulse.
+All PHY status reads use `ResetPoll`. Failures
 after a possible write retain `writePossiblyCommitted`.
 
 Chip, core and digital requests close access before the first exchange.

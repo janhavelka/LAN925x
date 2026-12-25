@@ -146,6 +146,7 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
         deadline_ - start_ <= wireUs(d.sent + pending) + reservedHoldUs_ + elapsedHoldUs_)
         return fail(OperationCode::Deadline);
 
+    const auto admittedUs = previous_.nowUs;
     const auto tx = encode(profile_.device, info->address, size, data);
     Frame rx{};
     ++d.attempts;
@@ -162,6 +163,7 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
     }
 
     SystemReply reply{d};
+    reply.admittedUs = admittedUs;
     if (!data) reply.value = payload(rx.data() + size - 4);
     if (sample_) {
         // Section 9.2.7. These observations precede the register payload.

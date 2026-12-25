@@ -337,14 +337,32 @@ void phyAdmission(Part p) {
             }
         }
 
-        Rig early(p);
-        early.chip.fault(5).corruptReply = 0;
-        check(early.op.start(scope,deadline,1).detail.code == C::Pending &&
-              early.op.check().detail.code == C::Pending, "PHY reset issued");
-        early.chip.bus.advance(101);
-        r = early.op.check();
-        check(r.detail.code == C::Invalidated && r.sample == 0 && flags(r.detail.open,false,true) &&
-              early.owner.state() == A::Uncertain, "impossible early PHY release");
+        // A delay before write admission or after poll completion cannot
+        // make a premature clear credible. Keep the 102 us boundary valid.
+        for (unsigned gap : {0u,3u,5u}) {
+            for (int elapsed : {101,102}) {
+                Rig timed(p);
+                auto& model = timed.chip;
+                const auto start = model.bus.nowUs;
+                const bool early = elapsed == 101;
+                if (early) model.fault(5).corruptReply = 0;
+                unsigned observations{};
+                model.hooks.observing = [&] {
+                    if (gap && model.log.size() == gap && ++observations == (gap == 3 ? 3u : 2u))
+                        model.bus.advance(1);
+                };
+                check(timed.op.start(scope,deadline,1).detail.code == C::Pending &&
+                      timed.op.check().detail.code == C::Pending, "PHY reset issued");
+                model.bus.advance(elapsed);
+                r = timed.op.check();
+                model.hooks.observing = {};
+                check(model.bus.nowUs == start + elapsed + (gap ? 1 : 0) && model.log.size() == 5 &&
+                      r.sample == 0 && flags(r.detail.open,false,early) &&
+                      r.detail.code == (early ? C::Invalidated : C::Success) &&
+                      timed.owner.state() == (early ? A::Uncertain : A::Ready),
+                      "PHY hold excludes admission and publication delays");
+            }
+        }
 
         Rig other(p);
         for (unsigned call : {3u,5u}) other.chip.fault(call).corruptReply = bit == 2 ? 4 : 2;

@@ -164,6 +164,12 @@ about 102 µs. The 53/54 table omits the core reset column. The text and
 RESET_CTL describe it on all parts. See [stepped resets](../architecture.md#resets)
 for the admission checks, host recovery sequence and poll limits.
 
+Wake-on-LAN retention after a PHY reset is disputed. On pp. 179/242/263
+the PHY_WUCSR description says the settings survive until power or pin
+reset, while note 17 on LAN9252 and note 18 on LAN9253/54 say RESET_CTL
+resets NASR bits. Treat the settings as unknown and verify them before
+use. [Prompt 77](../prompts/77_wake-capture.md) covers physical verification.
+
 ## Indirect core registers
 
 Use a single owner from idle check through completion. In `0x80` the

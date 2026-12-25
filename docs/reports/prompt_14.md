@@ -1,7 +1,7 @@
 # Prompt 14 — Provide chip resets and one recovery table
 
 Status: PARTIAL
-Revision: 9329b0d05c70c9af7488c42e6f3493b567e605a8
+Revision: 7daaa8de30f9e6b86f61e294fe6e8d43369d4539
 Output: reset-recovery
 Checks: PASS
 
@@ -155,7 +155,7 @@ strap and NASR effects need [physical confirmation](../prompts/73_load-recovery.
 ### Phase c independent review and fixes
 
 Reviewed the model and public implementation from `ab8c8d5` through
-the dispatch revision above. The wrapper reported clean main tracking
+`9329b0d05c70c9af7488c42e6f3493b567e605a8`. The wrapper reported clean main tracking
 origin/main. Its native receipt for the phase b changes passed both
 inventory checks. Clean acceptance at `9329b0d` passed whitespace,
 Release configure and build, all 16 suites, the LAN9253 budget example
@@ -224,8 +224,56 @@ final CMD poll, generation changes and recovery obligations.
   and process-local paths. Verified the SDK revision directly and
   all ten packaged sources and target objects in each build.
 
-Prompt 14 remains PARTIAL. The wrapper must check the correction and
-provide clean acceptance for phase d. Eligibility still selects 14
+### Phase d review and timing correction
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase c checkpoint passed both inventory checks. Clean acceptance
+at `7daaa8d` passed whitespace, strict C++17 Release configure and build,
+all 16 suites, the LAN9253 budget example (592 B and 640 B used),
+eligibility, reports, repository integrity and 13 repository tests.
+This receipt predates the following correction.
+
+Two fresh parallel reviews covered source rights and failure vectors.
+Verified all 32 cached PDFs offline and rechecked Table 6-1, the reset
+chapters, command rights, CS initialization and Product ID notes on
+all three parts. The source review flagged conflicting Wake-on-LAN
+retention rules. Confirmed the sticky bit text and NASR notes on
+pp. 179/242/263. The [register guide](../reference/registers.md#reset-scopes)
+now calls for verification before relying on those settings.
+
+The vector review found that a one-microsecond delay before write
+admission or after poll completion could make a clear bit at 101 µs
+pass the 102 µs minimum. The expanded [reset suite](../../tests/test_reset.cpp)
+reproduced 12 false successes on the previous package, one for each
+delay on each port and part. [SystemAccess](../../src/SystemAccess.cpp)
+now returns the write admission sample in the private
+[reply](../../src/SystemAccess.h). [Reset.cpp](../../src/Reset.cpp)
+uses the poll completion sample before checking time and generation
+again at publication. No extra callbacks or exchanges. An impossibly
+early clear retains `writePossiblyCommitted` and leaves access uncertain.
+The [timing check](../architecture.md#resets) cannot prove pulse width.
+
+### Checks on the correction
+
+- Both GCC 15.1 Debug builds with the phase c UBSan flags passed ten
+  isolated headers and all 16 suites. The inventory self-test rejected
+  all 11 mutations.
+- All 40 files matched in each fresh extraction. PlatformIO 6.2.0 and
+  6.1.19 used separate cached SCons packages. Both native clients and
+  both CMake modes passed. ESP-IDF 6.1.1 at `051e4c4e` with Xtensa GCC
+  15.2 built the packaged, offline and declared compile-only ESP32-S3
+  configurations. Activation still lacked esp-clangd. Used the pinned
+  helper and process-local paths. Verified application inputs and all
+  ten component sources and objects per build.
+- Each extraction passed optimized NDEBUG UBSan reset and system access
+  suites, 30 maximum-poll cases and 5,130 observation faults. A temporary
+  harness passed 56,160 more cases per extraction across both PHYs,
+  all three parts and the five clock rates. It swept 0 through 103 µs
+  with independent 0, 1 and 120 µs delays before admission and after
+  completion, at ordinary times and near the signed 64-bit clock limit.
+
+Prompt 14 remains PARTIAL. Phase d needs clean wrapper acceptance
+on the corrected revision before closure. Eligibility still selects 14
 with 13 complete. Hosted GCC, Clang, sanitizer, package and target
 jobs remain deferred. No local Clang or ASan run, hardware, physical
 timing, interoperability or conformance evidence.
