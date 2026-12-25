@@ -1,20 +1,18 @@
 # Prompt 13 — Execute checked system and indirect register writes
 
-Status: PARTIAL
-Revision: e9fbff9cec466944fea87d2e0a0779bc6edaa15c
+Status: COMPLETE
+Revision: 46e66b01edacf211f3dad23b3a3f385f98a2e27f
 Output: checked-writes
 Checks: PASS
 
 ## Evidence
 
 Phase b started at `53d0b72b31eb1bb7aec43cf6004a1acbfebcbff6`.
-The wrapper verified main equal to origin/main at the phase c revision
-above. The prompt checker selected 13 with twelve complete.
+Phase c reviewed `e9fbff9cec466944fea87d2e0a0779bc6edaa15c` and
+corrected width validation. Phase d accepted the revision above.
 Rechecked the [CSR read seam](prompt_10.md),
 [compatibility startup](prompt_11.md) and [ownership rules](prompt_12.md)
 against the controller, chip model, registered tests and package inputs.
-PASS covers the focused checks below, including the phase c correction.
-Wrapper checks on the correction and clean phase d acceptance remain open.
 
 ### Access and recovery
 
@@ -174,6 +172,45 @@ on the host. No 16-bit target build was run.
   detached SDK HEAD directly against the workflow. The consumer, offline
   and declared compile-only ESP32-S3 builds passed. Checked all nine
   source paths and objects against the new component in each build.
+
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the accepted
+revision. The correction passed both inventory checks. Clean acceptance
+passed whitespace, strict C++17 Release configure and build, all 15 CTest
+suites, the LAN9253 budget example (592 B and 640 B used), eligibility,
+reports, repository integrity and all 13 repository tests.
+
+- Two fresh parallel reviews found no blocker. Rechecked the 32 cached
+  PDFs offline and confirmed the User RAM permissions, alignment note,
+  launch sequence and timing on all three parts. The 50 ns minimum CS
+  inactive time on pp. 119, 178 and 199 plus 24 clocks at 80 MHz gives
+  the 350 ns interval above. The inventory self-test rejected all 11
+  mutations.
+- Confirmed that width validation precedes range subtraction. After a
+  PDI mismatch the first permitted write is a new startup's PDI read
+  command. A host probe cannot enable staging. A failed second idle
+  read preserves the previous trustworthy CMD for that field.
+- All 39 inputs in each phase c extraction matched the accepted tree,
+  comparing the serialized component manifest as YAML. Both PlatformIO
+  clients and both CMake modes passed again. Verified the pinned SDK,
+  application sources and nine library sources and objects in each of
+  the three phase c ESP32-S3 builds.
+- Rebuilt the optimized UBSan CSR suites and temporary checks against
+  each extraction. All passed, including 3,360 spans, 900 prefixes,
+  24 maximum poll cases, 180 width cases, 360 launches, 75 second idle
+  cases and 1,610 startup faults per extraction.
+- An additional 720 model cases per extraction paired identical failed
+  final polls after apparently successful launches. In half the cases
+  the adapter reported seven bytes when only six reached the chip.
+  Those 360 writes left RAM unchanged. The other
+  360 committed. Both APIs retained the possible write and outstanding
+  command, kept failed CS release separate and issued no replay.
+
+Closure changes only the ledger, index and this report. Eligibility
+selected [prompt 14](../prompts/14_reset-recovery.md) with 13 complete.
+
+### Verification limits
 
 Hosted CI remains deferred. No local Clang or ASan run, hardware,
 timing measurement, master interoperability or conformance evidence.

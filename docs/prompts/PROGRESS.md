@@ -17,7 +17,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [10](10_csr-read.md) | Read one core field through a shared access seam | COMPLETE [report](../reports/prompt_10.md) |
 | [11](11_verify-compatibility.md) | Validate the loaded configuration before opening SPI 0x80 | COMPLETE [report](../reports/prompt_11.md) |
 | [12](12_field-access.md) | Enforce register ownership and read side effects | COMPLETE [report](../reports/prompt_12.md) |
-| [13](13_csr-write.md) | Execute checked system and indirect register writes | PARTIAL [report](../reports/prompt_13.md) |
+| [13](13_csr-write.md) | Execute checked system and indirect register writes | COMPLETE [report](../reports/prompt_13.md) |
 | [14](14_reset-recovery.md) | Provide chip resets and one recovery table | NOT_STARTED |
 | [15](15_al-dl.md) | Expose link and application register handshakes | NOT_STARTED |
 | [16](16_mappings.md) | Observe SyncManagers and FMMUs and perform owned manager actions | NOT_STARTED |
