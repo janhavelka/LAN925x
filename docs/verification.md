@@ -6,7 +6,8 @@
 | Native host example | [Source](../examples/host/budget.cpp) with expected 592 B and 640 B results. |
 | Measurement handoff | [Host simulation](../tests/test_handoff.cpp) covers bounded copies, stale and mixed generations, and incomplete reads. |
 | ESP-IDF and PlatformIO packages | [Isolated clients](../examples/README.md) exercise portable code. No peripheral access. |
-| Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 93 ESC and 10 integrated PHY selectors, including rejected combinations. |
+| Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 103 ESC and 10 integrated PHY selectors, including per-direction ownership and rejected combinations. |
+| Passive SPI `0x80` reads | [Field tests](../tests/test_field_access.cpp) exercise 26 selectors after startup, exact frames, reserved requests, adjacent effects and interrupted transfers on all three models. |
 | SPI host probe | [Scripted tests](../tests/test_host_probe.cpp) for all five part/PDI combinations, cold start, READ and FASTREAD, timing, reset generation and transfer faults. |
 | Offline SPI `0x80` startup | [Transcript tests](../tests/test_startup_recipe.cpp) cover the three parts, independent revisions, PDI names, EEPROM waits, resource and strap mismatches. |
 | Controller access state | [Host tests](../tests/test_controller.cpp) cover ownership, generation, publication time and shared CS faults. A private test supplies model fields to the recipe. |

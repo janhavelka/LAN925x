@@ -119,6 +119,11 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
         result_.detail.code = Code::Invalidated;
         result_.value.reset();
     }
+    releaseField(d);
+    return result;
+}
+
+void Controller::Session::releaseField(const OperationResult& d) noexcept {
     if (d.space == RegisterPath::System && !d.attempt.invalidTime) owner_.last_ = system_.last();
     if (d.open.busNotReleased) owner_.state_ = AccessState::Uncertain;
     else if (d.attempt.generationChanged || d.attempt.invalidTime) owner_.state_ = AccessState::Closed;
@@ -126,7 +131,6 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
     else if (validating_) owner_.state_ = AccessState::Closed;
     step_ = Step::Ended;
     owner_.busy_ = active_ = false;
-    return result;
 }
 
 } // namespace lan925x

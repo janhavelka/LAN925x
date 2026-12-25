@@ -35,6 +35,8 @@ files:
     - "src/Controller.cpp"
     - "src/ControllerSession.h"
     - "src/CoreAccess.cpp"
+    - "src/FieldAccess.cpp"
+    - "src/FieldAccess.h"
     - "src/HostProbe.cpp"
     - "src/RamBudget.cpp"
     - "src/StartupRecipe.cpp"

@@ -176,7 +176,17 @@ enum class EscRegister : std::uint8_t {
     DcLatchFallingTime,      ///< Negative edge timestamp by LATCH channel.
     DcEcatBufferChangeTime,  ///< Last selected EtherCAT buffer change.
     DcPdiBufferStartTime,    ///< Last selected PDI buffer start.
-    DcPdiBufferChangeTime    ///< Last selected PDI buffer change.
+    DcPdiBufferChangeTime,   ///< Last selected PDI buffer change.
+    WriteRegisterEnable,     ///< Network register write enable.
+    WriteRegisterProtection, ///< Network register write protection.
+    EscWriteEnable,          ///< Network ESC write enable.
+    EscWriteProtection,      ///< Network ESC write protection.
+    EcatReset,               ///< Network reset sequence progress.
+    PhysicalReadWriteOffset, ///< Network read/write address displacement.
+    DigitalOutputData,       ///< Network output data, 32 bits only on LAN9254.
+    GeneralPurposeOutput,    ///< Output register, independent of pin routing.
+    GeneralPurposeInput,     ///< Input register, zero without GPIO routing.
+    UserRam                  ///< One byte of User RAM, index 0 through 127.
 };
 
 /// Integrated PHY selectors, accessed through the MII management interface.
@@ -315,6 +325,12 @@ registerInfo(Device device, SpiPdi pdi, EscRegister reg, std::size_t index = 0) 
     case E::PortDescriptor: return esc.field(0x0007, 1);
     case E::StationAddress: return esc.field(0x0010, 2);
     case E::StationAlias: return esc.field(0x0012, 2, R::Observe, W::Fields);
+    case E::WriteRegisterEnable: return esc.field(0x0020, 1);
+    case E::WriteRegisterProtection: return esc.field(0x0021, 1);
+    case E::EscWriteEnable: return esc.field(0x0030, 1);
+    case E::EscWriteProtection: return esc.field(0x0031, 1);
+    case E::EcatReset: return esc.field(0x0040, 1);
+    case E::PhysicalReadWriteOffset: return esc.field(0x0108, 2);
     case E::PdiReset: return esc.field(0x0041, 1, R::Observe, W::Reset);
     case E::DlStatus: return esc.field(0x0110, 2);
     case E::DlControl: return esc.field(0x0100, 4);
@@ -393,6 +409,10 @@ registerInfo(Device device, SpiPdi pdi, EscRegister reg, std::size_t index = 0) 
     case E::DcEcatBufferChangeTime: return esc.field(0x09F0, 4, R::Snapshot);
     case E::DcPdiBufferStartTime: return esc.field(0x09F8, 4, R::Snapshot);
     case E::DcPdiBufferChangeTime: return esc.field(0x09FC, 4, R::Snapshot);
+    case E::DigitalOutputData: return esc.field(0x0F00, device == Device::Lan9254 ? 4 : 2);
+    case E::GeneralPurposeOutput: return esc.field(0x0F10, 2, R::Observe, W::Fields);
+    case E::GeneralPurposeInput: return esc.field(0x0F18, 2);
+    case E::UserRam: return esc.bank(128, 1).field(0x0F80, 1, R::Observe, W::Fields);
     default: return std::nullopt;
     }
 }

@@ -43,8 +43,9 @@ guarantee can change between reads.
 
 Only `SpiPdi` carries a PDI encoding. The three selector enums use local
 identifiers. Unsupported device, PDI, selector and index combinations
-produce `std::nullopt`. The catalog excludes raw RAM addresses, digital
-I/O layouts, non-Microchip SPI modes, external PHYs and MMD subregisters.
+produce `std::nullopt`. The catalog excludes reserved `0x0144–0x0145`,
+the digital input overlay at `0x1000` (process RAM in SPI mode), raw RAM
+addresses, non-Microchip SPI modes, external PHYs and MMD subregisters.
 Use [SPI framing](../spi.md) and the [access reference](registers.md) for
 startup restrictions, deadlines, alignment, FIFO credits and sequencing.
 
@@ -61,6 +62,7 @@ requires an explicit index. All indices are checked before offset arithmetic.
 | `DcSyncStatus`, `DcCycleTime`, `DcLatch*` | 0–1 | 0–1 | SYNC or LATCH channel. |
 | `PramReadData`, `PramWriteData` | 0–7 | 0–7 | Compatibility DWORD alias. Each set addresses one FIFO. Use the live credit count separately. |
 | `PhyRegister` | 0–1 | 0–1 | On-chip PHY A or B. Default MII address for A depends on device mode (0 or 2), B uses 1. |
+| `UserRam` | 0–127 | 0–127 | One byte at `0x0F80 + index`. Contents after reset are undefined. Access belongs to [prompt 13](../prompts/13_csr-write.md). |
 
 LAN9253/54 sections 11.16.60 and 11.16.61 retain smaller ranges in
 headings. The catalog uses the eight concrete base addresses in tables
@@ -68,6 +70,57 @@ headings. The catalog uses the eight concrete base addresses in tables
 The port counter tables include space for port 3 and explicitly mark it
 unused. The catalog omits it across all port selectors. No lookup
 establishes that a port, a SYNC pin or a LATCH pin is active.
+
+## Passive reads
+
+After [compatibility startup](../architecture.md#compatibility-startup), read
+one field with its typed selector. This example reads SM3 Status without
+acknowledging the adjacent Activate byte.
+
+```cpp
+using namespace lan925x;
+auto result = controller.readField(EscRegister::SmStatus, deadlineUs, 4, 3);
+if (result.detail.code == OperationCode::Success) {
+    const auto status = *result.value;
+    // Interpret the buffer and mailbox bits for the configured manager mode.
+}
+```
+
+The third argument is a nonzero CSR poll limit. The optional fourth is
+the index. For scheduled work, construct `Controller::FieldRead read(controller)`,
+call `read.start` with the same arguments and call `read.check()` while
+the code is `Pending`. Keep the controller and bus exclusive throughout.
+Both forms use one absolute deadline. A system read takes one exchange.
+A core read takes at most the poll limit plus three exchanges, with at
+most two per step. See [CSR completion and recovery](../architecture.md#private-core-reads).
+
+`target` identifies the requested register. The physical host phase and
+offset are in `detail`. Only success supplies a value. Bits stay in their
+original positions and bits outside `mask` are zero. A set mask bit can
+depend on mode, including SM Status bits 3 and 5–4. A sample neither
+revalidates startup nor proves that a pin is routed or driven.
+
+| Selectors for four-wire SPI `0x80` and external EEPROM | Returned bits |
+| --- | --- |
+| System `ByteTest`, `IdRev` | Full DWORD |
+| System `HwCfg` | `08000000` on 52, `0F80001F` on 53/54 |
+| Core `Type`, `Revision`, `Build`, `FmmuCount`, `SyncManagerCount`, `RamSize`, `PdiControl` | Full field |
+| `WriteRegisterEnable`, `WriteRegisterProtection`, `EscWriteEnable`, `EscWriteProtection` | Bit 0 only. Network owns the writes. |
+| `EcatReset` | Progress bits 1–0 only |
+| `StationAddress`, `PhysicalReadWriteOffset` | Full word |
+| `DlStatus`, `AlEventRequest` | DL mask `3F77`. Event mask `0F7F` on 52 or `FF7F` on 53/54. |
+| `ProcessingErrorCount`, `PdiErrorCount` | One byte each |
+| `FmmuLogicalStart`, `SmStatus` | Full DWORD or status byte masked by `FB`, respectively |
+| `DigitalOutputData`, `GeneralPurposeOutput`, `GeneralPurposeInput` | Full word except 32-bit digital output on 54 |
+
+Other selectors return `InvalidRequest` without callbacks on an idle
+controller. The [internal rules](../../src/FieldAccess.cpp) reserve CSR,
+FIFO, EEPROM, MII, PHY, clock and event operations for their owners.
+For example, core `ProcessingErrorCount` launches `02 03 04 0C 03 01 C0`.
+System `PramReadCmd` at the same offset stays with the PRAM engine.
+No passive call reads AL Control, SM Activate, watchdog or SYNC
+acknowledgements, edge timestamps or PHY interrupts. See the
+[event owners](events-and-clocks.md#who-acknowledges-each-al-event).
 
 ## Side effects to account for
 
@@ -125,4 +178,5 @@ logical widths, indices and hazard labels. They exercise no physical PDI.
 | EEPROM and MII management | 260–267 | 331–338 | 353–360 |
 | Mapping units and SyncManagers | 268–276 | 339–347 | 361–369 |
 | Distributed clocks and edge capture | 276–291 | 347–362 | 369–384 |
+| GPIO routing, digital data and User RAM | 201, 292–294 | 267, 363–365 | 288, 385–387 |
 | PHY addressing, basic registers and diagnostics | 120, 142–153, 166, 170–174 | 179, 204–215, 227, 230–234 | 200, 225–236, 248, 251–255 |

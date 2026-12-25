@@ -76,7 +76,9 @@ binds one port, SPI profile and startup board declaration. Its read-only
 probe checks the reset generation and deadline again before returning.
 Use `Controller::Startup` for stepped validation or `controller.startup`
 for a blocking call. Both issue only the indirect read commands needed
-to validate the configuration after a host match.
+to validate the configuration after a host match. Once ready, use
+`controller.readField` for one [passive field](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/register-catalog.md#passive-reads)
+at a time. Reads that acknowledge events stay with their owning operations.
 
 ## Run on a host
 

@@ -111,6 +111,7 @@ public:
     bool interruptOutput{};
     Byte dummyStatus{};
     std::size_t readyLowReads{}, busyReads{}, eepromBusyReads{};
+    Byte changedManagers{}; // One pending activation change per bit.
     std::array<Byte, 4096> core{};
     std::deque<Session> log;
 
@@ -173,6 +174,7 @@ private:
         // Synthetic loaded external EEPROM, one address byte, no emulation.
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
+        changedManagers = 0;
         const bool first = map.part == 0x9252;
         core[0] = 0xC0;
         core[1] = first ? 2 : 3;
@@ -193,15 +195,41 @@ private:
     // Each admitted span must fit a single known field or bank. Unsupported
     // writes (including special write-to-clear semantics) fail closed.
     bool accessCore(std::uint16_t a, std::size_t n, bool write, Word& value, Session& s) {
+        const bool first = map.part == 0x9252;
+        // Tables 12-16/17 and 11-19/20. Reading +5 must never consume +6.
+        if (!write && a >= 0x800 && a < (first ? 0x820 : 0x840) &&
+            (a % 8 == 5 || a % 8 == 6) && n == 1) {
+            if (a % 8 == 6) {
+                changedManagers &= static_cast<Byte>(~(1u << ((a - 0x800) / 8)));
+                if (!changedManagers) {
+                    s.acknowledged |= static_cast<Byte>(core[0x220] & 0x10);
+                    core[0x220] &= 0xEF;
+                }
+            }
+            value = (value & 0xFFFFFF00u) | core[a];
+            s.recordCore(false, 1);
+            return true;
+        }
         struct Field { unsigned start, size; bool writable; Byte ack; };
         // AL Control note 8 and watchdog status, pp. 239/259, 308/330, 329/352.
-        static constexpr Field fields[]{
+        const Field fields[]{
+            {0x10, 2, false, 0}, {0x20, 1, false, 0}, {0x21, 1, false, 0},
+            {0x30, 1, false, 0}, {0x31, 1, false, 0}, {0x40, 1, false, 0},
+            {0x108, 2, false, 0}, {0x30C, 1, false, 0}, {0x30D, 1, false, 0},
+            {0xF00, map.part == 0x9254 ? 4u : 2u, false, 0},
+            {0xF10, 2, true, 0}, {0xF18, 2, false, 0},
             {0, 4, false, 0}, {4, 3, false, 0}, {0x110, 2, false, 0},
             {0x120, 2, false, 1}, {0x134, 2, true, 0}, {0x140, 1, false, 0},
             {0x141, 1, false, 0}, {0x150, 1, false, 0}, {0xE00, 8, false, 0},
             {0x220, 4, false, 0}, {0x440, 2, false, 0x40}, {0x502, 2, false, 0},
             {0xF80, 128, true, 0}
         };
+        if (!write && a >= 0x600 && a < (first ? 0x630 : 0x680) && a % 16 == 0 && n == 4) {
+            value = 0;
+            for (unsigned i = 0; i < 4; ++i) value |= Word{core[a + i]} << (8 * i);
+            s.recordCore(false, n);
+            return true;
+        }
         for (auto f : fields) {
             if (a < f.start || a - f.start >= f.size) continue;
             if (a == 0x150 && map.part == 0x9252) return false;

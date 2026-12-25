@@ -113,6 +113,10 @@ and [physical placement of its four blocks](reference/process-data.md).
   and startup board declaration. Its member probe checks the declaration
   and keeps ownership through a final time and generation check.
   [Compatibility startup](#compatibility-startup) also reads the core fields.
+- After startup, `controller.readField` and `Controller::FieldRead` read one
+  [passive field](reference/register-catalog.md#passive-reads) by selector.
+  Keep the bus exclusive across checks and inspect the operation result
+  before using a sample.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
   for the declared compatibility profile. `pdiName` also decodes modes the
   recipe refuses.
@@ -188,7 +192,7 @@ Invalid declarations and reentry require no samples.
 | `state()` | Meaning |
 | --- | --- |
 | `Closed` | Initial or invalidated. A host match alone leaves it closed. |
-| `Validating` | Busy with discovery or a check. No competing operation may start. |
+| `Validating` | Busy with an exclusive operation, including a pending field read. No competing operation may start. |
 | `Ready` | One uninterrupted [startup](#compatibility-startup) passed the final time and generation check. |
 | `Uncertain` | A failure followed possible clocks or bus release failed. Discard staged data and inspect all open conditions. |
 

@@ -60,8 +60,12 @@ if(LAN925X_BUILD_TESTS)
     add_test(NAME measurement_handoff COMMAND lan925x_handoff_tests)
 
     add_executable(lan925x_register_tests tests/test_registers.cpp)
+    target_include_directories(lan925x_register_tests PRIVATE src)
     target_link_libraries(lan925x_register_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME register_catalog COMMAND lan925x_register_tests)
+    add_executable(lan925x_field_tests tests/test_field_access.cpp)
+    target_link_libraries(lan925x_field_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME field_access COMMAND lan925x_field_tests)
 
     add_executable(lan925x_probe_tests tests/test_host_probe.cpp)
     target_link_libraries(lan925x_probe_tests PRIVATE LAN925x::LAN925x)
@@ -97,7 +101,7 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_fifo_plan_tests tests/test_fifo_plan.cpp)
     target_link_libraries(lan925x_fifo_plan_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME fifo_burst_sizes COMMAND lan925x_fifo_plan_tests)
-    set_tests_properties(profiles_and_ram measurement_handoff register_catalog spi_host_probe
+    set_tests_properties(profiles_and_ram measurement_handoff register_catalog field_access spi_host_probe
                          startup_recipe access_state csr_read compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes
                          PROPERTIES TIMEOUT 15)

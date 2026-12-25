@@ -6,12 +6,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <variant>
 
 namespace lan925x {
 
 enum class AccessState : std::uint8_t {
     Closed,     ///< No validated configuration.
-    Validating, ///< Exclusive discovery or validation in progress.
+    Validating, ///< An exclusive operation is in progress.
     Ready,      ///< Complete startup in the current reset generation.
     Uncertain   ///< Possible device effects or failed bus release. Inspect the result.
 };
@@ -30,6 +31,17 @@ struct CompatibilityResult {
     std::optional<StartupRead> target{}; ///< Current indirect read, even if DATA was lost.
     std::optional<std::uint32_t> lastCommand{}; ///< Last trustworthy CMD sample for target.
     StartupResult validation{}; ///< Includes the first mismatching field and raw value.
+};
+
+/// A selector preserves its address space. There is no numeric address form.
+using FieldSelector = std::variant<SystemRegister, EscRegister, PhyRegister>;
+
+struct FieldResult {
+    OperationResult detail{}; ///< Last physical phase and cumulative progress.
+    std::optional<RegisterInfo> target{}; ///< Selected field, distinct from the host port.
+    std::optional<std::uint32_t> value{}; ///< Only on success, in place under mask.
+    std::uint32_t mask{}; ///< Reviewed bits. Zero for a refused selector.
+    std::optional<std::uint32_t> lastCommand{}; ///< Last trustworthy CSR command sample.
 };
 
 /// Bind one physical chip. Copies the declarations and port without calling it.
@@ -60,6 +72,11 @@ public:
     /// Blocking equivalent of Startup::start followed by check while Pending.
     [[nodiscard]] CompatibilityResult startup(std::int64_t deadlineUs, StartupLimits limits) noexcept;
 
+    class FieldRead;
+    /// One passive field after startup. One system exchange or at most polls + 3 for CSR.
+    [[nodiscard]] FieldResult readField(FieldSelector reg, std::int64_t deadlineUs,
+                                        std::uint16_t polls, std::size_t index = 0) noexcept;
+
 private:
     friend struct ControllerTest;
     class Session;
@@ -70,6 +87,30 @@ private:
     SpiObservation last_{};
     AccessState state_{AccessState::Closed};
     bool busy_{};
+};
+
+/// Keep the controller and exclusive bus ownership alive across Pending.
+/// Destruction during Pending leaves access uncertain and the CSR unresolved.
+class Controller::FieldRead final {
+public:
+    explicit FieldRead(Controller& owner) noexcept : owner_(owner) {}
+    ~FieldRead();
+    FieldRead(const FieldRead&) = delete;
+    FieldRead& operator=(const FieldRead&) = delete;
+
+    /// Nonzero poll limit. At most two exchanges here and per check.
+    [[nodiscard]] FieldResult start(FieldSelector reg, std::int64_t deadlineUs,
+                                    std::uint16_t polls, std::size_t index = 0) noexcept;
+    [[nodiscard]] FieldResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    RegisterInfo target_{};
+    std::uint32_t mask_{};
+    bool running_{};
+    FieldResult finishStep(FieldResult result) noexcept;
 };
 
 /// Caller-owned work space for a single controller. The controller must outlive it.

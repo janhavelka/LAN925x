@@ -87,7 +87,12 @@ def selectors_from_header(header):
                 require(edge, "Missing latch bank declaration")
                 bank = edge
             count, stride = map(int, bank.groups()) if bank else (1, 0)
-            cases[name] = {(space, f"0x{base + i * stride:04X}") for i in range(count)}
+            # User RAM is a single repeated inventory row in the RAM space.
+            if space == "core" and base == 0x0F80:
+                require((count, stride) == (128, 1), "Incorrect User RAM byte bank")
+                cases[name] = {("ram", "0x0F80")}
+            else:
+                cases[name] = {(space, f"0x{base + i * stride:04X}") for i in range(count)}
         require(names == set(cases), f"Selector cases differ from {enum}")
         result.update({f"{enum}::{name}": key for name, key in cases.items()})
     return result

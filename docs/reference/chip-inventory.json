@@ -2588,7 +2588,10 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -2657,7 +2660,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::WriteRegisterEnable"
+      ]
     },
     {
       "space": "core",
@@ -2667,7 +2673,10 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -2738,7 +2747,10 @@
           ],
           "condition": "Protection range 0x0000\u20130x0F7F except 0x0020 and 0x0030."
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::WriteRegisterProtection"
+      ]
     },
     {
       "space": "core",
@@ -2748,7 +2760,10 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -2816,7 +2831,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::EscWriteEnable"
+      ]
     },
     {
       "space": "core",
@@ -2826,7 +2844,10 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -2894,7 +2915,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::EscWriteProtection"
+      ]
     },
     {
       "space": "core",
@@ -2904,7 +2928,10 @@
       "owner_prompt": 14,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -2975,7 +3002,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::EcatReset"
+      ]
     },
     {
       "space": "core",
@@ -3190,7 +3220,10 @@
       "owner_prompt": 12,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -3255,7 +3288,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::PhysicalReadWriteOffset"
+      ]
     },
     {
       "space": "core",
@@ -8892,7 +8928,9 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -8923,7 +8961,9 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog"
+      ],
       "variants": {
         "LAN9253": {
           "width_bytes": 1,
@@ -9504,7 +9544,9 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -9535,7 +9577,9 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog"
+      ],
       "variants": {
         "LAN9253": {
           "width_bytes": 1,
@@ -9827,7 +9871,9 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -12573,7 +12619,10 @@
       "owner_prompt": 32,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -12638,7 +12687,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::DigitalOutputData"
+      ]
     },
     {
       "space": "core",
@@ -12648,7 +12700,10 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -12716,7 +12771,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::GeneralPurposeOutput"
+      ]
     },
     {
       "space": "core",
@@ -12726,7 +12784,10 @@
       "owner_prompt": 32,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -12794,7 +12855,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::GeneralPurposeInput"
+      ]
     },
     {
       "space": "core",
@@ -12882,7 +12946,10 @@
       "owner_prompt": 13,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "test_names": [],
+      "test_names": [
+        "register_catalog",
+        "field_access"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -12947,7 +13014,10 @@
             317
           ]
         }
-      }
+      },
+      "selectors": [
+        "EscRegister::UserRam"
+      ]
     },
     {
       "space": "ram",

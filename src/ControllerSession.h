@@ -43,11 +43,13 @@ public:
     // Pending. Start uses at most two exchanges, each check at most two.
     [[nodiscard]] detail::CoreReply startCore(detail::CoreRequest field, std::uint16_t polls) noexcept;
     [[nodiscard]] detail::CoreReply checkCore() noexcept;
+    [[nodiscard]] detail::SystemReply readSystem(SystemRegister reg) noexcept;
 
 private:
     enum class Step { Idle, Running, Pending, Ended };
     void checkpoint() noexcept;
     void releaseDiscovery(const OperationResult& detail) noexcept;
+    void releaseField(const OperationResult& detail) noexcept;
     detail::CoreReply publishCore(detail::SystemReply reply, OperationPhase phase,
                                   bool outstanding) noexcept;
 

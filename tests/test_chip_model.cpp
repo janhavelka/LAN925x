@@ -79,6 +79,17 @@ void commands(Map map) {
     const Byte end = map.part == 0x9252 ? 0 : 255;
     const Bytes cmd{3, 3, 4, 0, 0, 0, end}, data{3, 3, 0, 0, 0, 0, end};
     check(send(chip, cmd).miso.back() == 0, "initial idle");
+    chip.changedManagers = 3;
+    chip.core[0x220] = 0x11;
+    send(chip, {2,3,4,5,8,1,0xC0});
+    check(!send(chip, cmd).acknowledged && chip.changedManagers == 3, "SM status is passive");
+    send(chip, {2,3,4,6,8,1,0xC0});
+    check(!send(chip, cmd).acknowledged && chip.changedManagers == 2 &&
+          chip.core[0x220] == 0x11, "first activation only");
+    send(chip, {2,3,4,14,8,1,0xC0});
+    check(send(chip, cmd).acknowledged == 0x10 && !chip.changedManagers &&
+          chip.core[0x220] == 1, "last changed manager clears shared event");
+    chip.core[0x220] = 0;
     chip.busyReads = 1;
     check(send(chip, readPdi).launched && chip.busy(), "launch once");
     send(chip, data, Error::Busy);

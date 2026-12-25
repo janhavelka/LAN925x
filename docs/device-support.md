@@ -6,6 +6,8 @@ It also suits existing SPI designs and fiber links. Choose LAN9254 when its
 extra parallel pins solve a board constraint. See the [host probe matrix](host-probe.md)
 for implemented combinations. [Compatibility startup](architecture.md#compatibility-startup)
 checks external EEPROM and SPI `0x80` observations on all three parts.
+It opens [passive field reads](reference/register-catalog.md#passive-reads)
+on that same binding. GPIO register values alone cannot verify pin routing.
 A product still needs an explicit part,
 revision, board and EEPROM declaration.
 

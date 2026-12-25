@@ -1,4 +1,5 @@
 #include "LAN925x/Registers.h"
+#include "FieldAccess.h"
 
 #include <cstdio>
 #include <limits>
@@ -128,6 +129,13 @@ void checkCore(Device device, SpiPdi pdi) {
         {E::FmmuCount, 0x0004, 1}, {E::SyncManagerCount, 0x0005, 1},
         {E::RamSize, 0x0006, 1}, {E::PortDescriptor, 0x0007, 1},
         {E::StationAddress, 0x0010, 2}, {E::StationAlias, 0x0012, 2, R::Observe, W::Fields},
+        {E::WriteRegisterEnable, 0x0020, 1}, {E::WriteRegisterProtection, 0x0021, 1},
+        {E::EscWriteEnable, 0x0030, 1}, {E::EscWriteProtection, 0x0031, 1},
+        {E::EcatReset, 0x0040, 1}, {E::PhysicalReadWriteOffset, 0x0108, 2},
+        {E::DigitalOutputData, 0x0F00, device == Device::Lan9254 ? 4u : 2u},
+        {E::GeneralPurposeOutput, 0x0F10, 2, R::Observe, W::Fields},
+        {E::GeneralPurposeInput, 0x0F18, 2},
+        {E::UserRam, 0x0F80, 1, R::Observe, W::Fields, 128, 1},
         {E::PdiReset, 0x0041, 1, R::Observe, W::Reset},
         {E::PdiControl, 0x0140, 1}, {E::ExtendedPdiConfiguration, 0x0152, 2},
         {E::SyncLatchConfiguration, 0x0151, 1}, {E::EscConfiguration, 0x0141, 1},
@@ -224,6 +232,70 @@ void checkMap(Device device, SpiPdi pdi) {
     checkHost(device, pdi);
     checkCore(device, pdi);
     checkPhys(device, pdi);
+    using O = detail::FieldOwner;
+    using D = detail::Direction;
+    // Include every representable cast, even a new selector absent from
+    // the expected layout arrays. Undefined locations have no rights.
+    const auto classify = [&](auto reg, std::size_t index) {
+        const auto info = registerInfo(device, pdi, reg, index);
+        const auto rule = detail::fieldRule(device, pdi, reg, index);
+        if (!info) {
+            check(rule.reader == O::Unavailable && rule.writer == O::Unavailable &&
+                  !rule.passiveMask, "no rule outside the device map");
+            return;
+        }
+        check(rule.reader != O::Unclassified && rule.writer != O::Unclassified &&
+              (rule.reader == O::Unavailable) == (info->readEffect == R::Unavailable) &&
+              (rule.writer == O::Unavailable) == (info->writeEffect == W::Unavailable ||
+                  FieldSelector{reg} == FieldSelector{P::SpecialStatus}), "missing selector class");
+        const auto path = info->path;
+        const auto width = info->widthBytes;
+        const auto mask = rule.passiveMask;
+        if (path == RegisterPath::EscCsr || path == RegisterPath::EscDirect) {
+            const auto touches = [&](unsigned first, unsigned end) {
+                return info->address < end && (info->address >= first || width > first - info->address);
+            };
+            const bool small = device == Device::Lan9252;
+            check(!touches(0x144,0x146) && !touches(small ? 0x630u : 0x680u,0x700) &&
+                  !touches(small ? 0x820u : 0x840u,0x880) && !touches(0x90C,0x910) &&
+                  info->address < 0x1000 && width <= 0x1000 - info->address,
+                  "reserved gaps and process RAM have no SPI core selectors");
+        }
+        check(rule.permits(O::Passive, D::Read, path, width, mask) == (rule.reader == O::Passive) &&
+              !rule.permits(O::Passive, D::Write, path, width, mask) &&
+              !rule.permits(O::Passive, D::Read, path, width + 1u, mask) &&
+              !rule.permits(O::Passive, D::Read, path, width, mask ^ 1u) &&
+              !rule.permits(O::Passive, D::Read, RegisterPath::Invalid, width, mask) &&
+              !rule.permits(O::Reset, D::Read, path, width, mask), "exact read grant");
+        if (pdi == direct || info->readEffect != R::Observe)
+            check(!mask && rule.reader != O::Passive, "no passive grant for this map or effect");
+    };
+    for (unsigned v = 0; v <= 255; ++v) {
+        for (unsigned i = 0; i <= 8; ++i) {
+            classify(static_cast<S>(v), i);
+            classify(static_cast<E>(v), i);
+            classify(static_cast<P>(v), i);
+        }
+    }
+    for (unsigned i = 9; i <= 128; ++i) classify(E::UserRam, i);
+    const auto owns = [&](FieldSelector reg, O owner) {
+        check(detail::fieldRule(device, pdi, reg, 0).reader == owner, "consuming read owner");
+    };
+    owns(E::AlControl, O::AlControl);
+    owns(E::ProcessWatchdogStatus, O::Watchdog);
+    owns(E::SmActivate, O::SmActivation);
+    owns(E::DcSyncStatus, O::Sync);
+    owns(E::DcLatchRisingTime, O::Latch);
+    owns(E::DcLatchFallingTime, O::Latch);
+    owns(P::InterruptSource, O::PhyStatus);
+    owns(P::BasicStatus, O::PhyStatus);
+    owns(S::PramReadData, pdi == direct ? O::Unavailable : O::FifoRead);
+    owns(S::PramReadCmd, pdi == direct ? O::Unavailable : O::PramEngine);
+    check(detail::fieldRule(device, pdi, E::DcSystemTime, 0).writer ==
+              (device == Device::Lan9252 ? O::Unavailable : O::ClockControl) &&
+          detail::fieldRule(device, pdi, E::GeneralPurposeOutput, 0).writer == O::Pins &&
+          detail::fieldRule(device, pdi, E::UserRam, 127).writer == O::UserRam,
+          "write hazards remain assigned separately");
     check(!registerInfo(device, pdi, S{}) && !registerInfo(device, pdi, E{}) &&
               !registerInfo(device, pdi, P{}, 0) && !registerInfo(device, pdi, static_cast<S>(255)) &&
               !registerInfo(device, pdi, static_cast<E>(255)) &&
