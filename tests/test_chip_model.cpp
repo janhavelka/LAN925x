@@ -22,10 +22,11 @@ Session send(ChipModel& chip, const Bytes& tx, Error expected = Error::None,
     Bytes rx(tx.size(), 0xA5);
     const auto calls = chip.log.size();
     const auto cs = chip.bus.sessions;
-    const auto reply = port.exchange(port.context, tx.data(), rx.data(), tx.size(), 1000);
+    constexpr std::int64_t deadline = 100'000;
+    const auto reply = port.exchange(port.context, tx.data(), rx.data(), tx.size(), deadline);
     const auto& s = chip.log.back();
     check(chip.log.size() == calls + 1 && chip.bus.sessions == cs + (expected != Error::Refused) &&
-          s.requested == tx && s.deadline == 1000, "one attempt and at most one CS");
+          s.requested == tx && s.deadline == deadline, "one attempt and at most one CS");
     check(s.error == expected, "frame disposition");
     const auto wire = clocked.value_or(expected == Error::Refused ? 0 : tx.size());
     check(s.clocked == wire && s.miso.size() == wire && reply.received == received.value_or(wire) &&
@@ -147,7 +148,7 @@ void interruptions() {
         f.stopAfter = f.releaseAfter = f.lateAfter = k;
         const auto& s = send(chip, readPdi, k == 7 ? Error::None : Error::Short, k);
         check(s.clocked == k && s.reported.received == k && s.reported.cleanupError == -6 &&
-              chip.bus.nowUs == 1000 && s.launched == (k == 7), "early CS, deadline and release");
+              chip.bus.nowUs == s.deadline && s.launched == (k == 7), "early CS, deadline and release");
 
         ChipModel reset(compat53);
         reset.fault(1).resetAfter = k;
@@ -279,6 +280,119 @@ void systemWrites(Map map, Byte high, bool direct) {
     }
 }
 
+void resetControl(Map map) {
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    const Bytes ctl{3,1,0xF8,0,0,0,end}, signature{3,0,0x64,0,0,0,end};
+    for (Byte bit : {Byte{2}, Byte{4}}) {
+        ChipModel chip(map);
+        chip.elapsed = 0;
+        chip.phyNasrModified = {true,true};
+        chip.core[0x134] = 9;
+        send(chip, readPdi);
+        const Bytes reset{2,1,0xF8,bit,0,0,0};
+        send(chip, reset);
+        chip.bus.advance(101);
+        check(send(chip, ctl).miso[3] == bit, "PHY reset still held");
+        send(chip, reset); // Writes to an asserted request are ignored.
+        chip.bus.advance(1);
+        check(send(chip, ctl).miso[3] == 0 && chip.phyNasrModified[0] == (bit != 2) &&
+              chip.phyNasrModified[1] == (bit != 4) && chip.busy() && chip.core[0x134] == 9 &&
+              chip.generation == 4 && !chip.drivingReset(), "PHY reset isolated and self-clearing");
+    }
+
+    for (Byte bit : {Byte{1}, Byte{0x40}}) {
+        ChipModel chip(map);
+        unsigned systemResets{};
+        chip.hooks.reset = [&] { ++systemResets; };
+        chip.phyNasrModified = {true,true};
+        chip.core[0x140] = 0;
+        chip.setStrapInputs(2);
+        send(chip, readPdi);
+        const Bytes reset{2,1,0xF8,bit,0,0,0};
+        chip.fault(2).stopAfter = 6;
+        check(!send(chip, reset, Error::Short, 6).reset && chip.busy(), "partial RESET_CTL ignored");
+        chip.fault(3).loseAfter = 0;
+        check(send(chip, reset, Error::None, 7, 0).reset && !chip.busy() &&
+              chip.core[0x140] == 0x80 && !(chip.core[0xE04] & 2) && !chip.drivingReset() &&
+              chip.phyNasrModified[0] && chip.phyNasrModified[1] && chip.generation == 4 &&
+              systemResets == (bit == 1 ? 1u : 0u), "EEPROM reload without strap or PHY reset");
+        chip.readyLowReads = 1;
+        const Bytes ready{3,0,0x74,0,0,0,end};
+        check(send(chip, signature).miso == Bytes(7,0) && send(chip, signature).miso.back() == 0x87 &&
+              send(chip, ctl).miso[3] == bit && !send(chip, ready).miso.back() &&
+              send(chip, ready).miso.back() == 8 && !send(chip, ctl).miso[3],
+              "host reinitialization and module reset release");
+    }
+}
+
+void systemReset(Map map) {
+    const bool first = map.part == 0x9252;
+    const Byte end = first ? 0 : 255;
+    const Bytes cmd{3,3,4,0,0,0,end}, launch{2,3,4,0x41,0,1,0x80};
+    const auto key = [&](ChipModel& chip, Byte byte) {
+        send(chip, {2,3,0,byte,0,0,0});
+        send(chip, launch);
+        check(send(chip, cmd).coreWrite, "key completes before next byte");
+    };
+    ChipModel interrupted(map);
+    key(interrupted, 0x52);
+    send(interrupted, {2,3,4,0x41,0,1,0xC0});
+    send(interrupted, cmd);
+    check(send(interrupted, {3,3,0,0,0,0,end}).miso[3] == 1, "read prior reset progress");
+    key(interrupted, 0x45);
+    key(interrupted, 0x53);
+    check(!interrupted.drivingReset() && !interrupted.core[0x41], "intervening core command breaks key");
+    send(interrupted, {2,3,4,0x40,0,1,0x80});
+    check(!send(interrupted, cmd, Error::Rights).coreWrite, "network reset is read-only");
+
+    for (std::size_t cut = 0; cut < launch.size(); ++cut) {
+        ChipModel stuck(map);
+        key(stuck, 0x52);
+        key(stuck, 0x45);
+        send(stuck, {2,3,0,0x53,0,0,0});
+        stuck.fault(8).stickAfter = cut;
+        const auto last = send(stuck, launch);
+        check(last.launched && !last.coreWrite && stuck.busy() && !stuck.drivingReset() &&
+              stuck.core[0x41] == 2, "stuck before final launch prevents reset");
+    }
+
+    for (unsigned stop = 1; stop <= 3; ++stop) {
+        ChipModel chip(map);
+        chip.elapsed = 0;
+        chip.phyNasrModified = {true,true};
+        chip.core[0x140] = 0;
+        chip.core[0xE05] = first ? 0 : 0x20;
+        if (stop > 1) key(chip, 0x52);
+        if (stop > 2) key(chip, 0x45);
+        check(chip.core[0x41] == stop - 1, "consecutive key progress");
+        const Byte keys[]{0x52,0x45,0x53};
+        send(chip, {2,3,0,keys[stop - 1],0,0,0});
+        chip.fault(chip.log.size() + 1).loseAfter = 0;
+        const auto lost = send(chip, launch, Error::None, 7, 0);
+        check(lost.launched && !lost.completed && chip.bus.sessions == 3 * stop - 1 &&
+              lost.reset == (stop == 3), "lost launch with no completion poll");
+        if (stop < 3) {
+            Session accepted;
+            chip.advanceCsr(accepted);
+            check(accepted.coreWrite && chip.core[0x41] == stop && !chip.drivingReset(),
+                  "lost intermediate launch can still advance");
+            continue;
+        }
+        check(lost.coreWrite && !chip.busy() && chip.generation == 4 && chip.core[0x140] == 0x80 &&
+              !chip.phyNasrModified[0] && !chip.phyNasrModified[1], "chip reset reaches both PHYs");
+        const Bytes signature{3,0,0x64,0,0,0,end};
+        chip.bus.advance(79'999);
+        chip.setStrapInputs(first ? 2 : 0x51C2);
+        check(chip.drivingReset() && send(chip, signature).miso == Bytes(7,0), "RST# minimum hold");
+        chip.bus.advance(1);
+        chip.setStrapInputs(0);
+        check(chip.core[0xE04] == (first ? 2 : 0xC2) && chip.core[0xE05] == (first ? 0 : 0x31),
+              "latch at reset release except for POR clocks");
+        check(!chip.drivingReset() && send(chip, signature).miso == Bytes(7,0) &&
+              send(chip, signature).miso.back() == 0x87, "post-reset CS rise before host recovery");
+    }
+}
+
 void wakeEdges() {
     ChipModel chip(compat53);
     const Bytes signature{3, 0, 0x64, 0, 0, 0, 255};
@@ -354,6 +468,8 @@ int main() {
     framing();
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
+        resetControl(map);
+        systemReset(map);
         pollFaults(map);
         systemWrites(map, 0, false);
     }

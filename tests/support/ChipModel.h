@@ -111,6 +111,8 @@ public:
     bool interruptOutput{};
     Byte dummyStatus{};
     std::size_t readyLowReads{}, busyReads{}, eepromBusyReads{};
+    // Markers stand in for non-default NASR settings.
+    std::array<bool, 2> phyNasrModified{};
     Byte changedManagers{}; // One pending activation change per bit.
     std::array<Byte, 4096> core{};
     std::deque<Session> log;
@@ -132,12 +134,22 @@ public:
 
     void reset() {
         ++generation;
-        command = staged = result = 0;
-        stuck = false;
-        asleep = false;
-        waitingForRise = true;
-        load();
-        if (hooks.reset) hooks.reset();
+        reload(true, true);
+    }
+
+    // Advance the simulated reset output before sampling or changing pins.
+    bool drivingReset() {
+        if (held(systemStart, 80'000)) return true;
+        if (systemStart) {
+            latchStraps();
+            systemStart.reset();
+        }
+        return false;
+    }
+
+    void setStrapInputs(std::uint16_t productIdBits47To32) {
+        drivingReset();
+        strapInputs = productIdBits47To32;
     }
 
     // The owner can restore CS after a failed release. A reset on either
@@ -145,7 +157,7 @@ public:
     void release() {
         if (bus.selected != this) return;
         bus.selected = nullptr;
-        waitingForRise = false;
+        if (!drivingReset()) waitingForRise = false;
     }
 
     bool busy() const { return (command & 0x80000000u) != 0; }
@@ -160,6 +172,7 @@ public:
         s.csrWidth = (command >> 16) & 7u;
         if (!accessCore(s.csrAddress, s.csrWidth, write, value, s))
             s.error = Error::Rights;
+        else if (s.reset) return; // Host interface vanished before CMD completion.
         else if (!write) result = value;
         command &= 0x7FFFFFFFu;
         s.completed = true;
@@ -169,6 +182,42 @@ private:
     std::deque<Fault> script;
     Word command{}, staged{}, result{};
     std::size_t pollsLeft{};
+    Word ramEpoch{4};
+    std::uint16_t strapInputs = map.part == 0x9252 ? 0 : 0xC0;
+    std::optional<std::int64_t> systemStart;
+    std::array<std::optional<std::int64_t>, 2> phyStart{};
+    Word moduleReset{};
+
+    bool held(std::optional<std::int64_t> start, std::uint64_t duration) const {
+        return start && (bus.nowUs < *start ||
+            static_cast<std::uint64_t>(bus.nowUs) - static_cast<std::uint64_t>(*start) < duration);
+    }
+
+    // 53/54 p. 47 and Product ID note 44. Only POR samples the clocks.
+    void latchStraps() {
+        core[0xE04] = static_cast<Byte>(strapInputs);
+        if (map.part != 0x9252)
+            core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
+    }
+
+    // Table 6-1 and section 6.2.2.2. Only an external event advances the
+    // owner's generation here. Software reset checks keep the old one.
+    void reload(bool chip, bool systemRegisters) {
+        command = staged = result = moduleReset = 0;
+        stuck = asleep = false;
+        waitingForRise = true;
+        ++ramEpoch;
+        const Byte low = core[0xE04], high = core[0xE05];
+        load();
+        core[0xE04] = low;
+        core[0xE05] = high;
+        if (chip) {
+            phyNasrModified = {};
+            phyStart = {};
+            if (!drivingReset()) latchStraps();
+        }
+        if (systemRegisters && hooks.reset) hooks.reset();
+    }
 
     void load() {
         // Synthetic loaded external EEPROM, one address byte, no emulation.
@@ -177,7 +226,7 @@ private:
         // Undefined after reset (pp. 293/364/386). Use changing poison
         // so neither cleared nor retained RAM is a model guarantee.
         for (unsigned i = 0xF80; i <= 0xFFF; ++i)
-            core[i] = static_cast<Byte>(i ^ generation);
+            core[i] = static_cast<Byte>(i ^ ramEpoch);
         changedManagers = 0;
         const bool first = map.part == 0x9252;
         core[0] = 0xC0;
@@ -200,6 +249,25 @@ private:
     // writes (including special write-to-clear semantics) fail closed.
     bool accessCore(std::uint16_t a, std::size_t n, bool write, Word& value, Session& s) {
         const bool first = map.part == 0x9252;
+        // pp. 235/304/325. Count consecutive ESC commands, not the
+        // intervening SPI accesses to system DATA and CMD.
+        if (map.pdi == 0x80) {
+            const Byte progress = core[0x41];
+            core[0x41] = 0;
+            if (a == 0x41 && n == 1) {
+                s.recordCore(write, n);
+                const auto key = static_cast<Byte>(value);
+                if (!write) value = (value & 0xFFFFFF00u) | progress;
+                else if (key == 0x52) core[0x41] = 1;
+                else if (key == 0x45 && progress == 1) core[0x41] = 2;
+                else if (key == 0x53 && progress == 2) {
+                    systemStart = bus.nowUs;
+                    reload(true, true);
+                    s.reset = true;
+                }
+                return true;
+            }
+        }
         // Tables 12-16/17 and 11-19/20. Reading +5 must never consume +6.
         if (!write && a >= 0x800 && a < (first ? 0x820 : 0x840) &&
             (a % 8 == 5 || a % 8 == 6) && n == 1) {
@@ -287,10 +355,38 @@ private:
         command = data;
         pollsLeft = busyReads;
         s.launched = true;
+        // Allow the last key to take effect even if the host never polls.
+        if (data == 0x80010041u && core[0x41] == 2 && (staged & 255) == 0x53)
+            advanceCsr(s);
+        return Error::None;
+    }
+
+    // RESET_CTL pp. 42/50/50. Script one requested domain at a time.
+    Error resetControl(bool write, Word& data, Session& s) {
+        if (!write) {
+            data = moduleReset;
+            for (unsigned i = 0; i < 2; ++i)
+                if (held(phyStart[i], 102)) data |= 2u << i;
+            return Error::None;
+        }
+        if (readyLowReads) return Error::NotReady;
+        if (data == 2 || data == 4) {
+            const unsigned i = data == 2 ? 0u : 1u;
+            if (!held(phyStart[i], 102)) {
+                phyStart[i] = bus.nowUs;
+                phyNasrModified[i] = false;
+            }
+        } else if (data == 1 || data == 0x40) {
+            reload(false, data == 1);
+            moduleReset = data;
+            s.reset = true;
+        } else return Error::Unsupported;
         return Error::None;
     }
 
     Error access(std::uint16_t a, std::size_t n, bool write, Word& data, Session& s) {
+        if (!readyLowReads) moduleReset = 0;
+        if (map.pdi == 0x80 && a == 0x1F8) return resetControl(write, data, s);
         if (!write && a == map.byteTest) data = 0x87654321;
         else if (!write && a == map.hwCfg) {
             data = readyLowReads ? 0u : 0x08000004u;
@@ -410,9 +506,9 @@ private:
             for (std::size_t i = 0; i < count; ++i)
                 data |= Word{tx[start + i]} << (8 * i);
         }
-        // A CMD poll steps the scripted engine when DWORD output starts.
-        // A fault after that point can only affect later steps.
-        if (!write && f.stickAfter && *f.stickAfter <= start) stuck = true;
+        // A CMD poll steps the engine at output start. The last reset
+        // command can execute as soon as the full DWORD arrives.
+        if (f.stickAfter && *f.stickAfter <= (write ? start + count - 1 : start)) stuck = true;
         const auto error = access(a, count, write, data, s);
         if (error != Error::None) return error;
         if (write) return width == count ? Error::None : Error::Length;
@@ -446,9 +542,11 @@ private:
         s.miso.resize(s.clocked, 0xDE); // poison address, status and dummy
         const auto reached = [&](std::optional<std::size_t> at) { return at && *at <= s.clocked; };
         s.error = decode(s, f);
-        if (reached(f.stickAfter)) stuck = true;
+        if (!s.reset && reached(f.stickAfter)) stuck = true;
         s.released = !reached(f.releaseAfter);
         if (s.released) release();
+        // The initiating CS rise precedes the end of initialization.
+        if (s.reset) waitingForRise = true;
         if (reached(f.resetAfter)) {
             reset();
             s.reset = true;

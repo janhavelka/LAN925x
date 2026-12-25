@@ -1145,7 +1145,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model"
       ],
       "variants": {
         "LAN9252": {
@@ -2932,7 +2933,8 @@
       "reason": "Network owns writes; host may observe.",
       "test_names": [
         "register_catalog",
-        "field_access"
+        "field_access",
+        "chip_model"
       ],
       "variants": {
         "LAN9252": {
@@ -3018,7 +3020,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model"
       ],
       "variants": {
         "LAN9252": {
