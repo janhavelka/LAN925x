@@ -193,11 +193,18 @@ private:
             static_cast<std::uint64_t>(bus.nowUs) - static_cast<std::uint64_t>(*start) < duration);
     }
 
-    // 53/54 p. 47 and Product ID note 44. Only POR samples the clocks.
+    // Product ID notes 40 (52) and 44 (53/54). The two leading bits
+    // on 52 are zero. On 53/54 bit 2 is the NAND of EE_EMUL[2:1]
+    // and only POR samples the clocks (p. 47).
     void latchStraps() {
-        core[0xE04] = static_cast<Byte>(strapInputs);
-        if (map.part != 0x9252)
-            core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
+        if (map.part == 0x9252) {
+            core[0xE04] = static_cast<Byte>(strapInputs & 0x3F);
+            core[0xE05] = 0;
+            return;
+        }
+        const auto derived = (strapInputs & 0xC0) == 0xC0 ? 0 : 4;
+        core[0xE04] = static_cast<Byte>((strapInputs & 0xFB) | derived);
+        core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
     }
 
     // Table 6-1 and section 6.2.2.2. Only an external event advances the

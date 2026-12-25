@@ -143,12 +143,14 @@ private:
     alignas(std::max_align_t) std::byte storage_[512];
     Session* session_{};
     ResetResult result_{};
+    std::int64_t beforePhyWriteUs_{};
     Step step_{};
     std::uint16_t limit_{}, left_{};
     std::uint8_t keyIndex_{};
     bool running_{};
     void guard() noexcept;
     void advanceKey() noexcept;
+    void readPhyReset() noexcept;
     void recover() noexcept;
 };
 

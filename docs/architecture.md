@@ -379,7 +379,7 @@ wire time, reset, scheduling and cleanup. No call sleeps.
 | --- | --- | --- |
 | `Chip` | Three separate core byte writes to PDI 0041. Wait for host recovery as described below. | 12 + 4N |
 | `Digital`, `EtherCatCore` | One RESET_CTL write with bit 0 or 6. Poll BYTE_TEST then HW_CFG.READY. Allow for an ignored first read. | 3 + 2N |
-| `PhyA`, `PhyB` | One RESET_CTL write with bit 1 or 2. Poll only that bit until clear. The PHY hold is at least 102 µs. Space checks accordingly. | 3 + N |
+| `PhyA`, `PhyB` | Read RESET_CTL, write bit 1 or 2 once if idle, then poll that bit until clear. Allow at least 102 µs for the PHY hold. | 4 + N |
 | `Network`, unknown values | Refused before CS. Only EtherCAT may write 0040. | 0 |
 
 For `Chip`, each of `52 45 53` (hex) gets a separate idle check, DATA
@@ -399,9 +399,22 @@ CMD observation and current recovery word. `straps` describes the
 [expected sampling](reference/registers.md#reset-scopes). Chip reset
 resamples all straps except XTAL_MODE and CLK_25_EN on LAN9253/54.
 All RESET_CTL scopes leave straps alone. Chip, core and digital reset
-reload the external EEPROM. PHY reset affects only the selected PHY,
-including its NASR bits, and preserves readiness on success. PHY Basic
-Control soft reset has different effects and belongs to PHY management.
+reload the external EEPROM. Digital reset preserves system NASR bits.
+PHY reset affects only the selected PHY, including its NASR bits, and
+preserves host readiness on success. It does not reload the PHY strap
+settings. Reconfigure the PHY as needed before relying on its settings.
+PHY Basic Control soft reset has different effects and belongs to PHY
+management.
+
+The PHY request checks RESET_CTL immediately before the write in the
+same call. An asserted target bit means the chip would ignore that write.
+The call returns `Busy` with the sampled word and no write. The other
+PHY's bit is independent. A digital or core reset bit during the
+initial read or a poll invalidates the generation. Advance it before
+restarting. A clear reply less than 102 µs from the
+observation just before the write contradicts the minimum hold and
+returns `Invalidated`. All PHY status reads use `ResetPoll`. Failures
+after a possible write retain `writePossiblyCommitted`.
 
 Chip, core and digital requests close access before the first exchange.
 Only the active reset may continue. After its last call or abandonment,
@@ -482,7 +495,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 
 | Condition | Only allowed actions and clearance | When to require external reset |
 | --- | --- | --- |
-| `busNotReleased` | Stop every chip on the bus. Inspect saved results, invalidate bindings and restore CS inactive and exclusive control within the adapter bound. Account for possible clocks before proceeding. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
+| `busNotReleased` | Stop every chip on the bus. Inspect saved results and restore CS inactive and exclusive control within the adapter bound. Invalidate every binding that may have seen unintended clocks or lost ownership. A known unaffected chip may resume only after bus recovery. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |

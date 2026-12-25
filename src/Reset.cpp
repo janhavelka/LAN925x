@@ -82,7 +82,7 @@ void Controller::Reset::guard() noexcept {
     const auto scope = result_.scope;
     const bool chip = scope == Scope::Chip;
     auto& system = session_->system_;
-    system.reserve(chip ? 8 : phy(scope) ? 1 : 2, chip ? 6 : 1,
+    system.reserve(chip ? 8 : 2, chip ? 6 : 1,
                    chip ? chipHoldUs : phy(scope) ? phyHoldUs : 0);
     auto& d = result_.detail;
     for (const auto reg : {Reg::ByteTest, Reg::HwCfg}) {
@@ -141,14 +141,48 @@ void Controller::Reset::advanceKey() noexcept {
     }
 }
 
+void Controller::Reset::readPhyReset() noexcept {
+    auto& system = session_->system_;
+    const bool before = step_ == Step::Request;
+    const auto reply = system.read(Reg::ResetCtl, 0, before ? 1 : 0, before ? 1 : 0);
+    auto& d = result_.detail;
+    d = reply.detail;
+    d.phase = Phase::ResetPoll;
+    system.publish(d);
+    if (d.code != Code::Success) return;
+    result_.sample = reply.value;
+    const auto word = *reply.value;
+    if (word == 0xFFFFFFFFu) {
+        d.code = Code::FloatingBus;
+    } else if (word & (request(Scope::Digital) | request(Scope::EtherCatCore))) {
+        owner_.revokedGeneration_ = owner_.last_.generation;
+        d.code = Code::Invalidated;
+    } else if (word & request(result_.scope)) {
+        // RESET_CTL ignores a write to an asserted bit. Never claim
+        // completion of an earlier request as our own.
+        if (before) d.code = Code::Busy;
+        else d.code = --left_ ? Code::Pending : Code::NotReady;
+    } else if (!before && system.last().nowUs - beforePhyWriteUs_ < phyHoldUs) {
+        // Even counting the write and read, the minimum hold cannot fit.
+        d.code = Code::Invalidated;
+    }
+}
+
 void Controller::Reset::recover() noexcept {
     auto& system = session_->system_;
     auto& d = result_.detail;
     const auto scope = result_.scope;
     result_.key = 0;
     result_.sample.reset();
+    if (step_ == Step::Phy) return readPhyReset();
     if (step_ == Step::Request) {
         system.reserve(0, 0, phy(scope) ? phyHoldUs : 0);
+        if (phy(scope)) {
+            readPhyReset();
+            if (d.code != Code::Success) return;
+            result_.sample.reset();
+            beforePhyWriteUs_ = system.last().nowUs;
+        }
         d = system.write(Reg::ResetCtl, request(scope), 0, phy(scope) ? 1 : 2).detail;
         system.reserve(0, 0);
         d.phase = Phase::ResetRequest;
@@ -173,21 +207,14 @@ void Controller::Reset::recover() noexcept {
     }
 
     const bool wake = step_ == Step::Hold;
-    const auto reg = step_ == Step::Phy ? Reg::ResetCtl :
-                     step_ == Step::Ready ? Reg::HwCfg : Reg::ByteTest;
+    const auto reg = step_ == Step::Ready ? Reg::HwCfg : Reg::ByteTest;
     const auto reply = system.read(reg, 0, wake ? 2 : reg == Reg::ByteTest ? 1 : 0);
     d = reply.detail;
-    d.phase = reg == Reg::ResetCtl ? Phase::ResetPoll :
-              reg == Reg::HwCfg ? Phase::HwCfg : Phase::ByteTest;
+    d.phase = reg == Reg::HwCfg ? Phase::HwCfg : Phase::ByteTest;
     system.publish(d);
     if (d.code != Code::Success) return;
     result_.sample = reply.value;
     const auto word = *reply.value;
-    if (reg == Reg::ResetCtl) {
-        if (word == 0xFFFFFFFFu) d.code = Code::FloatingBus;
-        else if (word & request(scope)) d.code = --left_ ? Code::Pending : Code::NotReady;
-        return;
-    }
     d.code = detail::checkHostSample(owner_.profile_, reg, word);
     if (wake) {
         // The interface ignores pins until a rising CS after initialization.

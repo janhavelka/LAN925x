@@ -327,6 +327,13 @@ void resetControl(Map map) {
 
 void systemReset(Map map) {
     const bool first = map.part == 0x9252;
+    ChipModel pins(map);
+    for (Byte inputs : Bytes{0,0x40,0x80,0xFF}) {
+        pins.setStrapInputs(inputs);
+        pins.reset();
+        const auto low = first ? (inputs & 0x3F) : inputs == 0xFF ? 0xFB : inputs | 4;
+        check(pins.core[0xE04] == low, "Product ID reserved and derived bits after RST#");
+    }
     const Byte end = first ? 0 : 255;
     const Bytes cmd{3,3,4,0,0,0,end}, launch{2,3,4,0x41,0,1,0x80};
     const auto key = [&](ChipModel& chip, Byte byte) {
@@ -382,7 +389,7 @@ void systemReset(Map map) {
               !chip.phyNasrModified[0] && !chip.phyNasrModified[1], "chip reset reaches both PHYs");
         const Bytes signature{3,0,0x64,0,0,0,end};
         chip.bus.advance(79'999);
-        chip.setStrapInputs(first ? 2 : 0x51C2);
+        chip.setStrapInputs(first ? 0xC2 : 0x51C6);
         check(chip.drivingReset() && send(chip, signature).miso == Bytes(7,0), "RST# minimum hold");
         chip.bus.advance(1);
         chip.setStrapInputs(0);

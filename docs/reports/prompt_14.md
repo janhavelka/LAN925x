@@ -1,7 +1,7 @@
 # Prompt 14 — Provide chip resets and one recovery table
 
 Status: PARTIAL
-Revision: 202864da12586fa71aa28b62b44c87fd0fea0f20
+Revision: 9329b0d05c70c9af7488c42e6f3493b567e605a8
 Output: reset-recovery
 Checks: PASS
 
@@ -70,7 +70,7 @@ reset transfer as uncertain in the driver. Hosted CI remains deferred.
 
 ### Phase b · Public reset operations
 
-The wrapper verified main equal to origin/main at the revision above.
+This slice started from `202864da12586fa71aa28b62b44c87fd0fea0f20`.
 The following changes were tested on top of it. Eligibility still selects
 14 with both producers complete. Rechecked the cached pages above, the
 SPI pins, timing and write figures and the CSR write flow and width
@@ -152,7 +152,80 @@ strap and NASR effects need [physical confirmation](../prompts/73_load-recovery.
   process-local tool paths. Refreshed the extracted component from
   the corrected package, compared every file and rebuilt all three.
 
-The wrapper's native and repository receipt for this diff, independent
-phase c review and clean phase d acceptance are pending. Hosted GCC,
-Clang, sanitizer, package and target jobs remain deferred. No hardware,
-physical timing, interoperability or conformance claims.
+### Phase c independent review and fixes
+
+Reviewed the model and public implementation from `ab8c8d5` through
+the dispatch revision above. The wrapper reported clean main tracking
+origin/main. Its native receipt for the phase b changes passed both
+inventory checks. Clean acceptance at `9329b0d` passed whitespace,
+Release configure and build, all 16 suites, the LAN9253 budget example
+(592 B and 640 B used), eligibility, reports, repository integrity and
+13 repository tests. These receipts precede the corrections below.
+
+Two fresh parallel reviews checked primary sources and access rights,
+and independently derived wire vectors and fault outcomes. Rechecked
+the [startup](prompt_11.md) and [write](prompt_13.md) producers,
+the pages above, the network-only write at 0040 (pp. 234/303/324)
+and the reset timing and strap notes (pp. 317/391/413). Confirmed
+the three separate launches, ignored CS after the 80 ms hold, no
+final CMD poll, generation changes and recovery obligations.
+
+- Both reviews found that a request could report success for a
+  previous PHY reset. RESET_CTL ignores writes to an asserted bit
+  (pp. 42/50/50). Reproduced on A and B on all three parts with
+  one microsecond left in the original hold. [Reset.cpp](../../src/Reset.cpp)
+  now reads RESET_CTL immediately before the write. A busy target
+  ends at CS 3 without writing. An idle target gets one write at
+  CS 4 and at most N polls. Admission reserves the extra read.
+- The vector review also found that a digital or core reset bit
+  could pass as a completed PHY reset. Reproduced both words on
+  both ports of all three parts. Either now revokes the generation
+  before or after launch. The driver also rejects a clear bit if the
+  entire write and poll took less than 102 µs. The
+  [workspace](../../include/LAN925x/Controller.h)
+  records time just before writing. Rebuild consumers with the new
+  header. The [recovery guide](../architecture.md#resets) distinguishes
+  host readiness from PHY configuration (pp. 135/194/215) and clarifies
+  bus recovery for a known unaffected second controller.
+- The [model](../../tests/support/ChipModel.h) accepted impossible
+  Product ID strap bits. With all inputs high the low strap byte was
+  `FF` on all three parts. Notes 40 and 44 require `3F` on 52 and
+  `FB` on 53/54. [chip_model](../../tests/test_chip_model.cpp) checks
+  reserved zeros and the NAND of `EE_EMUL[2:1]` at external and
+  commanded reset release. The newer chips retain the clock straps.
+
+### Phase c checks
+
+- [reset_recovery](../../tests/test_reset.cpp) checks the selected
+  and opposite PHY bits, contradictory samples, floating bus, early
+  clear, the extended wire budget and all seven faults at each basic
+  exchange (798 cases). With N = 2 the maximum PHY count is now six.
+  GCC 15.1 strict C++17 Debug with the phase b trapping UBSan flags
+  passed ten isolated headers and all 16 suites with features OFF and
+  ON. Verified all 32 cached PDFs offline and all 11 inventory mutations.
+- Repacked with both PlatformIO versions and ESP-IDF. All 40 files
+  matched per extraction, comparing the component manifest as YAML.
+  Both native clients and both CMake modes passed. The managed client
+  unpacked cached SCons 4.41101.0. The isolated 6.1.19 client initially
+  failed to obtain 4.40801.0. Used its own verified local copy and
+  restored the previous managed package. The upgrade check was unavailable.
+- On each extraction the optimized NDEBUG reset suite and a temporary
+  UBSan harness passed. With N = 65,535 the harness exercised success
+  and exhaustion for all five scopes on each part (30 cases). The
+  respective limits were 262,152 exchanges for chip, 131,073 for
+  core or digital and 65,539 for PHY. Another 5,130 cases injected
+  generation loss, deadline equality or clock rollback at every
+  observation of the basic sequences at the five rates above. Corrected
+  the harness to keep CMD outstanding through poll publication and
+  to roll time back past the previous observation even after a wait.
+- ESP-IDF 6.1.1 at `051e4c4e` with Xtensa GCC 15.2 built the packaged
+  consumer, offline and declared compile-only ESP32-S3 configurations.
+  Activation still lacked esp-clangd. Used the side-by-side helper
+  and process-local paths. Verified the SDK revision directly and
+  all ten packaged sources and target objects in each build.
+
+Prompt 14 remains PARTIAL. The wrapper must check the correction and
+provide clean acceptance for phase d. Eligibility still selects 14
+with 13 complete. Hosted GCC, Clang, sanitizer, package and target
+jobs remain deferred. No local Clang or ASan run, hardware, physical
+timing, interoperability or conformance evidence.

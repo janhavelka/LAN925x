@@ -95,6 +95,7 @@ void frames(Part p, Word hz, S scope) {
             if (key != 0x53) wire.insert(wire.end(), 2, cmd);
         }
     } else {
+        if (phy) wire.push_back(read(1,0xF8));
         wire.push_back({2,1,0xF8,mask,0,0,0});
     }
     if (phy) wire.insert(wire.end(), 2, read(1,0xF8));
@@ -111,7 +112,7 @@ void frames(Part p, Word hz, S scope) {
     check(r.detail.code == C::Pending && r.detail.attempts == 2 && flags(r.detail.open),
           "live signature and READY before write");
     r = rig.op.check();
-    check(r.detail.code == C::Pending && r.detail.attempts == (whole ? 5u : 3u) &&
+    check(r.detail.code == C::Pending && r.detail.attempts == (whole ? 5u : phy ? 4u : 3u) &&
           flags(r.detail.open, whole, true) && r.scope == scope &&
           r.straps == (!whole ? StrapSampling::Unchanged : first ? StrapSampling::All :
                        StrapSampling::ExceptClock), "request and expected straps");
@@ -177,7 +178,8 @@ void frames(Part p, Word hz, S scope) {
 void faults(Part p, S scope) {
     const bool whole = scope == S::Chip;
     const bool phy = scope == S::PhyA || scope == S::PhyB;
-    const unsigned count = whole ? 14 : phy ? 2 : 4;
+    const unsigned count = whole ? 14 : phy ? 3 : 4;
+    const unsigned request = phy ? 2 : 1;
     for (unsigned call = 1; call <= count + 2; ++call) {
         const unsigned n = call <= 2 ? 0 : call - 2; // After signature and READY.
         for (unsigned fault = 0; fault < 7; ++fault) {
@@ -191,7 +193,7 @@ void faults(Part p, S scope) {
             case 3: f.loseAfter = 0; break;
             case 4: {
                 const bool writeFrame = whole ? (n == 2 || n == 3 || n == 6 || n == 7 ||
-                                                  n == 10 || n == 11) : n == 1;
+                                                  n == 10 || n == 11) : n == request;
                 f.resetAfter = writeFrame ? 7 : p.map.part == 0x9252 ? 8 : 9;
                 break;
             }
@@ -206,7 +208,7 @@ void faults(Part p, S scope) {
             const bool launched = whole && (n == 3 || n == 7 || n == 11);
             const bool csr = whole && (n == 4 || n == 8 || n > 11 || (launched && fault));
             const bool write = whole ? (n >= 4 || ((n == 2 || n == 3) && fault)) :
-                               n > 1 || (n == 1 && fault);
+                               n > request || (n == request && fault);
             const bool bus = fault >= 5;
             check(d.code == codes[fault] && d.attempts == call && d.operation == Operation::Reset &&
                   flags(d.open,csr,write,bus) && d.cleanupError == (bus ? -6 : 0) &&
@@ -246,7 +248,7 @@ void refusalsAndBounds(Part p) {
     for (auto scope : scopes) {
         const auto size = p.map.part == 0x9252 ? 8 : 9;
         const bool phy = scope == S::PhyA || scope == S::PhyB;
-        const auto bytes = scope == S::Chip ? 42 + 10 * size : 7 + (phy ? 3 : 4) * size;
+        const auto bytes = scope == S::Chip ? 42 + 10 * size : 7 + 4 * size;
         const auto hold = scope == S::Chip ? 80'000 : phy ? 102 : 0;
         const auto at = chip.bus.nowUs + (bytes + 4) / 5 + hold;
         check(rig.op.start(scope,at,2).detail.code == C::Deadline &&
@@ -298,6 +300,59 @@ void refusalsAndBounds(Part p) {
     low.chip.readyLowReads = 3;
     for (int i = 0; i < 3; ++i) check(low.op.check().detail.code == C::Pending, "ready wait");
     check(low.op.check().detail.code == C::NotReady && low.chip.log.size() == 7, "ready cap");
+}
+
+void phyAdmission(Part p) {
+    for (auto scope : {S::PhyA, S::PhyB}) {
+        const Byte bit = scope == S::PhyA ? 2 : 4;
+        // A prior reset will finish one microsecond after our request.
+        // A second write would be ignored, even with a full SPI transfer.
+        Rig prior(p);
+        auto& chip = prior.chip;
+        const auto port = chip.port();
+        const Bytes tx{2,1,0xF8,bit,0,0,0};
+        Bytes rx(tx.size());
+        const auto sent = port.exchange(port.context,tx.data(),rx.data(),tx.size(),deadline);
+        chip.bus.advance(101);
+        auto r = prior.op.start(scope,deadline,1);
+        check(sent.sent == 7 && r.detail.code == C::Pending, "previous PHY request");
+        r = prior.op.check();
+        chip.bus.advance(1);
+        check(r.detail.code == C::Busy && r.detail.phase == P::ResetPoll && r.sample == bit &&
+              r.detail.attempts == 3 && flags(r.detail.open) && chip.log.size() == 4 &&
+              chip.log.back().requested[0] == 11 && prior.owner.state() == A::Uncertain &&
+              prior.op.check().detail.code == C::InvalidRequest, "do not join an active PHY reset");
+
+        for (unsigned call : {3u,5u}) {
+            for (Word word : {1u,64u,0xFFFFFFFFu}) {
+                Rig conflict(p);
+                conflict.chip.fault(call).corruptReply = word;
+                const auto result = conflict.run(scope);
+                const bool floating = word == 0xFFFFFFFFu;
+                check(result.detail.code == (floating ? C::FloatingBus : C::Invalidated) &&
+                      result.detail.phase == P::ResetPoll && result.sample == word &&
+                      flags(result.detail.open,false,call == 5) && conflict.owner.state() == A::Uncertain &&
+                      (floating || conflict.owner.startup(deadline,{1,1,1}).detail.code == C::Invalidated) &&
+                      conflict.chip.log.size() == call, "invalid PHY status stops before further traffic");
+            }
+        }
+
+        Rig early(p);
+        early.chip.fault(5).corruptReply = 0;
+        check(early.op.start(scope,deadline,1).detail.code == C::Pending &&
+              early.op.check().detail.code == C::Pending, "PHY reset issued");
+        early.chip.bus.advance(101);
+        r = early.op.check();
+        check(r.detail.code == C::Invalidated && r.sample == 0 && flags(r.detail.open,false,true) &&
+              early.owner.state() == A::Uncertain, "impossible early PHY release");
+
+        Rig other(p);
+        for (unsigned call : {3u,5u}) other.chip.fault(call).corruptReply = bit == 2 ? 4 : 2;
+        r = other.run(scope,1);
+        check(r.detail.code == C::Success && flags(r.detail.open) && other.owner.state() == A::Ready &&
+              other.chip.log.size() == 5 && other.chip.log[3].requested == tx,
+              "only the selected PHY bit controls admission and completion");
+    }
 }
 
 void admission(Part p) {
@@ -352,7 +407,7 @@ void publicationAndRecovery(Part p) {
         const bool phy = scope == S::PhyA || scope == S::PhyB;
         for (bool atLaunch : {true,false}) {
             Rig rig(p);
-            const auto call = atLaunch ? (chip ? 13u : 3u) : chip ? 16u : phy ? 4u : 6u;
+            const auto call = atLaunch ? (chip ? 13u : phy ? 4u : 3u) : chip ? 16u : phy ? 5u : 6u;
             unsigned samples{};
             rig.chip.hooks.observing = [&] {
                 if (rig.chip.log.size() == call && ++samples == 2) rig.chip.bus.nowUs = deadline;
@@ -478,6 +533,7 @@ int main() {
             faults(p,scope);
         }
         refusalsAndBounds(p);
+        phyAdmission(p);
         admission(p);
         publicationAndRecovery(p);
         recovery(p);
