@@ -1,14 +1,18 @@
 # Prompt 9 — Introduce the controller object and its access states
 
 Status: PARTIAL
-Revision: 3bfbb9de9f17232e9bb8817fd9004a9a64a8fd7a
+Revision: 1c5c2cda7bdf15baee2809adf3d8494f130bc698
 Output: access-state
 Checks: PASS
 
 ## Evidence
 
-Phase b tested the working changes above the dispatch revision on main,
-equal to origin/main at dispatch. The prompt checker selected 9 with
+Phase c reviewed the full diff from the phase b base
+`3bfbb9de9f17232e9bb8817fd9004a9a64a8fd7a` through the revision above,
+equal to origin/main at dispatch. The wrapper's phase b receipt covers
+the working changes on that base. Both inventory checks, whitespace,
+Release configure and build, all 11 CTest suites, eligibility, reports
+and both repository checks passed. The prompt checker selected 9 with
 eight prompts complete. [Prompt 5](prompt_5.md) still supplies the shared
 bus, per-device generation, fault scripts and independent wire decoder.
 The intervening model changes add interrupt samples and startup fields.
@@ -91,7 +95,48 @@ row belongs to prompt 9.
   `idf.cmd` could not locate esp-clangd. The side-by-side environment
   helper, SDK Python and process-local paths ran the build list.
 
-Phase c independent review and phase d acceptance remain open. The wrapper
-owns the Release and repository checkpoint checks and Git writes. Hosted
+### Phase c independent review
+
+The source and rights review and the independent vector review ran in
+parallel. Neither found a driver defect. The lead checked the full diff,
+producer contracts, lifetime, wrap and publication rules. All 32 cached
+PDFs verified offline. The pin tables, initialization polling, instruction
+figures and clock notes supplement the register pages above.
+
+| Check | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| Four-wire pins and startup polling | 12–16, 104 | 13–14, 145 | 13–15, 166 |
+| READ and FASTREAD | 106–108, figures 10-4/5 | 151–153, figures 9-6/7 | 172–174, figures 9-6/7 |
+| Clock limits, PDI and Product ID | 119, 242, 292 | 178, 311, 363 | 199, 332, 385 |
+
+Manual wake and interrupted reads can have effects. The probe polls
+BYTE_TEST before HW_CFG and requires READY bit 27 before ID_REV. The
+host design revision and Product ID silicon revision remain separate.
+Only the private seam can supply the recipe observations in this phase.
+
+- Extended [access_state](../../tests/test_controller.cpp) on all three
+  parts after the vector review identified missing direct clock regression
+  coverage in `state()`. A ready observation rejects reentry and refreshes
+  the clock. A rollback relative to that sample closes access without CS.
+  After a lost reply a successful host match leaves access uncertain until
+  fresh validation. Two temporary mutations, dropping the clock update and
+  restoring readiness on a host match, each failed on all three parts.
+- GCC 15.1 strict C++17 Debug with the phase b UBSan flags passed all 11
+  suites and isolated headers with features off and on. A separate frozen
+  clock harness passed 24 cases at 20 and 40 MHz with 65,535 polls per
+  phase. It checked the exact frames, samples and byte totals for success,
+  publication expiry and reset at 131,071 exchanges and READY exhaustion
+  at 131,070.
+- All 35 files in each phase b extraction matched the checkout, comparing
+  the serialized component manifest as YAML. Both PlatformIO consumers
+  and both CMake client modes passed again. Rebuilt and ran the extended
+  NDEBUG controller suite and the 65,376 assertion-enabled UBSan vectors
+  per extraction. The controller still measures 88 bytes on the host and
+  72 bytes in the phase b Xtensa object. The three ESP32-S3 builds used
+  those unchanged package inputs in phase b.
+
+This checkpoint changes only the controller test, report and index.
+Phase d needs the wrapper's clean acceptance receipt after the checkpoint.
+The wrapper owns Release and repository checks and Git writes. Hosted
 GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred. No local
 Clang or ASan run, hardware access, interoperability or conformance evidence.

@@ -161,6 +161,27 @@ void exclusive(const Part& p) {
     check(second.state() == A::Closed, "state rechecks generation");
 }
 
+void readyObservation(const Part& p) {
+    Chip chip(p.map);
+    Controller owner(chip.port(), p.profile(), p.board());
+    open(owner, chip);
+    unsigned samples{};
+    chip.hooks.observing = [&] {
+        if (++samples == 1) {
+            check(owner.state() == A::Validating && !owner.invalidate() &&
+                  owner.probeHost(100, 1).status == P::Busy, "ready observation excludes reentry");
+        }
+    };
+    chip.bus.advance(5);
+    check(owner.state() == A::Ready && samples == 1, "one sample refreshes the ready clock");
+    // Still later than startup, but earlier than the last diagnostic sample.
+    chip.bus.advance(-1);
+    check(owner.state() == A::Closed && samples == 2 && chip.log.size() == 3,
+          "clock regression during state check closes without traffic");
+    chip.bus.advance(1);
+    check(owner.state() == A::Closed && samples == 2, "clock recovery cannot restore readiness");
+}
+
 void boundaries(const Part& p) {
     // Entry, before/after each of three transfers, validation and publication.
     for (unsigned at = 2; at <= 9; ++at) {
@@ -249,6 +270,11 @@ void failuresAfterDiscovery(const Part& p) {
               d.deviceEffectPossible == (fault != 0) && d.attempt.clockConflict == (fault == 6) &&
               owner.state() == (fault == 0 ? A::Ready : fault == 4 ? A::Closed : A::Uncertain),
               "only an entirely pre-CS refusal preserves readiness");
+        if (fault == 2) {
+            check(owner.probeHost(100, 1).matched() && owner.state() == A::Uncertain &&
+                  chip.bus.sessions == 7, "host match after lost reply cannot restore readiness");
+            open(owner, chip);
+        }
     }
 }
 
@@ -285,6 +311,7 @@ int main() {
     }) {
         admission(part);
         exclusive(part);
+        readyObservation(part);
         boundaries(part);
         publication(part);
         failuresAfterDiscovery(part);
