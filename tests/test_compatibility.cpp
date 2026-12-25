@@ -67,28 +67,29 @@ struct Frame {
     Byte width{};
 };
 using Trace = std::vector<Frame>;
+enum class Waits { None, Eeprom, All };
 
-Trace trace(Part part, bool fast = true, bool waits = false) {
+Trace trace(Part part, bool fast = true, Waits waits = Waits::None) {
     const auto read = [&](Byte hi, Byte lo) {
         if (fast) return part.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
         return part.first() ? Bytes{3,hi,lo,0,0,0,0} : Bytes{3,hi,lo,0,0,0,255};
     };
     Trace frames;
-    if (waits) frames.push_back({read(0,0x64),P::ByteTest});
+    if (waits == Waits::All) frames.push_back({read(0,0x64),P::ByteTest});
     frames.push_back({read(0,0x64),P::ByteTest});
-    if (waits) frames.push_back({read(0,0x74),P::HwCfg});
+    if (waits == Waits::All) frames.push_back({read(0,0x74),P::HwCfg});
     frames.push_back({read(0,0x74),P::HwCfg});
     frames.push_back({read(0,0x50),P::IdRev});
     const auto field = [&](std::uint16_t a, Byte n) {
         frames.push_back({read(3,4),P::CsrIdle,a,n});
         frames.push_back({{2,3,4,Byte(a),Byte(a >> 8),n,0xC0},P::CsrLaunch,a,n});
-        if (waits) frames.push_back({read(3,4),P::CsrWait,a,n});
+        if (waits == Waits::All) frames.push_back({read(3,4),P::CsrWait,a,n});
         frames.push_back({read(3,4),P::CsrWait,a,n});
         frames.push_back({read(3,0),P::CsrData,a,n});
     };
     for (const auto& f : order(part)) {
         field(f.address, f.width);
-        if (waits && f.address == 0x502) {
+        if (waits != Waits::None && f.address == 0x502) {
             field(0x110,2);
             field(0x502,2);
         }
@@ -112,7 +113,8 @@ void verify(const ChipModel& chip, const Trace& expected, std::size_t count,
         const auto& s = chip.log[i];
         check(s.requested == f.tx && s.deadline == until && !s.staged && !s.coreWrite &&
               !s.systemWriteUncertain && !s.acknowledged, "only required frames and no general effects");
-        if (i + 1 < count || r.detail.code == C::Success) {
+        if (i + 1 < count || r.detail.code == C::Success ||
+            r.validation.status == S::Mismatch || r.validation.status == S::BusyLimit) {
             check(s.released && s.error == Error::None && s.clocked == f.tx.size() &&
                   s.miso.size() == s.clocked && s.reported.received == s.clocked &&
                   s.reported.sent == s.clocked, "one full duplex CS");
@@ -154,7 +156,7 @@ void success(Part part) {
         chip.elapsed = 0;
         chip.asleep = waits;
         chip.readyLowReads = chip.busyReads = chip.eepromBusyReads = waits ? 1 : 0;
-        const auto expected = trace(part,fast,waits);
+        const auto expected = trace(part,fast,waits ? Waits::All : Waits::None);
         Controller owner(chip.port(), part.profile(fast ? 40'000'000 : 20'000'000), part.board());
         const auto r = run(owner, stepped, waits ? StartupLimits{2,2,2} : once);
         verify(chip, expected, expected.size(), r);
@@ -193,6 +195,70 @@ void mutations(Part part) {
                           v.status == S::Matched, "unmasked bits cannot veto");
                 }
             }
+        }
+    }
+}
+
+void wrongInterface(Part part) {
+    const auto expected = trace(part);
+    for (bool stepped : {false,true}) {
+        for (unsigned value = 0; value < 256; ++value) {
+            if (value == 0x80) continue;
+            ChipModel chip(part.map);
+            chip.core[0x140] = Byte(value);
+            Controller owner(chip.port(),part.profile(),part.board());
+            const auto r = run(owner,stepped);
+            verify(chip,expected,7,r);
+            check(r.detail.code == C::ConfigurationMismatch && flags(r.detail.open) &&
+                  r.validation.status == S::Mismatch && r.validation.field.address == 0x140 &&
+                  r.validation.value == value && r.validation.pdi == pdiName(part.device,Byte(value)) &&
+                  owner.state() == A::Closed, "only compatibility PDI permits a second command");
+        }
+        if (part.first()) continue;
+        // A 52 image can select the right PDI but leave event output disabled.
+        ChipModel chip(part.map);
+        auto b = part.board();
+        b.spiConfiguration = 4;
+        Controller owner(chip.port(),part.profile(),b);
+        const auto r = run(owner,stepped);
+        verify(chip,expected,15,r);
+        check(r.detail.code == C::ConfigurationMismatch && flags(r.detail.open) &&
+              r.validation.field.address == 0x150 && r.validation.field.expected == 4 &&
+              r.validation.value == 0 && !r.validation.polls && owner.state() == A::Closed,
+              "missing event output fails before polling");
+    }
+}
+
+void idleAfterBusy(Part part) {
+    const auto expected = trace(part,true,Waits::Eeprom);
+    const std::size_t firstPair = part.first() ? 19 : 23;
+    struct Pair { Word dl, error; };
+    constexpr Pair cases[]{{0x101,0x1000}, {0x101,0x0800}, {0x101,0x0020},
+                           {0x101,0x0080}, {0x100,0x0800}};
+    for (bool stepped : {false,true}) {
+        for (auto [dl,error] : cases) {
+            ChipModel chip(part.map);
+            chip.elapsed = 0;
+            chip.eepromBusyReads = 1;
+            // Defer all comparisons on the first busy sample. On the next
+            // pair retain historical errors and fail DL and checksum together
+            // in the last case. A third poll is available but forbidden.
+            chip.fault(firstPair).corruptReply = 0x9F20;
+            const Word status = (part.first() ? 0x6000u : 0x6040u) | error;
+            chip.core[0x110] = Byte(dl);
+            chip.core[0x111] = Byte(dl >> 8);
+            chip.core[0x502] = Byte(status);
+            chip.core[0x503] = Byte(status >> 8);
+            Controller owner(chip.port(),part.profile(),part.board());
+            const auto r = run(owner,stepped,{1,3,1});
+            verify(chip,expected,firstPair + 8,r);
+            const auto& v = r.validation;
+            check(r.detail.code == C::ConfigurationMismatch && r.detail.phase == P::CsrData &&
+                  r.target && r.target->address == 0x502 && flags(r.detail.open) &&
+                  v.status == S::Mismatch && v.polls == 2 && v.dlStatus == dl &&
+                  v.eepromStatus == status && v.field.address == ((dl & 1) ? 0x502 : 0x110) &&
+                  v.value == ((dl & 1) ? status : dl) && owner.state() == A::Closed,
+                  "first idle fault ends polling with both fresh status words");
         }
     }
 }
@@ -491,6 +557,8 @@ int main() {
         refusals(part);
         success(part);
         mutations(part);
+        wrongInterface(part);
+        idleAfterBusy(part);
         declarations(part);
         faults(part);
         limits(part);

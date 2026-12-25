@@ -1,15 +1,21 @@
 # Prompt 11 — Validate the loaded configuration before opening SPI 0x80
 
 Status: PARTIAL
-Revision: d40cc6d649387821e939e1731a6f389b9edd8fb5
+Revision: 94acc3cec5db3b8ec672db22c6ad9e28f1c4af97
 Output: validated-compatibility
 Checks: PASS
 
 ## Evidence
 
-Phase b tested the working changes above the dispatch revision. The
-wrapper verified main equal to origin/main at that base. The checker
-selected 11 with ten complete. Rechecked the [recipe](prompt_8.md),
+Phase c reviewed the full diff from the phase b base
+`d40cc6d649387821e939e1731a6f389b9edd8fb5` to the revision above.
+The wrapper verified main equal to origin/main at dispatch. Its native
+receipt on the phase b working changes passed both inventory checks,
+whitespace, strict C++17 Release configure and build, all 13 CTest
+suites, eligibility, reports, repository integrity and all 13 repository
+tests. Only closure records changed between prompt 10 acceptance and
+the phase b base. The checker selected 11 with ten complete.
+Rechecked the [recipe](prompt_8.md),
 [access state](prompt_9.md) and [CSR read](prompt_10.md) reports against
 the current sources and tests. No inventory row has owner 11. The
 existing field and command entries retain their producer tests.
@@ -112,8 +118,54 @@ DATA, so expiry has zero requested bytes and no late return.
   and both bring-up configurations for ESP32-S3 with Xtensa GCC 15.2.
   Each compiled the new source. No installation or global change.
 
-Pending the wrapper's checkpoint checks, fresh phase c review and
-phase d acceptance on the exact clean revision. Hosted CI deferred.
+### Phase c independent review and coverage
+
+Two fresh reviews ran in parallel. The source review confirmed the
+pin mux, read rights, alignment, effects and masks above. The vector
+review independently reproduced the ordered traces and totals. Neither
+found a driver defect. All 32 cached PDFs verified offline. Rechecked
+the cited CSR flow diagrams, notes 4 and 40 or 44, and the 45 ns CMD
+readback delay in table 5-2 on 52 p. 35 and 53/54 p. 43. Polling uses
+one BYTE_TEST read per CS after wake (52 p. 104, 53 p. 145, 54 p. 166).
+
+The vector review identified cases covered only in the offline recipe.
+Extended [compatibility_startup](../../tests/test_compatibility.cpp)
+on top of the dispatch revision. Production and package inputs are
+unchanged. Both stepped and blocking calls now exercise these cases.
+
+- `wrongInterface` rejects all 255 other PDI bytes per part at exchange
+  7 with the raw byte and decoded name. On 53/54 a matching PDI with
+  missing event output stops at 15 before any status poll.
+- `idleAfterBusy` starts with busy `9F20`. The next idle sample reports
+  incomplete loading, a checksum error, emulation, the wrong address
+  size or simultaneous DL and checksum faults. With one poll left,
+  validation stops at 27 exchanges on 52 or
+  31 on 53/54. Both fresh words survive. No obligation remains open.
+  Trace checks now require full duplex and release on the last DATA
+  read of a mismatch or exhausted EEPROM poll.
+- Two temporary driver mutations accepted PDI `95` or ignored the
+  loading bit after a busy poll. Each passed the previous wire suite
+  and failed the extended one on all three parts through both APIs.
+
+### Phase c checks
+
+- GCC 15.1 strict C++17 Debug with the phase b UBSan flags passed all
+  13 suites and isolated headers with features off and on.
+- All 37 files in each phase b extraction matched the checkout, comparing
+  the serialized component manifest as YAML. Reran both PlatformIO native
+  consumers and both CMake client modes successfully. The three phase b
+  ESP32-S3 builds used these unchanged inputs.
+- On each extraction the optimized NDEBUG compatibility suite and 30
+  maximum-poll cases passed with UBSan. A separate assertion-enabled
+  UBSan harness passed 31,080 revalidation cases per extraction at 20,
+  30, 30.000001, 40 and 80 MHz. Injected generation change, deadline
+  equality and rollback at every observation with and without waits.
+  Checked the exact phase, counts, late return and all open conditions.
+  Rollback before CS revoked prior readiness even after clock recovery.
+  A fault at final publication left a matching transcript diagnostic.
+
+Pending the wrapper's phase c checkpoint and clean phase d acceptance.
+The ledger remains PARTIAL. Hosted CI is deferred for all jobs.
 No local Clang or ASan run, hardware access, timing qualification,
 interoperability or conformance evidence. Physical startup readback
 belongs to prompt 67.
