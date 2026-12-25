@@ -163,6 +163,11 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
         }
     }
 
+    if (grouped_) {
+        step_ = Step::Idle;
+        return result;
+    }
+
     // A failed validation cannot continue, even if the host ID matched.
     // On a ready binding only a wholly unstarted refusal preserves access.
     if (validating_) {

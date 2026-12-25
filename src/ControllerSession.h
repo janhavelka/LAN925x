@@ -49,6 +49,8 @@ public:
 
 private:
     friend class Controller::Reset;
+    friend class Controller::AlDl;
+    bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };
     Key key_{};
     enum class Step { Idle, Running, Pending, WriteReady, Ended };

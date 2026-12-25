@@ -46,13 +46,21 @@ operations for the declared PDI. The host interrupt controller has its own map.
 
 | Bit in 0x0220 | Meaning | Operation that can consume it |
 | --- | --- | --- |
-| 0 | AL Control written with PDI emulation off | Stack reads AL Control at `0x0120`. Keep both bytes out of generic dumps. |
+| 0 | AL Control written with Device Emulation off | [Consume both bytes once](../architecture.md#link-and-al-registers) at `0x0120`. Keep both bytes out of generic dumps. |
 | 1 | PDI-controlled DC latch event | Capture the corresponding edge times until the pending flags have cleared. Observe the assigned owner. |
 | 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Read the matching status at `0x098E` or `0x098F`. In acknowledge mode this also releases the signal. |
 | 4 | One or more SyncManager activations changed | Read the Activate byte at offset +6 for every changed manager. Pass the captured values to the stack. |
 | 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. It is masked by default, so an emulated boot must poll it. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
 | 6 | Process data watchdog expired | Read `0x0440` once for status and preserve it with the event. |
 | 8 + n | SyncManager n interrupt | Inspect the corresponding status at +5 and perform the agreed buffer transfer. Managers 0–3 exist on 52 and 0–7 on 53/54. |
+
+The [data sheets](README.md) on pp. 253, 324 and 346 refer to ESC
+Configuration bit 8. The byte at `0x0141` has Device Emulation at bit
+0 (pp. 243, 312 and 333), bit 8 of the word starting at `0x0140`.
+Use the byte definition. Despite the AL Control PDI column's R/WC
+label, note 8 on pp. 239, 308 and 329 explicitly assigns release to
+a PDI read of either byte. Use that read alone. Only bit 0 of
+`0x0220` is acknowledged. Other causes remain with their owners.
 
 For a manager at `0x0800 + 8 × n`, Control bit 5 routes the PDI interrupt.
 Status bit 0 follows a successful complete write and clears on the first

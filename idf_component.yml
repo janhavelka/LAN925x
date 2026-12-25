@@ -30,6 +30,7 @@ files:
     - "include/LAN925x/StartupRecipe.h"
     - "include/LAN925x/Version.h"
     - "library.json"
+    - "src/AlDl.cpp"
     - "src/Capabilities.cpp"
     - "src/CompatibilityStartup.cpp"
     - "src/Controller.cpp"

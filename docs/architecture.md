@@ -119,6 +119,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   before using a sample. A successful read can report a loss of readiness.
   If the sample contradicts startup, the controller closes until startup
   succeeds again.
+- [Link and AL registers](#link-and-al-registers) provide passive observations,
+  a consuming request read and explicit alias and status writes.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -301,6 +303,68 @@ and closes access without reopening the command. Do not retry. Resolve
 the engine or reset before reuse. An abandoned pending session leaves the
 controller uncertain. The bus owner must still handle a failed CS release
 across the whole bus.
+
+## Link and AL registers
+
+After compatibility startup use one absolute deadline and a nonzero
+poll limit N per command. The blocking and stepped forms below take
+the same arguments. Construct `Controller::AlDl work(controller)` for
+the stepped form. Keep exclusive ownership and call `work.check()`
+while pending. Each start or check uses at most three exchanges.
+
+| Controller call | Work space call | Maximum exchanges |
+| --- | --- | --- |
+| `readLink(deadlineUs, N)` | `startLink` | `5 * (N + 3)` |
+| `consumeAlControl(deadlineUs, N)` | `startConsume` | `N + 3` |
+| `writeStationAlias(alias, deadlineUs, N)` | `startAlias` | `N + 3` |
+| `writeAlStatus(status, code, deadlineUs, N)` | `startStatus` | `3 * (N + 3)` |
+
+On success `readLink` returns `link` with Port Descriptor, station
+address, station alias, DL Control and DL Status sampled in that order.
+The network may change fields between reads. DL Control bit 24 enables
+alias addressing. The host can replace the 16-bit alias but cannot
+enable it or set the station address. Coordinate changes with the peer.
+The EEPROM alias loads on the first load after power-on.
+
+The descriptor must agree with the verified chip mode (`1F` for two
+ports, `3F` for three). A mismatch or a clear PDI operational bit
+discards the snapshot and requires new startup. The
+[masked registers](reference/register-catalog.md#passive-reads) keep
+their documented bits. In `physicalLink`, `loopClosed` and
+`communication`, bit n represents configured ESC port n. Unconfigured
+ports report zero. Check the [board routing](hardware.md#port-and-strap-review)
+before relating port numbers to connectors.
+
+Only `consumeAlControl` reads `0x0120`. It returns the raw word in
+`control` on success. A single aligned read retrieves both bytes.
+With Device Emulation off, reading either byte releases the mailbox and
+acknowledges AL event bit 0. Another request can arrive before DATA
+reaches the caller. Recheck `AlEventRequest` separately. A successful
+read alone cannot establish that a request was pending. No reply or
+state change follows automatically.
+
+With Device Emulation on, AL Status mirrors AL Control and the chip
+generates no AL Control event. The read and alias calls still work.
+`writeAlStatus` refuses both writes if startup saw emulation. Otherwise
+it first checks live ESC Configuration `0x0141[0]`, since startup can
+sample it before EEPROM loading finishes. Exclude reloads throughout.
+Report a reset or reload through the generation and start up again.
+Device Emulation is independent of EEPROM emulation.
+
+Supply a documented state encoding (1, 2, 3, 4 or 8), optional error
+bit 4 and any 16-bit code. The stack chooses both values. The data
+sheets specify no order. Following existing stack practice, write
+Code at `0x0134` first, then Status at `0x0130`. Both are whole words.
+The peer can observe a partial update. A valid status change disables
+RUN LED override. Read back either word separately with `readField`.
+
+Keep the last `AlDlResult`, including on abandonment. `target` and
+`lastCommand` refer to the current field. `controlRead`, `aliasWrite`,
+`codeWrite` and `statusWrite` distinguish no launch, possible execution
+and confirmed CSR completion. A failed DATA read can leave a completed
+consume with no usable request. Failed DATA staging alone cannot write
+the target. A completed code with unfinished status retains
+`writePossiblyCommitted` even between steps. See [recovery](#recovery).
 
 ## User RAM
 
@@ -502,7 +566,8 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
-| `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM through a bounded read with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
+| `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias or both AL status words through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
+| Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
 | Invalidated or uncertain without open flags | Discard stale work. Report the event, restore known board and port settings and use a fresh bounded startup. A probe alone cannot restore access. | Require an external reset if power, framing or reset state remains unknown. |
 
 The synchronous port returns only retired transfers. It cannot raise

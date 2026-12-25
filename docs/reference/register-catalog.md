@@ -117,11 +117,18 @@ through the [generation](../architecture.md#controller-lifetime).
 | Core `Type`, `Revision`, `Build`, `FmmuCount`, `SyncManagerCount`, `RamSize`, `PdiControl` | Full field |
 | `WriteRegisterEnable`, `WriteRegisterProtection`, `EscWriteEnable`, `EscWriteProtection` | Bit 0 only. Network owns the writes. |
 | `EcatReset` | Progress bits 1–0 only |
-| `StationAddress`, `PhysicalReadWriteOffset` | Full word |
+| `PortDescriptor`, `EscConfiguration` | Full byte and bits 6 through 0 respectively |
+| `StationAddress`, `StationAlias`, `PhysicalReadWriteOffset`, `AlStatusCode` | Full word |
+| `DlControl`, `AlStatus` | DL mask `010F3F03` on 52 or `01073F03` on 53/54. AL mask `001F`. |
 | `DlStatus`, `AlEventRequest` | DL mask `3F77`. Event mask `0F7F` on 52 or `FF7F` on 53/54. |
 | `ProcessingErrorCount`, `PdiErrorCount` | One byte each |
 | `FmmuLogicalStart`, `SmStatus` | Full DWORD or status byte masked by `FB`, respectively |
 | `DigitalOutputData`, `GeneralPurposeOutput`, `GeneralPurposeInput` | Full word except 32-bit digital output on 54 |
+
+DL Control bit 19 describes EBUS low jitter on 52 and is reserved
+on 53/54. Bit 24 reports station alias enable on all three.
+See [link and AL registers](../architecture.md#link-and-al-registers)
+for the snapshot, consuming read and writes.
 
 Other selectors return `InvalidRequest` without callbacks on an idle
 controller. The [internal rules](../../src/FieldAccess.cpp) reserve CSR,

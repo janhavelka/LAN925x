@@ -49,8 +49,8 @@ Assignment assign(Device device, E reg) noexcept {
     case E::PdiConfiguration:
     case E::ExtendedPdiConfiguration:
     case E::SyncLatchConfiguration:
-    case E::EscConfiguration:
     case E::AsicConfiguration: return {O::Configuration};
+    case E::EscConfiguration: return {O::Configuration, 0x7F};
     case E::Type:
     case E::Revision:
     case E::FmmuCount:
@@ -59,8 +59,8 @@ Assignment assign(Device device, E reg) noexcept {
     case E::Build: return {O::Identity, 0xFFFF};
     case E::ProductId:
     case E::VendorId:
-    case E::Features:
-    case E::PortDescriptor: return {O::Identity};
+    case E::Features: return {O::Identity};
+    case E::PortDescriptor: return {O::Identity, 0xFF};
     case E::WriteRegisterEnable:
     case E::WriteRegisterProtection:
     case E::EscWriteEnable:
@@ -68,13 +68,14 @@ Assignment assign(Device device, E reg) noexcept {
     case E::EcatReset: return {O::Reset, 3};
     case E::PdiReset: return {O::Reset};
     case E::PhysicalReadWriteOffset:
-    case E::StationAddress: return {O::Link, 0xFFFF};
-    case E::StationAlias:
-    case E::DlControl: return {O::Link};
+    case E::StationAddress:
+    case E::StationAlias: return {O::Link, 0xFFFF};
+    // DL Control bit 19 is EBUS Low Jitter on 52 and reserved on 53/54.
+    case E::DlControl: return {O::Link, device == Device::Lan9252 ? 0x010F3F03u : 0x01073F03u};
     case E::DlStatus: return {O::Link, 0x3F77};
     case E::AlControl: return {O::AlControl};
-    case E::AlStatus:
-    case E::AlStatusCode: return {O::AlStatus};
+    case E::AlStatus: return {O::AlStatus, 0x1F};
+    case E::AlStatusCode: return {O::AlStatus, 0xFFFF};
     case E::RunLedOverride:
     case E::ErrLedOverride: return {O::Pins};
     case E::DigitalOutputData: return {O::Pins, device == Device::Lan9254 ? 0xFFFFFFFFu : 0xFFFFu};

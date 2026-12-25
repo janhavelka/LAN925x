@@ -162,6 +162,21 @@ public:
 
     bool busy() const { return (command & 0x80000000u) != 0; }
 
+    // Network stimulus. Notes 8 and 9 on pp. 239-240, 308-309, 329-330.
+    // Preserve even a malformed request so tests can detect truncated reads.
+    bool requestAl(std::uint16_t request) {
+        const bool mirror = (core[0x141] & 1) != 0;
+        if (!mirror && (core[0x220] & 1)) return false;
+        core[0x120] = static_cast<Byte>(request);
+        core[0x121] = static_cast<Byte>(request >> 8);
+        if (mirror) {
+            if (core[0x130] != core[0x120]) core[0x138] &= 0xEF;
+            core[0x130] = core[0x120];
+            core[0x131] = core[0x121];
+        } else core[0x220] |= 1;
+        return true;
+    }
+
     // One deterministic engine step. Tests can finish a command even if
     // the host never polls again after a lost reply.
     void advanceCsr(Session& s) {
@@ -240,7 +255,10 @@ private:
         core[1] = first ? 2 : 3;
         core[4] = first ? 3 : 8;
         core[5] = core[6] = first ? 4 : 8;
-        core[0x110] = core[0x120] = 1;
+        core[7] = 0x1F;
+        core[0x100] = 1;
+        core[0x102] = 7;
+        core[0x110] = core[0x120] = core[0x130] = 1;
         core[0x140] = map.pdi;
         core[0x502] = first ? 0 : 0x40;
         // Product ID notes 40 (52) and 44 (53/54). Different silicon and
@@ -292,13 +310,15 @@ private:
         struct Field { unsigned start, size; bool writable; Byte ack; };
         // AL Control note 8 and watchdog status, pp. 239/259, 308/330, 329/352.
         const Field fields[]{
-            {0x10, 2, false, 0}, {0x20, 1, false, 0}, {0x21, 1, false, 0},
+            {7, 1, false, 0}, {0x10, 2, false, 0}, {0x12, 2, true, 0},
+            {0x20, 1, false, 0}, {0x21, 1, false, 0}, {0x100, 4, false, 0},
             {0x30, 1, false, 0}, {0x31, 1, false, 0}, {0x40, 1, false, 0},
             {0x108, 2, false, 0}, {0x30C, 1, false, 0}, {0x30D, 1, false, 0},
             {0xF00, map.part == 0x9254 ? 4u : 2u, false, 0},
             {0xF10, 2, true, 0}, {0xF18, 2, false, 0},
             {0, 4, false, 0}, {4, 3, false, 0}, {0x110, 2, false, 0},
-            {0x120, 2, false, 1}, {0x134, 2, true, 0}, {0x140, 1, false, 0},
+            {0x120, 2, false, 1}, {0x130, 2, !(core[0x141] & 1), 0},
+            {0x134, 2, true, 0}, {0x140, 1, false, 0},
             {0x141, 1, false, 0}, {0x150, 1, false, 0}, {0xE00, 8, false, 0},
             {0x220, 4, false, 0}, {0x440, 2, false, 0x40}, {0x502, 2, false, 0},
             {0xF80, 128, true, 0}
@@ -313,6 +333,12 @@ private:
             if (a < f.start || a - f.start >= f.size) continue;
             if (a == 0x150 && map.part == 0x9252) return false;
             if (n > f.size - (a - f.start) || (write && !f.writable)) return false;
+            if (write && f.start == 0x130) {
+                if (a == 0x131 ? (value & 255) : (value & (n == 1 ? 0xE0u : 0xFFE0u)))
+                    return false;
+                // A change of AL Status disables RUN Override.
+                if (a == 0x130 && core[a] != static_cast<Byte>(value)) core[0x138] &= 0xEF;
+            }
             for (std::size_t i = 0; i < n; ++i) {
                 if (write) core[a + i] = static_cast<Byte>(value >> (8 * i));
                 else value = (value & ~(0xFFu << (8 * i))) | (Word{core[a + i]} << (8 * i));

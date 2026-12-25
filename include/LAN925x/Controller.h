@@ -44,6 +44,30 @@ struct FieldResult {
     std::optional<std::uint32_t> lastCommand{}; ///< Last trustworthy CSR command sample.
 };
 
+/// Sequential observations, not a simultaneous sample. Bit n in each
+/// port mask denotes ESC port n, independent of physical PHY routing.
+struct LinkSnapshot {
+    std::uint8_t descriptor{}, portCount{};
+    std::uint16_t stationAddress{}, stationAlias{};
+    std::uint32_t dlControl{};
+    std::uint16_t dlStatus{};
+    bool aliasEnabled{};
+    std::uint8_t physicalLink{}, loopClosed{}, communication{};
+};
+
+/// Progress of the named core access, independent of system DATA staging.
+/// Completed denotes a matching completion, not readback or a pending event.
+enum class CoreEffect : std::uint8_t { None, Possible, Completed };
+
+struct AlDlResult {
+    OperationResult detail{};
+    EscRegister target{}; ///< Current or last attempted core field.
+    std::optional<std::uint32_t> lastCommand{};
+    std::optional<LinkSnapshot> link{}; ///< Only on a successful snapshot.
+    std::optional<std::uint16_t> control{}; ///< Only on a successful consume.
+    CoreEffect controlRead{}, aliasWrite{}, codeWrite{}, statusWrite{};
+};
+
 enum class OwnerEvent : std::uint8_t { PowerLoss, ExternalReset, BusLoss };
 enum class ResetScope : std::uint8_t { Chip, Digital, EtherCatCore, PhyA, PhyB, Network };
 enum class StrapSampling : std::uint8_t { Unchanged, All, ExceptClock };
@@ -97,6 +121,18 @@ public:
     [[nodiscard]] FieldResult readField(FieldSelector reg, std::int64_t deadlineUs,
                                         std::uint16_t polls, std::size_t index = 0) noexcept;
 
+    class AlDl;
+    /// Five passive reads. Each command takes at most polls + 3 exchanges.
+    [[nodiscard]] AlDlResult readLink(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// One word read can release AL Control even if the reply is lost.
+    [[nodiscard]] AlDlResult consumeAlControl(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// One word write. The network owns alias enable.
+    [[nodiscard]] AlDlResult writeStationAlias(std::uint32_t alias, std::int64_t deadlineUs,
+                                               std::uint16_t polls) noexcept;
+    /// Check device emulation, write code, then status. The caller chooses both.
+    [[nodiscard]] AlDlResult writeAlStatus(std::uint32_t status, std::uint32_t code,
+                                           std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+
     class UserRam;
     /// One naturally aligned 1, 2 or 4 byte access at byte index 0..127 after startup.
     /// Initial contents are undefined. At most polls + 3 exchanges per command.
@@ -119,6 +155,38 @@ private:
     AccessState state_{AccessState::Closed};
     bool busy_{};
     std::optional<std::uint32_t> revokedGeneration_{};
+    bool deviceEmulation_{true}; // Valid only in Ready, refreshed by startup.
+};
+
+/// One exclusive operation. Keep ownership across Pending and retain the
+/// last result on abandonment. At most three exchanges per start or check.
+class Controller::AlDl final {
+public:
+    explicit AlDl(Controller& owner) noexcept : owner_(owner) {}
+    ~AlDl();
+    AlDl(const AlDl&) = delete;
+    AlDl& operator=(const AlDl&) = delete;
+
+    [[nodiscard]] AlDlResult startLink(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] AlDlResult startConsume(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] AlDlResult startAlias(std::uint32_t alias, std::int64_t deadlineUs,
+                                       std::uint16_t polls) noexcept;
+    [[nodiscard]] AlDlResult startStatus(std::uint32_t status, std::uint32_t code,
+                                        std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] AlDlResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    AlDlResult result_{};
+    LinkSnapshot link_{};
+    std::uint16_t polls_{}, value_{}, code_{};
+    unsigned index_{};
+    bool running_{};
+    AlDlResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
+                     std::uint32_t value = 0, std::uint32_t code = 0) noexcept;
+    void observe(std::uint32_t value) noexcept;
 };
 
 /// One reset after compatibility startup. Never write the network reset.

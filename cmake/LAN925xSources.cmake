@@ -13,6 +13,7 @@ set(LAN925X_PUBLIC_HEADERS
     "${LAN925X_INCLUDE_DIR}/LAN925x/StartupRecipe.h"
     "${LAN925X_INCLUDE_DIR}/LAN925x/Version.h")
 set(LAN925X_SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/../src/AlDl.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/CompatibilityStartup.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Controller.cpp"

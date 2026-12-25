@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added passive link snapshots, explicit AL Control consumption, station
+  alias writes and paired AL Status Code and Status writes for compatibility
+  SPI. Rebuild callers for the controller layout and new operation values.
+  Check each word's progress before recovering an incomplete pair.
 - Added stepped chip, core, digital and PHY resets and owner notifications
   for compatibility SPI. Rebuild callers for the controller layout change
   and appended operation and phase values. Advance the generation after

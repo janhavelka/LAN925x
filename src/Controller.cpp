@@ -115,9 +115,11 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
         next = AccessState::Closed;
     else if (d.deviceEffectPossible && (!result_.matched() || d.attempt.invalidTime ||
                                         d.attempt.deadlineReached)) next = AccessState::Uncertain;
-    else if (validating_)
+    else if (validating_) {
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
-    else if (prior_ == AccessState::Ready && discovery_.repolled)
+        if (next == AccessState::Ready)
+            owner_.deviceEmulation_ = recipe_.result().deviceEmulation.value_or(true);
+    } else if (prior_ == AccessState::Ready && discovery_.repolled)
         next = AccessState::Closed;
     owner_.state_ = next;
     owner_.busy_ = active_ = false;

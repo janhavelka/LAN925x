@@ -19,7 +19,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [12](12_field-access.md) | Enforce register ownership and read side effects | COMPLETE [report](../reports/prompt_12.md) |
 | [13](13_csr-write.md) | Execute checked system and indirect register writes | COMPLETE [report](../reports/prompt_13.md) |
 | [14](14_reset-recovery.md) | Provide chip resets and one recovery table | COMPLETE [report](../reports/prompt_14.md) |
-| [15](15_al-dl.md) | Expose link and application register handshakes | NOT_STARTED |
+| [15](15_al-dl.md) | Expose link and application register handshakes | PARTIAL [report](../reports/prompt_15.md) |
 | [16](16_mappings.md) | Observe SyncManagers and FMMUs and perform owned manager actions | NOT_STARTED |
 | [17](17_image-window.md) | Define the process RAM window and its partial spans | NOT_STARTED |
 | [18](18_pram-engine.md) | Control FIFO launch, credits, completion and abort | NOT_STARTED |
