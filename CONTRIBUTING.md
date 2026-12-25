@@ -21,7 +21,11 @@ suite checks each public header, all part selections, arithmetic overflow,
 capacity boundaries and simulated measurement handoff. Run the
 [external clients](examples/README.md) when changing the API or build.
 See [CI](.github/workflows/ci.yml) for the strict compiler flags and Clang
-sanitizer run. Generate the public API locally with `doxygen Doxyfile`.
+sanitizer run. Repeat the host suite with `-DLAN925X_ENABLE_ALL=ON`.
+Declare future `LAN925X_ENABLE_<NAME>` options before feature collection
+in the root CMake file. This prefix is reserved for library features.
+The switch overrides individual choices for the build without rewriting
+their cache values. Generate the public API locally with `doxygen Doxyfile`.
 
 ## Metadata and packages
 
@@ -47,8 +51,13 @@ build-pio/examples/consumer/.pio/build/native/program
 
 # In the activated ESP-IDF v6.1.1 environment
 python scripts/check_package.py esp-idf build-component
-idf.py -C build-component/examples/esp_idf -D IDF_TARGET=esp32s3 build
+python scripts/build_idf_examples.py build-component build-idf-apps
 ```
+
+Add ESP32-S3 configurations to [the build list](scripts/build_idf_examples.py).
+It copies the packaged consumer and checkout-only [bring-up app](examples/esp_idf_bringup/README.md)
+to separate trees and links each against the verified component.
+Use a fresh short output path on Windows.
 
 The [verification record](docs/verification.md) separates offline calculations,
 target compilation and evidence from a physical device.

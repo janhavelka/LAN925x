@@ -2,9 +2,9 @@
 
 Scope is ESP-IDF **v6.1.1** on ESP32-S3, source
 [051e4c4e](https://github.com/espressif/esp-idf/tree/051e4c4eb20346e043cdd47bc388fde75ff8af63).
-The [current component example](../../examples/esp_idf/main/main.cpp)
-runs the portable calculation. No peripheral is configured. These notes
-apply to the planned [driver example](../prompts/7_idf-port.md).
+The [component example](../../examples/esp_idf/main/main.cpp) runs the
+portable calculation offline. The separate [bring-up app](../../examples/esp_idf_bringup/README.md)
+binds the read-only probe to SPI2 only on explicit request.
 
 ## First high-speed trial
 
@@ -86,6 +86,34 @@ claiming a deadline.
 | [Polling start](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1366-L1409) | Also requires `portMAX_DELAY`. Checking a deadline before the call cannot bound lock acquisition. |
 | [Polling end and polling transmit](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1413-L1459) | The timeout return precedes descriptor cleanup, clearing polling state and releasing the implicit lock. The convenience wrapper uses indefinite waits. |
 | [DMA setup](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1178-L1203) and [alignment handling](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_common.c#L429-L475) | Unsuitable buffers can cause allocation and copying. `SPI_TRANS_DMA_BUFFER_ALIGN_MANUAL` asks the driver to reject incompatible buffers. Check target, memory and cache alignment. |
+
+## Polling port waits
+
+The [S3 implementation](../../examples/esp_idf_bringup/main/main.cpp)
+uses one device with explicit acquisition. The app waits for input before
+initialization. Each empty read yields for one tick, but the request wait
+has no overall limit. Neither that loop, SDK resource allocation nor console
+output runs inside the probe budget. Registration allocates
+[internal queues](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L521-L535)
+even for a polling device. The example uses the minimum depth of one and
+never submits a queued transaction. No PM lock is enabled in the tested build.
+
+| Path in the pinned SDK | Wait and consequence |
+| --- | --- |
+| [Clock sample](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_timer/src/esp_timer_impl_systimer.c#L68-L75) → [SYSTIMER](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hal_systimer/systimer_hal.c#L44-L60) | No timeout on snapshot validity or the consistent low/high/low read loop. Cover observations with the supervisor too. |
+| [Acquire](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hw_support/spi_bus_lock.c#L770-L806) → [device semaphore](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hw_support/spi_bus_lock.c#L604-L616) | Preparation takes zero ticks. Contention can wait indefinitely. Reserve SPI2 even between commands. |
+| [GPIO level](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_gpio/src/gpio.c#L249-L254) and [ROM delay](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_rom/include/esp_rom_sys.h#L85-L91) | Direct level write and three finite 1 µs requests. Scheduling, ROM calibration and electrical timing require independent evidence. |
+| Polling start with [bus already acquired](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hw_support/spi_bus_lock.c#L834-L859) | Skips the second acquisition. No background work is expected, but waiting for it requires an infinite timeout. |
+| [Launch](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L802-L842) → [HAL](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hal_gpspi/spi_hal_iram.c#L228-L232) → [S3 hardware](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hal_gpspi/esp32s3/include/hal/spi_ll.h#L287-L313) | CPU buffer copies are length limited. The configuration update bit can stall before launch. There is no timeout. |
+| Polling end and [explicit release](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1337-L1364) | Completion spins on hardware. The unsigned tick difference cannot exceed `portMAX_DELAY` here. Success fetches RX and clears polling. Unlock has no completion wait or return code. SDK critical sections carry no wall-time guarantee. |
+
+The binding always calls polling end after successful start, including a
+late start. A finite end timeout would leave a live borrow. Unexpected
+failure of this indefinite non-DMA end enters the fatal path without
+returning a transfer. The independent watchdog or reset must cover stuck
+calls and isolate the device. A supervisor timeout never proves retirement.
+
+## Other designs
 
 A possible application design uses a bounded queue and preallocated
 adapter-owned descriptors and buffers. Copy TX before acceptance. Keep

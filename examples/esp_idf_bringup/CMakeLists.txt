@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.22)
+set(LAN925X_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." CACHE PATH "Library source or unpacked component")
+set(LAN925X_BOARD "" CACHE FILEPATH "Explicit board header, empty for offline")
+get_filename_component(EXTRA_COMPONENT_DIRS "${LAN925X_ROOT}" ABSOLUTE)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+
+get_filename_component(component_name "${EXTRA_COMPONENT_DIRS}" NAME)
+idf_build_set_property(LAN925X_COMPONENT "${component_name}")
+idf_build_set_property(MINIMAL_BUILD ON)
+project(lan925x_bringup)
+if(NOT IDF_TARGET STREQUAL "esp32s3")
+    message(FATAL_ERROR "The polling port requires ESP32-S3")
+endif()

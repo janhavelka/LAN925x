@@ -2,9 +2,27 @@ cmake_minimum_required(VERSION 3.16)
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/LAN925xSources.cmake")
 
+# Declare individual LAN925X_ENABLE_<NAME> options here, before collecting them.
+option(LAN925X_ENABLE_ALL "Enable every optional LAN925x library feature" OFF)
+set(lan925x_features "")
+# Include ordinary variables too. A parent's setting can suppress creation
+# of the cache entry for an option under CMP0077.
+get_cmake_property(lan925x_options VARIABLES)
+list(FILTER lan925x_options INCLUDE REGEX "^LAN925X_ENABLE_[A-Za-z0-9_]+$")
+list(REMOVE_ITEM lan925x_options LAN925X_ENABLE_ALL)
+list(REMOVE_DUPLICATES lan925x_options)
+foreach(lan925x_key IN LISTS lan925x_options)
+    if(LAN925X_ENABLE_ALL OR ${lan925x_key})
+        # Shadow the choice so turning ALL off restores it on reconfiguration.
+        set(${lan925x_key} ON)
+        list(APPEND lan925x_features "${lan925x_key}=1")
+    endif()
+endforeach()
+
 if(COMMAND idf_component_register)
     idf_component_register(SRCS ${LAN925X_SOURCES} INCLUDE_DIRS "${LAN925X_INCLUDE_DIR}")
     target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC ${lan925x_features})
     return()
 endif()
 
@@ -13,6 +31,7 @@ add_library(LAN925x STATIC ${LAN925X_SOURCES} ${LAN925X_PUBLIC_HEADERS} ${LAN925
 add_library(LAN925x::LAN925x ALIAS LAN925x)
 target_include_directories(LAN925x PUBLIC "$<BUILD_INTERFACE:${LAN925X_INCLUDE_DIR}>")
 target_compile_features(LAN925x PUBLIC cxx_std_17)
+target_compile_definitions(LAN925x PUBLIC ${lan925x_features})
 set_target_properties(LAN925x PROPERTIES CXX_EXTENSIONS OFF)
 
 option(LAN925X_BUILD_TESTS "Build host tests" OFF)
@@ -47,6 +66,10 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_probe_tests tests/test_host_probe.cpp)
     target_link_libraries(lan925x_probe_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME spi_host_probe COMMAND lan925x_probe_tests)
+    add_executable(lan925x_idf_port_tests tests/test_idf_port.cpp)
+    target_include_directories(lan925x_idf_port_tests PRIVATE examples/esp_idf_bringup/main)
+    target_link_libraries(lan925x_idf_port_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME idf_port COMMAND lan925x_idf_port_tests)
     add_executable(lan925x_frame_tests tests/test_system_access.cpp)
     target_include_directories(lan925x_frame_tests PRIVATE src)
     target_link_libraries(lan925x_frame_tests PRIVATE LAN925x::LAN925x)
@@ -61,7 +84,7 @@ if(LAN925X_BUILD_TESTS)
     target_link_libraries(lan925x_fifo_plan_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME fifo_burst_sizes COMMAND lan925x_fifo_plan_tests)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog spi_host_probe
-                         system_frames chip_model probe_compatibility fifo_burst_sizes
+                         idf_port system_frames chip_model probe_compatibility fifo_burst_sizes
                          PROPERTIES TIMEOUT 15)
 endif()
 

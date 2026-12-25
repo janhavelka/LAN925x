@@ -18,7 +18,7 @@ no default board, live process data service or qualified cycle rate.
 | Which bytes should I see on SPI? | [Probe vectors, instructions and timing](spi.md) | [Register fields, CSR examples and FIFO transfers](reference/registers.md) |
 | How much wire time does a measurement need? | [Example with command and measurement traffic](spi.md#what-a-complete-exchange-costs) | [Qualification plan](verification.md) |
 | How can a read lose an event? | [IRQ, watchdogs, SYNC and LATCH](reference/events-and-clocks.md) | [Event service tests](prompts/23_al-events.md) |
-| How do I bind an ESP32-S3? | [SDK timeouts, DMA and CS](reference/esp-idf.md) | [Planned ESP-IDF example](prompts/40_idf-exerciser.md) |
+| How do I bind an ESP32-S3? | [SDK timeouts, DMA and CS](reference/esp-idf.md) | [One-shot bring-up app](../examples/esp_idf_bringup/README.md) |
 | Which software should I compare? | [Stack, driver and master options](ecosystem.md) | [Source walkthrough](reference/implementations.md) and [popular projects and bug fixes](reference/issue-review.md) |
 | How does this fit the other chip libraries? | [Foundation audit](library-comparison.md) | [Design decisions](decisions.md) |
 | How do I test the chip without a product? | [Feature map](prompts/COVERAGE.md) | [Ownership rules](architecture.md#what-belongs-in-this-repository) |

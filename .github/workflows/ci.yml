@@ -9,13 +9,14 @@ permissions:
 
 jobs:
   host:
-    name: C++17 (${{ matrix.compiler }})
+    name: C++17 (${{ matrix.compiler }})${{ matrix.all == 'ON' && ' (all features)' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         compiler: [g++, clang++]
+        all: ['OFF', 'ON']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -29,6 +30,7 @@ jobs:
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF
+          -DLAN925X_ENABLE_ALL=${{ matrix.all }}
           -DLAN925X_BUILD_TESTS=ON -DLAN925X_BUILD_EXAMPLES=ON
       - run: cmake --build build --parallel 2
       - run: ctest --test-dir build --output-on-failure --no-tests=error
@@ -39,7 +41,7 @@ jobs:
           CXX: clang++
           CXXFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-rtti -fno-exceptions
         run: |
-          cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF -DLAN925X_BUILD_TESTS=ON
+          cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF -DLAN925X_BUILD_TESTS=ON -DLAN925X_ENABLE_ALL=${{ matrix.all }}
           cmake --build build-debug --parallel 2
           ctest --test-dir build-debug --output-on-failure --no-tests=error
 
@@ -91,6 +93,4 @@ jobs:
         run: |
           . esp-idf/export.sh
           python LAN925x/scripts/check_package.py esp-idf "$RUNNER_TEMP/verified_component"
-          cp -R "$RUNNER_TEMP/verified_component/examples" "$RUNNER_TEMP/app"
-          idf.py -C "$RUNNER_TEMP/app/esp_idf" -D IDF_TARGET=esp32s3 \
-            -D "LAN925X_ROOT=$RUNNER_TEMP/verified_component" build
+          python LAN925x/scripts/build_idf_examples.py "$RUNNER_TEMP/verified_component" "$RUNNER_TEMP/apps"
