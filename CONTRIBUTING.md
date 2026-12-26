@@ -43,18 +43,22 @@ python3 scripts/check_standalone.py packages ../standalone-packages --idf-python
 
 The host runs compile each public header alone and run the complete
 suite, including the two-controller faults and simulated console.
-`--all` selects both library options and maintenance in this check.
+`--all` enables all library options and console maintenance for this check.
 `--sanitize` selects Debug with trapping UBSan. Each run compares
 `results.xml` with the [inventory](docs/reference/chip-inventory.json).
 Filter `coverage.csv` by part and status. Rows marked `open` belong to
-later optional software, even if a read is already tested. Release also
-checks the unstripped archive for unexpected code, imports and writable
-storage. Review unfamiliar compiler helpers before changing the allowlist.
+later optional software, even if a read is already tested. Within the
+baseline, a register with every bit reserved counts as excluded on that part.
+Release also checks the unstripped archive for unexpected code, imports
+and writable storage. Review unfamiliar compiler helpers and weak or GNU
+unique objects before changing the allowlist.
 
 The packages command needs the packers below. Use an output directory
 outside the checkout. The IDF interpreter defaults to the current Python.
 Both extractions build the exported CMake target and the direct source
-consumer. A separate [client](tests/standalone_client.cpp) checks the
+consumer. Ninja dependencies must include the extracted library sources,
+public headers and consumer entry point and stay outside the checkout.
+A separate [client](tests/standalone_client.cpp) checks the
 default workspace sizes and startup with no port. Its disabled build
 receives no library headers or objects. These are host checks only.
 

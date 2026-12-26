@@ -1,7 +1,7 @@
 # Prompt 39 — Verify the complete standalone driver
 
 Status: PARTIAL
-Revision: c087ab019b40da9190a3b3dda8ff29264eee8c12
+Revision: 456cb2c8d0403eac641b6955c472e32ec691d100
 Output: standalone-evidence
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`c087ab019b40da9190a3b3dda8ff29264eee8c12`.
 Eligibility selected [39](../prompts/39_standalone-checks.md) with 38
 complete. Checked the [portable client](prompt_35.md) and
 [fixture runner](prompt_38.md) against their sources, model tests and
@@ -26,14 +27,15 @@ header, packaging, bus operation or fixture command changed.
 
 ### Inventory reconciliation
 
-All 309 rows and 132 selectors checked. Count each existing variant once.
+All 309 rows and 132 selectors checked. Counts include the phase c
+correction for LAN9252. Count each existing variant once.
 Include non-SPI options in the open column so mode filtering hides no
 backlog. A named suite links the reviewed vectors to a passing run.
 It cannot measure hardware or establish coverage of every bit pattern.
 
 | Part | Operation | Observation | Refusal | Excluded | Peer | Board | Open | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| LAN9252 | 63 | 77 | 7 | 9 | 1 | 6 | 96 | 259 |
+| LAN9252 | 63 | 76 | 7 | 10 | 1 | 6 | 96 | 259 |
 | LAN9253 | 66 | 78 | 7 | 8 | 1 | 5 | 137 | 302 |
 | LAN9254 | 66 | 78 | 7 | 8 | 1 | 5 | 141 | 306 |
 
@@ -44,9 +46,9 @@ open rows are 42–44 (configuration, EEPROM maintenance, clock writes),
 61 (Beckhoff SPI) and 62–63 (emulation). Existing observations of
 shared registers do not close these rows.
 
-- Exclusions cover reserved banks, unimplemented port 3 and the
-  LAN9252 reserved ERR override. The peer owns FMMU mapping and must
-  demonstrate handover in 69. Board evidence remains for straps and
+- Exclusions cover reserved banks, unimplemented port 3 and two reserved
+  LAN9252 fields (ERR override and PDI error code). The peer owns FMMU
+  mapping and must demonstrate handover in 69. Board evidence remains for straps and
   routing in 66/85, power and external reset in 73, LAN9252 fiber in
   72/85 and the dedicated JTAG setup in 85. Upper FIFO addressing
   remains unverified pending alias and boundary checks in 68.
@@ -141,7 +143,61 @@ No move or removal required.
   [Inventory regressions](../../tests/test_repository.py) passed,
   including missing results, skipped tests, heap, bus and example symbols.
 
-Phase c still requires independent review of the complete checkpoint.
-Wrapper edit checks and phase d clean acceptance remain pending. Hosted
-CI deferred. No Clang, ASan, ESP32-S3 rebuild, port access, hardware,
-interoperability or conformance evidence this phase.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at
+`456cb2c8d0403eac641b6955c472e32ec691d100`. The edit receipt on
+`c087ab0` covered the phase b changes. Both inventory checks, whitespace,
+strict Release configure and build, 43 native suites, eligibility,
+reports, repository integrity and 16 repository tests passed.
+
+Reviewed the ten-file diff, producer contracts, package inputs and the
+public API against the ownership table above. Two fresh parallel read-only
+reviews covered sources and rights and independent test vectors. Rechecked
+the 32 cached PDFs and the register pages above. The ownership decisions
+stand. No public API, driver, command, package or migration change.
+
+- Both reviews found that a passive read could still support a refusal
+  after losing its write test. Reproduced seven reported refusals per
+  part after removing the `stack_access` link at 0020h. The inventory
+  now requires both `field_access` and `stack_access` on all six core
+  refusals and `mii_management` on PHY address rewrite.
+- The symbol audit accepted simulated weak and GNU unique objects.
+  Both now require review because GNU nm alone cannot establish their
+  mutability. A read-only symbol cannot satisfy the executable
+  `Controller::readFreeRun` check. Both package modes now require
+  dependencies on the extracted sources, public headers and consumer
+  entry point. Tested substitutions from another installation and an
+  extra checkout header.
+- The CSV counted LAN9252 030Eh as an observation. All bits are reserved
+  despite PDI read access in DS00001909A §12.14.39 p. 256. The
+  [snapshot](../../src/Diagnostics.cpp) skips the byte. DS00003421B
+  §11.16.40 pp. 327–328 and DS00003422B §11.16.40 pp. 349–350 define
+  error fields for 0x80. The check now excludes wholly reserved fields
+  per part while keeping later optional rows open. Added regressions
+  for 030Eh, the part-specific LED override and an optional reserved row.
+
+### Phase c checks
+
+- Strict GCC 15.1 C++17 Release with all four options and console
+  maintenance passed 43/43. Both existing trapping UBSan builds were
+  current and passed 43/43 each, sequentially with unchanged limits.
+  All three CSVs matched byte for byte across 867 variants, 374 open.
+  Six focused repository tests passed, including 21 inventory mutations.
+- Repeated the operation and case deletion in a fresh disposable copy.
+  The original inventory passed. The reduced timer object compiled
+  with `readTimer` and without `readFreeRun`. The unchanged 009Ch row
+  rejected the missing `free-run` case. The real host runner simulated
+  that case in one exchange per part. After startup, console replay of
+  `pdi-error` skipped LAN9252 with zero calls and took 118 calls each on
+  LAN9253 and LAN9254. All three two-controller failure cases passed.
+- Fresh 62-file extractions from both packers passed the ten header
+  checks, both consumer modes and the external clients. Confirmed
+  the storage sizes above. All three Release archives imported only
+  `abort`. Checked linked symbols again for the omitted client, both
+  enabled clients and the checkout CLI. Matched all 62 managed native
+  package inputs and reran its 112-byte example without rebuilding it.
+
+Phase d needs the wrapper edit and clean acceptance receipts for the
+reviewed changes. Hosted CI deferred. No Clang, ASan, ESP32-S3 rebuild,
+port access, hardware, interoperability or conformance evidence this phase.

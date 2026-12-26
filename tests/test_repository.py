@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline regression checks for documentation and the package boundary."""
 
+import csv
 import io
 import json
 from pathlib import Path
@@ -35,19 +36,53 @@ class InventoryTests(unittest.TestCase):
         baseline = "_ZN7lan925x10Controller11readFreeRunEx T 0\nabort U\n.data d 0\n"
         self.assertEqual(check_standalone.check_symbols(baseline), ["abort"])
         for symbol in ("malloc U", "_Znwy U", "bus b 0", "read_gpio T 0",
+                       "_ZN7lan925x3busE u 0 8", "bus V 0 8",
                        "_ZN7lan925x8examples11Lan925xCli4feedEc T 0",
                        "_ZN7fixture9ChipModel4readEv t 0"):
             with self.subTest(symbol=symbol), self.assertRaises(ValueError):
                 check_standalone.check_symbols(baseline + symbol)
+        with self.assertRaisesRegex(ValueError, "host timer"):
+            check_standalone.check_symbols(baseline.replace(" T ", " R "))
+
+    def test_standalone_package_inputs(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            library = root / "extraction"
+            files = ("src/Controller.cpp", "include/LAN925x/Controller.h", "examples/consumer/src/main.cpp")
+            for name in files:
+                path = library / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            deps = "".join(f"    ../extraction/{name}\n" for name in files)
+            with patch.object(check_standalone, "ROOT", root / "checkout"), \
+                    patch.object(check_standalone.subprocess, "check_output") as ninja:
+                ninja.return_value = deps
+                check_standalone.check_isolation(root / "build", library)
+                for name in files:
+                    ninja.return_value = deps.replace("extraction/" + name, "other/" + name)
+                    with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing extracted"):
+                        check_standalone.check_isolation(root / "build", library)
+                ninja.return_value = deps + "    ../checkout/include/LAN925x/Version.h\n"
+                with self.assertRaisesRegex(ValueError, "checkout dependency"):
+                    check_standalone.check_isolation(root / "build", library)
 
     def test_standalone_evidence(self):
         tests = {name for row in self.document["rows"] for name in row["test_names"]}
         tests.update(("portable_independent", "portable_refusal", "portable_release", "console_wire",
                       "console_transcript", "fixture_runner", "probe_compatibility", "compatibility_startup"))
-        counts = check_standalone.reconcile(self.document, tests, io.StringIO())
+        output = io.StringIO()
+        counts = check_standalone.reconcile(self.document, tests, output)
+        output.seek(0)
+        statuses = {(row["part"], row["space"], row["address"]): row["status"]
+                    for row in csv.DictReader(output)}
         for part in check_inventory.PARTS:
             self.assertGreater(counts[part]["open"], 0)
             self.assertEqual(counts[part].total(), sum(check_inventory.MAP_COUNTS[part].values()))
+            self.assertEqual(statuses[part, "core", "0x030E"],
+                             "excluded" if part == "LAN9252" else "observation")
+            self.assertEqual(statuses[part, "core", "0x0139"],
+                             "excluded" if part == "LAN9252" else "operation")
+            self.assertEqual(statuses[part, "core", "0x0144"], "open")
         for name in ("diagnostic_view", "host_timers", "stack_access", "portable_release", "console_transcript"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 check_standalone.reconcile(self.document, tests - {name}, io.StringIO())

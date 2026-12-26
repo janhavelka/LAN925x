@@ -40,11 +40,15 @@ def reconcile(document, passed, output):
         owner = row["owner_prompt"]
         for part, variant in row["variants"].items():
             status = row["disposition"]
+            fields = variant.get("fields")
             # Keep the whole optional backlog visible, even where an address
             # already has metadata or a partial read on the compatibility path.
             if 39 < owner < 65:
                 status = "open"
             elif variant["pdi_read"] == variant["pdi_write"] == "no":
+                status = "excluded"
+            elif fields and all(field[1] == "Reserved" for field in fields):
+                # The read-only LAN9252 byte at 030Eh has no error code.
                 status = "excluded"
             counts[part][status] += 1
             table.writerow((part, *key, owner, status, " ".join(row["test_names"]), row["reason"]))
@@ -74,6 +78,7 @@ def build(source, directory, *settings, sanitize=False):
 def check_symbols(symbols):
     """Audit GNU nm -P output for the strict GCC build, before dead stripping."""
     defined, imported = set(), set()
+    timer = False
     for line in symbols.splitlines():
         if not line.strip() or line.endswith(":"):
             continue
@@ -82,6 +87,8 @@ def check_symbols(symbols):
             imported.add(name)
         elif kind.isupper():
             defined.add(name)
+        if kind == "T" and name.startswith("_ZN7lan925x10Controller11readFreeRunE"):
+            timer = True
         if kind in {"t", "T", "W"} and not name.startswith(".text"):
             # GCC emits variant helpers for stepped operations in addition
             # to the driver functions. Review any other code pulled in.
@@ -89,10 +96,12 @@ def check_symbols(symbols):
             variant = name.startswith(("_ZSt", "_ZNSt")) and "9__variant" in name and "7lan925x" in name
             require((driver or variant) and "8examples" not in name and "7fixture" not in name,
                     f"Review executable symbol: {name}")
-        if kind in "bBdDgGsSC":
-            require(name in {".bss", ".data"}, f"Review writable storage: {name}")
-    require(any("lan925x" in name and "readFreeRun" in name for name in defined),
-            "Missing LAN925x host timer operation in archive")
+        # GNU unique and weak object definitions do not identify their
+        # section in nm output. Require review even if they might be const.
+        if kind in "bBdDgGsSCuV":
+            require((name, kind) in {(".bss", "b"), (".data", "d")},
+                    f"Review possible writable storage: {name}")
+    require(timer, "Missing LAN925x host timer operation in archive")
     external = imported - defined
     allowed = {"abort", "strlen", "memcpy", "memmove", "memset", "memcmp"}
     require(external <= allowed, f"Review external dependencies: {sorted(external - allowed)}")
@@ -104,11 +113,19 @@ def audit_archive(archive):
     print(f"{archive}: imports {check_symbols(symbols)}, no writable objects")
 
 
-def check_isolation(directory):
+def check_isolation(directory, library):
     dependencies = subprocess.check_output(["ninja", "-t", "deps"], cwd=directory, text=True)
-    paths = dependencies.replace("\\", "/").casefold()
-    require("/include/lan925x/" in paths, f"{directory}: missing library dependencies")
-    require(ROOT.as_posix().casefold() + "/" not in paths, f"{directory}: checkout dependency")
+    entries = {line.strip() for line in dependencies.splitlines() if line.startswith("    ")}
+    paths = {(directory / entry).resolve() for entry in entries}
+    for path in paths:
+        require(not path.is_relative_to(ROOT), f"{directory}: checkout dependency {path}")
+    # A different installation could satisfy an include or a source path
+    # without using the checkout. Verify the actual extraction in both modes.
+    expected = set((library / "src").glob("*.cpp"))
+    expected.update((library / "include").rglob("*.h"))
+    expected.add(library / "examples/consumer/src/main.cpp")
+    missing = expected - paths
+    require(not missing, f"{directory}: missing extracted inputs {sorted(missing)}")
 
 
 def host(args):
@@ -151,7 +168,7 @@ def packages(args):
             directory = work / f"{tool}-{mode}"
             passed = build(library / "examples/consumer", directory, f"-DUSE_SOURCES={mode}")
             require("consumer" in passed, f"{directory}: missing consumer")
-            check_isolation(directory)
+            check_isolation(directory, library)
             if mode == "OFF":
                 archive = directory / "lan925x/libLAN925x.a"
                 audit_archive(archive)
