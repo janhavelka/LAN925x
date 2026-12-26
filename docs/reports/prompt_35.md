@@ -1,7 +1,7 @@
 # Prompt 35 — Exercise the public chip API from a standalone client
 
-Status: PARTIAL
-Revision: 7a6ef3e7b59358e0b6b047e1d70051c2381d1eba
+Status: COMPLETE
+Revision: 58023938fe19d92436b79f26812c3f6ff392c076
 Output: portable-client
 Checks: PASS
 
@@ -132,7 +132,8 @@ Explicit revocation between transactions rejects a saved window silently.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`7a6ef3e7b59358e0b6b047e1d70051c2381d1eba`.
 The native receipt on `037cefb` covered the phase b working changes.
 Both inventory checks, whitespace, configure, build, 39 suites,
 eligibility, reports and both repository checks passed.
@@ -191,7 +192,39 @@ public headers, package inputs or the prompt 34 adapter exceptions.
   ESP-IDF 6.1.1 application inputs and three ESP32-S3 builds with 31
   component objects, ELF and binary each. No target rebuild this phase.
 
-Phase c fixes await the wrapper checkpoint and phase d clean acceptance.
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the revision
+above. Both inventory checks passed on the phase c changes. The clean
+acceptance receipt passed whitespace, strict C++17 Release configure
+and build, 39 suites including all three portable cases, the offline
+budget example, eligibility, reports, repository integrity and 13
+repository tests. LAN9253 used 592 and 640 bytes with four managers.
+
+Two fresh parallel read-only reviews found no blocker. Rechecked the
+phase c diff, ownership split, example and shared source list. The
+client uses public chip operations throughout. The simulated transport
+stays in the checkout. The caller still owns mapping approval, bus
+recovery and reset generation. Verified 32 cached PDFs and rechecked
+SPI startup, FIFO, PDI selection, AL events, manager changes and time
+capture on all three parts against the cited pages.
+
+- Both Debug UBSan builds passed 39 suites and the launcher again.
+  Separate strict Release builds ran the launcher with tests disabled
+  and all three portable cases with examples disabled. The inventory
+  self-test passed 309 rows, 132 selectors and 11 rejection cases.
+- Rebuilt the stripped headless consumer from the verified component
+  with both feature settings. Public-only client instantiation, the
+  three optimized UBSan cases and all 120 fault injections passed in
+  each setting. Normal dispatch peaked at three exchanges and 48 µs.
+- Matched all 62 package inputs against the earlier extractions.
+  Both PlatformIO native clients and both CMake consumer modes passed
+  again. Verified the three unchanged ESP32-S3 builds against their
+  application inputs, SDK version, target, 31 component objects, ELF
+  and binary. No target rebuild was needed for closure.
+
+Closure changes only this report, the index and the ledger. Eligibility
+selects [36](../prompts/36_fixture-cases.md) with 35 complete.
 Hosted CI deferred. Clang and ASan unrun. These are host simulations and
 compile checks only. No hardware, physical timing, stack interoperability
 or conformance evidence.
