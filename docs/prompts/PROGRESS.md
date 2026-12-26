@@ -40,7 +40,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [33](33_diagnostics.md) | Provide a bounded passive chip snapshot | COMPLETE [report](../reports/prompt_33.md) |
 | [34](34_stack-access.md) | Prove that a slave stack can sit on the public API | COMPLETE [report](../reports/prompt_34.md) |
 | [35](35_portable-consumer.md) | Exercise the public chip API from a standalone client | COMPLETE [report](../reports/prompt_35.md) |
-| [36](36_fixture-cases.md) | Build named chip test cases with explicit effects | NOT_STARTED |
+| [36](36_fixture-cases.md) | Build named chip test cases with explicit effects | PARTIAL [report](../reports/prompt_36.md) |
 | [37](37_console.md) | Add one bounded test console shared by all examples | NOT_STARTED |
 | [38](38_fixture-runner.md) | Automate chip tests from one host script | NOT_STARTED |
 | [39](39_standalone-checks.md) | Verify the complete standalone driver | NOT_STARTED |

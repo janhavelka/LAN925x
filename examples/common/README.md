@@ -1,0 +1,66 @@
+# Named fixture cases
+
+The [case runner](FixtureCases.h) is a checkout-only C++17 example.
+Use the same header with a scripted port or an independently admitted
+target. In a host build with tests enabled, run
+`ctest --test-dir build -R "^fixture_cases$" --no-tests=error --output-on-failure`.
+The [test](../../tests/test_fixture_cases.cpp) uses an in-memory model.
+
+Use one `FixtureCases` per chip and one `CaseBus` per bus. A single
+owner serializes synchronous calls and keeps the port context alive.
+Construction and lookup call neither port callback. Inspect the
+`cases` array for the accepted part group, PDI, effect, equipment,
+startup requirement, scratch extent, maximum exchanges, time budget
+and expected observation. Select one name and the intended effect.
+Never iterate the list to run live tests.
+
+```cpp
+using namespace lan925x::examples;
+// The caller supplies the model port and an explicit Setup.
+CaseBus bus;
+FixtureCases runner(bus, Source::Model, port, setup);
+auto result = runner.run("startup", Effect::Passive);
+if (result.outcome == Outcome::Simulated) {
+    auto ticks = runner.run("free-run", Effect::Passive);
+    // Keep ticks with its outcome and generation.
+}
+```
+
+Declare both revisions, external EEPROM, CHIP_MODE, four-wire SPI
+0x80 settings and verified, uncontested wiring. Passive cases can
+wake the part, issue CSR read commands and refresh the PDI watchdog.
+Only the cached lookup needs no live board declarations beyond part
+and PDI. It returns capacity in bytes. Startup checks the loaded KiB
+field. A snapshot samples registers in order and returns one selected
+value. The diagnostic case reports the AL request. Its PDI error
+variant skips LAN9252 before callbacks.
+
+- Use an isolated test peer for AL Control. A complete read can release
+  a pending request when Device Emulation is off. Read completion alone
+  cannot prove an event was pending.
+- Supply `{0x0FFC, 4}` as the third argument to the reversible case only
+  after initializing and reserving that User RAM word against other
+  writers in the current generation. Each run needs a fresh declaration.
+  The owner can signal `cancel()` from a synchronous callback. The runner
+  finishes the current public operation. After a confirmed write it
+  restores and checks the original even on cancellation. A mismatch or
+  uncertain operation stops traffic immediately. Retain the saved word
+  and treat `Restore::Unverified` as requiring independent inspection.
+- Digital reset requires isolated outputs and reset recovery. It can
+  reload the EEPROM and invalidate RAM. Honor `advanceGeneration` after
+  return and run a fresh startup before further access.
+
+One absolute deadline includes cleanup. The returned fixed-size record
+keeps the total exchange count and the last operation's details, including
+native errors and open conditions. Only a confirmed first refusal before
+CS leaves the bus usable after a failed transfer. When stopped, follow
+the [recovery table](../../docs/architecture.md#recovery) for every affected
+chip before replacing the bindings. Never replay a possible effect.
+
+Keep cached, skipped, blocked, failed and cancelled records separate from
+successful observations. `Source::Model` produces simulated observations.
+Only use `Source::Fixture` with an [admitted fixture](../../docs/prompts/65_fixture-admission.md).
+A measured observation still needs its profile, trace and limits.
+The [inventory](../../docs/reference/chip-inventory.json) links cases by
+name or identifies missing equipment and unsafe accesses. A case may
+exercise only a subset of a register's available operations.

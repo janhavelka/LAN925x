@@ -98,13 +98,25 @@ def selectors_from_header(header):
     return result
 
 
-def check_inventory(document, prompts, sources, expected_selectors):
+def fixture_cases(header):
+    # Read the executable registrations, never derive expected coverage from the API.
+    cases = re.findall(r'^\s*\{CaseId::(\w+),\s*"([a-z0-9-]+)",', header, re.M)
+    names = {name for _, name in cases}
+    ids = {identifier for identifier, _ in cases}
+    require(cases and len(names) == len(ids) == len(cases), "Missing or duplicate fixture cases")
+    require(ids == set(re.findall(r"^\s*case CaseId::(\w+):", header, re.M)),
+            "Fixture registrations and dispatch differ")
+    return names
+
+
+def check_inventory(document, prompts, sources, expected_selectors, registered):
     require(document["schema_version"] == 1, "Unsupported inventory schema")
     require(document["editions"] == {p: sources[p]["edition"] for p in PARTS},
             "Inventory editions must match the pinned PDF manifest")
     require(document["field_columns"] == ["bits", "name", "PDI type", "reset default"],
             "Unexpected field columns")
     seen = set()
+    linked = set()
     occupied = {part: set() for part in PARTS}
     counts = {part: Counter() for part in PARTS}
     citations = Counter()
@@ -122,6 +134,20 @@ def check_inventory(document, prompts, sources, expected_selectors):
         require(row["disposition"] in DISPOSITIONS, f"{key}: invalid disposition")
         require(isinstance(row["test_names"], list) and all(
             isinstance(t, str) and t.strip() for t in row["test_names"]), f"{key}: invalid tests")
+        require(("case_names" in row) != ("no_case" in row),
+                f"{key}: provide fixture cases or a safety/equipment reason")
+        if "case_names" in row:
+            names = row["case_names"]
+            require(isinstance(names, list) and names and len(names) == len(set(names)),
+                    f"{key}: invalid or repeated fixture cases")
+            for name in names:
+                require(name in registered, f"{key}: missing fixture case {name}")
+            require("fixture_cases" in row["test_names"], f"{key}: missing fixture test")
+            linked.update(names)
+        else:
+            reason = row["no_case"]
+            require(isinstance(reason, str) and reason.strip(),
+                    f"{key}: missing safety/equipment reason")
         selectors = row.get("selectors", [])
         require(isinstance(selectors, list) and len(selectors) == len(set(selectors)),
                 f"{key}: invalid or repeated selector")
@@ -182,6 +208,7 @@ def check_inventory(document, prompts, sources, expected_selectors):
                              for i in range(count) for byte in range(width)]
             require(not occupied[part].intersection(addresses), f"{context}: overlapping register bank")
             occupied[part].update(addresses)
+    require(linked == registered, f"Unlinked fixture cases: {registered - linked}")
     for part in PARTS:
         require(counts[part] == MAP_COUNTS[part],
                 f"{part}: table counts {dict(counts[part])} differ from {MAP_COUNTS[part]}")
@@ -197,7 +224,8 @@ def inputs():
     prompts = {p["id"] for p in read_json(ROOT / "docs/prompts/SEQUENCE.json")["prompts"]}
     sources = {s["id"]: s for s in read_json(ROOT / "docs/reference/sources.json")["sources"]}
     selectors = selectors_from_header((ROOT / "include/LAN925x/Registers.h").read_text(encoding="utf-8"))
-    return prompts, sources, selectors
+    header = (ROOT / "examples/common/FixtureCases.h").read_text(encoding="utf-8")
+    return prompts, sources, selectors, fixture_cases(header)
 
 
 def check(path=INVENTORY):
@@ -223,6 +251,10 @@ def mutation_checks(document, arguments):
         "empty fields": lambda d: variant(d, "0x0074").update(fields=[]),
         "missing field": lambda d: variant(d, "0x0074")["fields"].pop(),
         "invalid HBI span": lambda d: variant(d, "HBI-indexed:0x00", "pin").update(width_bytes=0),
+        "missing fixture link": lambda d: row(d, "system", "0x009C").pop("case_names"),
+        "unknown case": lambda d: row(d, "core", "0x0120").update(case_names=["sweep"]),
+        "missing equipment reason": lambda d: row(d, "system", "0x0000").update(no_case=""),
+        "conflicting case and reason": lambda d: row(d, "ram", "0x0F80").update(no_case="unsafe"),
     }
     for label, mutate in mutations.items():
         candidate = copy.deepcopy(document)

@@ -12,6 +12,7 @@
     "PDI type and default are per field from the detailed tables. Notes and conditional types require the cited source. Dash is unspecified; undefined is not a reset value.",
     "Empty test_names are open work assigned to the owning prompt. All hardware effects remain bench-unverified.",
     "A row can have a source-defined reserved variant even when another device supports an operation. Selectors identify existing metadata tests, not implementation tests.",
+    "case_names link to selected examples for applicable parts and directions only. no_case records a safety or equipment gap. Neither grants access or proves hardware coverage.",
     "Rights describe silicon access. Disposition governs driver behavior. Functional rows inherit the referenced register and interface preconditions. Multiple field layouts follow the order in the cited tables."
   ],
   "rows": [
@@ -23,6 +24,7 @@
       "owner_prompt": 19,
       "disposition": "observation",
       "reason": "Only the read engine consumes FIFO words after a fresh credit check. The host cannot write this port.",
+      "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "register_catalog",
         "fifo_read",
@@ -99,6 +101,7 @@
       "owner_prompt": 20,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "register_catalog",
         "fifo_write",
@@ -175,8 +178,10 @@
       "owner_prompt": 2,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -254,9 +259,11 @@
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["irq"],
       "test_names": [
         "register_catalog",
-        "host_irq"
+        "host_irq",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -370,9 +377,11 @@
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["irq"],
       "test_names": [
         "register_catalog",
-        "host_irq"
+        "host_irq",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -484,9 +493,11 @@
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["irq"],
       "test_names": [
         "register_catalog",
-        "host_irq"
+        "host_irq",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -597,8 +608,10 @@
       "owner_prompt": 2,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -673,9 +686,11 @@
       "owner_prompt": 8,
       "disposition": "operation",
       "reason": "The host probe checks READY before ID_REV. The offline recipe issues no HW_CFG access.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
-        "spi_host_probe"
+        "spi_host_probe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -774,6 +789,7 @@
       "owner_prompt": 48,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
       "test_names": [
         "register_catalog"
       ],
@@ -911,9 +927,11 @@
       "owner_prompt": 31,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["timer"],
       "test_names": [
         "register_catalog",
-        "host_timers"
+        "host_timers",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -997,9 +1015,11 @@
       "owner_prompt": 31,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["timer"],
       "test_names": [
         "register_catalog",
-        "host_timers"
+        "host_timers",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1077,9 +1097,11 @@
       "owner_prompt": 31,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["free-run"],
       "test_names": [
         "register_catalog",
-        "host_timers"
+        "host_timers",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1154,10 +1176,12 @@
       "owner_prompt": 14,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["digital-reset"],
       "test_names": [
         "register_catalog",
         "chip_model",
-        "reset_recovery"
+        "reset_recovery",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1246,10 +1270,12 @@
       "owner_prompt": 10,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
         "csr_read",
-        "csr_write"
+        "csr_write",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1322,10 +1348,12 @@
       "owner_prompt": 10,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
         "csr_read",
-        "csr_write"
+        "csr_write",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1410,6 +1438,7 @@
       "owner_prompt": 18,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "register_catalog",
         "pram_engine"
@@ -1488,6 +1517,7 @@
       "owner_prompt": 18,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "register_catalog",
         "pram_engine"
@@ -1578,6 +1608,7 @@
       "owner_prompt": 18,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "register_catalog",
         "pram_engine"
@@ -1656,6 +1687,7 @@
       "owner_prompt": 18,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "register_catalog",
         "pram_engine"
@@ -1746,9 +1778,11 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1827,9 +1861,11 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1908,9 +1944,11 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -1989,9 +2027,11 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -2070,9 +2110,11 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -2151,9 +2193,11 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup", "resources"],
       "test_names": [
         "register_catalog",
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -2232,11 +2276,13 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "PDI read-only. Excluded from the closed startup list because no comparison is required for this field.",
+      "case_names": ["link"],
       "test_names": [
         "register_catalog",
         "startup_recipe",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -2324,9 +2370,11 @@
       "owner_prompt": 8,
       "disposition": "observation",
       "reason": "PDI read-only. Excluded from the closed startup list because no comparison is required for this field.",
+      "case_names": ["diagnostics"],
       "test_names": [
         "register_catalog",
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -2439,10 +2487,12 @@
       "owner_prompt": 15,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["link"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -2521,10 +2571,12 @@
       "owner_prompt": 15,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["link"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -2612,6 +2664,7 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
+      "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
         "field_access"
@@ -2697,6 +2750,7 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
+      "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
         "field_access"
@@ -2784,6 +2838,7 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
+      "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
         "field_access"
@@ -2868,6 +2923,7 @@
       "owner_prompt": 12,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
+      "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
         "field_access"
@@ -2952,6 +3008,7 @@
       "owner_prompt": 14,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
+      "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
         "field_access",
@@ -3041,6 +3098,7 @@
       "owner_prompt": 14,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "RST# may also reset the host. Requires independent capture and recovery power.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -3132,10 +3190,12 @@
       "owner_prompt": 15,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["link"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -3250,6 +3310,7 @@
       "owner_prompt": 12,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer with a known physical address translation.",
       "test_names": [
         "register_catalog",
         "field_access"
@@ -3331,10 +3392,12 @@
       "owner_prompt": 15,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -3461,9 +3524,11 @@
       "owner_prompt": 15,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["consume-al"],
       "test_names": [
         "register_catalog",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -3548,10 +3613,12 @@
       "owner_prompt": 15,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["diagnostics"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -3636,10 +3703,12 @@
       "owner_prompt": 15,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["diagnostics"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -3718,6 +3787,7 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires verified indicator polarity, shared pad routing and isolated loads.",
       "test_names": [
         "register_catalog",
         "pin_functions"
@@ -3805,6 +3875,7 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Available on LAN9253/54; LAN9252 reserves this field.",
+      "no_case": "Requires verified indicator polarity, shared pad routing and isolated loads.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -3890,8 +3961,10 @@
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -3979,10 +4052,12 @@
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "al_dl"
+        "al_dl",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -4094,6 +4169,7 @@
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
       "test_names": [
         "register_catalog"
       ],
@@ -4196,6 +4272,7 @@
       "owner_prompt": 42,
       "disposition": "excluded",
       "reason": "Reserved silicon address; no host function.",
+      "no_case": "Silicon reserves this address.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -4277,8 +4354,10 @@
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["startup"],
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -4427,6 +4506,7 @@
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -4533,6 +4613,7 @@
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
       "test_names": [
         "register_catalog"
       ],
@@ -4716,10 +4797,12 @@
       "owner_prompt": 23,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["diagnostics"],
       "test_names": [
         "register_catalog",
         "al_events",
-        "csr_write"
+        "csr_write",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -4798,10 +4881,12 @@
       "owner_prompt": 23,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["diagnostics"],
       "test_names": [
         "register_catalog",
         "al_events",
-        "csr_write"
+        "csr_write",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -4880,10 +4965,12 @@
       "owner_prompt": 23,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["diagnostics"],
       "test_names": [
         "register_catalog",
         "al_events",
-        "csr_write"
+        "csr_write",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -4996,10 +5083,12 @@
       "owner_prompt": 23,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "case_names": ["diagnostics"],
       "test_names": [
         "register_catalog",
         "al_events",
-        "csr_write"
+        "csr_write",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -5125,7 +5214,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5206,7 +5296,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5287,6 +5378,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a fitted third port and an independent peer to stimulate its counters.",
       "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
@@ -5368,6 +5460,7 @@
       "owner_prompt": 33,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
+      "no_case": "Port 3 is not implemented.",
       "test_names": ["diagnostic_view"],
       "variants": {
         "LAN9252": {
@@ -5449,7 +5542,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5527,7 +5621,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5605,6 +5700,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a fitted third port and an independent peer to stimulate its counters.",
       "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
@@ -5683,6 +5779,7 @@
       "owner_prompt": 33,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
+      "no_case": "Port 3 is not implemented.",
       "test_names": ["diagnostic_view"],
       "variants": {
         "LAN9252": {
@@ -5761,7 +5858,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5839,7 +5937,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5917,7 +6016,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Available on LAN9253/54; LAN9252 reserves this field.",
-      "test_names": ["register_catalog", "diagnostic_view"],
+      "case_names": ["pdi-error"],
+      "test_names": ["register_catalog", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6030,7 +6130,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6108,7 +6209,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6186,6 +6288,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a fitted third port and an independent peer to stimulate its counters.",
       "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
@@ -6264,6 +6367,7 @@
       "owner_prompt": 33,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
+      "no_case": "Port 3 is not implemented.",
       "test_names": ["diagnostic_view"],
       "variants": {
         "LAN9252": {
@@ -6342,6 +6446,7 @@
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a timed peer and independent expiry observation. PDI accesses can refresh the watchdog.",
       "test_names": [
         "register_catalog",
         "watchdogs",
@@ -6424,6 +6529,7 @@
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a timed peer and independent expiry observation. PDI accesses can refresh the watchdog.",
       "test_names": [
         "register_catalog",
         "watchdogs",
@@ -6509,6 +6615,7 @@
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a timed peer and independent expiry observation. PDI accesses can refresh the watchdog.",
       "test_names": [
         "register_catalog",
         "watchdogs",
@@ -6594,6 +6701,7 @@
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Only the named consume may acknowledge the event. The PDI cannot write status.",
+      "no_case": "Requires a timed peer and independent expiry observation. PDI accesses can refresh the watchdog.",
       "test_names": [
         "register_catalog",
         "watchdogs",
@@ -6682,6 +6790,7 @@
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a timed peer and independent expiry observation. PDI accesses can refresh the watchdog.",
       "test_names": [
         "register_catalog",
         "watchdogs",
@@ -6764,6 +6873,7 @@
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a timed peer and independent expiry observation. PDI accesses can refresh the watchdog.",
       "test_names": [
         "register_catalog",
         "watchdogs",
@@ -6846,6 +6956,7 @@
       "owner_prompt": 28,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
       "test_names": [
         "register_catalog",
         "eeprom_read"
@@ -6933,6 +7044,7 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
       "test_names": [
         "register_catalog",
         "eeprom_read"
@@ -7018,9 +7130,11 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["startup"],
       "test_names": [
         "register_catalog",
-        "eeprom_read"
+        "eeprom_read",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -7136,6 +7250,7 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
       "test_names": [
         "register_catalog",
         "eeprom_read"
@@ -7220,6 +7335,7 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
       "test_names": [
         "register_catalog",
         "eeprom_read"
@@ -7307,6 +7423,7 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Require PDI control, write enable, zero offset and a matching busy sample before idle. Verify busy visibility and enable timing under bench 72.",
+      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -7422,6 +7539,7 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -7511,6 +7629,7 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -7596,6 +7715,7 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -7678,6 +7798,7 @@
       "owner_prompt": 29,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -7763,6 +7884,7 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
       "test_names": [
         "register_catalog",
         "chip_model",
@@ -7851,6 +7973,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
+      "no_case": "Clearing a port latch can affect the bank. Requires controlled link stimuli on every active port.",
       "test_names": ["register_catalog", "phy_observations", "chip_model"],
       "variants": {
         "LAN9252": {
@@ -7953,6 +8076,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
+      "no_case": "Clearing a port latch can affect the bank. Requires controlled link stimuli on every active port.",
       "test_names": ["register_catalog", "phy_observations", "chip_model"],
       "variants": {
         "LAN9252": {
@@ -8055,6 +8179,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
+      "no_case": "Clearing a port latch can affect the bank. Requires controlled link stimuli on every active port.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
@@ -8157,6 +8282,7 @@
       "owner_prompt": 30,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
+      "no_case": "Port 3 is not implemented.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -8256,6 +8382,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8337,6 +8464,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8418,6 +8546,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8502,6 +8631,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8586,6 +8716,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8667,6 +8798,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8751,6 +8883,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8838,6 +8971,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -8922,6 +9056,7 @@
       "owner_prompt": 16,
       "disposition": "excluded",
       "reason": "Reserved silicon address; no host function.",
+      "no_case": "Silicon reserves this address.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -8997,6 +9132,7 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
+      "no_case": "Unimplemented/reserved addresses in the core map.",
       "test_names": [
         "register_catalog"
       ],
@@ -9030,6 +9166,7 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
+      "no_case": "Unimplemented/reserved addresses in the core map.",
       "test_names": [
         "register_catalog"
       ],
@@ -9082,6 +9219,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires peer coordination to distinguish activation changes, repeat requests and buffer handoff.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -9163,6 +9301,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires peer coordination to distinguish activation changes, repeat requests and buffer handoff.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -9244,6 +9383,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires peer coordination to distinguish activation changes, repeat requests and buffer handoff.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -9340,6 +9480,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires peer coordination to distinguish activation changes, repeat requests and buffer handoff.",
       "test_names": [
         "register_catalog",
         "mappings",
@@ -9440,6 +9581,7 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires peer coordination to distinguish activation changes, repeat requests and buffer handoff.",
       "test_names": [
         "register_catalog",
         "mappings"
@@ -9533,6 +9675,7 @@
       "owner_prompt": 16,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires peer coordination to distinguish activation changes, repeat requests and buffer handoff.",
       "test_names": [
         "register_catalog",
         "mappings",
@@ -9621,6 +9764,7 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
+      "no_case": "Unimplemented/reserved addresses in the core map.",
       "test_names": [
         "register_catalog"
       ],
@@ -9654,6 +9798,7 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
+      "no_case": "Unimplemented/reserved addresses in the core map.",
       "test_names": [
         "register_catalog"
       ],
@@ -9706,6 +9851,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -9790,6 +9936,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -9872,6 +10019,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -9954,6 +10102,7 @@
       "owner_prompt": 12,
       "disposition": "excluded",
       "reason": "Unimplemented/reserved addresses in the core map.",
+      "no_case": "Unimplemented/reserved addresses in the core map.",
       "test_names": [
         "register_catalog"
       ],
@@ -10025,6 +10174,7 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -10110,6 +10260,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -10192,6 +10343,7 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
         "register_catalog"
       ],
@@ -10272,6 +10424,7 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
         "register_catalog"
       ],
@@ -10352,6 +10505,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -10437,6 +10591,7 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
         "register_catalog"
       ],
@@ -10520,6 +10675,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -10602,6 +10758,7 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
         "register_catalog"
       ],
@@ -10685,6 +10842,7 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
         "register_catalog"
       ],
@@ -10768,6 +10926,7 @@
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -10862,6 +11021,7 @@
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -10965,6 +11125,7 @@
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses"
@@ -11055,6 +11216,7 @@
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses"
@@ -11145,6 +11307,7 @@
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "One consuming PDI read requires acknowledge mode and an output or AL route.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -11230,6 +11393,7 @@
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "One consuming PDI read requires acknowledge mode and an output or AL route.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -11315,6 +11479,7 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -11407,6 +11572,7 @@
       "owner_prompt": 26,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -11489,6 +11655,7 @@
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -11572,6 +11739,7 @@
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "sync_pulses",
@@ -11655,6 +11823,7 @@
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "Write both edge modes under PDI ownership. Verify pending flags across mode changes on bench 71.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -11744,6 +11913,7 @@
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "Write both edge modes under PDI ownership. Verify pending flags across mode changes on bench 71.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -11833,6 +12003,7 @@
       "owner_prompt": 27,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -11925,6 +12096,7 @@
       "owner_prompt": 27,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -12017,6 +12189,7 @@
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "PDI-owned low read snapshots system time and can clear 09AE mask 1. Verify partial reads on bench 71.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -12100,6 +12273,7 @@
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "PDI-owned low read snapshots system time and can clear 09AE mask 2. Verify partial reads on bench 71.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -12183,6 +12357,7 @@
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "PDI-owned low read snapshots system time and can clear 09AF mask 1. Verify partial reads on bench 71.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -12266,6 +12441,7 @@
       "owner_prompt": 27,
       "disposition": "operation",
       "reason": "PDI-owned low read snapshots system time and can clear 09AF mask 2. Verify partial reads on bench 71.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "register_catalog",
         "latch_capture",
@@ -12349,6 +12525,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -12431,6 +12608,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -12513,6 +12691,7 @@
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an independent timed frame or buffer event for comparison.",
       "test_names": [
         "register_catalog",
         "dc_snapshots",
@@ -12595,7 +12774,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "diagnostic_view"],
+      "case_names": ["startup"],
+      "test_names": ["register_catalog", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 8,
@@ -12676,7 +12856,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 8,
@@ -12757,6 +12938,7 @@
       "owner_prompt": 32,
       "disposition": "refusal",
       "reason": "Network owns writes; host may observe.",
+      "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
       "test_names": [
         "register_catalog",
         "field_access",
@@ -12840,6 +13022,7 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a verified package and GPIO pair map with isolated stimulus and loads.",
       "test_names": [
         "register_catalog",
         "field_access",
@@ -12926,6 +13109,7 @@
       "owner_prompt": 32,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a verified package and GPIO pair map with isolated stimulus and loads.",
       "test_names": [
         "register_catalog",
         "field_access",
@@ -13012,6 +13196,7 @@
       "owner_prompt": 42,
       "disposition": "board",
       "reason": "Digital I/O mode has no MCU interface. Prompt 42 configures sampling. Ordinary process RAM belongs to prompt 17.",
+      "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -13090,10 +13275,12 @@
       "owner_prompt": 13,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "case_names": ["scratch"],
       "test_names": [
         "register_catalog",
         "field_access",
-        "csr_write"
+        "csr_write",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -13172,6 +13359,7 @@
       "owner_prompt": 17,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "image_window",
         "buffer_handoff"
@@ -13252,6 +13440,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [
         "register_catalog"
       ],
@@ -13359,6 +13548,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires exclusive PHY polling and known link transitions to account for latched or consumed evidence.",
       "test_names": ["register_catalog", "phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
@@ -13485,6 +13675,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Observe by default. LAN925X_ENABLE_PHY_ID_WRITE allows explicit integrated register 2 replacement. Verify on bench 72.",
+      "no_case": "Requires an independent PHY identity reference and recovery plan before altering identification.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
@@ -13560,6 +13751,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Observe by default. LAN925X_ENABLE_PHY_ID_WRITE allows explicit integrated register 3 replacement. Verify on bench 72.",
+      "no_case": "Requires an independent PHY identity reference and recovery plan before altering identification.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
@@ -13641,6 +13833,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [
         "register_catalog"
       ],
@@ -13754,6 +13947,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires exclusive PHY polling and known link transitions to account for latched or consumed evidence.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
@@ -13865,6 +14059,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires exclusive PHY polling and known link transitions to account for latched or consumed evidence.",
       "test_names": ["phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
@@ -13961,6 +14156,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14048,6 +14244,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires exclusive PHY polling and known link transitions to account for latched or consumed evidence.",
       "test_names": ["phy_observations"],
       "variants": {
         "LAN9252": {
@@ -14135,6 +14332,7 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14213,6 +14411,7 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14285,6 +14484,7 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14387,6 +14587,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14480,6 +14681,7 @@
       "owner_prompt": 46,
       "disposition": "observation",
       "reason": "The mode must be preserved. Prompt 29 owns the PHY address refusal.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14570,6 +14772,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14654,6 +14857,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14744,6 +14948,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires exclusive PHY polling and known link transitions to account for latched or consumed evidence.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
@@ -14819,6 +15024,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": ["phy_observations"],
       "variants": {
         "LAN9252": {
@@ -14918,6 +15124,7 @@
       "owner_prompt": 46,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -14993,6 +15200,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Consume explicitly. Only the optional alternate mode recheck uses the disputed write with ALTINT confirmed.",
+      "no_case": "Requires exclusive PHY polling and known link transitions to account for latched or consumed evidence.",
       "test_names": ["register_catalog", "phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
@@ -15119,6 +15327,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires known IRQ routing, controlled PHY sources and independent observation of pending events.",
       "test_names": ["register_catalog", "phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
@@ -15236,6 +15445,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Functional fields are read-only; reserved write pattern is not a host operation.",
+      "no_case": "Requires exclusive PHY polling and known link transitions to account for latched or consumed evidence.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
@@ -15323,6 +15533,7 @@
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
+      "no_case": "All bits are reserved in silicon.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -15395,6 +15606,7 @@
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
+      "no_case": "All bits are reserved in silicon.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -15467,6 +15679,7 @@
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15519,6 +15732,7 @@
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15575,6 +15789,7 @@
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15635,6 +15850,7 @@
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15699,6 +15915,7 @@
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
+      "no_case": "All bits are reserved in silicon.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -15771,6 +15988,7 @@
       "owner_prompt": 47,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15825,6 +16043,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15881,6 +16100,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15945,6 +16165,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -15999,6 +16220,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16053,6 +16275,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16107,6 +16330,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16161,6 +16385,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16215,6 +16440,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16269,6 +16495,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16323,6 +16550,7 @@
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
+      "no_case": "All bits are reserved in silicon.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -16395,6 +16623,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -16491,6 +16720,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -16572,6 +16802,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -16647,6 +16878,7 @@
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
+      "no_case": "All bits are reserved in silicon.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16699,6 +16931,7 @@
       "owner_prompt": 45,
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
+      "no_case": "All bits are reserved in silicon.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16751,6 +16984,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16817,6 +17051,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -16869,6 +17104,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -16974,6 +17210,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17067,6 +17304,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17142,6 +17380,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17220,6 +17459,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17298,6 +17538,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17376,6 +17617,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17454,6 +17696,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17529,6 +17772,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17604,6 +17848,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17679,6 +17924,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17754,6 +18000,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17829,6 +18076,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17904,6 +18152,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -17979,6 +18228,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18075,6 +18325,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18156,6 +18407,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18252,6 +18504,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18333,6 +18586,7 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can configure EEE with PHY mode constraints.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -18391,6 +18645,7 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -18457,6 +18712,7 @@
       "owner_prompt": 62,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an emulation boot fixture and independent image server instead of the fitted EEPROM.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -18487,6 +18743,7 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18523,6 +18780,7 @@
       "owner_prompt": 43,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a sacrificial image, external programmer and verified recovery copy before modification.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18565,6 +18823,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18632,6 +18891,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18697,6 +18957,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18764,6 +19025,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18829,6 +19091,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18896,6 +19159,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -18961,6 +19225,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19029,6 +19294,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19094,6 +19360,7 @@
       "owner_prompt": 58,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19130,6 +19397,7 @@
       "owner_prompt": 42,
       "disposition": "board",
       "reason": "PDI is declared from EEPROM and chip mode.",
+      "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19170,6 +19438,7 @@
       "owner_prompt": 61,
       "disposition": "operation",
       "reason": "PDI is declared from EEPROM and chip mode.",
+      "no_case": "Requires a Beckhoff SPI adapter and a board already configured for PDI 0x05.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19204,9 +19473,11 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "PDI is declared from EEPROM and chip mode.",
+      "case_names": ["startup"],
       "test_names": [
         "spi_host_probe",
-        "system_frames"
+        "system_frames",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -19243,6 +19514,7 @@
       "owner_prompt": 50,
       "disposition": "operation",
       "reason": "PDI is declared from EEPROM and chip mode.",
+      "no_case": "Requires a direct SPI boot image and verified direct access wait timing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19271,6 +19543,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19311,6 +19584,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19351,6 +19625,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19391,6 +19666,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19431,6 +19707,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19471,6 +19748,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19511,6 +19789,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9254": {
@@ -19533,6 +19812,7 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9254": {
@@ -19555,6 +19835,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19586,6 +19867,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19617,6 +19899,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19648,6 +19931,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19679,6 +19963,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19710,6 +19995,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19741,6 +20027,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9254": {
@@ -19763,6 +20050,7 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
+      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
       "test_names": [],
       "variants": {
         "LAN9254": {
@@ -19785,6 +20073,7 @@
       "owner_prompt": 52,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a direct SPI boot image and verified direct access wait timing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19819,6 +20108,7 @@
       "owner_prompt": 63,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an emulation boot fixture and independent image server instead of the fitted EEPROM.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19857,6 +20147,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -19896,6 +20187,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Preparation described outside PHY register map; source gap.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19928,6 +20220,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "Preparation described but index missing; source gap.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -19960,6 +20253,7 @@
       "owner_prompt": 47,
       "disposition": "operation",
       "reason": "53/54 DCQ with unresolved preparation register address.",
+      "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -20008,6 +20302,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20053,6 +20348,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20092,6 +20388,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20130,6 +20427,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20169,6 +20467,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20211,6 +20510,7 @@
       "owner_prompt": 17,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires independent guards to detect upper window aliasing into active lower memory.",
       "test_names": [
         "image_window",
         "buffer_handoff"
@@ -20248,6 +20548,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Optional four-lane interface.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20289,9 +20590,11 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "case_names": ["startup"],
       "test_names": [
         "spi_host_probe",
-        "system_frames"
+        "system_frames",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -20330,9 +20633,11 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "case_names": ["startup"],
       "test_names": [
         "spi_host_probe",
-        "system_frames"
+        "system_frames",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -20371,6 +20676,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Optional four-lane interface.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20413,6 +20719,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20451,6 +20758,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20489,6 +20797,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20527,6 +20836,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20565,6 +20875,7 @@
       "owner_prompt": 54,
       "disposition": "operation",
       "reason": "53/54 extended SPI setup.",
+      "no_case": "Requires independent timing capture and a verified configuration recovery path.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -20605,6 +20916,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20643,6 +20955,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20681,6 +20994,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20719,6 +21033,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20757,6 +21072,7 @@
       "owner_prompt": 54,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires independent timing capture and a verified configuration recovery path.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -20801,8 +21117,10 @@
       "owner_prompt": 6,
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
+      "case_names": ["startup"],
       "test_names": [
-        "system_frames"
+        "system_frames",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -20841,6 +21159,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Requires declared quad route.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20877,6 +21196,7 @@
       "owner_prompt": 55,
       "disposition": "refusal",
       "reason": "Normal READ opcode is absent from the SQI instruction tables on all three devices.",
+      "no_case": "Normal READ opcode is absent from the SQI instruction tables on all three devices.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20913,6 +21233,7 @@
       "owner_prompt": 55,
       "disposition": "operation",
       "reason": "Requires declared quad route.",
+      "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -20949,6 +21270,7 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Declared three-port PHY only. Confirm 100BASE-TX register 4 pause fields separately for a masked write. Limit LAN9252 external 100BASE-FX to compatible registers 0-3 with MI link detection off per DS00001909A p. 205.",
+      "no_case": "Requires a routed external PHY, known address and a coordinated management peer.",
       "test_names": [
         "mii_management"
       ],
@@ -21002,6 +21324,7 @@
       "owner_prompt": 42,
       "disposition": "peer",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21046,6 +21369,7 @@
       "owner_prompt": 16,
       "disposition": "peer",
       "reason": "Only the network configures FMMUs. PDI observations cannot establish peer handover.",
+      "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21091,6 +21415,7 @@
       "owner_prompt": 48,
       "disposition": "operation",
       "reason": "Available per integrated PHY.",
+      "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21130,6 +21455,7 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "53/54 EEE control and MMD negotiation fields.",
+      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -21168,6 +21494,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Required for energy wake.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21207,6 +21534,7 @@
       "owner_prompt": 29,
       "disposition": "refusal",
       "reason": "ESC management expects assigned PHY addresses.",
+      "no_case": "Address rewrite could disconnect ESC management from the PHY.",
       "test_names": [
         "mii_management"
       ],
@@ -21255,6 +21583,7 @@
       "owner_prompt": 48,
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires an isolated clock output and frequency counter.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -21287,6 +21616,7 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a verified package and GPIO pair map with isolated stimulus and loads.",
       "test_names": [
         "pin_functions"
       ],
@@ -21328,6 +21658,7 @@
       "owner_prompt": 85,
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a dedicated test header and verified TESTMODE straps.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21364,6 +21695,7 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires verified indicator polarity, shared pad routing and isolated loads.",
       "test_names": [
         "pin_functions"
       ],
@@ -21404,6 +21736,7 @@
       "owner_prompt": 49,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -21434,6 +21767,7 @@
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
         "sync_pulses",
         "host_irq",
@@ -21484,6 +21818,7 @@
       "owner_prompt": 29,
       "disposition": "board",
       "reason": "Straps select integrated fiber. Check external fiber management with MI link detection off (DS00001909A pp. 162, 205). Verify service access under bench 72 and the wiring, medium and reset logic under bench 85.",
+      "no_case": "Requires a fiber-equipped board and optical link partner.",
       "test_names": [
         "mii_management"
       ],
@@ -21508,8 +21843,10 @@
       "owner_prompt": 8,
       "disposition": "board",
       "reason": "Compare CHIP_MODE in Product ID. External MII wiring and PHY address remain board declarations.",
+      "case_names": ["startup"],
       "test_names": [
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -21549,6 +21886,7 @@
       "owner_prompt": 48,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21596,6 +21934,7 @@
       "owner_prompt": 14,
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "Requires independent supply ramp and reset monitoring.",
       "test_names": [
         "reset_recovery"
       ],
@@ -21634,6 +21973,7 @@
       "owner_prompt": 14,
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
+      "no_case": "RST# may also reset the host. Requires independent capture and recovery power.",
       "test_names": [
         "reset_recovery"
       ],
@@ -21673,8 +22013,10 @@
       "owner_prompt": 8,
       "disposition": "board",
       "reason": "Compare E2PSIZE and applicable EE_EMUL straps. Report other straps. Check physical clocks on the board.",
+      "case_names": ["startup"],
       "test_names": [
-        "startup_recipe"
+        "startup_recipe",
+        "fixture_cases"
       ],
       "variants": {
         "LAN9252": {
@@ -21715,6 +22057,7 @@
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Test mode requires declared pin and push-pull.",
+      "no_case": "Requires an isolated clock output and frequency counter.",
       "test_names": [
         "host_irq"
       ],
@@ -21753,6 +22096,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "53/54 link control fields; strap defaults.",
+      "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -21783,6 +22127,7 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "53/54 LED polarity fields.",
+      "no_case": "Requires verified indicator polarity, shared pad routing and isolated loads.",
       "test_names": [
         "pin_functions"
       ],
@@ -21815,6 +22160,7 @@
       "owner_prompt": 48,
       "disposition": "operation",
       "reason": "Host clock gate control.",
+      "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21851,6 +22197,7 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host LED gate.",
+      "no_case": "Requires verified indicator polarity, shared pad routing and isolated loads.",
       "test_names": [
         "pin_functions"
       ],
@@ -21889,6 +22236,7 @@
       "disposition": "observation",
       "reason": "Optional PDI configuration bit 2 enables earlier observations.",
       "effect": "On SPI commands with single-lane addresses, sample AL Event Request bits 15:0 during the address and selected INT_STS bits in the first dummy byte when present.",
+      "no_case": "Requires a status-enabled EEPROM image and an independently timed interrupt source.",
       "test_names": [
         "host_irq"
       ],
@@ -21921,6 +22269,7 @@
       "disposition": "operation",
       "reason": "The selected instruction and address space determine the transfer unit.",
       "effect": "Choose fixed, increasing or decreasing addresses. Account for register effects on every access.",
+      "no_case": "Requires a reserved multiword window with guards against unintended address progression.",
       "test_names": [
         "system_frames"
       ],
@@ -21975,6 +22324,7 @@
       "disposition": "operation",
       "reason": "Direct core and RAM write pacing differs from compatible CSR transfers.",
       "effect": "Address control 11b accumulates consecutive data for DWORD writes. A partial final word may commit at chip select release.",
+      "no_case": "Requires a direct SPI boot image and verified direct access wait timing.",
       "test_names": [],
       "variants": {
         "LAN9253": {
@@ -22007,6 +22357,7 @@
       "disposition": "operation",
       "reason": "Host prepares the configuration for the selected PDI.",
       "effect": "Supply initial interface, pin, clock, alias and ASIC settings. Some fields load only after power-on reset.",
+      "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -22049,6 +22400,7 @@
       "disposition": "operation",
       "reason": "LAN925X_ENABLE_PHY_ALTINT selects the mode update and conditional recheck. Confirm on bench 72.",
       "effect": "Select alternate mode. After source removal a one written to the corresponding PHY 29 flag requests a recheck. This write is disputed.",
+      "no_case": "Requires known IRQ routing, controlled PHY sources and independent observation of pending events.",
       "test_names": ["phy_observations"],
       "variants": {
         "LAN9252": {
