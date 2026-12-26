@@ -1,7 +1,7 @@
 # Prompt 39 — Verify the complete standalone driver
 
-Status: PARTIAL
-Revision: 456cb2c8d0403eac641b6955c472e32ec691d100
+Status: COMPLETE
+Revision: 3224c641de9a54acd74e3599d0467ef3c6d16cd3
 Output: standalone-evidence
 Checks: PASS
 
@@ -198,6 +198,42 @@ stand. No public API, driver, command, package or migration change.
   enabled clients and the checkout CLI. Matched all 62 managed native
   package inputs and reran its 112-byte example without rebuilding it.
 
-Phase d needs the wrapper edit and clean acceptance receipts for the
-reviewed changes. Hosted CI deferred. No Clang, ASan, ESP32-S3 rebuild,
-port access, hardware, interoperability or conformance evidence this phase.
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the revision
+above. The edit receipt on `456cb2c` passed both inventory checks,
+43 native suites and the repository checks. Clean acceptance on
+`3224c64` passed whitespace, strict C++17 Release configure and build
+with all options and maintenance off, 43/43 suites, the budget example,
+eligibility, reports, repository integrity and 17 repository tests.
+The two LAN9253 layouts used 592 and 640 bytes with four SyncManagers.
+
+Reviewed all ten changed paths from `c087ab0` against the contributor
+commands, workflow, package conventions and ownership rules. Verified
+the 32 cached PDFs and rechecked the register pages cited above. Two
+fresh parallel read-only reviews covered source rights and independent
+test vectors. Neither found a blocker. Removing any one of the 13
+required refusal links failed inventory validation.
+
+- Reran all-feature Release and both trapping UBSan configurations
+  sequentially. Each passed 43/43, including the three controller pairs
+  in each failure scenario, six console tests and 18 runner tests.
+  Reconciliation of all four runs produced identical CSVs for 867
+  variants. The 374 optional entries remain open with the owners above.
+- In a fresh disposable copy, removed `readTimer` and the `timer`
+  registration and dispatch. The timer object compiled and retained
+  `readFreeRun`. The unchanged inventory passed before deletion and
+  failed afterwards at system 008Ch for the missing case. The intact
+  host runner simulated `timer` in three exchanges on each part.
+- Verified 62 files in each fresh PlatformIO and ESP-IDF 6.1.1 package.
+  Both compiled ten headers individually and passed both consumer modes.
+  All 205 dependencies per build came from the extraction or compiler,
+  including all 48 package source and header inputs. The omitted and
+  enabled clients passed with the symbol and storage results above.
+  Both host and both package archives imported only `abort`. Matched
+  all 62 managed native inputs and reran the existing 112-byte example.
+  No missing file, migration note or unexplained linked subsystem.
+
+Only the ledger, index and this report changed at closure. Hosted CI
+deferred. Clang, ASan and target rebuilds were outside this host run.
+No port access, hardware, interoperability or conformance evidence.
