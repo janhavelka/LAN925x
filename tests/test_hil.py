@@ -211,12 +211,14 @@ class Runner(unittest.TestCase):
             ("startup", b"value=0 ", b"value=128 "),
             ("startup", b"late=0 effect=1", b"late=0 effect=0"),
             ("startup", b"calls=52", b"calls=1"),
+            ("irq", b"value=1073741824 ", b"value=4294967295 "),  # floating INT_STS
             ("timer", b"value=65535 ", b"value=65536 "),
             ("consume-al", b"value=1 ", b"value=65536 "),
             ("field", b"value=48 ", b"value=256 "),
             ("field", b"value=48 ", b"value=52 "),  # SmStatus bit 2 is masked out
             ("link", b"value=1 ", b"value=0 "),  # PDI not operational
             ("link", b"value=1 ", b"value=16 "),  # physical link alone is insufficient
+            ("link", b"value=1 ", b"value=9 "),  # ready, but bit 3 was not masked
             ("phy", b"value=7 ", b"value=65536 "),
             ("clock", b"command=2", b"command=1"),
             ("clock", b"al=0", b"al=2"),
@@ -250,6 +252,19 @@ class Runner(unittest.TestCase):
                 sent, rows = self.replay(bad, "--case", name, *extra)
                 self.assertEqual(sent[-1], prefix.decode() + cmd)
                 self.assertFalse(any(r["event"] == "observation" and r["case"] == name for r in rows))
+
+    def test_status_boundaries(self):
+        runner = hil.Run(dict(boot=1, generation=5, first=1), None, None)
+        for part in (9252, 9253, 9254):
+            runner.identity = hil.model_profile(part)
+            for name, value in (("link", 0x3F77), ("field", 0xFB), ("irq", 0),
+                                ("timer", 0xFFFF), ("free-run", 0xFFFFFFFF)):
+                with self.subTest(part=part, case=name):
+                    sample = runner.check_sample(name, f"sample 0 value={value} windowBytes=0")
+                    self.assertEqual(sample["value"], value)
+            for bit in (3, 7, 14, 15):
+                with self.subTest(part=part, bit=bit), self.assertRaises(ValueError):
+                    runner.check_sample("link", f"sample 0 value={1 | (1 << bit)} windowBytes=0")
 
     def test_substituted_case(self):
         prefix = ["version", "help", "case startup", "version"]

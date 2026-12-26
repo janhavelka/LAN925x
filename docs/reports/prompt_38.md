@@ -1,7 +1,7 @@
 # Prompt 38 — Automate chip tests from one host script
 
 Status: PARTIAL
-Revision: 2cf103fda3f8dd3cb5bc6bee95c17e6f23c46061
+Revision: 522a5a611117cedd6fb7616323e6f7c209d13c24
 Output: fixture-runner
 Checks: PASS
 
@@ -272,7 +272,51 @@ failed before the fix and passed afterward.
   reran both PlatformIO native clients and both CMake consumers and
   verified the three existing ESP-IDF 6.1.1 ESP32-S3 builds.
 
+### Phase d status checks
+
+The wrapper verified main equal to origin/main at
+`522a5a611117cedd6fb7616323e6f7c209d13c24`. The edit receipt on
+`2cf103f` passed both inventory checks, 43 native tests and the repository
+checks. Clean acceptance on `522a5a6` passed whitespace, strict C++17
+Release configure and build with both switches off, 43/43 tests including
+`fixture_runner`, offline budget, eligibility, reports, repository checks
+and 13 repository tests. The receipt predates the status checks below.
+
+Rechecked the qualification record, worksheet page 1 and offline examples.
+Two fresh parallel read-only reviews covered sources and rights and
+independent replay. Reproduced 30 false link observations and six false
+IRQ observations across the three parts using Release and maintenance
+models. Reviewed the sample producers for all 17 cases. Two checks were
+missing in [the runner](../../tools/lan925x_hil.py).
+
+- The previous link sweep checked readiness and width alone.
+  [AlDl](../../src/AlDl.cpp) also applies the [passive mask](../../src/FieldAccess.cpp)
+  before reporting DL Status. Reject bits 3, 7, 14 and 15 even with bit
+  0 set. See the DL Status pages above.
+- [IRQ status](../../src/HostIrq.cpp) goes through
+  [readCheckedWord](../../src/Controller.cpp), which treats an all-ones
+  word as a floating bus. The [free-running counter](../../src/HostTimers.cpp)
+  permits that value before rollover. Rechecked INT_STS and FREE_RUN in
+  DS00001909A pp. 59 and 300, DS00003421B pp. 66 and 374 and
+  DS00003422B pp. 66 and 396.
+
+The two [replay regressions and 12 reserved-bit checks](../../tests/test_hil.py)
+failed before the fix and passed afterward. No driver, protocol or package
+change. On the corrected script the following checks passed.
+
+- Matched 94 JSON Lines runs to their commands, boot and firmware.
+  Rejected 448 corrupted replies. Interrupted 48 replies to AL consumption,
+  scratch and reset without replay or a selected observation. A serial
+  stub accepted 24 valid samples and rejected 27 invalid ones.
+- Checked every link and field value and the adjacent out-of-range values
+  per part. Exactly 2,048 DL Status and 128 SM Status values passed per part.
+- Strict GCC trapping UBSan passed 43/43 with both switches off and 43/43
+  with both on. Each opposite combination passed six console and 18 runner
+  groups. Matched 62 inputs per extraction, reran both PlatformIO native
+  and CMake clients and verified the three existing ESP-IDF 6.1.1 ESP32-S3
+  builds.
+
 Phase d remains open for wrapper checks and a clean acceptance receipt
-on the sample validation change. Keep fixture admission closed.
+on the status changes. Keep fixture admission closed.
 Hosted CI deferred. Clang and ASan unrun. No port access, hardware,
 measurements, interoperability or conformance evidence.

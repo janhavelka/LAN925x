@@ -360,8 +360,12 @@ class Run:
             # Match StartupRecipe's EEPROM status check, including the address strap.
             expected = 0x80 if self.identity["addressBytes"] == 2 else 0
             require(value & 0x98A0 == expected, "inconsistent EEPROM status")
+        elif name == "irq":
+            # readCheckedWord rejects all ones for INT_STS. FREE_RUN can wrap.
+            require(value != UINT32, "floating interrupt status")
         elif name == "link":
-            # readLink requires DL Status bit 0 even when a physical link is up.
+            # readLink applies the passive field mask before checking readiness.
+            require(value & ~0x3F77 == 0, "unmasked DL status")
             require(value & 1, "PDI not operational")
         elif name == "field":
             # readField returns SM Status after masking reserved bit 2.
