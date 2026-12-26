@@ -1,7 +1,7 @@
 # Prompt 31 — Operate the host timer and observe the free-running counter
 
-Status: PARTIAL
-Revision: 9fd1b6a7a38e38111d6f1b9c535113b0abce0310
+Status: COMPLETE
+Revision: 22a9480a2ee7b82f0c7ab0c352681ad5251599a1
 Output: host-timers
 Checks: PASS
 
@@ -117,7 +117,8 @@ and crossed FREE_RUN rollover between exchange and publication.
 
 ### Phase c review and corrections
 
-Reviewed the full phase b diff through the revision above. The wrapper
+Reviewed the full phase b diff through
+`9fd1b6a7a38e38111d6f1b9c535113b0abce0310`. The wrapper
 verified main equal to origin/main. Its native receipt for the phase b
 working changes on `169ae45` passed inventory, whitespace, Release
 configure and build, 33 suites, eligibility, reports and both repository
@@ -167,10 +168,33 @@ The review found no driver logic change necessary.
   component objects including HostTimers, an ELF and a binary against
   the extracted component.
 
-### Remaining work
+### Phase d acceptance
 
-The ledger remains PARTIAL. Phase d needs the wrapper's clean acceptance
-receipt for the corrected revision. Hosted CI remains deferred.
+The wrapper passed the phase c working changes and accepted the clean
+revision above. Main and origin/main matched with zero ahead or behind.
+Whitespace, strict C++17 Release configure and build, all 33 suites,
+eligibility, reports, repository integrity and 13 repository tests passed.
+The offline LAN9253 example used 592 and 640 bytes with four SyncManagers.
+
+Two fresh parallel read-only reviews found no blockers. Verified the 32
+cached PDFs and rechecked the timer chapters, reset scopes and IRQ tables
+cited above. On all three parts the first underflow takes 1, 2 or 65,536
+decrements for loads 0, 1 or FFFFh. The next takes 65,536 without a reload.
+The tests cover both sides of the bit 19 clear, preserve unrelated causes
+and reject elapsed comparisons across reset generations.
+
+- Both strict Debug UBSan builds passed all 33 suites again.
+- Matched 59 files in each phase c extraction to the accepted inputs.
+  Reran both PlatformIO clients and both CMake consumer modes successfully.
+  Each of six optimized UBSan runs passed the timer suite, 196,608 live
+  loads, 7,500 divider positions and three maximum wrapped deltas.
+- Rechecked the SDK pin, target, extracted component path, 28 component
+  objects including HostTimers, ELF and binary for each unchanged
+  ESP32-S3 build from phase c.
+
+Closure changes only the ledger, index and this report. Eligibility selects
+[prompt 32](../prompts/32_pin-functions.md) with 31 complete.
+Hosted CI remains deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Bench 72](../prompts/72_services-capture.md) must check the modeled
 full first tick, preserved divider phase on live load, stopped count,

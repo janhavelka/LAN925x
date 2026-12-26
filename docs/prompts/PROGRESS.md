@@ -35,7 +35,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [28](28_eeprom-read.md) | Claim and read an external EEPROM window | COMPLETE [report](../reports/prompt_28.md) |
 | [29](29_mii-management.md) | Serialize management access to the PHYs | COMPLETE [report](../reports/prompt_29.md) |
 | [30](30_phy-status.md) | Observe PHY identity, link and error evidence | COMPLETE [report](../reports/prompt_30.md) |
-| [31](31_host-timers.md) | Operate the host timer and observe the free-running counter | PARTIAL [report](../reports/prompt_31.md) |
+| [31](31_host-timers.md) | Operate the host timer and observe the free-running counter | COMPLETE [report](../reports/prompt_31.md) |
 | [32](32_pin-functions.md) | Operate GPIO and LED functions per package | NOT_STARTED |
 | [33](33_diagnostics.md) | Provide a bounded passive chip snapshot | NOT_STARTED |
 | [34](34_stack-access.md) | Prove that a slave stack can sit on the public API | NOT_STARTED |
