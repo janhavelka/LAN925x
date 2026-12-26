@@ -137,6 +137,14 @@ public:
     unsigned readDelay{1}, eepromReads{};
     Byte readError{}; // High status byte at completion.
     bool ignoreClaim{}, ignoreRead{}, ignoreRelease{};
+    // MDIO address, then register number. External PHY presence is
+    // independent of the host's declaration (a back-to-back link has none).
+    std::array<std::array<std::uint16_t,32>,3> phys{};
+    std::array<bool,3> linkUp{}; // Current signal, independent of the latched low.
+    std::optional<Byte> externalPhy{};
+    unsigned miReadDelay{1}, miWriteDelay{1}, miReads{}, miWrites{};
+    Byte miReadError{}, miWriteError{};
+    bool ignoreMiClaim{}, ignoreMiRelease{}, ignoreMiRead{}, ignoreMiWrite{};
     // Markers stand in for non-default NASR settings.
     std::array<bool, 2> phyNasrModified{};
     Byte changedManagers{}; // One pending activation change per bit.
@@ -190,6 +198,32 @@ public:
     }
 
     bool busy() const { return (command & 0x80000000u) != 0; }
+
+    // Also callable after reply loss. No host poll is needed for an
+    // accepted management command to reach the wire.
+    void finishMi() {
+        if (!miCommand) return;
+        const bool write = miCommand == 2;
+        const unsigned mode = core[0xE04] & 3u;
+        const unsigned portA = mode == 3 ? 2u : 0u;
+        const bool external = miTarget != portA && miTarget != 1;
+        core[0x511] = write ? miWriteError : miReadError;
+        if (external && (mode < 2 || miTarget > 2 || externalPhy != miTarget))
+            core[0x511] = 32;
+        if (!core[0x511]) {
+            auto& field = phys[miTarget][miRegister];
+            if (write) field = miValue;
+            else {
+                core[0x514] = Byte(field);
+                core[0x515] = Byte(field >> 8);
+                if (miRegister == 1)
+                    field = std::uint16_t((field & 0xFFE9u) | (linkUp[miTarget] ? 4u : 0u));
+                if (miRegister == 6) field &= 0xFFEDu;
+                if (!external && miRegister == 29) field = 0;
+            }
+        }
+        miCommand = 0;
+    }
 
     bool alInterrupt() const {
         const auto managers = map.part == 0x9252 ? 0x0F : 0xFF;
@@ -629,6 +663,8 @@ private:
         core[0x410] = core[0x420] = 0xE8;
         core[0x411] = core[0x421] = 3;
         core[0x502] = first ? 0 : 0x40;
+        core[0x510] = 2;
+        miCommand = 0;
         // Product ID notes 40 (52) and 44 (53/54). Different silicon and
         // design revisions. Two ports, E2PSIZE low, EE_EMUL = 110 on 53/54.
         core[0xE00] = 0x78;
@@ -691,6 +727,51 @@ private:
         return true;
     }
 
+    // 52 pp.264-267, 53 pp.335-338, 54 pp.357-360. Only PDI bit 0
+    // is writable at 0517. Latch target and payload at command acceptance.
+    Byte miCommand{}, miTarget{}, miRegister{};
+    std::uint16_t miValue{};
+    unsigned miLeft{};
+    bool accessMi(unsigned a, std::size_t n, bool write, Word& value, Session& s) {
+        constexpr unsigned widths[]{2,0,1,1,2,0,1,1};
+        if (n != widths[a-0x510]) return false;
+        const bool available = (core[0x510] & 2) && !core[0x516] && !(core[0x517] & 2);
+        const bool heldByPdi = available && (core[0x517] & 1);
+        if (!write) {
+            if (a == 0x510 && miCommand) {
+                if (miLeft) --miLeft;
+                else finishMi();
+            }
+            for (std::size_t i = 0; i < n; ++i)
+                value = (value & ~(0xFFu << (8*i))) | (Word{core[a+i]} << (8*i));
+            if (a == 0x510 && heldByPdi) value |= 1;
+        } else if (a == 0x517) {
+            if (!available || value > 1) return false;
+            if (!(value ? ignoreMiClaim : ignoreMiRelease)) core[a] = Byte(value);
+        } else {
+            if (!heldByPdi || (core[0x511] & 128) || a == 0x516) return false;
+            if (a == 0x510) {
+                if (value != 0 && value != 0x100 && value != 0x200) return false;
+                if (!value) core[0x511] = 0;
+                else if (!(value == 0x100 ? ignoreMiRead : ignoreMiWrite)) {
+                    miTarget = core[0x512] & 31;
+                    miRegister = core[0x513] & 31;
+                    miValue = std::uint16_t(core[0x514] | (Word{core[0x515]} << 8));
+                    miCommand = Byte(value >> 8);
+                    core[0x511] = Byte(128 | miCommand);
+                    if (miCommand == 1) { ++miReads; miLeft = miReadDelay; }
+                    else { ++miWrites; miLeft = miWriteDelay; }
+                    if (!miLeft) finishMi();
+                }
+            } else {
+                if (n == 1 && value > 31) return false;
+                for (std::size_t i = 0; i < n; ++i) core[a+i] = Byte(value >> (8*i));
+            }
+        }
+        s.recordCore(write,n);
+        return true;
+    }
+
     // Each admitted span must fit a single known field or bank. Unsupported
     // writes (including special write-to-clear semantics) fail closed.
     bool accessCore(std::uint16_t a, std::size_t n, bool write, Word& value, Session& s) {
@@ -715,6 +796,7 @@ private:
             }
         }
         if (a >= 0x500 && a < 0x510) return accessEeprom(a,n,write,value,s);
+        if (a >= 0x510 && a < 0x518) return accessMi(a,n,write,value,s);
         // Tables 12-16/17 and 11-19/20. Demand the documented field
         // width. Only Activate acknowledges, only PDI Control is writable.
         const bool sm = a >= 0x800 && a < (first ? 0x820 : 0x840);

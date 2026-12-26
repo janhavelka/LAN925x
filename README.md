@@ -24,6 +24,8 @@ cycle and activation settings. [LATCH capture](https://github.com/janhavelka/LAN
 sets the mode of each edge and reads one coherent 64-bit timestamp.
 [External EEPROM reads](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#external-eeprom-read)
 require network assignment. PDI command rights remain bench-unverified.
+[MII management](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#mii-management)
+selects either integrated PHY or a declared third-port PHY after startup.
 No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)

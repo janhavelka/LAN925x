@@ -80,6 +80,12 @@ cannot pass a line through. Test downstream behavior on reset and power loss.
 See 52 pp. 51, 296, 53 pp. 28–32, 368, 54 pp. 28–32, 390–391 and
 [Microchip's three-port guidance](https://support.microchip.com/s/article/LAN925x-3-Ports-Connection-with-External-PHY-EtherCAT).
 
+On a LAN9252 fiber board record FXLOSEN and each port's FXSDEN strap
+and signal-detect or loss-of-signal wiring. Verify the selected input
+against the transceiver. Disable MI link detection for any 100BASE-FX
+port and check `0510` bit 2 after power-up. Register 18 cannot select
+the medium. See DS00001909A pp. 18–19, 141–142, 162 and 205.
+
 **Before substituting a LAN9253 for a LAN9252**, compare every net with
 [AN3621 DS00003621A](https://ww1.microchip.com/downloads/en/Appnotes/AN3621-LAN9252-to-LAN9253-and-LAN9254-Migration-Guide-00003621A.pdf#page=2)
 pp. 2–3, tables 1–2. A copper LAN9252 can ground pins 8–10 (FXLOSEN,

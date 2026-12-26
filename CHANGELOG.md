@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::Mii` for stepped reads, consuming reads and masked
+  updates under a verified PDI claim. Rebuild consumers for the new
+  management flags in `OpenConditions`.
+
 - Added `Controller::EepromRead` for one assigned external EEPROM window.
   Results retain status and track outstanding commands and claims.
 

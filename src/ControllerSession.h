@@ -65,6 +65,7 @@ private:
     friend class Controller::SyncPulses;
     friend class Controller::LatchCapture;
     friend class Controller::EepromRead;
+    friend class Controller::Mii;
     OperationResult readPadPower(Operation op, unsigned reads, unsigned writes, unsigned& pme) noexcept;
     void releasePad(const OperationResult& detail) noexcept;
     friend class Controller::PramEngine;

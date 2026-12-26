@@ -1130,6 +1130,79 @@ confirm that the EEPROM started. A completed release write alone cannot
 confirm that the claim cleared. On uncertain access, stop and retain the
 [recovery obligations](#recovery). Destruction never issues cleanup I/O.
 
+## MII management
+
+After compatibility startup use one `Controller::Mii` workspace. Keep
+the bus and PDI exclusive through the last check. Coordinate with the
+master to keep assignment stable and exclude other writers. A forced
+takeover can occur between samples. Report any observed reset, reload
+or loss of ownership through the generation.
+
+```cpp
+using namespace lan925x;
+Controller::Mii mi(controller);
+auto result = mi.startRead(MiiPhy::A, 2, deadlineUs, 8, 3);
+while (result.detail.code == OperationCode::Pending) {
+    result = mi.check();
+}
+```
+
+The second argument is the **PHY register number**. For the integrated
+PHYs the [catalog](reference/register-catalog.md#which-index-to-use)
+gives numbers in `RegisterInfo::address`. The selector enum values are
+local identifiers. Use `MiiPhy::A` or `B` regardless of connector order.
+Startup checks the declared binary chip mode against Product ID bits
+33–32. B stays at address 1. A uses address 2 in mode `11` and 0 in
+every other valid mode. Mode `01` is reserved on LAN9252.
+
+For a fitted third 100BASE-TX PHY with the standard register layout,
+declare its address when constructing the workspace. For example, use
+`Controller::Mii mi(controller, ExternalPhy{2})` in mode `10` and
+`ExternalPhy{0}` in mode `11`. Select `MiiPhy::External` explicitly.
+Omit the declaration on back-to-back MII links. The driver never scans.
+Confirm the actual [wiring and straps](hardware.md#port-and-strap-review)
+and that no other agent has moved a PHY.
+
+- Use `startRead` for 0, 2–5, 7 and 8. Integrated PHYs also permit
+  18, 26, 30 and 31. Read 18 to inspect the mode and address. Writing
+  the address bits would break the ESC's own management path.
+- Use `startConsume` for 1 and 6 or integrated 29. These reads can
+  release latched status or interrupt causes. The ESC can also poll
+  the PHY when MI link detection is active. Account for the PDI
+  watchdog reloads during CSR access.
+- Use `startWrite(phy, number, mask, value, deadlineUs, miPolls, csrPolls)`
+  for integrated interrupt enables at 30 (bits 9–1). An external
+  register 4 update can select pause bits 11–10 only. First confirm
+  those writable fields and the entire 100BASE-TX advertisement layout
+  on the fitted part, then declare `ExternalPhy{address, true}`. MI link
+  detection must be off. Require selector 1 and bits 14, 12 and 9 clear.
+  Supply a nonzero mask with every set value bit inside it. The driver
+  reads, merges and writes under the same claim. No restart follows.
+
+Start uses at most two exchanges and check at most three. With M status
+polls per MI command (at least two) and C polls per CSR (at least one),
+allow `(39 + M) * (3 + C)` exchanges for either read and
+`(50 + 2*M) * (3 + C)` for a masked write. Limits must fit a 32-bit
+wire count at nine bytes per exchange. One absolute deadline includes
+time between calls, restoration and release. Schedule checks promptly.
+
+The driver checks for idle, error-free control with PDI access possible,
+zero address offset and no prior owner or force. It claims 0517 bit 0,
+verifies ownership and write enable, saves 0512–0515, then stages and
+verifies the selection. It checks for a matching busy command followed
+by clean idle before using data. Immediate idle cannot distinguish a
+missed launch from a fast completion. In that case or on an idle
+command error the driver withholds data and attempts cleanup only under
+verified ownership. It never writes 0516 or clears errors to retry.
+Confirm BUSY visibility and write enable on [bench 72](prompts/72_services-capture.md).
+
+On success `data` holds the read value or the merged word sent.
+`read` and `write` report MI command progress. Completion does not
+prove the PHY retained a write. `readStatus` and `writeStatus` keep
+the last command polls through cleanup. `restored` confirms readback
+of the old selectors and data. Only a verified release permits success.
+Retain the last result on abandonment. Destruction issues no I/O.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -1331,6 +1404,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
+| `miiClaimUnresolved`, `miiCommandOutstanding` or interrupted MII access | Resolve CS and CSR first. Coordinate with the master to confirm idle, selectors, data and control before reuse. A failed stage may affect only CSR DATA. Check `writePossiblyCommitted` and the separate MI effects. Verify any possible or completed PHY update and account for lost status or interrupts. Never replay a claim, command, consuming read or release to determine delivery. | If command state or ownership remains unknown, isolate and reset externally, advance generation and revalidate startup. Recheck the external PHY separately. Startup cannot prove release or recover lost events. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |
 | `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |

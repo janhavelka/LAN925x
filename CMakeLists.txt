@@ -114,6 +114,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_eeprom_tests tests/test_eeprom.cpp)
     target_link_libraries(lan925x_eeprom_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME eeprom_read COMMAND lan925x_eeprom_tests)
+    add_executable(lan925x_mii_tests tests/test_mii.cpp)
+    target_link_libraries(lan925x_mii_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME mii_management COMMAND lan925x_mii_tests)
     add_executable(lan925x_mappings_tests tests/test_mappings.cpp)
     target_link_libraries(lan925x_mappings_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME mappings COMMAND lan925x_mappings_tests)
@@ -157,7 +160,7 @@ if(LAN925X_BUILD_TESTS)
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window pram_engine fifo_read fifo_write
                          buffer_handoff host_irq al_events watchdogs dc_snapshots sync_pulses latch_capture
-                         eeprom_read PROPERTIES TIMEOUT 15)
+                         eeprom_read mii_management PROPERTIES TIMEOUT 15)
 endif()
 
 if(LAN925X_BUILD_EXAMPLES)

@@ -61,6 +61,31 @@ struct LinkSnapshot {
 /// Completed denotes a matching completion, not readback or a pending event.
 enum class CoreEffect : std::uint8_t { None, Possible, Completed };
 
+enum class MiiPhy : std::uint8_t { A, B, External };
+
+/// Standard 100BASE-TX registers 0-8. Confirm the fitted device's
+/// register 4 layout and writable pause fields before declaring them.
+struct ExternalPhy {
+    std::uint32_t address{0xFFFFFFFFu};
+    bool pauseAdvertisement{};
+};
+
+struct MiiResult {
+    OperationResult detail{};
+    std::uint32_t generation{};
+    std::uint8_t chipMode{}, phyAddress{}, registerNumber{};
+    std::uint16_t address{}; ///< Current ESC register.
+    std::optional<std::uint32_t> lastCommand{}; ///< CSR CMD sample.
+    std::optional<std::uint16_t> initialStatus{}, lastStatus{};
+    std::optional<std::uint16_t> readStatus{}, writeStatus{}; ///< Last poll per MI command.
+    std::optional<std::uint8_t> ecatAccess{}, pdiAccess{};
+    CoreEffect claim{}, release{}; ///< CSR effects. Check the owner bits separately.
+    CoreEffect read{}, write{}; ///< MI command progress, including possible consuming reads.
+    std::uint16_t readPolls{}, writePolls{};
+    bool restored{}; ///< Verified prior selector and data words before release.
+    std::optional<std::uint16_t> data{}; ///< Successful read or word sent by a successful update.
+};
+
 struct EepromReadResult {
     OperationResult detail{};
     std::uint32_t generation{}, wordAddress{};
@@ -492,6 +517,7 @@ public:
     class SyncPulses;
     class LatchCapture;
     class EepromRead;
+    class Mii;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -838,6 +864,45 @@ private:
     LatchResult start(Operation op, LatchInput input, LatchModes modes, std::optional<LatchEdge> edge,
                       std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     void observe(EscRegister reg, std::uint32_t word) noexcept;
+};
+
+/// One managed PHY register by number, never a scan. Keep the network
+/// assignment stable through release. Allow at least two MI status polls
+/// per command. Each start or check uses at most three SPI exchanges.
+class Controller::Mii final {
+public:
+    /// Omit external unless a standard 100BASE-TX PHY is fitted.
+    explicit Mii(Controller& owner, std::optional<ExternalPhy> external = {}) noexcept
+        : owner_(owner), external_(external) {}
+    ~Mii();
+    Mii(const Mii&) = delete;
+    Mii& operator=(const Mii&) = delete;
+    [[nodiscard]] MiiResult startRead(MiiPhy phy, std::uint32_t number, std::int64_t deadlineUs,
+                                      std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Explicitly allow a latched status or interrupt read.
+    [[nodiscard]] MiiResult startConsume(MiiPhy phy, std::uint32_t number, std::int64_t deadlineUs,
+                                         std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Read and merge selected bits under one claim. No automatic replay.
+    [[nodiscard]] MiiResult startWrite(MiiPhy phy, std::uint32_t number, std::uint32_t mask,
+                                       std::uint32_t value, std::int64_t deadlineUs,
+                                       std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] MiiResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    std::optional<ExternalPhy> external_{};
+    MiiResult result_{};
+    std::uint16_t limit_{}, csrPolls_{}, mask_{}, value_{}, word_{}, savedData_{};
+    std::uint8_t savedPhy_{}, savedRegister_{};
+    unsigned step_{};
+    bool running_{};
+    OperationCode outcome_{};
+    MiiResult start(Operation op, MiiPhy phy, std::uint32_t number, std::uint32_t mask,
+                    std::uint32_t value, std::int64_t deadlineUs,
+                    std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    void observe(std::uint16_t value) noexcept;
 };
 
 /// One external EEPROM window. Keep network assignment and exclusive PDI

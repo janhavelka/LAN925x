@@ -71,6 +71,25 @@ The port counter tables include space for port 3 and explicitly mark it
 unused. The catalog omits it across all port selectors. No lookup
 establishes that a port, a SYNC pin or a LATCH pin is active.
 
+For [managed PHY access](../architecture.md#mii-management), startup
+compares the low two strap bits at `0E04` with the declared chip mode.
+See Product ID note 40 on 52 p. 292 and note 44 on 53 p. 363 and 54
+p. 385. A moves to address 2 only in mode `11`, swapping with the
+external interface. The external PHY must use 0 in that mode and 2
+in mode `10` (52 pp. 120, 203, 296, 53 pp. 179, 270, 368, 54
+pp. 200, 291, 390). The descriptor alone cannot distinguish the routes.
+
+The management tables on 52 pp. 264–267 and 53/54 pp. 335–338 and
+357–360 make `0516` read-only to the PDI. At `0517` the PDI may
+change bit 0 only with force and ECAT claim clear (notes 33 and 37).
+Require `0510` bit 0 high while claimed. The field description says
+it is high under PDI control, though notes 28 and 32 describe clearing
+at the next frame or end of access. Never set that read-only bit.
+Write the command word alone, `0100` or `0200`. Verify BUSY and
+self-clearing command bits per notes 26 and 30. On 53/54 the
+`0512` table labels reserved bits 6–5 with a three-bit default and
+omits bit 7. Use only bits 4–0 and write all upper bits zero.
+
 ## Passive reads
 
 After [compatibility startup](../architecture.md#compatibility-startup), read

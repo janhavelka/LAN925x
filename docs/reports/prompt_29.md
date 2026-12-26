@@ -1,0 +1,136 @@
+# Prompt 29 — Serialize management access to the PHYs
+
+Status: PARTIAL
+Revision: 63895b7f5be00489828d167d7829129fefe1c5dc
+Output: mii-management
+Checks: PASS
+
+## Evidence
+
+### Phase b delivery
+
+Dispatch verified clean main equal to origin/main at the revision above.
+Eligibility selected [29](../prompts/29_mii-management.md) with 28
+complete. Checked the [prompt 13 producer](prompt_13.md), startup
+recipe, field ownership, grouped CSR transfers, model, tests and
+package inputs. Checks below cover working changes on this base for
+all three parts with synthetic revisions, four-wire Microchip SPI
+0x80 and an external configuration EEPROM.
+
+- Extended [ChipModel](../../tests/support/ChipModel.h) first. It
+  latches target and data on acceptance, can finish after a lost reply,
+  and models independent external presence, delayed completion, errors
+  and ignored writes. [Port tests](../../tests/test_chip_model.cpp)
+  exercise width, reserved bits, ownership and busy exclusions.
+- [Controller::Mii](../../src/Mii.cpp) holds one grouped CSR session
+  across ordinary reads, explicit consuming reads and masked updates.
+  [MiiResult](../../include/LAN925x/Controller.h) retains separate
+  CSR and management progress. Adding an external address to the
+  startup recipe exceeded existing session storage in the first
+  compile. The declaration now belongs to the MII workspace. The
+  existing startup declaration and session storage limits are unchanged.
+- Added the source to CMake and both package manifests. Updated the
+  [inventory](../reference/chip-inventory.json), [API](../architecture.md#mii-management),
+  [recovery table](../architecture.md#recovery), [register notes](../reference/register-catalog.md#which-index-to-use),
+  hardware, device support, verification, README and change log.
+  LAN9252 fiber selection requires board straps and signal wiring.
+  Verify the fitted inputs and disabled MI link detection on bench 72.
+
+### Primary evidence
+
+Verified all 32 cached PDFs offline and checked these
+[Microchip editions](../reference/README.md).
+
+| Evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| SPI and management pins, PDI | 12–16, 242 | 13–14, 311 | 13–15, 332 |
+| Product ID and chip mode | 292 note 40, 296 table 14-1 | 363 note 44, 368 table 13-1 | 385 note 44, 390 table 13-1 |
+| PHY addresses, routing, MI link detection | 120, 202–205 | 179, 270–272 | 200, 291–293 |
+| Basic status, advertisement and expansion | 147, 150–151, 154 | 209, 212–213, 216 | 230, 233–234, 237 |
+| Special modes, interrupt sources and masks | 162, 170–173 | 224, 230–233 | 245, 251–254 |
+| CSR flows, alignment note 4 | 209–210 figs. 12-10/11, 218 | 277–278 figs. 11-12/13, 288 | 298–299 figs. 11-12/13, 309 |
+| MI control, selectors, data and claims | 264–267 §§12.14.52–57 | 335–338 §§11.16.53–58 | 357–360 §§11.16.53–58 |
+
+Startup matches 0E04 bits 1–0 to the immutable mode. PHY B uses 1.
+In 00 and 10, A uses 0. Mode 01 has the same routing on 53/54 and
+is reserved on 52. Mode 11 moves A to 2. Require an explicit external
+100BASE-TX declaration at 2 in 10 or 0 in 11. Never scan. Leave
+register 18 untouched on writes, including PHYADD bits 4–0.
+
+Check idle 0510, ECAT 0516 and PDI 0517. Write only bit 0 of 0517
+with ECAT and force clear (notes 33/37). Confirm ownership and
+write enable before saving 0512–0515, selecting and checking both
+five-bit addresses. Write 0100 to 0510 and require matching busy
+then clean idle (notes 26/30). Check ownership before taking DATA.
+For updates, merge allowed bits, verify DATA and selectors and launch
+0200 once. Restore and verify saved staging only under confirmed
+ownership and idle. Release 0517 and check readback before publishing.
+The master must keep assignment stable between samples.
+
+The 53/54 address table omits bit 7. Write all upper bits zero.
+Require write enable while claimed despite the clearing notes 28/32.
+Immediate idle can hide a missed launch. Refuse success and retain
+possible effects even if cleanup succeeds. Confirm actual BUSY visibility,
+write enable and connector routing on [bench 72](../prompts/72_services-capture.md).
+No external part or revision has been qualified. Its register 4 layout
+and writable pause bits need separate confirmation by the caller.
+
+### Phase b independent reviews
+
+Two fresh parallel read-only reviews covered source rights and
+independent vectors. Rechecked findings against the pages and code.
+
+- Corrected the model's basic status read to clear transient jabber
+  and remote fault while tracking current link independently of the
+  latch. Added repeated reads for persistent down and recovered link.
+  Reject external advertisement bit 9 as well as bits 14 and 12 and
+  an invalid selector. Require explicit layout support and inactive
+  MI link detection. Integrated writes select only register 30 bits 9–1.
+- Added a consuming register 29 transcript and full failure sweep.
+  With M management polls and C CSR polls, a read takes at most
+  `(39 + M)(3 + C)` exchanges and an update `(50 + 2M)(3 + C)`.
+  For C = 1 and M = 2 the claim, READ and WRITE launch at exchanges
+  15, 83 and 151. After exchange 152, twelve reads and four writes
+  remain. At 40 MHz, 99 µs on 52 or 108 µs on 53/54 stops before
+  another CS. One more tick permits completion with a frozen clock.
+- A lost WRITE launch can leave `writePossiblyCommitted`,
+  `csrCommandOutstanding`, `miiCommandOutstanding` and
+  `miiClaimUnresolved` together. Restore bus ownership first on
+  `busNotReleased`. Resolve CSR then MI with the master, inspect
+  possible writes and lost events and never replay. Reset externally
+  and revalidate startup if unresolved. No retained transfer, FIFO or
+  buffer obligations arise.
+
+### Phase b checks
+
+- [mii_management](../../tests/test_mii.cpp) checks exact MOSI, CS,
+  RX and effects at 20, 40 and 80 MHz, all routes, declaration refusals,
+  command conflicts, delayed and stuck operations, lost ownership,
+  errors, restoration, release, reset, abandonment and two controllers.
+  Seven fault types at every exchange cover 11,424 cases. The initial
+  swapped-strap test encountered generation invalidation before startup
+  could read Product ID. Added the owner's external reset notification.
+  The same descriptor now yields a strap mismatch and silent MII refusal.
+- Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
+  no RTTI or exceptions passed isolated headers and all 31 CTest suites
+  with features OFF and ON. Verified the feature settings. Inventory
+  self-test passed 309 rows, 132 selectors and 11 rejection cases.
+- Verified 55 files per PlatformIO 6.2.0 and 6.1.19 extraction and
+  ESP-IDF component. Both native 1.2.1 clients and both extracted
+  CMake consumer modes passed.
+- Six optimized NDEBUG UBSan runs across those extractions and both
+  feature settings each passed the registered MII suite and additional
+  model tests. Six cases reached 65,535 WRITE polls with completion
+  or exhaustion. Across all parts at 20, 30, 30.000001, 40 and 80 MHz,
+  960 unknown-progress prefixes covered claim, READ, WRITE and release
+  with and without CS failure. Only seven bytes launched. Another 840
+  refusals throughout cleanup retained the WRITE error and possible effect.
+- ESP-IDF 6.1.1 at `051e4c4e` matched the workflow pin. Activation
+  could not locate esp-clangd. Used the side-by-side environment helper,
+  process-local paths, SDK Python and Xtensa GCC 15.2. Packaged consumer,
+  offline bring-up and compile-only declared ESP32-S3 builds passed.
+  Verified all 24 component objects, ELF and binary in each build.
+
+Wrapper checkpoint checks, phase c independent review and clean phase d
+acceptance remain pending. Hosted CI deferred. No local Clang or ASan run,
+hardware access, physical timing, interoperability or conformance evidence.

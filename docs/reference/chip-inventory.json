@@ -7324,9 +7324,11 @@
       "effect": "Command self-clears when busy ends; command 00 clears error bits. Writes depend on assignment and busy state. Write enable clears at next SOF or end of PDI access. MI link detection loads once after POR.",
       "owner_prompt": 29,
       "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
+      "reason": "Require PDI control, write enable, zero offset and a matching busy sample before idle. Verify busy visibility and enable timing under bench 72.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "mii_management"
       ],
       "variants": {
         "LAN9252": {
@@ -7439,7 +7441,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "mii_management"
       ],
       "variants": {
         "LAN9252": {
@@ -7526,7 +7530,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "mii_management"
       ],
       "variants": {
         "LAN9252": {
@@ -7609,7 +7615,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "mii_management"
       ],
       "variants": {
         "LAN9252": {
@@ -7689,7 +7697,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "mii_management"
       ],
       "variants": {
         "LAN9252": {
@@ -7772,7 +7782,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "mii_management"
       ],
       "variants": {
         "LAN9252": {
@@ -20974,8 +20986,10 @@
       "effect": "Access the declared external PHY via MII under assignment. Use address 0 in upstream mode 11 and 2 in downstream mode 10.",
       "owner_prompt": 29,
       "disposition": "operation",
-      "reason": "Only on declared three-port MII board and selected address.",
-      "test_names": [],
+      "reason": "Declared three-port 100BASE-TX PHY only. Confirm compatible register 4 pause fields separately for a masked write.",
+      "test_names": [
+        "mii_management"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -21231,7 +21245,9 @@
       "owner_prompt": 29,
       "disposition": "refusal",
       "reason": "ESC management expects assigned PHY addresses.",
-      "test_names": [],
+      "test_names": [
+        "mii_management"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21501,7 +21517,7 @@
       "effect": "Declare fiber straps and signal-detect pins.",
       "owner_prompt": 29,
       "disposition": "board",
-      "reason": "Documented chip function; ownership and pin constraints apply.",
+      "reason": "Board straps and signal-detect wiring only. MII cannot select fiber. Verify MI link detection disabled and confirm the fitted pins under bench 72.",
       "test_names": [],
       "variants": {
         "LAN9252": {

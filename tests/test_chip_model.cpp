@@ -593,6 +593,36 @@ void eepromRights(Map map) {
           "network-only assignment, forced access, claim and busy protection");
 }
 
+void miRights(Map map) {
+    ChipModel chip(map);
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    auto write = [&](Byte low, Byte width, unsigned data, Error expected = Error::Rights) {
+        send(chip,{2,3,0,Byte(data),Byte(data>>8),0,0});
+        send(chip,{2,3,4,low,5,width,128});
+        send(chip,{3,3,4,0,0,0,end},expected);
+    };
+    write(0x16,1,1);
+    write(0x12,1,1);
+    write(0x10,2,0x100);
+    chip.core[0x516] = 1;
+    write(0x17,1,1);
+    chip.core[0x516] = 0;
+    chip.core[0x517] = 2;
+    write(0x17,1,1);
+    chip.core[0x517] = 0;
+    write(0x17,1,3);
+    write(0x17,1,1,Error::None);
+    write(0x12,1,32);
+    write(0x12,2,1);
+    write(0x10,2,0x300);
+    write(0x10,2,0x100,Error::None);
+    write(0x12,1,1);
+    write(0x14,2,0x1234);
+    write(0x10,2,0x200);
+    check(chip.miReads == 1 && !chip.miWrites && chip.core[0x511] == 0x81 &&
+          !chip.core[0x512] && !chip.core[0x514],"MI assignment, widths and busy protection");
+}
+
 void extensions() {
     ChipModel chip(compat52);
     unsigned reads{};
@@ -626,6 +656,7 @@ int main() {
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
         eepromRights(map);
+        miRights(map);
         syncRights(map);
         clockLatches(map);
         processRam(map);

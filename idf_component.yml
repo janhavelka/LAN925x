@@ -47,6 +47,7 @@ files:
     - "src/IrqClockTest.cpp"
     - "src/LatchCapture.cpp"
     - "src/Mappings.cpp"
+    - "src/Mii.cpp"
     - "src/PramEngine.cpp"
     - "src/PramEngine.h"
     - "src/RamBudget.cpp"
