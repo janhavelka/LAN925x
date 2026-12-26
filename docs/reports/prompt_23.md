@@ -1,7 +1,7 @@
 # Prompt 23 — Service one bounded pass of pending AL events
 
 Status: PARTIAL
-Revision: eb069d40a4e7e05dff04cc50fc51ae9ab5d8d855
+Revision: e2eb877edecf310af7c45f408d75d035a6d934d3
 Output: event-service
 Checks: PASS
 
@@ -114,7 +114,8 @@ and the destination lifetime through retirement as the source review advised.
 
 ### Phase c independent review and fixes
 
-Reviewed all 22 changed files through the revision above. The wrapper
+Reviewed all 22 changed files through
+`eb069d40a4e7e05dff04cc50fc51ae9ab5d8d855`. The wrapper
 verified main equal to origin/main and reported a native pass on the
 phase b working tree. Inventory, whitespace, Release configure and build,
 25 suites, prompt eligibility and both repository checks passed there.
@@ -167,8 +168,58 @@ earlier traffic, the next action counts wire time from its own entry.
   ESP32-S3 consumer, offline bring-up and declared compile-only builds.
   Whitespace passed and eligibility still selects 23.
 
-Phase d needs the wrapper's clean acceptance receipt for the corrected
-source, including the budget example. Hosted CI deferred.
+### Phase d correction
+
+The wrapper passed the phase c working changes and verified main equal
+to origin/main at the revision above. Clean acceptance there passed
+whitespace, strict C++17 Release configure and build, all 25 suites,
+prompt eligibility, reports, repository checks and 13 repository tests.
+The LAN9253 budget example used 592 and 640 bytes with four SyncManagers.
+Those receipts precede the following changes.
+
+Two fresh parallel read-only reviews checked rights and failure vectors.
+Verified 32 cached PDFs offline and rechecked the three original mask
+and request tables. Traced Control, Activate and buffer acknowledgements
+to their owners. Unhandled events remain pending. The simulated ISR
+records a wakeup without bus access. Clarified logical IRQ assertion in
+the [race description](../reference/events-and-clocks.md#who-acknowledges-each-al-event).
+
+The vector review found that the driver could admit too many polls after
+a pause within an action. Reproduced on all three devices at 20 MHz. After launching
+AL Control, a 1 ms pause left 7 µs. With time frozen the driver still
+clocked 21 bytes (8.4 µs) and returned success. The shared
+[SPI admission check](../../src/SystemAccess.cpp) now accounts for elapsed
+wire time before each exchange. It keeps a separate count of successful
+bytes since the clock last covered all preceding traffic. Operation
+progress remains cumulative. Both counters have independent overflow
+checks. Explicit reset holds retain their original time budget.
+
+- [pendingPause](../../tests/test_al_events.cpp) failed four checks per
+  chip on the accepted base. After correction a 7 or 9 µs remainder
+  allows just the first BUSY poll, retaining possible consumption and an
+  outstanding CSR. At 10 µs the read completes. A paused mask update
+  with insufficient verification time preserves the write obligation.
+  A pause inside the initial pair leaves 98 bytes including recheck,
+  which fails at 40 µs and succeeds at 41 µs.
+- Rebuilt the strict GCC 15.1 C++17 Debug configurations with trapping
+  UBSan, libstdc++ assertions, no RTTI or exceptions. All 25 suites passed
+  with options off and on, including system frames and reset recovery.
+- Verified 49 files per fresh extraction. Native clients passed under
+  managed PlatformIO 6.2.0 and isolated 6.1.19 with cached tools. Both
+  CMake consumer modes passed. Six optimized NDEBUG UBSan runs across
+  the two PlatformIO packages and the ESP-IDF component with both feature
+  settings each passed the event suite, 528 activation subsets, 90 wire
+  limit cases and 3,060 pause cases. The temporary sweep paused between
+  calls throughout a poll, Control, activation sweep and recheck. It
+  tested both sides of the deadline at five SPI rates with zero to two
+  BUSY replies per command.
+- The SDK wrapper still lacked esp-clangd. Used the pinned 6.1.1 tools
+  with process-local settings. Verified 18 component objects, ELF and
+  binary for each ESP32-S3 consumer, offline bring-up and declared
+  compile-only build. Whitespace passed and eligibility still selects 23.
+
+Phase d remains open for clean acceptance of the correction, including
+the budget example. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Prompt 69](../prompts/69_manager-capture.md) covers physical buffer
 handoff and [70](../prompts/70_interrupt-capture.md) covers IRQ timing.

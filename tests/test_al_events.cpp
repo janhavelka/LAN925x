@@ -478,6 +478,60 @@ void passBudget(Part p) {
     }
 }
 
+void pendingPause(Part p) {
+    // At 20 MHz the two polls and DATA after launch take 8.4 us.
+    // Only the first poll and the reserved DATA fit in 7 us.
+    for (int us : {7,9,10}) {
+        Rig rig(p,20000000);
+        auto& m = rig.chip;
+        auto& w = rig.pass;
+        const auto until = m.bus.nowUs + 1000 + us;
+        check(m.requestAl(4) && rig.finish(w.poll(until,2)).code == C::Success, "initial Control");
+        m.busyReads = 1;
+        const auto launch = w.consumeControl();
+        check(launch.code == C::Pending && launch.attempts == 2, "Control launch before pause");
+        m.bus.advance(1000);
+        const auto d = rig.finish(launch);
+        const bool fits = us == 10;
+        check(d.code == (fits ? C::Success : C::Deadline) && d.attempts == (fits ? 5u : 3u) &&
+              d.sent == 7*d.attempts && d.received == d.sent && flags(d.open,!fits) &&
+              w.control().controlRead == (fits ? Effect::Completed : Effect::Possible) &&
+              (fits ? w.control().control == 4 : !w.control().control) &&
+              rig.owner.state() == (fits ? A::Ready : A::Uncertain) &&
+              w.consumeControl().code == C::InvalidRequest && m.log.size() == 8+d.attempts,
+              "BUSY after pause preserves progress and never repeats Control");
+    }
+    // A standalone mask write must still reserve its entire readback.
+    {
+        Rig rig(p,20000000);
+        auto& m = rig.chip;
+        m.busyReads = 1;
+        auto r = rig.regs.startMask(replacement,m.bus.nowUs+1015,2);
+        check(r.detail.code == C::Pending && r.detail.attempts == 3, "mask launch before pause");
+        m.bus.advance(1000);
+        r = rig.finish(r);
+        check(r.detail.code == C::Deadline && r.detail.attempts == 4 && r.detail.sent == 28 &&
+              flags(r.detail.open,true,true) && r.maskWrite == Effect::Possible && !r.readback &&
+              rig.owner.state() == A::Uncertain && m.log.size() == 4, "paused mask still unresolved");
+    }
+    // Only six of the first poll's frames remain after this pause.
+    // Together with the recheck that leaves 98 bytes, rounded to 40 us.
+    for (int us : {40,41}) {
+        Rig rig(p,20000000);
+        auto& m = rig.chip;
+        auto& w = rig.pass;
+        const auto launch = w.poll(m.bus.nowUs+1000+us,1);
+        check(launch.code == C::Pending && launch.sent == 14, "initial launch before pause");
+        m.bus.advance(1000);
+        const auto initial = rig.finish(launch);
+        const auto final = rig.finish(w.recheck());
+        check(initial.code == C::Success && initial.sent == 56 && w.initial() &&
+              final.code == (us == 40 ? C::Deadline : C::Success) &&
+              final.sent == (us == 40 ? 0u : 56u) && bool(w.residual()) == (us == 41),
+              "carry only post-pause traffic to the next action");
+    }
+}
+
 void limits(Part p) {
     {
         Rig rig(p);
@@ -537,6 +591,7 @@ int main() {
         for (unsigned fault : {0u,2u,3u,4u}) activation(p,fault);
         for (unsigned mode = 0; mode < 4; ++mode) race(p,mode);
         passBudget(p);
+        pendingPause(p);
         limits(p);
     }
     return failures ? 1 : 0;

@@ -53,10 +53,10 @@ public:
     // Account for earlier sessions without changing this session's progress.
     void continueWire(std::int64_t startUs, std::uint32_t sent) noexcept {
         start_ = startUs;
-        priorBytes_ = sent;
+        wireBytes_ = sent;
     }
     std::int64_t startUs() const noexcept { return start_; }
-    std::uint32_t wireBytes() const noexcept { return priorBytes_ + progress_.sent; }
+    std::uint32_t wireBytes() const noexcept { return wireBytes_; }
     // Borrow the controller's epoch for the lifetime of a RAM operation.
     void watchMapping(const std::uint64_t& epoch) noexcept { mapping_ = &epoch; epoch_ = epoch; }
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
@@ -112,7 +112,7 @@ private:
     std::uint16_t reservedFifoBytes_{};
     std::uint32_t reservedHoldUs_{};
     std::uint32_t elapsedHoldUs_{};
-    std::uint32_t priorBytes_{};
+    std::uint32_t wireBytes_{}; // Successful bytes since start_, independent of operation progress.
     const std::uint64_t* mapping_{};
     std::uint64_t epoch_{};
 };

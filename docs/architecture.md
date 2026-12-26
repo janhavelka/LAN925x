@@ -787,11 +787,12 @@ in `pass.initial()`. Finish with `pass.recheck()` to resample both words
 into `pass.residual()`. Each action returns an `OperationResult` with its
 own wire progress. Keep the controller, buffers and bus exclusive and
 call `pass.check()` while the code is `Pending`. The workspace reuses
-the initial deadline and N. It carries forward the wire time of earlier
-actions, including a drained image, until the clock accounts for it.
-A pause consumes time under the same deadline. The pass permits each
-action once. A new startup invalidates the old pass even in the same
-reset generation.
+the initial deadline and N. Before each exchange it counts earlier
+traffic, including a drained image, until the clock accounts for it.
+A pause after any `Pending` return consumes time under the same deadline.
+The byte counts in each action's result include exchanges on both sides
+of a pause. The pass permits each action once. A new startup invalidates
+the old pass even in the same reset generation.
 
 | Cause | Explicit operation | Evidence |
 | --- | --- | --- |

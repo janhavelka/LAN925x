@@ -141,7 +141,7 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         } else {
             previous_ = port_.observe(port_.context);
         }
-        if (!priorBytes_) start_ = previous_.nowUs;
+        if (!wireBytes_) start_ = previous_.nowUs;
     }
     const auto admission = checkpoint(d.attempt);
     if (admission != OperationCode::Success) return fail(admission);
@@ -151,19 +151,21 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     const auto wireUs = [&](std::int64_t bytes) {
         return (bytes * 8'000'000 + profile_.clockHz - 1) / profile_.clockHz;
     };
-    // At an action boundary, elapsed time may already cover all prior
-    // clocks. Start counting here in that case, so a pause cannot pay
-    // for extra polls if time stops advancing during this action.
-    if (!d.attempts && priorBytes_ && previous_.nowUs - start_ >= wireUs(priorBytes_)) {
+    // A caller can pause at any Pending return. Once elapsed time covers
+    // all earlier clocks, count from here without losing reported progress.
+    // Keep an explicit reset hold anchored to its original budget.
+    if (wireBytes_ && !reservedHoldUs_ && !elapsedHoldUs_ &&
+        previous_.nowUs - start_ >= wireUs(wireBytes_)) {
         start_ = previous_.nowUs;
-        priorBytes_ = 0;
+        wireBytes_ = 0;
     }
     // Widen before multiplying even when size_t and int are both 16 bits.
     const auto pending = static_cast<std::int64_t>(size) + reservedFifoBytes_ +
                          static_cast<std::int64_t>(readSize) * (std::int64_t{followingReads} + reservedReads_) +
                          static_cast<std::int64_t>(writeSize) * (std::int64_t{followingWrites} + reservedWrites_);
-    const auto total = std::int64_t{priorBytes_} + d.sent + pending;
-    if (total > (std::numeric_limits<std::uint32_t>::max)() ||
+    const auto total = std::int64_t{wireBytes_} + pending;
+    constexpr auto maxBytes = (std::numeric_limits<std::uint32_t>::max)();
+    if (total > maxBytes || pending > maxBytes - d.sent ||
         deadline_ - previous_.nowUs <= wireUs(pending) + reservedHoldUs_ ||
         deadline_ - start_ <= wireUs(total) + reservedHoldUs_ + elapsedHoldUs_)
         return fail(OperationCode::Deadline);
@@ -184,6 +186,7 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         return fail(d.code);
     }
 
+    wireBytes_ += static_cast<std::uint32_t>(size);
     SystemReply reply{d};
     reply.admittedUs = admittedUs;
     if (destination) {

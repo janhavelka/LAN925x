@@ -72,7 +72,7 @@ and any recovery obligation separate from the IRQ state.
 
 **Failure test.** Arrange simultaneous AL Control and SM2 write events
 (`0x0401`). Let the stack read AL Control once. Fail the data read just
-after opening SM2 and inject a watchdog event while the IRQ remains high.
+after opening SM2 and inject a watchdog event while IRQ remains asserted.
 Require an invalid command image, a recorded possible acknowledgement and
 a bounded recheck that sees bit 6 if access remains valid. Repeat with
 a transport failure. In that case preserve uncertainty and defer further
