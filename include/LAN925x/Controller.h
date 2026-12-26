@@ -176,6 +176,42 @@ struct AlDlResult {
     CoreEffect controlRead{}, aliasWrite{}, codeWrite{}, statusWrite{};
 };
 
+/// The caller declares the verified IRQ pad and its electrical mode.
+/// IsolatedClock requires push-pull capability and no interrupt input connected.
+enum class IrqPin : std::uint8_t { Disabled, OpenDrainLow, PushPullLow, PushPullHigh, IsolatedClock };
+
+namespace irq {
+inline constexpr std::uint32_t software = 0x80000000u;
+inline constexpr std::uint32_t ready = 0x40000000u;
+inline constexpr std::uint32_t phyB = 0x08000000u;
+inline constexpr std::uint32_t phyA = 0x04000000u;
+inline constexpr std::uint32_t timer = 0x00080000u;
+inline constexpr std::uint32_t power = 0x00020000u;
+inline constexpr std::uint32_t etherCat = 1;
+inline constexpr auto reflected = phyA | phyB | etherCat;
+inline constexpr auto clearable = ready | timer | power | software;
+inline constexpr auto sources = ready | timer | power | reflected;
+} // namespace irq
+
+struct IrqSnapshot {
+    std::uint32_t config{}, enabled{}, status{}; ///< Raw IRQ_CFG, INT_EN, INT_STS in read order.
+    /// Earlier observations on the INT_STS exchange only. Never use as an acknowledgement mask.
+    std::optional<std::uint16_t> earlyAlEvents{};
+    std::optional<std::uint8_t> earlyStatus{};
+
+    [[nodiscard]] std::uint32_t pending() const noexcept {
+        return enabled & status & (irq::sources | irq::software);
+    }
+    [[nodiscard]] bool intervalActive() const noexcept { return (config & 0x2000) != 0; }
+    [[nodiscard]] bool internalIrq() const noexcept { return (config & 0x1000) != 0; }
+    [[nodiscard]] std::uint32_t intervalUs() const noexcept { return (config >> 24) * 10; }
+};
+
+struct IrqResult {
+    OperationResult detail{};
+    std::optional<IrqSnapshot> snapshot{}; ///< Only on success. Registers can change between reads.
+};
+
 enum class OwnerEvent : std::uint8_t { PowerLoss, ExternalReset, BusLoss };
 enum class ResetScope : std::uint8_t { Chip, Digital, EtherCatCore, PhyA, PhyB, Network };
 enum class StrapSampling : std::uint8_t { Unchanged, All, ExceptClock };
@@ -259,6 +295,19 @@ public:
     /// A successful sample that contradicts startup closes access and retains its value.
     [[nodiscard]] FieldResult readField(FieldSelector reg, std::int64_t deadlineUs,
                                         std::uint16_t polls, std::size_t index = 0) noexcept;
+
+    /// Three reads. Recheck under the caller's deadline even when the pin is inactive.
+    [[nodiscard]] IrqResult readIrq(std::int64_t deadlineUs) noexcept;
+    /// One complete pin setting. Restart clears the counter and begins a new interval.
+    [[nodiscard]] OperationResult configureIrq(IrqPin pin, bool outputEnabled, std::uint8_t interval10Us,
+                                               bool restart, std::int64_t deadlineUs) noexcept;
+    /// Replace the ordinary source enables, preserving the software bit. Two exchanges.
+    [[nodiscard]] OperationResult setIrqSources(std::uint32_t mask, std::int64_t deadlineUs) noexcept;
+    /// Enable generates one rising edge. Busy if already enabled. Disable before another edge.
+    [[nodiscard]] OperationResult setSoftwareIrq(bool enable, std::int64_t deadlineUs) noexcept;
+    /// One W1C write. For PME first check PMT_CTRL, returning Busy for any unmasked source.
+    [[nodiscard]] OperationResult clearIrq(std::uint32_t mask, std::int64_t deadlineUs) noexcept;
+    class IrqClockTest;
 
     class AlDl;
     /// Five passive reads. Each command takes at most polls + 3 exchanges.
@@ -497,6 +546,26 @@ private:
                      std::uint32_t value = 0, std::uint32_t code = 0) noexcept;
     void observe(std::uint32_t value) noexcept;
 };
+
+#if defined(LAN925X_ENABLE_IRQ_CLOCK_TEST) && LAN925X_ENABLE_IRQ_CLOCK_TEST
+/// Keep the pad isolated and exclude other IRQ_CFG writers until restoration.
+/// Retain the workspace for recovery. Destruction does no I/O.
+class Controller::IrqClockTest final {
+public:
+    explicit IrqClockTest(Controller& owner) noexcept : owner_(owner) {}
+    IrqClockTest(const IrqClockTest&) = delete;
+    IrqClockTest& operator=(const IrqClockTest&) = delete;
+
+    [[nodiscard]] OperationResult start(IrqPin pin, std::int64_t deadlineUs) noexcept;
+    [[nodiscard]] OperationResult restore(IrqPin pin, std::int64_t deadlineUs) noexcept;
+    [[nodiscard]] std::optional<std::uint32_t> previousConfig() const noexcept { return previous_; }
+
+private:
+    Controller& owner_;
+    std::optional<std::uint32_t> previous_{};
+    std::uint32_t generation_{};
+};
+#endif
 
 /// One reset after compatibility startup. Never write the network reset.
 /// Chip reset drives RST# for at least 80 ms and may restart the host.

@@ -3,7 +3,8 @@
 A sensor can finish a conversion, receive a network command and lose clock
 synchronization in the same service interval. Preserve each fact separately.
 This is a design reference for [event service](../prompts/23_al-events.md).
-The current library has no IRQ handler, clock service or stack.
+[Host interrupt operations](../architecture.md#host-interrupts) run in the bus
+owner. The library installs no IRQ handler, clock service or stack.
 
 Page numbers refer to the [pinned Microchip data sheets](README.md).
 Use [the register map](registers.md) to translate a **core** offset into

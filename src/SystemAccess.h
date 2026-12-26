@@ -46,6 +46,8 @@ public:
     SpiSystem(const SpiSystem&) = delete;
     SpiSystem& operator=(const SpiSystem&) = delete;
 
+    void sampleInterrupts(bool enabled) noexcept { sample_ = enabled; }
+
     // Continue a validated generation across calls. Check again at publication.
     void resume(SpiObservation last) noexcept { previous_ = last; anchored_ = true; }
     // Borrow the controller's epoch for the lifetime of a RAM operation.

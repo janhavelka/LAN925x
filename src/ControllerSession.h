@@ -48,6 +48,12 @@ public:
     [[nodiscard]] detail::SystemReply readSystem(SystemRegister reg) noexcept;
 
 private:
+    friend class Controller;
+    friend class Controller::IrqClockTest;
+    OperationResult beginIrq(Operation op, bool valid) noexcept;
+    detail::SystemReply readIrqWord(SystemRegister reg, std::uint16_t laterReads = 0,
+                                    std::uint16_t laterWrites = 0) noexcept;
+    OperationResult finishIrq(Operation op, OperationResult result, bool write, bool blocked = false) noexcept;
     friend class Controller::Reset;
     friend class Controller::AlDl;
     friend class Controller::Mappings;

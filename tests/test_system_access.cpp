@@ -78,7 +78,7 @@ struct MaskChip : ChipModel {
             }
             return true;
         };
-        hooks.reset = [this] { mask = 0; };
+        hooks.reset = [this](bool) { mask = 0; };
         interruptOutput = map.part != 0x9252;
         core[0x220] = 0x53;
         core[0x221] = 0x59;

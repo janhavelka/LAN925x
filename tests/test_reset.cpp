@@ -102,7 +102,7 @@ void frames(Part p, Word hz, S scope) {
     else wire.insert(wire.end(), {signature,signature,ready,ready});
 
     unsigned reloads{};
-    chip.hooks.reset = [&] { ++reloads; };
+    chip.hooks.reset = [&](bool) { ++reloads; };
     chip.hooks.selected = [&] {
         check(c.state() == A::Validating && !c.invalidate() &&
               !c.notify(OwnerEvent::BusLoss) && rig.op.check().detail.code == C::Busy &&

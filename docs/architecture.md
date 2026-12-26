@@ -676,6 +676,76 @@ stops this workspace. A silent refusal leaves the cursor unchanged.
 After interruption, abandonment or remap follow [recovery](#recovery)
 before creating a new session. Never substitute an offline projection.
 
+## Host interrupts
+
+Use these calls from the serialized bus owner after compatibility startup.
+An ISR can signal work. The caller supplies one exclusive absolute deadline
+in microseconds per call and excludes other host writers throughout.
+
+| Controller call | Maximum exchanges | Effect |
+| --- | ---: | --- |
+| `readIrq(deadlineUs)` | 3 | Read IRQ_CFG, INT_EN and INT_STS in that order. |
+| `configureIrq(pin, outputEnabled, interval10Us, restart, deadlineUs)` | 1 | Replace the pin settings. Select normal IRQ output and optionally restart the interval. |
+| `setIrqSources(mask, deadlineUs)` | 2 | Replace all ordinary enables, preserving SW_INT_EN. Zero masks all ordinary sources. |
+| `setSoftwareIrq(enable, deadlineUs)` | 2 | Preserve ordinary enables. A rising edge raises SW_INT. Enabling an already high bit returns `Busy` after the read. |
+| `clearIrq(mask, deadlineUs)` | 2 | Write only the selected W1C bits. Only a mask containing PME requires a guard read. |
+
+Choose `IrqPin::OpenDrainLow` with a suitable pull-up or the verified
+`PushPullLow` or `PushPullHigh` route. Check the [pin mux](hardware.md)
+and all other loads first. `Disabled` refuses configuration before CS.
+To turn the output off, supply its real mode with `outputEnabled=false`.
+Recheck polarity and type after digital reset because both survive it.
+
+On success, `IrqResult::snapshot` holds three raw words. They are separate
+observations. The driver treats an all-ones word as `FloatingBus`
+and withholds the snapshot. `pending()` intersects the last two words
+for known sources.
+`internalIrq()` reads bit 12 of the first word, independent of the output
+gate and timer. `intervalActive()` reads bit 13. After de-assertion the
+timer inhibits new assertions for the configured interval
+(`intervalUs()`, 0 through 2550 microseconds). PME bypasses the delay. Writing
+zero disables the timer and releases pending sources. Setting `restart`
+writes bit 14 once, starting a fresh interval even during a prior one.
+Recheck pending causes within a caller-set pass count and deadline,
+including while the pin is inactive. Schedule a fallback poll for lost
+edges and work left at exhaustion.
+
+On LAN9253/54 only, startup checks the EEPROM setting at `0x0150[2]`.
+When enabled the INT_STS read also returns `earlyAlEvents` from the address
+phase and, for FASTREAD, `earlyStatus` from the first dummy byte after
+length. From bit 7 down this byte samples INT_STS bits 31, 30, 27, 26,
+19, 18 (reserved), 17 and 0. Missing samples are empty optionals.
+Events can change before the payload arrives. Use the complete status
+and the [source registers](reference/events-and-clocks.md) to decide
+what to service.
+
+Use the `lan925x::irq` constants. For example, calling
+`controller.clearIrq(irq::ready, deadlineUs)` leaves timer, power
+and software flags alone. Acknowledge
+`software` separately from disabling its enable bit. Disable before
+requesting another edge. PHY A/B and EtherCAT reflect sources cleared
+at the PHY or AL event owner. A zero clear mask, any reflected bit in
+a clear or any reserved selection rejects the entire request before CS.
+For `power`, clear the underlying PHY causes and their enabled PMT_CTRL
+status bits first. An active status and enable pair returns `Busy`
+without writing any part of the mask. A new event can still arrive
+after the guard. Success confirms the transfer. Read the status again.
+
+### Crystal clock test
+
+Build with `LAN925X_ENABLE_IRQ_CLOCK_TEST=ON` in CMake or define it to
+1 throughout a source build. This debug feature defaults off. Disconnect
+all interrupt inputs and verify that the isolated pad can drive push-pull.
+Keep a `Controller::IrqClockTest test(controller)` alive and exclude other
+IRQ_CFG writers. Call `test.start(IrqPin::IsolatedClock, deadlineUs)`
+to save the previous writable settings and select the crystal clock
+(two exchanges). An already selected clock returns `Busy`.
+Call `test.restore(IrqPin::IsolatedClock, deadlineUs)` to restore them
+in one write in the same generation. Neither call changes INT_EN or
+acknowledges causes. Status and the counter restart command are never
+replayed. Verify normal routing before reconnecting. Destruction does
+no I/O. See [recovery](#recovery) on failure.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -879,6 +949,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |
 | `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |
+| `writePossiblyCommitted` on a host IRQ operation | Keep any test pad isolated. After bus recovery and startup, read back the configuration, enables and causes. Reconcile possibly lost events at their sources. Never repeat an edge, restart or clear to test delivery. The clock workspace retains `previousConfig()` after uncertain writes. Request restoration only after checking the current settings and generation. | If drive or ownership remains unknown, isolate and reset externally. Verify the pin settings again before reconnecting. |
 | `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |

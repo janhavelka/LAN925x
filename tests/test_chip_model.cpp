@@ -303,7 +303,7 @@ void resetControl(Map map) {
     for (Byte bit : {Byte{1}, Byte{0x40}}) {
         ChipModel chip(map);
         unsigned systemResets{};
-        chip.hooks.reset = [&] { ++systemResets; };
+        chip.hooks.reset = [&](bool) { ++systemResets; };
         chip.phyNasrModified = {true,true};
         chip.core[0x140] = 0;
         chip.setStrapInputs(2);
@@ -509,7 +509,7 @@ void extensions() {
         word = 0x11223344;
         return true;
     };
-    chip.hooks.reset = [&] { reads = 0; };
+    chip.hooks.reset = [&](bool) { reads = 0; };
     chip.fault(1).stopAfter = 4;
     check(send(chip, {3, 0, 0x5C, 0, 0, 0, 0}, Error::Short, 4).miso.back() == 0xDD && reads == 1,
           "system hook consumes once when output starts");

@@ -255,7 +255,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "host_irq"
       ],
       "variants": {
         "LAN9252": {
@@ -370,7 +371,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "host_irq"
       ],
       "variants": {
         "LAN9252": {
@@ -483,7 +485,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "host_irq"
       ],
       "variants": {
         "LAN9252": {
@@ -21622,7 +21625,9 @@
       "owner_prompt": 22,
       "disposition": "operation",
       "reason": "Test mode requires declared pin and push-pull.",
-      "test_names": [],
+      "test_names": [
+        "host_irq"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21790,7 +21795,9 @@
       "disposition": "observation",
       "reason": "Optional PDI configuration bit 2 enables earlier observations.",
       "effect": "On SPI commands with single-lane addresses, sample AL Event Request bits 15:0 during the address and selected INT_STS bits in the first dummy byte when present.",
-      "test_names": [],
+      "test_names": [
+        "host_irq"
+      ],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",

@@ -13,8 +13,9 @@ and budget process RAM and FIFO bursts offline. The first target is LAN9252
 with external serial EEPROM, Microchip SPI `0x80` and **40 MHz FASTREAD**.
 The host probe stops at ID_REV. [Compatibility startup](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-startup)
 also verifies the loaded configuration on all three parts. FIFO transfers and
-SyncManager handoff are model-tested. Interrupt and clock services
-remain open. No board or cycle rate is qualified.
+SyncManager handoff are model-tested. [Host IRQ operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-interrupts)
+support polling and selective acknowledgement. AL event service and
+distributed clock operations remain open. No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
 

@@ -35,11 +35,13 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       CoreWrite, UserRamRead, UserRamWrite, Reset,
                                       LinkRead, AlControlConsume, StationAliasWrite, AlStatusWrite,
                                       ManagerRead, ActivationConsume, ManagerControl, FmmuRead,
-                                      PramRead, PramWrite, FifoAbort };
+                                      PramRead, PramWrite, FifoAbort,
+                                      IrqRead, IrqConfigure, IrqSources, SoftwareIrq, IrqClear,
+                                      IrqClockStart, IrqClockRestore };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,
-    FifoData, FifoComplete, FifoAbort
+    FifoData, FifoComplete, FifoAbort, SystemWrite
 };
 
 /// Only a positive refusal before CS rules out both clocks and a wake cycle.

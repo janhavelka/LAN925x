@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added host IRQ snapshots, pin and source controls, explicit software
+  IRQ edges and selective acknowledgements. Crystal clock output requires
+  `LAN925X_ENABLE_IRQ_CLOCK_TEST` and an isolated pin.
+
 - Added `Controller::BufferTransfer` for raw mailbox spans and buffered
   process images. Rebuild consumers for the new `FifoResult` field
   `handshakePossiblyConsumed`.

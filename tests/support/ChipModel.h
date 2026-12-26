@@ -88,7 +88,8 @@ struct Session {
 using Access = std::function<bool(std::uint16_t address, std::size_t width, bool write, Word& data)>;
 struct Hooks {
     Access system, core;
-    std::function<void()> reset, selected, observing;
+    std::function<void(bool chip)> reset; // false for DIGITAL_RST, absent for core-only reset
+    std::function<void()> selected, observing;
 };
 
 // Independent compatibility FIFOs. A status read may allow another core
@@ -415,7 +416,7 @@ private:
             phyStart = {};
             if (!drivingReset()) latchStraps();
         }
-        if (systemRegisters && hooks.reset) hooks.reset();
+        if (systemRegisters && hooks.reset) hooks.reset(chip);
     }
 
     void load() {

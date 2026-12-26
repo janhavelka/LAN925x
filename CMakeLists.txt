@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/LAN925xSources.cmake")
 
 # Declare individual LAN925X_ENABLE_<NAME> options here, before collecting them.
+option(LAN925X_ENABLE_IRQ_CLOCK_TEST "Allow crystal clock output on an isolated IRQ pad" OFF)
 option(LAN925X_ENABLE_UPPER_FIFO_WINDOW "Allow explicit bench-unverified 8 KiB FIFO windows on LAN9253/54" OFF)
 option(LAN925X_ENABLE_ALL "Enable every optional LAN925x library feature" OFF)
 set(lan925x_features "")
@@ -92,6 +93,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_al_dl_tests tests/test_al_dl.cpp)
     target_link_libraries(lan925x_al_dl_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME al_dl COMMAND lan925x_al_dl_tests)
+    add_executable(lan925x_irq_tests tests/test_host_irq.cpp)
+    target_link_libraries(lan925x_irq_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME host_irq COMMAND lan925x_irq_tests)
     add_executable(lan925x_mappings_tests tests/test_mappings.cpp)
     target_link_libraries(lan925x_mappings_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME mappings COMMAND lan925x_mappings_tests)
@@ -134,7 +138,7 @@ if(LAN925X_BUILD_TESTS)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog field_access spi_host_probe
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window pram_engine fifo_read fifo_write
-                         buffer_handoff PROPERTIES TIMEOUT 15)
+                         buffer_handoff host_irq PROPERTIES TIMEOUT 15)
 endif()
 
 if(LAN925X_BUILD_EXAMPLES)
