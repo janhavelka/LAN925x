@@ -41,6 +41,19 @@ set_target_properties(LAN925x PROPERTIES CXX_EXTENSIONS OFF)
 option(LAN925X_BUILD_TESTS "Build host tests" OFF)
 option(LAN925X_BUILD_EXAMPLES "Build host examples" OFF)
 
+if((LAN925X_BUILD_EXAMPLES OR LAN925X_BUILD_TESTS) AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/01_bringup_cli/main.cpp")
+    # Checkout only. Library feature selection never enables maintenance.
+    option(LAN925X_CLI_MAINTENANCE "Allow confirmed maintenance in the example console" OFF)
+    add_library(lan925x_cli_common INTERFACE)
+    target_include_directories(lan925x_cli_common INTERFACE examples/common tests/support)
+    target_compile_definitions(lan925x_cli_common INTERFACE
+        LAN925X_CLI_MAINTENANCE=$<BOOL:${LAN925X_CLI_MAINTENANCE}>)
+    target_link_libraries(lan925x_cli_common INTERFACE LAN925x::LAN925x)
+    add_executable(lan925x_cli examples/01_bringup_cli/main.cpp)
+    target_link_libraries(lan925x_cli PRIVATE lan925x_cli_common)
+endif()
+
 if(LAN925X_BUILD_TESTS)
     enable_testing()
     add_executable(lan925x_tests tests/test_foundation.cpp)
@@ -128,6 +141,14 @@ if(LAN925X_BUILD_TESTS)
     target_link_libraries(lan925x_case_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME fixture_cases COMMAND lan925x_case_tests)
     set_tests_properties(fixture_cases PROPERTIES TIMEOUT 15)
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    add_executable(lan925x_console_tests tests/test_console.cpp)
+    target_link_libraries(lan925x_console_tests PRIVATE lan925x_cli_common)
+    add_test(NAME console_wire COMMAND lan925x_console_tests)
+    add_test(NAME console_transcript COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_console.py"
+             $<TARGET_FILE:lan925x_cli> $<BOOL:${LAN925X_CLI_MAINTENANCE}>)
+    set_tests_properties(console_wire console_transcript PROPERTIES TIMEOUT 30)
     add_executable(lan925x_dc_tests tests/test_dc.cpp)
     target_link_libraries(lan925x_dc_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME dc_snapshots COMMAND lan925x_dc_tests)

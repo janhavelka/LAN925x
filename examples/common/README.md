@@ -73,3 +73,25 @@ A measured observation still needs its profile, trace and limits.
 The [inventory](../../docs/reference/chip-inventory.json) links cases by
 name or identifies missing equipment and unsafe accesses. A case may
 exercise only a subset of a register's available operations.
+
+## Console bindings
+
+The [host console](../01_bringup_cli/README.md) shares this owner.
+The fourth argument of `run` is a zero-based SM index for `field`, an
+integrated PHY index for `phy` or a word address for `eeprom`. It defaults
+to zero. Only `field` and `free-run` accept a fifth argument above one.
+Both support up to eight samples under one unchanged deadline. The sixth
+argument can point to a `Samples` array, updated only on full success.
+`Case::maxCalls` bounds one sample. `Record::maxCalls` bounds all samples,
+including failed attempts. The record holds the final value. For `clock`
+and `eeprom`, combine `high` with that low DWORD and use `bytes` for width.
+
+`Effect::ManagedRead` requires an isolated peer and stable assignment.
+Declare `miiAssigned` only with verified PHY wiring and exclusive management
+access. Declare `eepromAssigned` with the fitted `eepromWords` and reserved
+external interface. Keep other writers, reloads and forced takeover excluded
+through release. Revoke the binding on loss of these assumptions. See
+[MII](../../docs/architecture.md#mii-management) and
+[external EEPROM](../../docs/architecture.md#external-eeprom-read).
+The controller still checks ownership on the chip. Retain the claim,
+address write, command and release effects even if no value was published.

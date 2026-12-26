@@ -28,7 +28,7 @@ struct Part {
     Setup setup(unsigned hz = 40'000'000) const {
         return {{part, SpiPdi::Compatibility, 0x1234, 3, hz, 40'000'000, true},
                 first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0},
-                true, false, true, true};
+                true, false, true, true, true, true, 64};
     }
 };
 constexpr Part parts[]{{Device::Lan9252,fixture::compat52}, {Device::Lan9253,fixture::compat53},

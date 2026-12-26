@@ -2,6 +2,7 @@
 
 #include <LAN925x/Controller.h>
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -9,11 +10,11 @@
 
 namespace lan925x::examples {
 
-enum class Effect { Cached, Passive, Consuming, Reversible, Disruptive };
+enum class Effect { Cached, Passive, Consuming, Reversible, Disruptive, ManagedRead };
 enum class Parts { All, Lan9253And54 };
 enum class Equipment { None, Spi, TestPeer, ExclusiveRam, ResetIsolation };
 enum class CaseId { Resources, Startup, Irq, Timer, FreeRun, Link, Diagnostics, PdiError,
-                    ConsumeAl, Scratch, DigitalReset };
+                    ConsumeAl, Scratch, DigitalReset, Probe, Field, Phy, Events, Clock, Eeprom };
 
 struct Range {
     std::uint32_t address{}, bytes{};
@@ -27,7 +28,7 @@ struct Case {
     Equipment equipment;
     bool needsStartup;
     Range scratch;
-    unsigned maxCalls; // Exchange callbacks, including failed attempts.
+    unsigned maxCalls; // Per sample, including failed attempts. See Record for a batch.
     std::int64_t budgetUs;
     std::string_view expected;
     SpiPdi pdi{SpiPdi::Compatibility};
@@ -57,7 +58,19 @@ inline constexpr Case cases[]{
     {CaseId::Scratch, "scratch", Parts::All, Effect::Reversible, Equipment::ExclusiveRam, true,
      {0x0FFC, 4}, 20, 2000, "Inverted User RAM word and original both read back"},
     {CaseId::DigitalReset, "digital-reset", Parts::All, Effect::Disruptive, Equipment::ResetIsolation,
-     true, {}, 7, 4000, "One digital reset, BYTE_TEST and READY return, access closes"}
+     true, {}, 7, 4000, "One digital reset, BYTE_TEST and READY return, access closes"},
+    {CaseId::Probe, "probe", Parts::All, Effect::Passive, Equipment::Spi, false, {}, 5, 2000,
+     "Host ID and exact design revision, no access grant"},
+    {CaseId::Field, "field", Parts::All, Effect::Passive, Equipment::Spi, true, {}, 4, 2000,
+     "Masked SM Status at the selected manager index"},
+    {CaseId::Phy, "phy", Parts::All, Effect::ManagedRead, Equipment::TestPeer, true, {}, 164, 4000,
+     "Integrated PHY identifier MSB, restored MI selectors and data, claim released"},
+    {CaseId::Events, "events", Parts::All, Effect::Passive, Equipment::Spi, true, {}, 8, 2000,
+     "AL event request after mask sample, no acknowledgement"},
+    {CaseId::Clock, "clock", Parts::All, Effect::Passive, Equipment::Spi, true, {}, 8, 2000,
+     "Latched 64-bit copy of System Time in ns"},
+    {CaseId::Eeprom, "eeprom", Parts::All, Effect::ManagedRead, Equipment::TestPeer, true, {}, 96, 4000,
+     "External EEPROM window at a word address after verified release"}
 };
 
 inline const Case* findCase(std::string_view name) noexcept {
@@ -81,7 +94,12 @@ struct Setup {
     StartupBoard board{};
     bool pinsVerified{}, pinConflict{};
     bool isolatedPeer{}, resetIsolated{};
+    bool miiAssigned{}, eepromAssigned{};
+    std::uint32_t eepromWords{};
 };
+
+// A batch shares one deadline. Publish samples only on complete success.
+using Samples = std::array<std::uint32_t, 8>;
 
 // Keep the returned record even after cancellation. A lost write or consume
 // cannot be reconstructed by starting the case again.
@@ -99,6 +117,11 @@ struct Record {
     Restore restore{};
     std::optional<std::uint32_t> original{}, value{};
     bool advanceGeneration{};
+    std::uint32_t maxCalls{}; // Total over the entire request, including a batch.
+    std::uint32_t index{}, high{};
+    std::uint8_t bytes{};
+    CoreEffect claim{}, command{}, release{}, addressWrite{};
+    bool selectorsRestored{};
 };
 
 class FixtureCases {
@@ -109,10 +132,14 @@ public:
 
     // Same owner only. Cancellation takes effect between complete operations.
     void cancel() noexcept { cancelled_ = true; }
+    const Setup& setup() const noexcept { return setup_; }
+    Source source() const noexcept { return source_; }
 
     // Declare initialized, exclusive scratch anew for this run. Reset leaves RAM undefined.
-    [[nodiscard]] Record run(std::string_view name, Effect requested, Range exclusiveUserRam = {}) noexcept {
+    [[nodiscard]] Record run(std::string_view name, Effect requested, Range exclusiveUserRam = {},
+                             std::uint32_t index = 0, unsigned count = 1, Samples* samples = nullptr) noexcept {
         Record r{};
+        r.index = index;
         r.test = findCase(name);
         r.part = setup_.profile.device;
         if (!r.test) return skip(r, Reason::UnknownCase);
@@ -122,6 +149,25 @@ public:
         if (requested != c.effect) return block(r, Reason::EffectMismatch);
         const auto* part = capabilities(r.part);
         if (!part || setup_.profile.pdi != c.pdi) return block(r, Reason::Declaration);
+        if (!count || count > Samples{}.size() ||
+            (count > 1 && (c.id != CaseId::FreeRun && c.id != CaseId::Field)))
+            return block(r, Reason::Range);
+        r.maxCalls = count * c.maxCalls;
+        if (c.id == CaseId::Field) {
+            if (index >= part->syncManagers) return block(r, Reason::Range);
+        } else if (c.id == CaseId::Phy) {
+            if (index >= part->integratedPhys) return block(r, Reason::Range);
+            if (!setup_.miiAssigned) return block(r, Reason::Equipment);
+        } else if (c.id == CaseId::Eeprom) {
+            if (!setup_.eepromAssigned) return block(r, Reason::Equipment);
+            const auto words = setup_.eepromWords;
+            const auto bytes = setup_.board.addressBytes;
+            if (!((bytes == 1 && words >= 64 && words <= 1024) ||
+                  (bytes == 2 && words >= 2048 && words <= 262144)))
+                return block(r, Reason::Declaration);
+            if (index >= words || words - index < (r.part == Device::Lan9252 ? 2u : 4u))
+                return block(r, Reason::Range);
+        } else if (index) return block(r, Reason::Range);
         if (c.parts == Parts::Lan9253And54 && r.part == Device::Lan9252)
             return skip(r, Reason::Unsupported);
         if (c.id == CaseId::Resources) {
@@ -143,7 +189,7 @@ public:
 
         bus_.active = true;
         cancelled_ = false;
-        execute(r, c);
+        execute(r, c, count, samples);
         bus_.active = false;
         return r;
     }
@@ -183,7 +229,7 @@ private:
         return block(r, reason);
     }
 
-    void execute(Record& r, const Case& c) noexcept {
+    void execute(Record& r, const Case& c, unsigned count, Samples* samples) noexcept {
         const auto start = port_.observe(port_.context);
         r.generation = start.generation;
         if (start.nowUs < last_.nowUs || start.nowUs > (std::numeric_limits<std::int64_t>::max)() - c.budgetUs) {
@@ -198,7 +244,14 @@ private:
             r.reason = Reason::NotReady;
             return;
         }
-        if (!cancelled_) perform(r, c);
+        Samples batch{};
+        for (unsigned i = 0; i < count && !cancelled_; ++i) {
+            r.value.reset();
+            perform(r, c);
+            if (r.reason != Reason::None || cancelled_) break;
+            if (!r.value) { r.reason = Reason::Mismatch; break; }
+            batch[i] = *r.value;
+        }
         const auto end = port_.observe(port_.context);
         if (end.generation != start.generation || r.detail.attempt.generationChanged)
             r.reason = Reason::Generation;
@@ -207,6 +260,7 @@ private:
         last_ = end;
         if (r.reason != Reason::None) {
             r.value.reset();
+            r.high = r.bytes = 0;
             if (r.restore == Restore::Verified) r.restore = Restore::Unverified;
             r.outcome = Outcome::Failed;
             // A positive refusal of the very first exchange leaves the bus usable.
@@ -217,13 +271,17 @@ private:
                 !d.attempt.invalidTime && !d.attempt.generationChanged;
             if (!refused) bus_.stopped = true;
         } else if (cancelled_) r.outcome = Outcome::Cancelled;
-        else r.outcome = source_ == Source::Fixture ? Outcome::Measured : Outcome::Simulated;
+        else {
+            if (samples) *samples = batch;
+            r.outcome = source_ == Source::Fixture ? Outcome::Measured : Outcome::Simulated;
+        }
     }
 
     static bool record(Record& r, const OperationResult& detail) noexcept {
         r.detail = detail;
         r.calls += detail.attempts;
-        if (detail.code == OperationCode::Success && r.calls <= r.test->maxCalls) return true;
+        if (detail.code == OperationCode::Success && detail.attempts <= r.test->maxCalls &&
+            r.calls <= r.maxCalls) return true;
         r.reason = Reason::Operation;
         return false;
     }
@@ -232,6 +290,77 @@ private:
         const auto until = r.deadlineUs;
         switch (c.id) {
         case CaseId::Resources: break; // Served without a clock sample.
+        case CaseId::Probe: {
+            const auto result = chip_.probeHost(until, 2);
+            if (record(r, result.detail)) r.value = result.value;
+            break;
+        }
+        case CaseId::Field: {
+            const auto result = chip_.readField(EscRegister::SmStatus, until, 1, r.index);
+            if (result.target) r.escAddress = result.target->address;
+            r.lastCommand = result.lastCommand;
+            if (record(r, result.detail)) r.value = result.value;
+            break;
+        }
+        case CaseId::Events: {
+            Controller::EventRegisters work(chip_);
+            auto result = work.startPoll(until, 1);
+            while (result.detail.code == OperationCode::Pending) result = work.check();
+            const auto target = registerInfo(r.part, c.pdi, result.target);
+            if (target) r.escAddress = target->address;
+            r.lastCommand = result.lastCommand;
+            if (record(r, result.detail) && result.al) r.value = result.al->request;
+            break;
+        }
+        case CaseId::Clock: {
+            Controller::DcRead work(chip_);
+            auto result = work.start(DcSource::System, until, 1);
+            while (result.detail.code == OperationCode::Pending) result = work.check();
+            r.escAddress = result.address;
+            r.lastCommand = result.lastCommand;
+            r.command = result.snapshotRead;
+            if (record(r, result.detail) && result.sample) {
+                if (auto t = std::get_if<SystemTime<std::uint64_t>>(&result.sample->value)) {
+                    r.value = static_cast<std::uint32_t>(t->ns);
+                    r.high = static_cast<std::uint32_t>(t->ns >> 32);
+                    r.bytes = 8;
+                }
+            }
+            break;
+        }
+        case CaseId::Phy: {
+            Controller::Mii work(chip_);
+            auto result = work.startRead(r.index ? MiiPhy::B : MiiPhy::A, 2, until, 2, 1);
+            while (result.detail.code == OperationCode::Pending) result = work.check();
+            r.escAddress = result.address;
+            r.lastCommand = result.lastCommand;
+            r.claim = result.claim;
+            r.command = result.read;
+            r.release = result.release;
+            r.selectorsRestored = result.restored;
+            if (record(r, result.detail)) r.value = result.data;
+            break;
+        }
+        case CaseId::Eeprom: {
+            Controller::EepromRead work(chip_);
+            auto result = work.start(r.index, setup_.eepromWords, until, 2, 1);
+            while (result.detail.code == OperationCode::Pending) result = work.check();
+            r.escAddress = result.address;
+            r.lastCommand = result.lastCommand;
+            r.claim = result.claim;
+            r.command = result.command;
+            r.release = result.release;
+            r.addressWrite = result.addressWrite;
+            if (record(r, result.detail) && result.data) {
+                r.bytes = result.windowBytes;
+                std::uint64_t window{};
+                for (unsigned i = 0; i < r.bytes; ++i)
+                    window |= std::uint64_t{(*result.data)[i]} << (8 * i);
+                r.value = static_cast<std::uint32_t>(window);
+                r.high = static_cast<std::uint32_t>(window >> 32);
+            }
+            break;
+        }
         case CaseId::Startup: {
             const auto result = chip_.startup(until, {2, 1, 1});
             if (result.target) r.escAddress = result.target->address;

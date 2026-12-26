@@ -178,10 +178,11 @@
       "owner_prompt": 2,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "case_names": ["startup"],
+      "case_names": ["startup", "probe"],
       "test_names": [
         "register_catalog",
-        "fixture_cases"
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -608,10 +609,11 @@
       "owner_prompt": 2,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "case_names": ["startup"],
+      "case_names": ["startup", "probe"],
       "test_names": [
         "register_catalog",
-        "fixture_cases"
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -686,11 +688,12 @@
       "owner_prompt": 8,
       "disposition": "operation",
       "reason": "The host probe checks READY before ID_REV. The offline recipe issues no HW_CFG access.",
-      "case_names": ["startup"],
+      "case_names": ["startup", "probe"],
       "test_names": [
         "register_catalog",
         "spi_host_probe",
-        "fixture_cases"
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -3392,12 +3395,13 @@
       "owner_prompt": 15,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "case_names": ["startup"],
+      "case_names": ["startup", "eeprom"],
       "test_names": [
         "register_catalog",
         "field_access",
         "al_dl",
-        "fixture_cases"
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -4881,12 +4885,13 @@
       "owner_prompt": 23,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "case_names": ["diagnostics"],
+      "case_names": ["diagnostics", "events"],
       "test_names": [
         "register_catalog",
         "al_events",
         "csr_write",
-        "fixture_cases"
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -5083,12 +5088,13 @@
       "owner_prompt": 23,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "case_names": ["diagnostics"],
+      "case_names": ["diagnostics", "events"],
       "test_names": [
         "register_catalog",
         "al_events",
         "csr_write",
-        "fixture_cases"
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -6956,10 +6962,12 @@
       "owner_prompt": 28,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
+      "case_names": ["eeprom"],
       "test_names": [
         "register_catalog",
-        "eeprom_read"
+        "eeprom_read",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7044,10 +7052,12 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
+      "case_names": ["eeprom"],
       "test_names": [
         "register_catalog",
-        "eeprom_read"
+        "eeprom_read",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7130,11 +7140,12 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "case_names": ["startup"],
+      "case_names": ["startup", "eeprom"],
       "test_names": [
         "register_catalog",
         "eeprom_read",
-        "fixture_cases"
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7250,10 +7261,12 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
+      "case_names": ["eeprom"],
       "test_names": [
         "register_catalog",
-        "eeprom_read"
+        "eeprom_read",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7335,10 +7348,12 @@
       "owner_prompt": 28,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
+      "case_names": ["eeprom"],
       "test_names": [
         "register_catalog",
-        "eeprom_read"
+        "eeprom_read",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7423,11 +7438,13 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Require PDI control, write enable, zero offset and a matching busy sample before idle. Verify busy visibility and enable timing under bench 72.",
-      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
+      "case_names": ["phy"],
       "test_names": [
         "register_catalog",
         "chip_model",
-        "mii_management"
+        "mii_management",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7539,11 +7556,13 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
+      "case_names": ["phy"],
       "test_names": [
         "register_catalog",
         "chip_model",
-        "mii_management"
+        "mii_management",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7629,11 +7648,13 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
+      "case_names": ["phy"],
       "test_names": [
         "register_catalog",
         "chip_model",
-        "mii_management"
+        "mii_management",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7715,11 +7736,13 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
+      "case_names": ["phy"],
       "test_names": [
         "register_catalog",
         "chip_model",
-        "mii_management"
+        "mii_management",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7798,11 +7821,13 @@
       "owner_prompt": 29,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
+      "case_names": ["phy"],
       "test_names": [
         "register_catalog",
         "chip_model",
-        "mii_management"
+        "mii_management",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -7884,11 +7909,13 @@
       "owner_prompt": 29,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer yielding MII management and a verified PHY address map before claiming access.",
+      "case_names": ["phy"],
       "test_names": [
         "register_catalog",
         "chip_model",
-        "mii_management"
+        "mii_management",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -9480,11 +9507,13 @@
       "owner_prompt": 16,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires peer coordination to distinguish activation changes, repeat requests and buffer handoff.",
+      "case_names": ["field"],
       "test_names": [
         "register_catalog",
         "mappings",
-        "buffer_handoff"
+        "buffer_handoff",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -10174,11 +10203,13 @@
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
+      "case_names": ["clock"],
       "test_names": [
         "register_catalog",
         "dc_snapshots",
-        "csr_write"
+        "csr_write",
+        "fixture_cases",
+        "console_wire"
       ],
       "variants": {
         "LAN9252": {
@@ -13675,8 +13706,8 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Observe by default. LAN925X_ENABLE_PHY_ID_WRITE allows explicit integrated register 2 replacement. Verify on bench 72.",
-      "no_case": "Requires an independent PHY identity reference and recovery plan before altering identification.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "case_names": ["phy"],
+      "test_names": ["register_catalog", "phy_observations", "fixture_cases", "console_wire"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
