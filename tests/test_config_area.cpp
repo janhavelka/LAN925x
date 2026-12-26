@@ -1,3 +1,7 @@
+#if defined(_WIN32) && defined(LAN925X_ENABLE_CONFIG_AREA) && LAN925X_ENABLE_CONFIG_AREA
+// Windows consumers can have the COM "interface" macro in scope.
+#include <windows.h>
+#endif
 #include <LAN925x/LAN925x.h>
 #include "support/ChipModel.h"
 
@@ -74,17 +78,17 @@ void example(D part, Byte code, Byte mode, std::uint16_t ext, Byte crc) {
     request.miLinkDetection = request.miWriteRegister9 = true;
     request.errLed = request.stateRunLed = !first;
     if (code == 4) {
-        request.interface = DigitalIoConfig{DigitalOutput::Sync0, DigitalInput::LatchInRising,
+        request.pdiConfig = DigitalIoConfig{DigitalOutput::Sync0, DigitalInput::LatchInRising,
             true, false, true, true, std::uint16_t(part == D::Lan9254 ? 0x8142 : 0x42)};
     } else if (code == 5) {
-        request.interface = BeckhoffSpiConfig{true, true, 2, {0x5A,0xA5}};
+        request.pdiConfig = BeckhoffSpiConfig{true, true, 2, {0x5A,0xA5}};
     } else if (code == 0x80 || code == 0x82) {
-        request.interface = MicrochipSpiConfig{!first, false, !first, {0x5A,0xA5}};
+        request.pdiConfig = MicrochipSpiConfig{!first, false, !first, {0x5A,0xA5}};
     } else {
         const bool multiplexed = code <= 0x8B || (code >= 0x90 && code <= 0x93);
         const bool direct = code >= 0x90;
         const bool be = code == 0x91 || code == 0x93 || code == 0x97;
-        request.interface = HbiConfig{multiplexed, false, true, true, true, multiplexed,
+        request.pdiConfig = HbiConfig{multiplexed, false, true, true, true, multiplexed,
                                       !first, false, be, direct, direct};
     }
 
@@ -100,20 +104,20 @@ void example(D part, Byte code, Byte mode, std::uint16_t ext, Byte crc) {
     CHECK(read.pulseTicks == 0x1234 && read.stationAlias == 0xABCD);
     CHECK(read.miLinkDetection && read.miWriteRegister9 && read.errLed == !first && read.stateRunLed == !first);
     if (code == 4) {
-        const auto& d = std::get<DigitalIoConfig>(read.interface);
+        const auto& d = std::get<DigitalIoConfig>(read.pdiConfig);
         CHECK(d.output == DigitalOutput::Sync0 && d.input == DigitalInput::LatchInRising &&
               d.resetOnNextOutput && !d.bidirectional && d.outValidWatchdog && d.outValidActiveLow &&
               d.outputPairs == ext);
     } else if (code == 5) {
-        const auto& s = std::get<BeckhoffSpiConfig>(read.interface);
+        const auto& s = std::get<BeckhoffSpiConfig>(read.pdiConfig);
         CHECK(s.mode == 2 && s.lateSample && s.selectActiveHigh &&
               s.gpio.outputPairs == 0x5A && s.gpio.openDrainPairs == 0xA5);
     } else if (code == 0x80 || code == 0x82) {
-        const auto& s = std::get<MicrochipSpiConfig>(read.interface);
+        const auto& s = std::get<MicrochipSpiConfig>(read.pdiConfig);
         CHECK(s.eventStatus == !first && !s.waitActiveHigh && s.waitOpenDrain == !first &&
               s.gpio.outputPairs == 0x5A && s.gpio.openDrainPairs == 0xA5);
     } else {
-        const auto& h = std::get<HbiConfig>(read.interface);
+        const auto& h = std::get<HbiConfig>(read.pdiConfig);
         CHECK(h.qualifyAle == (mode >= 0x80) && h.aleActiveHigh == h.qualifyAle &&
               !h.directionEnable && h.selectActiveHigh && h.invertRead && h.writeEnableActiveHigh &&
               h.waitActiveHigh == !first && !h.waitOpenDrain && h.byteEnableActiveHigh == (ext == 7) &&
@@ -176,22 +180,22 @@ void layouts(D part, Byte code) {
         }
         CHECK(check.ok() && compareConfigArea(part, code, fields, image).ok());
         if (digital) {
-            const auto& d = std::get<DigitalIoConfig>(fields.interface);
+            const auto& d = std::get<DigitalIoConfig>(fields.pdiConfig);
             CHECK(unsigned(d.output) == m/64 && unsigned(d.input) == m/16%4 &&
                   d.resetOnNextOutput == bool(m & 8) && d.bidirectional == bool(m & 4) &&
                   d.outValidWatchdog == bool(m & 2) && d.outValidActiveLow == bool(m & 1));
         } else if (spi) {
-            const auto& s = std::get<MicrochipSpiConfig>(fields.interface);
+            const auto& s = std::get<MicrochipSpiConfig>(fields.pdiConfig);
             CHECK(s.eventStatus == bool(m & 4) && s.waitActiveHigh == bool(m & 2) &&
                   s.waitOpenDrain == bool(m & 1));
         } else if (hbi) {
-            const auto& h = std::get<HbiConfig>(fields.interface);
+            const auto& h = std::get<HbiConfig>(fields.pdiConfig);
             CHECK(h.qualifyAle == bool(m & 128) && h.directionEnable == bool(m & 64) &&
                   h.selectActiveHigh == bool(m & 32) && h.invertRead == bool(m & 16) &&
                   h.writeEnableActiveHigh == bool(m & 8) && h.aleActiveHigh == bool(m & 4) &&
                   h.waitActiveHigh == bool(m & 2) && h.waitOpenDrain == bool(m & 1));
         } else {
-            const auto& s = std::get<BeckhoffSpiConfig>(fields.interface);
+            const auto& s = std::get<BeckhoffSpiConfig>(fields.pdiConfig);
             CHECK(s.lateSample == bool(m & 32) && s.selectActiveHigh == bool(m & 16) && s.mode == m%4);
         }
     }
@@ -226,12 +230,12 @@ void layouts(D part, Byte code) {
                           unsigned(fields.sync[channel].drive) == nibble%4);
                 }
                 if (hbi) {
-                    const auto& h = std::get<HbiConfig>(fields.interface);
+                    const auto& h = std::get<HbiConfig>(fields.pdiConfig);
                     CHECK(h.byteEnableActiveHigh == bool(image[6] & 4) &&
                           h.nonPostedWrite == bool(image[6] & 2) && h.delayReadAck == bool(image[6] & 1));
                 }
                 if (digital && (i == 6 || i == 7)) {
-                    CHECK(std::get<DigitalIoConfig>(fields.interface).outputPairs ==
+                    CHECK(std::get<DigitalIoConfig>(fields.pdiConfig).outputPairs ==
                           (mask << (i == 7 ? 8 : 0)));
                     image[2] = 4;
                     image[14] = configCrc(image);
@@ -254,24 +258,24 @@ void refusals() {
     CHECK(encodeConfigArea(D::Lan9254, 4, fields, image).status == S::WrongLayout);
     DigitalIoConfig io;
     io.outputPairs = 0x0100;
-    fields.interface = io;
+    fields.pdiConfig = io;
     CHECK(encodeConfigArea(D::Lan9253, 4, fields, image).reserved[7] == 1);
     CHECK(encodeConfigArea(D::Lan9254, 5, fields, image).status == S::WrongLayout);
     io.bidirectional = true;
-    fields.interface = io;
+    fields.pdiConfig = io;
     CHECK(encodeConfigArea(D::Lan9254, 4, fields, image).reserved[7] == 1);
     io.outputPairs = 0;
     io.output = DigitalOutput(1);
-    fields.interface = io;
+    fields.pdiConfig = io;
     CHECK(encodeConfigArea(D::Lan9254, 4, fields, image).status == S::Reserved);
     io.output = DigitalOutput(4);
-    fields.interface = io;
+    fields.pdiConfig = io;
     CHECK(encodeConfigArea(D::Lan9254, 4, fields, image).status == S::InvalidField);
-    fields.interface = BeckhoffSpiConfig{false, false, 4};
+    fields.pdiConfig = BeckhoffSpiConfig{false, false, 4};
     CHECK(encodeConfigArea(D::Lan9253, 5, fields, image).status == S::InvalidField);
-    fields.interface = MicrochipSpiConfig{true};
+    fields.pdiConfig = MicrochipSpiConfig{true};
     CHECK(encodeConfigArea(D::Lan9252, 0x80, fields, image).reserved[2] == 4);
-    fields.interface = HbiConfig{};
+    fields.pdiConfig = HbiConfig{};
     fields.errLed = fields.stateRunLed = true;
     auto result = encodeConfigArea(D::Lan9252, 0x88, fields, image);
     CHECK(result.reserved[10] == 64 && result.reserved[11] == 64);
@@ -301,11 +305,10 @@ void pins(D part) {
     CHECK(!digitalPin(part, count) && !digitalPin(part, std::size_t(-1)) && !digitalPin(D{}, 0));
 }
 
-void firstLoad(D part) {
-    fixture::ChipModel chip(part == D::Lan9252 ? fixture::compat52 :
-                            part == D::Lan9253 ? fixture::compat53 : fixture::compat54);
+void firstLoad(D part, fixture::Map wiring, bool events) {
+    fixture::ChipModel chip(wiring);
     ConfigArea fields;
-    fields.interface = MicrochipSpiConfig{false, part != D::Lan9252, false, {0x13,0x24}};
+    fields.pdiConfig = MicrochipSpiConfig{events, part != D::Lan9252, false, {0x13,0x24}};
     fields.enhancedLinkPorts = 3;
     fields.unloadedClockBits = 0x0C;
     fields.sync[1] = {SyncDrive::OpenSourceHigh, true, false};
@@ -313,12 +316,17 @@ void firstLoad(D part) {
     fields.stationAlias = 0x5678;
     fields.miLinkDetection = true;
     ConfigImage bytes{};
-    CHECK(encodeConfigArea(part, 0x80, fields, bytes).unloadedClockBits == 12);
+    const auto check = encodeConfigArea(part, wiring.pdi, fields, bytes);
+    CHECK(check.ok() && check.unloadedClockBits == 12);
+    ConfigImage other{4, 1};
+    other[14] = configCrc(other);
+    CHECK(!chip.initialSpiConfiguration(other) && chip.core[0x141] == 0);
     CHECK(bytes[1] == 0x3C && chip.initialSpiConfiguration(bytes));
     const auto& core = chip.core;
-    CHECK(core[0x140] == 0x80 && core[0x141] == 0x30 && core[0x142] == 0 &&
-          core[0x143] == 0x80 && (core[0x510] & 4));
-    CHECK(core[0x150] == (part == D::Lan9252 ? 0 : 2) && core[0x151] == 0x70 &&
+    CHECK(core[0x140] == wiring.pdi && core[0x141] == 0x30 && core[0x142] == 0 &&
+          core[0x143] == 0x80 && core[0x510] == 6);
+    CHECK(chip.interruptOutput == events);
+    CHECK(core[0x150] == (part == D::Lan9252 ? 0 : events ? 6 : 2) && core[0x151] == 0x70 &&
           core[0x152] == 0x13 && core[0x153] == 0x24);
     CHECK(core[0x982] == 0x12 && core[0x983] == 0x34 && core[0x12] == 0x78 && core[0x13] == 0x56);
     CHECK(chip.bus.sessions == 0 && chip.log.empty());
@@ -346,10 +354,16 @@ int main() {
 #if defined(LAN925X_ENABLE_CONFIG_AREA) && LAN925X_ENABLE_CONFIG_AREA
         images(part);
         pins(part);
-        firstLoad(part);
 #endif
     }
 #if defined(LAN925X_ENABLE_CONFIG_AREA) && LAN925X_ENABLE_CONFIG_AREA
+    firstLoad(D::Lan9252, fixture::compat52, false);
+    for (bool events : {false, true}) {
+        firstLoad(D::Lan9253, fixture::compat53, events);
+        firstLoad(D::Lan9254, fixture::compat54, events);
+        firstLoad(D::Lan9253, fixture::direct53, events);
+        firstLoad(D::Lan9254, fixture::direct54, events);
+    }
     vectors();
     refusals();
 #endif

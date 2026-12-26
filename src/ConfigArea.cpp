@@ -80,7 +80,7 @@ ConfigCheck inspect(Device device, Byte pdi, const ConfigImage& image, Byte crc)
 }
 
 Status packInterface(Byte pdi, const ConfigArea& fields, ConfigImage& image) noexcept {
-    const auto& layout = fields.interface;
+    const auto& layout = fields.pdiConfig;
     if (pdi == 4) {
         const auto* io = std::get_if<DigitalIoConfig>(&layout);
         if (!io) return Status::WrongLayout;
@@ -160,14 +160,14 @@ ConfigCheck decodeConfigArea(Device device, Byte pdi, const ConfigImage& image,
     const Byte m = image[2];
     const Byte ext = image[6];
     if (pdi == 4) {
-        fields.interface = DigitalIoConfig{DigitalOutput(m >> 6), DigitalInput((m >> 4) & 3),
+        fields.pdiConfig = DigitalIoConfig{DigitalOutput(m >> 6), DigitalInput((m >> 4) & 3),
             bit(m, 3), bit(m, 2), bit(m, 1), bit(m, 0), word(ext, image[7])};
     } else if (pdi == 0x80 || pdi == 0x82) {
-        fields.interface = MicrochipSpiConfig{bit(m, 2), bit(m, 1), bit(m, 0), {ext, image[7]}};
+        fields.pdiConfig = MicrochipSpiConfig{bit(m, 2), bit(m, 1), bit(m, 0), {ext, image[7]}};
     } else if (pdi == 5) {
-        fields.interface = BeckhoffSpiConfig{bit(m, 5), bit(m, 4), Byte(m & 3), {ext, image[7]}};
+        fields.pdiConfig = BeckhoffSpiConfig{bit(m, 5), bit(m, 4), Byte(m & 3), {ext, image[7]}};
     } else {
-        fields.interface = HbiConfig{bit(m, 7), bit(m, 6), bit(m, 5), bit(m, 4), bit(m, 3),
+        fields.pdiConfig = HbiConfig{bit(m, 7), bit(m, 6), bit(m, 5), bit(m, 4), bit(m, 3),
             bit(m, 2), bit(m, 1), bit(m, 0), bit(ext, 2), bit(ext, 1), bit(ext, 0)};
     }
     fields.sync[0] = unpack(image[3]);

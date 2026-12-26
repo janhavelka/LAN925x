@@ -17,7 +17,7 @@ bool checkImage(const lan925x::ConfigImage& readback) {
     using namespace lan925x;
     ConfigArea expected;
     expected.enhancedLinkAll = true;
-    expected.interface = MicrochipSpiConfig{};
+    expected.pdiConfig = MicrochipSpiConfig{};
     return compareConfigArea(Device::Lan9252, 0x80, expected, readback).ok();
 }
 ```
@@ -98,17 +98,27 @@ fields apply to direct accesses. Use the write-cycle description on
 cycle in that row. Byte enables apply to direct 16-bit cycles with
 external BE pins. WAIT_ACK stays inactive in compatibility mode. For
 open drain use active low. Check pp. 69, 78–79, 266 / 287 and SPI
-pp. 145 / 166. [Parallel capture](prompts/81_parallel-capture.md)
-must verify the timing.
+pp. 145 / 166.
+
+For delayed read acknowledgement (0152 bit 0), section 8.4.3.2 mentions
+a 15 ns delay. The timing tables specify 15 ns of data setup before
+acknowledgement and add **20 ns** to the listed RD or ENB to WAIT_ACK
+limits. Use the table allowance pending [parallel capture](prompts/81_parallel-capture.md).
+See notes 13 and 37 on 53 pp. 122 and 134 and 54 pp. 133 and 144,
+plus note 49 on 54 p. 155.
 
 ## Digital I/O and pin map
 
 PDI 04h has **no host interface**. Each set bit n of `outputPairs`
 drives both signals 2n and 2n+1. Clear the entire mask for bidirectional
-operation. The external circuit latches the driven data and must release
-the bus for sampling. See 52 section 12.4, figures 12-2 through 12-4
-(pp. 198–200) and 53/54 section 11.4, figures 11-2 through 11-4
-(pp. 263–266 / 284–287).
+operation. On 52 the direction setting is ignored (p. 245) but the
+individual direction bits are reserved in this mode (p. 248).
+External drivers must release DIGIO before the ESC drives output data.
+The external circuit latches the output, then the ESC releases the pins
+for input. Keep input events outside the output interval, including the
+`tbidirdelay` margins on both sides of OUTVALID. See 52 section 12.4,
+figures 12-2 through 12-4 (pp. 198–200) and 53/54 section 11.4,
+figures 11-2 through 11-4 (pp. 263–266 / 284–287).
 
 Output codes 0, 2 and 3 select frame end, SYNC0 and SYNC1. Code 1 is
 reserved even with the watchdog override. OUTVALID normally signals

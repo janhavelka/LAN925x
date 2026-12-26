@@ -1,7 +1,7 @@
 # Prompt 42 — Encode and check the ESC configuration area for every PDI
 
 Status: PARTIAL
-Revision: 8e761952cb0906171887dbe14395271a21e783ea
+Revision: 032b21683f8e12706690bd589ae9e08206eb2738
 Output: config-area
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase b base
+`8e761952cb0906171887dbe14395271a21e783ea`.
 Eligibility selected [42](../prompts/42_config-area.md) after 41 completed.
 Checked [startup](prompt_8.md) against the PDI names, validation recipe and
 its tests, and [standalone evidence](prompt_39.md) against the inventory,
@@ -84,10 +85,65 @@ package tables. All 32 cached PDFs passed verification. Key decisions follow.
   Verified the five new functions in the component archive. Firmware
   compilation only. No global setting changes.
 
+### Phase c review and corrections
+
+The wrapper verified main equal to origin/main at the phase c revision
+above. The phase b edit receipt on `8e76195` passed both inventory
+checks, whitespace, native configure and build, 46/46 native suites,
+eligibility, reports, repository integrity and 17 repository tests.
+
+Two independent parallel read-only reviews covered sources and rights
+and test vectors. Reviewed the full 19-file delivery against the prompt,
+startup matrix, package inputs and the 12 inventory rows. Verified all
+32 cached PDFs and compared the bit layouts, package pins and timing
+notes with the primary pages in the [field audit](../config-area.md).
+The vector review independently reproduced CDh, C6h and all 44 image
+checksums by reducing polynomial powers. No mask or pin changes needed.
+
+- Reproduced a compile failure when Windows headers precede the enabled
+  API. Renamed the variant member to `pdiConfig` to avoid the COM
+  `interface` macro. Updated the example, [migration note](../../CHANGELOG.md)
+  and registered Windows regression. No change to the image format.
+- Corrected the description of bidirectional drive ownership and input
+  exclusion around OUTVALID after inspecting 52 figure 12-4 p. 200 and
+  53/54 figure 11-4 pp. 265/286. The zero direction mask follows 52
+  p. 248. Retained the ASIC bit 7 and frame edge decisions above.
+  Documented the delayed HBI read timing distinction between data setup
+  and the additional 20 ns in the timing table notes. Section 11.6 on
+  53/54 distinguishes direct HBI effects from raw stored settings.
+- Applied 0150 bit 2 to the model's SPI event output per 53 p. 166 and
+  54 p. 187, section 9.2.7. Nine simulated initial loads cover 80h on
+  all parts and 82h on 53/54, both event settings where available,
+  unchanged MI control bits and refusal of a digital image on SPI
+  wiring. No exchanges or outstanding operations.
+
+### Phase c checks on the corrections
+
+- The seven focused suites above passed in strict Release with only
+  the codec enabled and in trapping UBSan Debug with all options on
+  and off. Standalone headers and the inventory self-test passed.
+- A temporary Windows-first client used a separate CRC table generated
+  by polynomial division. It reproduced CDh and C6h and swept every
+  word 3 value across 44 part/PDI selections plus bidirectional mode
+  on each part. Of 3,080,192 cases, 525,001 round-tripped exactly and
+  2,555,191 returned the expected reserved mask without changing the
+  destination alias. Both unloaded bits stayed visible.
+- Fresh 64-file PlatformIO and ESP-IDF extractions passed both consumer
+  modes, header isolation and standalone clients. The documented example
+  compiled and ran with Windows headers first against each enabled
+  codec and failed as expected with it omitted. Both disabled archives
+  matched all 31 previous members byte for byte and retained the same
+  global symbols. Those archives and the enabled Release library imported
+  only abort and had no writable objects.
+- The managed PlatformIO native consumer reported the 112-byte measurement
+  with process-local SCons 4.11.1. The SDK wrapper again failed to find
+  esp-clangd. Using process-local paths to the installed ESP-IDF 6.1.1
+  revision above and Xtensa GCC 15.2.0, rebuilt the ESP32-S3 example
+  from the fresh component with the codec enabled. Confirmed all five
+  API symbols in the component archive. No firmware execution.
+
 ### Remaining work
 
-Phase c must review the full change independently against the sources
-and separate vectors. Check the wrapper edit receipt and rerun affected
-checks after corrections. Phase d needs clean acceptance. Hosted CI is
-deferred. No local Clang or ASan run, hardware, programming, electrical,
-interoperability or conformance evidence.
+Phase d needs the wrapper edit receipt and clean acceptance on the
+corrected revision. Hosted CI is deferred. No local Clang or ASan run,
+hardware, programming, electrical, interoperability or conformance evidence.

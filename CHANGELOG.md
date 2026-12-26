@@ -13,7 +13,9 @@ EtherCAT cycle has been qualified.
 
 - Added the optional `LAN925X_ENABLE_CONFIG_AREA` codec for external
   EEPROM words 0–7, including digital I/O pin mapping. It defaults to
-  off and performs no device access.
+  off and performs no device access. Users of the initial development
+  snapshot should rename `ConfigArea::interface` to `ConfigArea::pdiConfig`
+  to avoid the Windows `interface` macro.
 
 - Added `Controller::readSpan`, `writeSpan` and stepped `SpanAccess` for
   checked ESC fields and mapped process RAM. Consuming accesses require

@@ -75,7 +75,7 @@ struct ConfigArea {
     bool enhancedLinkAll{};
     std::uint8_t enhancedLinkPorts{}; ///< Bits 0 through 2.
     std::uint8_t unloadedClockBits{}; ///< Preserve 0141[3:2] in place for exact image comparison.
-    std::variant<std::monostate, DigitalIoConfig, MicrochipSpiConfig, BeckhoffSpiConfig, HbiConfig> interface{};
+    std::variant<std::monostate, DigitalIoConfig, MicrochipSpiConfig, BeckhoffSpiConfig, HbiConfig> pdiConfig{};
     std::array<SyncPinConfig, 2> sync{};
     std::uint16_t pulseTicks{}; ///< 10 ns units, zero selects status acknowledgement.
     std::uint16_t stationAlias{};

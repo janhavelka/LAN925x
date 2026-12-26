@@ -127,7 +127,10 @@ public:
     bool initialSpiConfiguration(const std::array<Byte, 16>& image) {
         if (image[0] != map.pdi || (map.pdi != 0x80 && map.pdi != 0x82)) return false;
         core[0x141] = image[1] & 0x73;
-        if (map.part != 0x9252) core[0x150] = image[2] & 7;
+        if (map.part != 0x9252) {
+            core[0x150] = image[2] & 7;
+            interruptOutput = (image[2] & 4) != 0; // 53/54 section 9.2.7
+        }
         core[0x151] = image[3];
         for (unsigned i = 0; i < 2; ++i) {
             core[0x982+i] = image[4+i];
