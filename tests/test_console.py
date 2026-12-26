@@ -104,6 +104,8 @@ class Console(unittest.TestCase):
             self.assertEqual(replies[11].count("sample "), 8)
             self.assertIn("maxCalls=8\n", replies[10])
             self.assertIn("maxCalls=32\n", replies[11])
+            self.assertIn("maxCalls=284\n", replies[6])
+            self.assertIn("maxCalls=1112\n", replies[9])
             self.assertIn("al=2 ", replies[12])
             names = re.findall(r"^case (\S+) ", replies[0], re.M)
             inventory = Path(__file__).resolve().parents[1] / "docs/reference/chip-inventory.json"
@@ -115,6 +117,8 @@ class Console(unittest.TestCase):
                     self.assertTrue(row.get("case_names") or row.get("no_case"), row["name"])
             self.assertIn("consume-al", names)
             self.assertIn("digital-reset", names)
+            external = next(row for row in rows if row["address"] == "EEPROM:external")
+            self.assertIn("eeprom", external["case_names"])
             refused = [(f"{i} {cmd}".encode(), i, "blocked", 0)
                        for i, (cmd, _, _) in enumerate(commands[2:-1], 1)]
             for scenario in ("busy", "unwired"):
@@ -138,6 +142,29 @@ class Console(unittest.TestCase):
         if enabled:
             self.assertIn("restore=2 original=165", replies[4])
             self.assertIn("advance=1", replies[5])
+
+    def test_reset_assignments(self):
+        for part in ("9252", "9253", "9254"):
+            cold = 52 if part == "9252" else 56
+            if MAINTENANCE != "1":
+                self.replay([
+                    (b"1 validate", 1, "simulated", cold),
+                    (b"2 case digital-reset CONFIRM", 2, "denied", 0),
+                    (b"3 eeprom 0", 3, "simulated", 92 if part == "9252" else 96),
+                    (b"4 phy 0", 4, "simulated", 164),
+                ], part)
+                continue
+            replies = self.replay([
+                (b"1 validate", 1, "simulated", cold),
+                (b"2 case digital-reset CONFIRM", 2, "simulated", 6, 6),
+                (b"3 validate", 3, "simulated", cold - 1, 6),
+                (b"4 eeprom 0", 4, "blocked", 0, 6),
+                (b"5 case eeprom", 5, "blocked", 0, 6),
+                (b"6 phy 0", 6, "blocked", 0, 6),
+                (b"7 case phy", 7, "blocked", 0, 6),
+                (b"8 clock", 8, "simulated", 8, 6),
+            ], part)
+            self.assertEqual(replies[3:7], ["reason equipment"] * 4)
 
     def test_failures(self):
         for scenario, calls, detail in [("release", 1, "cleanup=-6 late=0 effect=1 open=0100000000"),

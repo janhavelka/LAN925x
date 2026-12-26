@@ -54,10 +54,10 @@ as skipped. These commands and `case resources` use no port callbacks.
 | `validate` | Run compatibility startup and report EEPROM status. | 57 |
 | `field I` | Masked SM Status, I from 0 to 3 on 52 or 0 to 7 on 53/54. | 4 |
 | `diagnostics` | Complete passive snapshot, returning its AL request. | 130 |
-| `phy I` | Claim MI, read identifier MSB of integrated A (0) or B (1), restore selectors and data, release. | 164 |
+| `phy I` | Claim MI, read identifier MSB of integrated A (0) or B (1), restore selectors and data, release. | 284 |
 | `events` | Read AL mask and request, return raw request without acknowledgement. | 8 |
 | `clock` | Read and latch both halves of System Time in ns. | 8 |
-| `eeprom W` | Claim, read and release at word W. Return the little-endian window of 4 bytes on 52 or 8 on 53/54. | 96 |
+| `eeprom W` | Claim, read and release at word W. Return the little-endian window of 4 bytes on 52 or 8 on 53/54. | 1,112 |
 | `consume-al` | Read AL Control once. Can release a pending state request. | 4 |
 | `watch N` | N consecutive free-running counter samples, in ticks. | N |
 | `stress N` | N consecutive SM0 Status reads. | 4 × N |
@@ -71,13 +71,22 @@ return identical samples. N is 1 through 8. Batches share one 2 ms
 deadline and publish only after all samples succeed. Other cases use
 the single budget in `help`, including cleanup.
 
+The 4 ms limit for managed reads includes up to 32 MI status polls or
+256 EEPROM status polls. Each poll uses four SPI exchanges. Both reads
+require an observed busy command followed by idle. Exhaustion while busy
+leaves the claim and command unresolved. Stop and follow the recovery
+table before any further access. These limits need fixture verification.
+
 The consuming case requires the verb `consume-al`. The generic case
 form refuses it. Only a separate `-DLAN925X_CLI_MAINTENANCE=ON` build
 accepts `case scratch CONFIRM` and `case digital-reset CONFIRM`.
 `LAN925X_ENABLE_ALL` leaves this choice alone. Scratch also needs a fresh
 owner declaration at LF. The host withdraws it after reset. Reset also
-requires isolation and closes access. The console advances the owner's
-generation on confirmed or possible reset after the final check.
+requires isolation and closes access. After the final check the console
+advances the owner's generation for a started digital reset operation,
+including a failed guard read that revoked access. A first refusal
+before CS preserves readiness. Revalidation cannot renew MI and EEPROM
+assignments. The host model leaves both withdrawn until a new process.
 
 ## Replies and integration
 

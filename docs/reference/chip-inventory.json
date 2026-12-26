@@ -18773,9 +18773,9 @@
       "effect": "Read configuration under PDI assignment.",
       "owner_prompt": 28,
       "disposition": "operation",
-      "reason": "Documented chip function; ownership and pin constraints apply.",
-      "no_case": "Requires a peer assigning EEPROM ownership and an independent image reader before claiming access.",
-      "test_names": [],
+      "reason": "Require stable peer assignment. Verify command rights and compare with an independent reader on bench 72.",
+      "case_names": ["eeprom"],
+      "test_names": ["eeprom_read", "fixture_cases", "console_wire"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",

@@ -83,7 +83,8 @@ to zero. Only `field` and `free-run` accept a fifth argument above one.
 Both support up to eight samples under one unchanged deadline. The sixth
 argument can point to a `Samples` array, updated only on full success.
 `Case::maxCalls` bounds one sample. `Record::maxCalls` bounds all samples,
-including failed attempts. The record holds the final value. For `clock`
+including failed attempts. A successful batch also returns its last
+value in the record. Cancellation withholds partial batches. For `clock`
 and `eeprom`, combine `high` with that low DWORD and use `bytes` for width.
 
 `Effect::ManagedRead` requires an isolated peer and stable assignment.
@@ -93,5 +94,8 @@ external interface. Keep other writers, reloads and forced takeover excluded
 through release. Revoke the binding on loss of these assumptions. See
 [MII](../../docs/architecture.md#mii-management) and
 [external EEPROM](../../docs/architecture.md#external-eeprom-read).
+The runner withdraws both declarations on a digital reset request that
+revokes access or an observed change of generation. To resume managed
+reads, obtain fresh assignments and replace the binding before startup.
 The controller still checks ownership on the chip. Retain the claim,
 address write, command and release effects even if no value was published.

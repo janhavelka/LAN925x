@@ -1,7 +1,7 @@
 # Prompt 37 — Add one bounded test console shared by all examples
 
 Status: PARTIAL
-Revision: 8355ecea9f45f048f3dec4a5c38f911b058b8c4f
+Revision: 6ed703c41ecf16974735676f608c7bdd0206aa09
 Output: console
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`8355ecea9f45f048f3dec4a5c38f911b058b8c4f`.
 Checked the [prompt 36 report](prompt_36.md), closure receipt, case
 registry, model and tests. Eligibility selected [37](../prompts/37_console.md)
 with 36 complete. The following local results cover the working changes
@@ -108,7 +109,7 @@ does not test replacing it. The checker passed 132 selectors and all
 15 rejection tests. A separate optimized replay checked every one of
 the 17 names and stale repeats on each model with maintenance off and on.
 
-### Local checks and next work
+### Phase b checks
 
 - GCC 15.1 strict C++17 Debug with trapping UBSan, libstdc++ assertions,
   exceptions and RTTI disabled passed 42/42 suites with both switches
@@ -128,7 +129,83 @@ the 17 names and stale repeats on each model with maintenance off and on.
   in both settings. Record, runner and parser fit 256, 512 and 192 bytes
   respectively. No target execution or console integration into those apps.
 
-Await the wrapper's native Release and repository receipt, phase c
-independent review and phase d clean acceptance. Hosted CI deferred.
-Clang and ASan unrun. No hardware access, physical measurements,
-interoperability or conformance evidence.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b native receipt covered the working changes on `8355ece`.
+Both inventory checks, whitespace, strict Release build, 42/42 tests,
+eligibility, reports, repository integrity and 13 repository tests passed.
+Reviewed all 13 paths against [prompt 37](../prompts/37_console.md),
+the fixture contract, peer conventions, recovery rules and package lists.
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. The following changes and checks are on top of `6ed703c`.
+
+Verified the 32 cached PDFs offline and rechecked the pages above.
+Additional references in the same editions follow.
+
+| Evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| SPI and external EEPROM pins, RESET_CTL | 12–16, 42 | 13–14, 50 | 13–15, 50 |
+| READ, FASTREAD and WRITE figures | 10-4, 10-5, 10-11 | 9-6, 9-7, 9-13 (152–153, 161) | 9-6, 9-7, 9-13 (173–174, 182) |
+| CSR read and write flows | 209–210 figs. 12-10/11 | 277–278 figs. 11-12/13 | 298–299 figs. 11-12/13 |
+| EESCL and EESDA timing | 295 table and fig. 13-1 | 366 table and fig. 12-1 | 388 table and fig. 12-1 |
+
+Confirmed and corrected these findings in the [runner](../../examples/common/FixtureCases.h),
+[owner notes](../../examples/common/README.md), [protocol](../../examples/01_bringup_cli/README.md)
+and both console suites.
+
+- The old two-poll limit left a command and claim open after a second
+  busy sample. At the typical 148.8 kHz EESCL, four or eight data bytes
+  with acknowledge clocks alone take about 242 or 484 µs. At 40 MHz,
+  two SPI status polls take only 12.4 or 13.6 µs of wire time.
+  Allow 256 EEPROM polls and 32 MI polls within the original 4 ms
+  deadline. These are example limits. BUSY visibility, command rights
+  and timing still need [bench 72](../prompts/72_services-capture.md).
+- Digital reset cleared EEPROM assignment in the model. Revalidation
+  previously let a stale declaration cause 16 exchanges and a stopped
+  bus. Withdraw both managed assignments on reset or generation change.
+  After revalidation both command forms now refuse with zero exchanges
+  and the clock remains usable. A denied reset preserves assignments.
+- Cancelling an eight-sample field batch during the second read left
+  that value in the record. The runner now withholds the partial result
+  and leaves the caller's array untouched.
+- Linked the external serial EEPROM function to the assigned read in
+  the [inventory](../reference/chip-inventory.json). Compared every row
+  to `8355ece`. All previous cases, tests and selectors remain. Of 171
+  operation rows, 30 link to cases and 141 give exclusions. Across all
+  309 rows, 70 link to cases and 239 give reasons. The inventory self-test
+  passed with 132 selectors and 15 rejection cases.
+
+### Phase c checks
+
+- On the same three model profiles, the [wire suite](../../tests/test_console.cpp)
+  compared console SPI traffic and effects with direct API calls at
+  20 and 40 MHz. At 40 MHz final-poll success took 284 exchanges for
+  PHY and 1,108 or 1,112 for EEPROM. Still busy at the limit stopped
+  at 212 or 1,080 respectively. Lost READ and release launches preserved
+  the open flags and possible effects. Advanced the model's CSR after
+  reply loss to verify one accepted read and the actual claim state.
+  No sample or replay on failure.
+- A temporary optimized sweep at both rates covered 1,552 lost replies
+  across every exchange of the nominal managed reads, 12 slow deadline
+  failures and 240 batch cancellations. Each cancelled batch stopped
+  after the current operation with no partial output.
+- GCC 15.1 strict C++17 Debug, trapping UBSan, libstdc++ assertions,
+  exceptions and RTTI disabled passed 42/42 suites with both switches
+  off and both on. Reran the three focused suites in both builds after
+  extending the [executable transcript](../../tests/test_console.py).
+  Optimized NDEBUG wire and transcript runs against extracted headers
+  passed both opposite feature and maintenance combinations. Replayed
+  all 17 routes, stale repeats and ten truncated numeric prefixes with
+  recovery on each model in both settings.
+- Matched 62 inputs in each phase b extraction, checking the component
+  manifest as YAML. Reran both PlatformIO native clients and both
+  extracted CMake client modes. Verified unchanged application inputs,
+  31 component objects, ELF and binary per ESP-IDF 6.1.1 ESP32-S3 build.
+  No application rebuild. Recompiled the updated console separately
+  with Xtensa GCC 15.2 and extracted headers in both settings. The
+  record, runner and parser still fit 256, 512 and 192 bytes.
+
+Await the wrapper's checks on these edits and phase d clean acceptance.
+Hosted CI deferred. Clang and ASan unrun. No hardware access, target
+execution, physical measurements, interoperability or conformance evidence.

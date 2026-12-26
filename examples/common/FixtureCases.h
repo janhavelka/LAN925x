@@ -34,6 +34,10 @@ struct Case {
     SpiPdi pdi{SpiPdi::Compatibility};
 };
 
+// Allow multiple busy observations before idle. Each additional status
+// poll costs one CSR read (four exchanges with a single CMD poll).
+inline constexpr std::uint16_t miPolls = 32, eepromPolls = 256;
+
 // All live cases need verified four-wire routing and external EEPROM.
 // Passive permits CSR read commands, a wake cycle and PDI watchdog reload.
 inline constexpr Case cases[]{
@@ -63,13 +67,15 @@ inline constexpr Case cases[]{
      "Host ID and exact design revision, no access grant"},
     {CaseId::Field, "field", Parts::All, Effect::Passive, Equipment::Spi, true, {}, 4, 2000,
      "Masked SM Status at the selected manager index"},
-    {CaseId::Phy, "phy", Parts::All, Effect::ManagedRead, Equipment::TestPeer, true, {}, 164, 4000,
+    {CaseId::Phy, "phy", Parts::All, Effect::ManagedRead, Equipment::TestPeer, true, {},
+     (39u + miPolls) * 4, 4000,
      "Integrated PHY identifier MSB, restored MI selectors and data, claim released"},
     {CaseId::Events, "events", Parts::All, Effect::Passive, Equipment::Spi, true, {}, 8, 2000,
      "AL event request after mask sample, no acknowledgement"},
     {CaseId::Clock, "clock", Parts::All, Effect::Passive, Equipment::Spi, true, {}, 8, 2000,
      "Latched 64-bit copy of System Time in ns"},
-    {CaseId::Eeprom, "eeprom", Parts::All, Effect::ManagedRead, Equipment::TestPeer, true, {}, 96, 4000,
+    {CaseId::Eeprom, "eeprom", Parts::All, Effect::ManagedRead, Equipment::TestPeer, true, {},
+     (22u + eepromPolls) * 4, 4000,
      "External EEPROM window at a word address after verified release"}
 };
 
@@ -200,7 +206,7 @@ private:
     SpiPort port_;
     Setup setup_;
     SpiObservation last_{};
-    bool entryPending_{};
+    bool observed_{}, entryPending_{};
     Controller chip_;
     bool cancelled_{};
 
@@ -232,6 +238,10 @@ private:
     void execute(Record& r, const Case& c, unsigned count, Samples* samples) noexcept {
         const auto start = port_.observe(port_.context);
         r.generation = start.generation;
+        // Startup can recover chip access, but cannot renew a peer assignment.
+        if (observed_ && start.generation != last_.generation)
+            setup_.miiAssigned = setup_.eepromAssigned = false;
+        observed_ = true;
         if (start.nowUs < last_.nowUs || start.nowUs > (std::numeric_limits<std::int64_t>::max)() - c.budgetUs) {
             r.reason = Reason::Clock;
             bus_.stopped = true;
@@ -257,6 +267,8 @@ private:
             r.reason = Reason::Generation;
         else if (r.detail.attempt.invalidTime || end.nowUs < last_.nowUs || end.nowUs >= r.deadlineUs)
             r.reason = Reason::Clock;
+        if (r.advanceGeneration || r.reason == Reason::Generation)
+            setup_.miiAssigned = setup_.eepromAssigned = false;
         last_ = end;
         if (r.reason != Reason::None) {
             r.value.reset();
@@ -270,8 +282,10 @@ private:
                 !d.deviceEffectPossible && !d.open.busNotReleased && !d.open.transferNotRetired &&
                 !d.attempt.invalidTime && !d.attempt.generationChanged;
             if (!refused) bus_.stopped = true;
-        } else if (cancelled_) r.outcome = Outcome::Cancelled;
-        else {
+        } else if (cancelled_) {
+            if (count > 1) r.value.reset();
+            r.outcome = Outcome::Cancelled;
+        } else {
             if (samples) *samples = batch;
             r.outcome = source_ == Source::Fixture ? Outcome::Measured : Outcome::Simulated;
         }
@@ -330,7 +344,7 @@ private:
         }
         case CaseId::Phy: {
             Controller::Mii work(chip_);
-            auto result = work.startRead(r.index ? MiiPhy::B : MiiPhy::A, 2, until, 2, 1);
+            auto result = work.startRead(r.index ? MiiPhy::B : MiiPhy::A, 2, until, miPolls, 1);
             while (result.detail.code == OperationCode::Pending) result = work.check();
             r.escAddress = result.address;
             r.lastCommand = result.lastCommand;
@@ -343,7 +357,7 @@ private:
         }
         case CaseId::Eeprom: {
             Controller::EepromRead work(chip_);
-            auto result = work.start(r.index, setup_.eepromWords, until, 2, 1);
+            auto result = work.start(r.index, setup_.eepromWords, until, eepromPolls, 1);
             while (result.detail.code == OperationCode::Pending) result = work.check();
             r.escAddress = result.address;
             r.lastCommand = result.lastCommand;

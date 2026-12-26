@@ -141,6 +141,97 @@ void compare(Part p, unsigned hz) {
     }
 }
 
+void managedReads(Part p, bool phy) {
+    const bool first = p.device == Device::Lan9252;
+    const unsigned polls = phy ? 32u : 256u;
+    const unsigned launch = phy ? 83u : 55u;
+    const unsigned normal = phy ? 164u : first ? 92u : 96u;
+    const auto request = phy ? "2 phy 1\n" : "2 eeprom 60\n";
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        Rig rig(p,p.setup(40'000'000));
+        auto& m = rig.model;
+        rig.send("1 validate\n");
+        m.log.clear();
+        m.core[0x500] = 1;
+        m.eeprom.resize(128);
+        auto& delay = phy ? m.miReadDelay : m.readDelay;
+        const auto limit = phy ? 284u : 1112u;
+        unsigned calls{};
+        switch (scenario) {
+        case 0: // Idle only on the final allowed poll.
+            delay = polls - 1;
+            calls = normal + 4*(polls - 2);
+            break;
+        case 1: // Still busy at the limit. No data or cleanup.
+            delay = polls;
+            calls = launch + 1 + 4*polls;
+            break;
+        default: // Lost CSR launch reply for READ or release.
+            calls = scenario == 2 ? launch : normal - 5;
+            m.fault(calls).loseAfter = 0;
+        }
+        rig.send(request);
+        check(m.log.size() == calls && rig.has("calls=" + std::to_string(calls) + "\n") &&
+              rig.has("maxCalls=" + std::to_string(limit) + "\n"), "managed read bound");
+        for (const auto& frame : m.log)
+            check(frame.deadline == m.log.front().deadline, "unchanged management deadline");
+        if (scenario == 0) {
+            check(rig.has("end simulated") && rig.has("command=2 release=2") &&
+                  rig.has("open=0000000000") && !rig.bus.stopped, "last poll success");
+        } else {
+            check(rig.has("end failed") && !rig.has("sample ") && rig.bus.stopped &&
+                  rig.has("claim=2 "), "failed management retains claim evidence");
+            if (scenario == 1) {
+                check(rig.has(phy ? "open=0000000011" : "open=0000001100") &&
+                      rig.has(phy ? "command=1 release=0" : "command=2 release=0"), "busy exhaustion");
+            } else {
+                if (scenario == 2)
+                    check(rig.has(phy ? "open=0010010011" : "open=0010011100") &&
+                          rig.has("command=1 release=0"), "lost managed READ");
+                else
+                    check(rig.has(phy ? "open=0010010010" : "open=0010011000") &&
+                          rig.has("command=2 release=1"), "lost release");
+                check(m.busy(), "accepted CSR");
+                fixture::Session completion{};
+                m.advanceCsr(completion);
+                check(completion.coreWrite, "delayed CSR write");
+            }
+            rig.send(request);
+            check(rig.has("end stale"), "no duplicate after uncertainty");
+            rig.send("3 validate\n");
+            check(rig.has("reason stopped") && m.log.size() == calls, "no automatic cleanup or replay");
+        }
+        check((phy ? m.miReads : m.eepromReads) == 1 &&
+              m.core[phy ? 0x517 : 0x501] == unsigned(scenario == 1 || scenario == 2),
+              "one read and actual claim state");
+    }
+}
+
+void batchAndReset(Part p) {
+    Rig rig(p,p.setup(40'000'000));
+    auto& m = rig.model;
+    rig.send("1 validate\n");
+    m.log.clear();
+    Samples samples{};
+    samples.fill(42);
+    const auto original = samples;
+    m.hooks.selected = [&] { if (m.log.size() == 5) rig.owner.cancel(); };
+    const auto r = rig.owner.run("field",Effect::Passive,{},0,8,&samples);
+    check(r.outcome == Outcome::Cancelled && !r.value && r.calls == 8 && r.maxCalls == 32 &&
+          samples == original && !rig.bus.stopped, "no partial cancelled batch");
+    m.hooks.selected = {};
+    m.log.clear();
+    m.reset();
+    rig.send("2 events\n");
+    check(rig.has("reason not-ready") && m.log.empty(), "reset closed controller");
+    rig.send("3 validate\n");
+    check(rig.has("end simulated"), "startup in new generation");
+    const auto before = rig.observations;
+    rig.send("4 eeprom 0\n5 case phy\n");
+    check(rig.has("4 17 reason equipment") && rig.has("5 17 reason equipment") &&
+          rig.observations == before && !rig.bus.stopped, "no stale peer assignments");
+}
+
 void faults(Part p) {
     auto s = p.setup(40'000'000);
     s.eepromWords = 2048;
@@ -209,6 +300,9 @@ int main() {
     for (auto p : parts) {
         compare(p,20'000'000);
         compare(p,40'000'000);
+        managedReads(p,false);
+        managedReads(p,true);
+        batchAndReset(p);
         faults(p);
     }
     return failures ? 1 : 0;
