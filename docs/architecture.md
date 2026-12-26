@@ -1078,6 +1078,58 @@ for rising or 2 for falling in the selected channel's status byte.
 Continuous reads carry zero mask. Never infer that all AL causes have
 cleared. Recheck status and AL requests under the caller's own limit.
 
+## External EEPROM read
+
+After compatibility startup, have the master assign the external EEPROM
+to the PDI and keep the assignment stable. Exclude other PDI users and
+reloads through the final check. The observations below cannot detect a
+change that is reversed between samples. Command and claim rights are
+[bench-unverified](reference/registers.md#external-eeprom-status).
+
+Use one `Controller::EepromRead` workspace per operation. For example,
+on a board with a 16 Kbit EEPROM and one address byte, the following
+request includes the final word on LAN9253 and LAN9254.
+
+```cpp
+lan925x::Controller::EepromRead read(controller);
+auto result = read.start(1020, 1024, deadlineUs, 32, 4);
+// On each later dispatch, while result.detail.code is Pending
+// result = read.check();
+```
+
+The first two arguments are a zero-based **word address** and the fitted
+capacity in **16-bit words**. The address goes unchanged to `0504`.
+One address byte permits 64–1,024 words and two permit 2,048–262,144.
+LAN9252 requires two words remaining and LAN9253/54 require four.
+Read the first `windowBytes` of `*result.data` only on success, low byte
+first. No image parsing, EEPROM data writes or reloads occur.
+
+The final arguments bound EEPROM status polls E (at least two) and CSR
+polls C (at least one). All calls share the exclusive absolute deadline.
+Start uses at most two exchanges and check at most three. Allow at most
+`(21 + E) * (3 + C)` exchanges on 52 and `(22 + E) * (3 + C)` on 53/54.
+Reject limits that could overflow the 32-bit wire totals at nine bytes
+per exchange. Reserve time for the minimum remaining work including
+release and readback. A slow return can still exhaust that budget.
+
+The driver retains DL status, initial and latest EEPROM status, and
+the latest assignment and access bytes. It refuses pre-existing errors,
+loading, an active command, emulation, an inconsistent size or a prior
+claim. It checks assignment before taking access, verifies both owner
+bits and idle status before staging the address and again before READ.
+It verifies the staged address. It requires a busy READ followed by
+idle with no errors and checks ownership before taking the data.
+Schedule checks promptly. A first poll that already shows idle cannot
+distinguish a fast completion from an ignored command with stale data.
+In that case, or on idle command errors, it checks ownership, releases
+and returns `NotReady` if cleanup succeeds.
+
+Only a verified release permits publication. The four `CoreEffect`
+values describe CSR writes. A completed command write alone cannot
+confirm that the EEPROM started. A completed release write alone cannot
+confirm that the claim cleared. On uncertain access, stop and retain the
+[recovery obligations](#recovery). Destruction never issues cleanup I/O.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -1278,6 +1330,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
+| `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |
 | `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |

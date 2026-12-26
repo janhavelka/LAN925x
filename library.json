@@ -62,6 +62,7 @@
       "src/ControllerSession.h",
       "src/CoreAccess.cpp",
       "src/DcRead.cpp",
+      "src/EepromRead.cpp",
       "src/Events.cpp",
       "src/FieldAccess.cpp",
       "src/FieldAccess.h",

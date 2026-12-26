@@ -133,6 +133,10 @@ public:
     bool interruptOutput{};
     Byte dummyStatus{};
     std::size_t readyLowReads{}, busyReads{}, eepromBusyReads{};
+    Bytes eeprom; // Fitted image in byte order. Survives reset.
+    unsigned readDelay{1}, eepromReads{};
+    Byte readError{}; // High status byte at completion.
+    bool ignoreClaim{}, ignoreRead{}, ignoreRelease{};
     // Markers stand in for non-default NASR settings.
     std::array<bool, 2> phyNasrModified{};
     Byte changedManagers{}; // One pending activation change per bit.
@@ -588,6 +592,7 @@ private:
         // Synthetic loaded external EEPROM, one address byte, no emulation.
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
+        readingEeprom = false;
         systemNs = systemLatches = 0;
         pulses = releases = {};
         remainingNs = {};
@@ -633,6 +638,59 @@ private:
         setLatchedLow(first ? 0 : 0xC0);
     }
 
+    // EEPROM controller, 52 pp.260-263, 53 pp.331-334, 54 pp.353-356.
+    // Simulate the assignment notes, including the PDI take/release
+    // interpretation on 52. Force and assignment still gate 0501 writes.
+    bool readingEeprom{};
+    unsigned busySamples{};
+    Word readOffset{};
+    bool accessEeprom(unsigned a, std::size_t n, bool write, Word& value, Session& s) {
+        const unsigned window = map.part == 0x9252 ? 4u : 8u;
+        if (write) {
+            if (a == 0x501 && n == 1 && (core[0x500] & 3) == 1 && value <= 1) {
+                if (!(value ? ignoreClaim : ignoreRelease)) core[a] = Byte(value);
+            } else {
+                if (!((core[0x500] | core[0x501]) & 1) || (core[0x503] & 128) ||
+                    (core[0x502] & 32)) return false;
+                if (a == 0x504 && n == 4) {
+                    for (unsigned i = 0; i < 4; ++i) core[a+i] = Byte(value >> (8*i));
+                } else if (a == 0x502 && n == 2 && value == 0x100) {
+                    if (!ignoreRead && !(core[0x503] & 32)) {
+                        const Word address = core[0x504] | (Word{core[0x505]} << 8) |
+                                             (Word{core[0x506]} << 16);
+                        readOffset = 2 * (address & (core[0x502] & 128 ? 0x3FFFFu : 0x3FFu));
+                        core[0x503] = 0x81;
+                        busySamples = readDelay;
+                        readingEeprom = true;
+                        ++eepromReads;
+                    }
+                } else return false; // No provisioning in this model.
+            }
+        } else {
+            if (a == 0x502 && readingEeprom) {
+                if (busySamples) --busySamples;
+                else {
+                    readingEeprom = false;
+                    core[0x503] = readError;
+                    if (readOffset + window > eeprom.size()) core[0x503] |= 32;
+                    if (!core[0x503])
+                        std::copy_n(eeprom.begin() + readOffset, window, core.begin() + 0x508);
+                }
+            }
+            if (!((a < 0x502 && n == 1) || (a == 0x502 && n == 2) ||
+                  (a == 0x504 && n == 4) || (a >= 0x508 && a < 0x508 + window && n == 4)))
+                return false;
+            for (std::size_t i = 0; i < n; ++i)
+                value = (value & ~(0xFFu << (8*i))) | (Word{core[a+i]} << (8*i));
+            if (a == 0x502 && eepromBusyReads) {
+                value |= 0x9000u;
+                --eepromBusyReads;
+            }
+        }
+        s.recordCore(write, n);
+        return true;
+    }
+
     // Each admitted span must fit a single known field or bank. Unsupported
     // writes (including special write-to-clear semantics) fail closed.
     bool accessCore(std::uint16_t a, std::size_t n, bool write, Word& value, Session& s) {
@@ -656,6 +714,7 @@ private:
                 return true;
             }
         }
+        if (a >= 0x500 && a < 0x510) return accessEeprom(a,n,write,value,s);
         // Tables 12-16/17 and 11-19/20. Demand the documented field
         // width. Only Activate acknowledges, only PDI Control is writable.
         const bool sm = a >= 0x800 && a < (first ? 0x820 : 0x840);
@@ -770,7 +829,7 @@ private:
             {0x200, 2, false, 0}, {0x204, 4, true, 0}, {0x210, 2, false, 0},
             {0x220, 4, false, 0}, {0x400, 2, false, 0}, {0x410, 2, false, 0},
             {0x420, 2, false, 0}, {0x440, 2, false, 0x40}, {0x442, 1, false, 0},
-            {0x443, 1, false, 0}, {0x502, 2, false, 0},
+            {0x443, 1, false, 0},
             {0x900, 4, false, 0}, {0x904, 4, false, 0}, {0x908, 4, false, 0},
             {0x910, 8, false, 0}, {0x918, 8, false, 0}, {0x92C, 4, false, 0},
             {0x932, 2, false, 0},
@@ -802,10 +861,6 @@ private:
                 // A loading external EEPROM can keep DL bit 0 low until
                 // a later status pair. Count complete status observations.
                 if (eepromBusyReads && a == 0x110) value &= ~Word{1};
-                if (eepromBusyReads && a == 0x502 && n == 2) {
-                    value |= 0x9000u;
-                    --eepromBusyReads;
-                }
                 s.acknowledged |= static_cast<Byte>(core[0x220] & f.ack);
                 if (f.ack) clearAlEvent(0, f.ack);
             }

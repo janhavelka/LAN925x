@@ -19,6 +19,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Controller.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/CoreAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DcRead.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/EepromRead.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Events.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostIrq.cpp"

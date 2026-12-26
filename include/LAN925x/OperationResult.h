@@ -42,7 +42,7 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       WatchdogRead, ProcessWatchdogConsume, DcRead,
                                       SyncRead, SyncNext, SyncAcknowledge, SyncCycleWrite,
                                       SyncActivationWrite, LatchConfigure, LatchStatusRead,
-                                      LatchConsume };
+                                      LatchConsume, EepromRead };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,
@@ -64,6 +64,8 @@ struct OpenConditions {
     bool fifoEngineActive{};       ///< Finish or abort the engine before starting another transfer.
     bool bufferPossiblyOpened{};   ///< Resolve the buffer handoff before starting another image.
     bool writePossiblyCommitted{}; ///< Verify device state before any repeat of the write.
+    bool eepromClaimUnresolved{};  ///< A local claim may remain. Coordinate with the master.
+    bool eepromCommandOutstanding{}; ///< A local EEPROM command may still be executing.
 };
 
 /// Current attempt or failed admission to the next attempt. No history allocation.

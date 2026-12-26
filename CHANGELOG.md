@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::EepromRead` for one assigned external EEPROM window.
+  Results retain status and track outstanding commands and claims.
+
 - Added `Controller::LatchCapture` for PDI-owned edge modes, pin and pending
   status, and selective capture reads with possible event loss reporting.
 

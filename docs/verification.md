@@ -27,6 +27,7 @@
 | Clock observations | [Model tests](../tests/test_dc.cpp) cover system rollover, local captures, both difference polarities and interrupted reads on all parts. Physical timing and synchronization await [prompt 71](prompts/71_clock-capture.md). |
 | SYNC pulses | [Model tests](../tests/test_sync.cpp) check both channel routes, pulse mode, next times, selective release, ownership and interrupted control writes on all parts. [Prompt 71](prompts/71_clock-capture.md) measures real edges. |
 | LATCH capture | [Model tests](../tests/test_latch.cpp) cover both channels, both polarities, selective consumption, overwrite, reassignment and interrupted timestamp reads on all parts. |
+| External EEPROM read | [Model tests](../tests/test_eeprom.cpp) cover assignment, word limits, READ completion and failed cleanup. Confirm PDI rights and compare with an external reader under [bench 72](prompts/72_services-capture.md). |
 | Physical reset, live FIFO, direct core access, IRQ timing, SYNC and LATCH measurements | Planned in the [ordered prompts](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |

@@ -61,6 +61,20 @@ struct LinkSnapshot {
 /// Completed denotes a matching completion, not readback or a pending event.
 enum class CoreEffect : std::uint8_t { None, Possible, Completed };
 
+struct EepromReadResult {
+    OperationResult detail{};
+    std::uint32_t generation{}, wordAddress{};
+    std::uint16_t address{}; ///< Current ESC register, distinct from the EEPROM word.
+    std::optional<std::uint32_t> lastCommand{}; ///< CSR CMD sample.
+    std::optional<std::uint16_t> dlStatus{}, initialStatus{}, lastStatus{};
+    std::optional<std::uint8_t> configuration{}, access{}; ///< Latest ownership observations.
+    CoreEffect claim{}, addressWrite{}, command{}, release{}; ///< CSR effects only.
+    std::uint16_t polls{}; ///< Post-command EEPROM status observations.
+    bool sawReadBusy{};
+    std::uint8_t windowBytes{};
+    std::optional<std::array<std::uint8_t, 8>> data{}; ///< First windowBytes valid on success.
+};
+
 enum class DcSource : std::uint8_t {
     System, SystemLow, Receive0, Receive1, Receive2, Processing,
     EcatBufferChange, PdiBufferStart, PdiBufferChange, TimeDifference, SpeedDifference
@@ -477,6 +491,7 @@ public:
     class DcRead;
     class SyncPulses;
     class LatchCapture;
+    class EepromRead;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -823,6 +838,34 @@ private:
     LatchResult start(Operation op, LatchInput input, LatchModes modes, std::optional<LatchEdge> edge,
                       std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     void observe(EscRegister reg, std::uint32_t word) noexcept;
+};
+
+/// One external EEPROM window. Keep network assignment and exclusive PDI
+/// access stable. Both address and capacity count 16-bit words. Allow at
+/// least two EEPROM polls to witness READ busy and then idle. At most
+/// three exchanges per call. Command and claim rights are bench-unverified.
+class Controller::EepromRead final {
+public:
+    explicit EepromRead(Controller& owner) noexcept : owner_(owner) {}
+    ~EepromRead();
+    EepromRead(const EepromRead&) = delete;
+    EepromRead& operator=(const EepromRead&) = delete;
+    [[nodiscard]] EepromReadResult start(std::uint32_t wordAddress, std::uint32_t capacityWords,
+                                         std::int64_t deadlineUs, std::uint16_t eepromPolls,
+                                         std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] EepromReadResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    EepromReadResult result_{};
+    std::array<std::uint8_t, 8> bytes_{};
+    std::uint16_t limit_{}, csrPolls_{};
+    unsigned step_{};
+    bool running_{};
+    OperationCode outcome_{};
+    void observe(std::uint32_t value) noexcept;
 };
 
 /// Hold exclusive PDI ownership through the final check. For Processing,

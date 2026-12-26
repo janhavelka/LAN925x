@@ -113,6 +113,22 @@ the [expected PDI, configuration and checksum](../hardware.md#eeprom-and-initial
 as well. Test busy that never ends, checksum failure and a valid image
 for the wrong model independently.
 
+For [one PDI read](../architecture.md#external-eeprom-read), leave
+`0500` to the network. The notes grant PDI control when either owner
+bit is set. Writing `0501` requires `0500[0]` set with force bit 1
+clear (52 note 19, 53/54 note 22). Require both owner bits for use.
+LAN9252 labels the access bit as no change/reset. The model uses
+take on one and release on zero as on LAN9253/54, with readback.
+
+The command field gives conditional PDI write access. The associated
+notes describe acknowledging emulated requests while busy (52 note 21,
+53/54 note 24). The external path follows the assignment notes and
+writes only `0100h` to the idle control word for READ. It never writes
+an error clear. A pending acknowledgement error can inhibit a command
+(52 note 22, 53/54 note 25). Treat claim semantics, acceptance and
+observable READ busy time as unverified until
+[bench 72](../prompts/72_services-capture.md).
+
 ### Offline read order
 
 After separate host identification, the [offline recipe](../architecture.md#offline-startup-recipe)

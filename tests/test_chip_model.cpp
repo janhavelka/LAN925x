@@ -566,6 +566,32 @@ void clockLatches(Map map) {
           "ownership, reserved bits and read-only fields");
 }
 
+void eepromRights(Map map) {
+    ChipModel chip(map);
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    auto write = [&](Byte low, Byte width, Byte data, Error expected = Error::Rights) {
+        send(chip,{2,3,0,data,0,0,0});
+        send(chip,{2,3,4,low,5,width,128});
+        send(chip,{3,3,4,0,0,0,end},expected);
+    };
+    write(0,1,1);
+    write(1,1,1);
+    write(4,4,3);
+    chip.core[0x500] = 3;
+    write(1,1,1);
+    chip.core[0x500] = 1;
+    write(1,1,1,Error::None);
+    chip.core[0x500] = 0;
+    write(1,1,0);
+    // Either owner bit grants address access in the silicon notes.
+    write(4,4,3,Error::None);
+    chip.core[0x503] = 0x81;
+    write(4,4,7);
+    write(8,4,9);
+    check(chip.core[0x501] == 1 && chip.core[0x504] == 3 && !chip.core[0x508],
+          "network-only assignment, forced access, claim and busy protection");
+}
+
 void extensions() {
     ChipModel chip(compat52);
     unsigned reads{};
@@ -598,6 +624,7 @@ int main() {
     framing();
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
+        eepromRights(map);
         syncRights(map);
         clockLatches(map);
         processRam(map);
