@@ -64,6 +64,7 @@ struct Fake {
         trace += 'T';
         const auto port = chip.port();
         transfer = port.exchange(port.context,tx,rx,size,100000);
+        chip.advanceTimers(1); // Distinguish consecutive FREE_RUN samples.
         return 0;
     }
     SpiTransfer finish() const { return transfer; }
@@ -83,12 +84,15 @@ struct Rig {
 };
 
 void silent() {
+    auto first = declaration(parts[0],false);
+    first.startup.spiConfiguration = 0;
+    check(!arduino_cli::admitted(&first), "LAN9252 must omit SPI configuration");
     for (int pin : {0,3,19,20,26,32,33,34,38,43,44,45,46,48}) {
         auto d = declaration(parts[2],false);
         d.board.miso = pin;
         check(!arduino_cli::admitted(&d), "absent or reserved header pin");
     }
-    for (unsigned i = 0; i < 16; ++i) {
+    for (unsigned i = 0; i < 18; ++i) {
         auto d = declaration(parts[1],true);
         switch (i) {
         case 0: break; // Absent
@@ -107,6 +111,8 @@ void silent() {
         case 13: d.words = 2048; break;
         case 14: d.firmware = 0; break;
         case 15: d.wiringVerified = false; break;
+        case 16: d.startup.chipMode.reset(); break;
+        case 17: d.startup.addressBytes.reset(); break;
         }
         Rig r(parts[1]);
         r.app.begin(i ? &d : nullptr);
@@ -147,10 +153,21 @@ void run(Part p, bool fast) {
     log.clear();
     r.send("5 case scratch CONFIRM\n6 consume-al\n7 phy 0\n8 eeprom 0\n9 case digital-reset CONFIRM\n");
     check(log.empty() && r.io.input.empty(), "no maintenance or peer grants");
+    r.io.chip.freeRun = 123;
     r.send("10 watch 2\n10 watch 2\n");
-    check(log.size() == 2 && r.has("10 4294967297 sample 0 value=") &&
-          r.has("10 4294967297 sample 1 value=") && !r.has("sample 2 ") &&
-          r.has("end console") && r.has("end stale"), "two samples, no replay");
+    check(log.size() == 2 && r.has("10 4294967297 sample 0 value=123 windowBytes=0\n"
+                                   "10 4294967297 sample 1 value=124 windowBytes=0\n"
+                                   "10 4294967297 end console generation=4 calls=2\n"
+                                   "10 4294967297 end stale generation=4 calls=0\n"),
+          "ordered samples, no replay");
+    log.clear();
+    r.send("11 case resources\n");
+    check(log.empty() && r.has("end cached generation=4 calls=0") && !r.has("end console"),
+          "cached capacity is not a live observation");
+    r.io.chip.fault(2).loseAfter = 1;
+    r.send("12 watch 2\n13 probe\n");
+    check(log.size() == 2 && r.has("end failed generation=4 calls=2") && !r.has("sample ") &&
+          r.io.input == "13 probe\n", "lost second reply withholds both samples and stops the bus");
 
     for (unsigned i = 0; i < 5; ++i) {
         Rig f(p);

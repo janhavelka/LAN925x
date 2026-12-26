@@ -12,6 +12,7 @@
 #include <SPI.h>
 #include <driver/gpio.h>
 #include <esp_random.h>
+#include <esp_rom_sys.h>
 #include <esp_timer.h>
 
 #include "Console.h"
@@ -38,7 +39,9 @@ struct ArduinoPort {
         return Serial.write(reinterpret_cast<const std::uint8_t*>(line.data()), line.size());
     }
     lan925x::SpiObservation observe() const { return {esp_timer_get_time(), generation}; }
-    void delayUs(unsigned us) const { delayMicroseconds(us); }
+    // Arduino's delayMicroseconds(1) can end at the next timer tick.
+    // Use the S3 ROM delay for the short CS intervals.
+    void delayUs(unsigned us) const { esp_rom_delay_us(us); }
     int select(bool active) const { return gpio_set_level(cs, active ? 0 : 1); }
 
     int begin(const bringup::Board& b) {

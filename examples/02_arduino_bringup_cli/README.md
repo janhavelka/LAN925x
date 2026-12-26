@@ -50,12 +50,17 @@ shown by the synthetic header. Check each value independently.
 
 - Use LAN9252, LAN9253 or LAN9254, four-wire Microchip SPI 0x80,
   exact ID_REV design revision, mode 0, 20 MHz READ or 40 MHz FASTREAD,
-  board ceiling in Hz and external EEPROM with reset dummy settings.
+  board ceiling in Hz and external EEPROM with reset dummy settings
+  and no pending write. Verify [sampling margin](../../docs/spi.md#pin-and-register-timing)
+  at that rate with the actual routing and load.
   Supply distinct GPIO numbers in SCK, MOSI, MISO, CS order. Give the
-  application exclusive use of SPI and manual active-low CS.
-- Declare Product ID silicon revision, CHIP_MODE, EEPROM address width
-  and the loaded SPI configuration bits on 53/54 only. Supply EEPROM
-  capacity in words, a nonzero firmware ID and verified wiring.
+  application exclusive use of SPI and manual active-low CS. The board
+  must hold CS high through boot until the application takes control.
+- For all three parts declare the Product ID silicon revision, CHIP_MODE
+  and EEPROM address width in bytes. On LAN9253 and LAN9254 also supply
+  the loaded SPI configuration bits. On LAN9252 omit that fourth field
+  entirely. Supply EEPROM capacity in words, a nonzero firmware ID and
+  verified wiring.
 - The target is the ESP32-S3-DevKitC-1 N8 with quad flash and no PSRAM.
   Check the [header tables and board revision](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html#header-block).
   The example excludes unavailable pins, both RGB LED positions,
@@ -90,8 +95,9 @@ and start a new session. Never replay a possible effect.
 The [adapter](src/main.cpp) checks the divider at setup and again before
 CS. One transaction carries one complete command of at most 64 bytes.
 The [shared port](../esp_idf_bringup/main/Port.h) uses aligned staging and
-requests 1 µs each for setup, hold and inactive time. The 64-bit timer
-can detect late return. It cannot interrupt a stuck lock or transfer.
+requests 1 µs each for setup, hold and inactive time through the S3 ROM
+delay. Keep the CPU frequency fixed. The 64-bit timer can detect late
+return. It cannot interrupt a stuck lock or transfer.
 Arduino returns no SPI error, byte count, retirement or unlock status.
 Reported counts assume the blocking transfer completed. Serial writes
 also return the requested length without proving delivery. Use independent

@@ -100,10 +100,12 @@ with boot ID 17 the cached request `9 case resources` on 52 returns
 
 Expect exactly one final `end RESULT generation=G calls=C`. Results are
 `ok`, `invalid`, `stale`, `denied` or a case outcome of `blocked`, `skipped`,
-`cached`, `simulated`, `measured`, `cancelled` or `failed`. Only the
-fixture binding can report measured. The host uses a process start
-timestamp as its boot ID. Match it and the version declaration before
-interpreting data. Never repeat an effect after a missing reply.
+`cached`, `simulated`, `measured`, `console`, `cancelled` or `failed`.
+The [Arduino binding](../02_arduino_bringup_cli/README.md) reports
+`console` on live success. Only the fixture binding can report
+`measured`. The host uses a process start timestamp as its boot ID.
+Match it and the version declaration before interpreting data. Never
+repeat an effect after a missing reply.
 
 The operation line describes the last public call, including native
 and cleanup errors. The exchange count and limit cover the request.

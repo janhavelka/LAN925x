@@ -1,7 +1,7 @@
 # Prompt 41 — Run the console on Arduino-hosted ESP32-S3
 
 Status: PARTIAL
-Revision: d8fc4e1f9dc8cdd5e8ee54ef2b812177ebaebd31
+Revision: 93b54b601d7c06ea32da05d8d93d53e09c63dff2
 Output: arduino-console
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase b base
+`d8fc4e1f9dc8cdd5e8ee54ef2b812177ebaebd31`.
 Eligibility selected [41](../prompts/41_arduino-console.md) with 40
 complete. Reviewed [standalone evidence](prompt_39.md), the shared
 console, cases, [S3 adapter constraints](../reference/esp-idf.md),
@@ -109,7 +110,75 @@ failure path only.
 | Default offline | 22,008 | 270,901 |
 | Synthetic LAN9253 at 40 MHz | 22,568 | 338,709 |
 
-Phase c independent review and wrapper verification remain pending.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b edit receipt on `d8fc4e1` passed both inventory checks,
+whitespace, strict Release configure and build, 45/45 native suites,
+eligibility, reports, repository integrity and 17 repository tests.
+
+Reviewed the entire 16-file change against [prompt 41](../prompts/41_arduino-console.md),
+the standalone evidence and the shared console and port contracts.
+Two fresh parallel read-only reviews covered sources and rights and
+independent vectors. No Arduino dependency entered the portable driver,
+source list or package manifests. The new CMake target is test-only.
+Rechecked all 32 cached PDFs, the timing tables and notes above and
+figures 9-22/23 on LAN9253 p. 177 and LAN9254 p. 198. Checked the SPI
+configuration fields on pp. 315 and 336 respectively, including note 15.
+
+- The [board instructions](../../examples/02_arduino_bringup_cli/README.md)
+  now distinguish the three common startup fields from the extra SPI
+  field on LAN9253/54. They cover pending writes, idle CS during boot
+  and receiver margin. The [shared reply list](../../examples/01_bringup_cli/README.md#replies-and-integration)
+  now includes `console`. The runner refused that source in three
+  otherwise valid synthetic fixture profiles before any connection.
+- Matched the installed SPI class, HAL, serial, runtime and delay sources
+  to Arduino-ESP32 3.3.11. Its [microsecond delay](https://github.com/espressif/arduino-esp32/blob/189089bb76e74978dc95abebefdad42b0d421ba9/cores/esp32/esp32-hal-misc.c#L216-L229)
+  can finish at the next integer microsecond for a request of one.
+  The adapter now uses the [S3 ROM delay](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/esp_rom/include/esp_rom_sys.h#L86-L91)
+  at initialization and for all three CS intervals. The installed
+  header matched IDF 5.5.5. Keep the 240 MHz CPU clock fixed for
+  [delay calibration](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/esp_rom/include/esp_rom_sys.h#L147-L154).
+  Check the 5/5/50 ns setup, hold and inactive minima on a fixture.
+- The [adapter test](../../tests/test_arduino_console.cpp) now checks
+  missing declarations, cached capacity, two distinct ordered ticks
+  and suppression of the entire batch after loss of the second reply.
+  A disposable parser repeated the last tick twice. The original test
+  passed that mutation. The revised test rejected it on all three parts
+  at both speeds.
+
+### Phase c checks
+
+- The seven focused trapping UBSan suites above passed with options
+  and maintenance off, then on. A temporary model sweep interrupted
+  each of 51/55/55 startup exchanges at both rates with a short transfer,
+  reply loss, reset, late return or failed CS release. All 1,610 runs
+  stopped at the injected exchange without publishing or replaying.
+  All 76 lost replies after CSR launch preserved the outstanding CSR flag.
+- A temporary host stub initially included the IDF entry point. Fixed
+  the include order in the harness and passed 69 Arduino setup and loop
+  trials. The application stayed silent with `LAN925X_ARDUINO_BOARD`
+  undefined or set to 0 or 2. All six declared profiles covered probe
+  success, boot ID failure, busy SPI,
+  failed begin, CS preload, configuration, assertion and release errors,
+  divider mismatch at open and acquisition, and late completion.
+- Matched 62 inputs per prior extraction, comparing the serialized
+  component manifest as YAML. Reran both CMake consumer modes for each,
+  the omitted and linked clients and the native 112-byte example.
+  Repacked PlatformIO and built both S3 images outside the checkout
+  through the managed wrapper with the same process-local tools.
+  Matched all seven example inputs and checked the flags on 32 objects
+  and isolation of 92 dependency files per image. The offline ELF still
+  returns from setup and only calls delay in loop. Only the declared
+  image links SPI begin and transfer and driver symbols. Its application
+  object references the ROM delay at all four sites.
+
+| Phase c ESP32-S3 build | Reported static RAM bytes | Reported flash bytes |
+| --- | ---: | ---: |
+| Default offline | 22,008 | 270,901 |
+| Synthetic LAN9253 at 40 MHz | 22,568 | 338,653 |
+
+Phase c changes await the wrapper edit receipt and clean phase d acceptance.
 Hosted CI deferred, including Linux PlatformIO 6.1.19, Clang and ASan.
 No target execution, hardware access, timing measurements, fixture
 qualification, interoperability or conformance evidence.
