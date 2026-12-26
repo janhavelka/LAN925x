@@ -43,6 +43,7 @@ files:
     - "src/FieldAccess.h"
     - "src/HostIrq.cpp"
     - "src/HostProbe.cpp"
+    - "src/HostTimers.cpp"
     - "src/ImageWindow.cpp"
     - "src/IrqClockTest.cpp"
     - "src/LatchCapture.cpp"

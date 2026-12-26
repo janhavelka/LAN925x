@@ -82,7 +82,7 @@ SyncRoute detail::syncRoute(Device device, unsigned channel, std::uint32_t confi
 
 OperationResult Controller::Session::readPadPower(Op op, unsigned reads, unsigned writes,
                                                   unsigned& pme) noexcept {
-    const auto pm = readIrqWord(SystemRegister::PmtCtrl, static_cast<std::uint16_t>(3*reads + 2*writes),
+    const auto pm = readCheckedWord(SystemRegister::PmtCtrl, static_cast<std::uint16_t>(3*reads + 2*writes),
                                 static_cast<std::uint16_t>(reads + 2*writes));
     auto d = pm.detail;
     d.operation = op;

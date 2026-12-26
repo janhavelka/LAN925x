@@ -199,6 +199,10 @@ restart the PDI watchdog. Reading a PHY can require several ESC writes.
   for PHY operation alongside READY. A `Fields` label includes registers
   with special reserved-bit patterns. An unrestricted read-modify-write
   is unsafe.
+* **Account for live timer changes.** Writing `GptCfg` updates the count.
+  Disabling the timer presets the load to FFFFh. Acknowledge an expiry
+  separately with INT_STS bit 19. Use the [host timer calls](../architecture.md#host-timers)
+  for all three timer registers.
 * **Separate staging from commands.** `EepromData` spans four bytes on
   LAN9252 and eight on LAN9253/54. Only the low two bytes are the ordinary
   EEPROM write data. Check command ownership, busy state and emulation

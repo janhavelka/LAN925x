@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <variant>
 
 namespace lan925x {
@@ -467,6 +468,53 @@ struct IrqResult {
     std::optional<IrqSnapshot> snapshot{}; ///< Only on success. Registers can change between reads.
 };
 
+struct FreeRunInterval {
+    std::uint32_t ticks{};
+    bool wrapped{};
+    [[nodiscard]] constexpr std::uint64_t nanoseconds() const noexcept {
+        return std::uint64_t{ticks} * 40;
+    }
+};
+
+class Controller;
+
+struct FreeRunSample {
+    std::uint32_t ticks{}, generation{};
+    const Controller* owner{}; ///< Compare only within the lifetime of the binding.
+    static constexpr std::uint64_t wrapNs = (std::uint64_t{1} << 32) * 40;
+
+    /// Ordered samples less than one counter period apart. Full turns are invisible.
+    [[nodiscard]] std::optional<FreeRunInterval> elapsedSince(const FreeRunSample& earlier) const noexcept {
+        if (!owner || owner != earlier.owner || generation != earlier.generation) return {};
+        return FreeRunInterval{static_cast<std::uint32_t>(ticks - earlier.ticks), ticks < earlier.ticks};
+    }
+};
+
+struct FreeRunResult {
+    OperationResult detail{};
+    std::optional<FreeRunSample> sample{};
+};
+
+/// Separate observations of GPT_CFG, GPT_CNT and INT_STS. Pending includes masked events.
+struct TimerSnapshot {
+    std::uint32_t generation{};
+    std::uint16_t load{}, count{};
+    bool enabled{}, pending{};
+    static constexpr std::uint32_t tickUs = 100;
+    static constexpr std::uint32_t wrapTicks = 65536;
+
+    /// Decrements until underflow if left running. The current tick can be partial.
+    [[nodiscard]] std::optional<std::uint32_t> ticksToWrap() const noexcept {
+        if (!enabled) return {};
+        return std::uint32_t{count} + 1;
+    }
+};
+
+struct TimerResult {
+    OperationResult detail{};
+    std::optional<TimerSnapshot> snapshot{};
+};
+
 struct AlEvents {
     std::uint32_t mask{}, request{}; ///< Raw 0204 and 0220, sampled in order.
     std::uint32_t causes{}; ///< Implemented request bits, including masked events.
@@ -599,6 +647,17 @@ public:
     /// One W1C write. For PME first check PMT_CTRL, returning Busy for any unmasked source.
     [[nodiscard]] OperationResult clearIrq(std::uint32_t mask, std::int64_t deadlineUs) noexcept;
     class IrqClockTest;
+
+    /// One DWORD. Every value is legal, including all ones.
+    [[nodiscard]] FreeRunResult readFreeRun(std::int64_t deadlineUs) noexcept;
+    /// Three reads. Acknowledge only the timer with clearIrq(irq::timer, deadlineUs).
+    [[nodiscard]] TimerResult readTimer(std::int64_t deadlineUs) noexcept;
+    /// Read then write. Replace the live count and preserve the run state. Range 0..65535.
+    [[nodiscard]] OperationResult loadTimer(std::uint32_t ticks, std::int64_t deadlineUs) noexcept;
+    /// Read then enable with the current preload. Busy without writing if already running.
+    [[nodiscard]] OperationResult enableTimer(std::int64_t deadlineUs) noexcept;
+    /// One write. Disable and set preload to 65535 even if already stopped.
+    [[nodiscard]] OperationResult stopTimer(std::int64_t deadlineUs) noexcept;
 
     class AlDl;
     /// Five passive reads. Each command takes at most polls + 3 exchanges.

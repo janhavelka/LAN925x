@@ -70,7 +70,7 @@ enum class SystemRegister : std::uint8_t {
     IntSts,            ///< Interrupt causes, including write-one-to-clear bits.
     IntEn,             ///< Interrupt enables and software interrupt trigger.
     FreeRun,           ///< Free-running 25 MHz counter.
-    GptCfg,            ///< Timer enable and reload value.
+    GptCfg,            ///< Timer enable and preload value. No automatic reload.
     GptCnt,            ///< Current timer count in a full host register.
     CsrCmd,            ///< Compatibility ESC command.
     CsrData,           ///< Compatibility ESC data.

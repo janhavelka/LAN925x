@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added free-running counter samples and host timer reads, load, enable
+  and stop. Use the existing selective IRQ clear for timer expiry.
+
 - Added `Controller::PhyPorts`, PHY decoders and named MII interrupt
   and status operations. A port clear can affect the entire bank.
   Rebuild consumers for the appended `MiiResult` fields. The optional

@@ -12,11 +12,48 @@ struct IrqModel : ChipModel {
     std::optional<std::int64_t> start;
     Word delay{};
 
+    // DS00001909A ch. 15, DS00003421B/3422B ch. 14. Drive the host
+    // oscillators explicitly, independent of SPI time and distributed clocks.
+    Word freeRun{}, preload{65535}, count{65535}, divider{};
+    bool running{};
+
+    void advanceTimers(std::uint64_t clocks) {
+        freeRun += static_cast<Word>(clocks);
+        if (!running) return;
+        // Simulate a full first tick after enable. Live loads preserve phase.
+        divider += static_cast<Word>(clocks % 2500);
+        const auto ticks = clocks / 2500 + divider / 2500;
+        divider %= 2500;
+        if (ticks > count) latched |= 1u << 19;
+        count = (count - static_cast<Word>(ticks)) & 65535u;
+    }
+
+    bool accessTimer(std::uint16_t address, bool write, Word& data) {
+        if (address == 0x8C) {
+            if (!write) data = preload | (running ? 0x20000000u : 0u);
+            else {
+                if (data & 0xDFFF0000u) return false;
+                const bool enable = (data & 0x20000000u) != 0;
+                preload = running && !enable ? 65535u : data & 65535u;
+                count = preload;
+                if (!enable) divider = 0;
+                running = enable;
+            }
+        } else if (!write && address == 0x90) data = count;
+        else if (!write && address == 0x9C) data = freeRun;
+        else return false;
+        return true;
+    }
+
     explicit IrqModel(Map wiring) : ChipModel(wiring) {
         hooks.system = [this](std::uint16_t a, std::size_t n, bool write, Word& data) {
-            return n == 4 && accessIrq(a, write, data);
+            return n == 4 && (accessTimer(a, write, data) || accessIrq(a, write, data));
         };
         hooks.reset = [this](bool chip) {
+            // Table 6-1 includes both timers in digital and chip reset.
+            running = false;
+            freeRun = divider = 0;
+            preload = count = 65535;
             // IRQ_CFG note 1. Digital reset retains the two NASR fields.
             config &= chip ? 0u : 0x11u;
             // 53/54 pp. 58-59. PME map, driver and polarity are NASR too.

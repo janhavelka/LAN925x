@@ -14,7 +14,9 @@ with external serial EEPROM, Microchip SPI `0x80` and **40 MHz FASTREAD**.
 The host probe stops at ID_REV. [Compatibility startup](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-startup)
 also verifies the loaded configuration on all three parts. FIFO transfers and
 SyncManager handoff are model-tested. [Host IRQ operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-interrupts)
-support polling and selective acknowledgement. A [bounded AL event pass](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#al-event-service)
+support polling and selective acknowledgement. [Host timers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-timers)
+provide a 25 MHz counter and a programmable countdown with a sticky interrupt.
+A [bounded AL event pass](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#al-event-service)
 can run on a wakeup or a caller's timer. [Watchdog diagnostics](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#watchdog-diagnostics)
 keep process event acknowledgement separate from ordinary sampling.
 [Clock observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-observations)

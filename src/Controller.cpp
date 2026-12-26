@@ -130,4 +130,41 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
     step_ = Step::Ended;
 }
 
+OperationResult Controller::Session::beginHost(Operation op, bool valid) noexcept {
+    OperationResult d{};
+    d.operation = op;
+    if (owner_.busy_) d.code = OperationCode::Busy;
+    else if (!valid) d.code = OperationCode::InvalidRequest;
+    else if (owner_.state_ != AccessState::Ready) d.code = OperationCode::NotReady;
+    else {
+        beginGroup();
+        d.code = OperationCode::Success;
+    }
+    return d;
+}
+
+detail::SystemReply Controller::Session::readCheckedWord(SystemRegister reg,
+                                                          std::uint16_t laterReads,
+                                                          std::uint16_t laterWrites) noexcept {
+    auto r = system_.read(reg, 0, laterReads, laterWrites);
+    // Use only for words where all ones is suspect. FREE_RUN spans the full DWORD.
+    if (r.value == 0xFFFFFFFFu) {
+        r.detail.code = OperationCode::FloatingBus;
+        r.value.reset();
+    }
+    return r;
+}
+
+OperationResult Controller::Session::finishHost(Operation op, OperationResult d, bool write, bool blocked) noexcept {
+    d.operation = op;
+    d.phase = write ? OperationPhase::SystemWrite : OperationPhase::SystemRead;
+    if (d.space == RegisterPath::System) system_.publish(d);
+    if (write && d.code != OperationCode::Success && d.attempt.deviceEffectPossible)
+        d.open.writePossiblyCommitted = true;
+    // A successful guard read with a live source requires no transport recovery.
+    releaseField(d);
+    if (blocked && d.code == OperationCode::Success) d.code = OperationCode::Busy;
+    return d;
+}
+
 } // namespace lan925x

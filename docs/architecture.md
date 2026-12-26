@@ -129,6 +129,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   transfer a complete image, one span or scratch bytes after startup.
 - [Controller::BufferTransfer](#buffer-handoff) retains a mailbox cursor
   or transfers one complete buffered image under caller control.
+- [Host timers](#host-timers) capture a wrapping counter and control
+  the general purpose timer independently of the caller's deadlines.
 - [AL event service](#al-event-service) reads masks and requests, records
   explicit acknowledgements and rechecks once even without another IRQ.
 - [Watchdog diagnostics](#watchdog-diagnostics) sample timer settings and
@@ -759,6 +761,65 @@ in one write in the same generation. Neither call changes INT_EN or
 acknowledges causes. Status and the counter restart command are never
 replayed. Verify normal routing before reconnecting. Destruction does
 no I/O. See [recovery](#recovery) on failure.
+
+## Host timers
+
+After compatibility startup use one absolute deadline in the caller's
+monotonic microseconds per operation. Exclude competing writers. Neither
+host counter supplies deadlines, schedules work or reads the distributed
+clock. On failure check `detail` for a read or the returned
+`OperationResult` for a write. Only successful reads publish a sample.
+
+| Controller call | Maximum exchanges | Effect |
+| --- | ---: | --- |
+| `readFreeRun(deadlineUs)` | 1 | Read all 32 bits of FREE_RUN at 009C. |
+| `readTimer(deadlineUs)` | 3 | Sample GPT_CFG, GPT_CNT and INT_STS in order. |
+| `loadTimer(ticks, deadlineUs)` | 2 | Read GPT_CFG and replace the preload and live count while preserving the enable bit. Accept 0 through 65,535. |
+| `enableTimer(deadlineUs)` | 2 | Start from the current preload. If already running return `Busy` after the read to avoid reloading. |
+| `stopTimer(deadlineUs)` | 1 | Write FFFFh with enable clear, including when already stopped. Leave the interrupt latch alone. |
+| `clearIrq(irq::timer, deadlineUs)` | 1 | Write only INT_STS bit 19. Recheck for a new expiry. |
+
+**Free-running counter.** Keep two successful `sample` values from the
+same live controller in capture order. Independently bound the separation
+to less than `FreeRunSample::wrapNs` (171.79869184 seconds nominal).
+`later.elapsedSince(earlier)` returns no interval across a binding or
+[generation](#controller-lifetime) change. Otherwise it returns the
+modulo difference in `ticks`, a `wrapped` flag for a decreasing count and
+`nanoseconds()` at 40 ns per tick. A full turn is invisible. Discard samples
+before destroying or replacing the binding. All ones immediately precedes
+rollover and is indistinguishable from an undriven high bus. A counter read
+alone cannot prove connectivity. Reset can take up to 160 ns to clear
+the counter. Revalidate startup after reset.
+
+**General purpose timer.** Each register transfer is one DWORD. The
+`snapshot` reports the reset generation, enable bit 29 and low 16-bit
+load at 008C, the low 16-bit count at 0090 and the sticky timer status
+at 0058 even if masked. These are separate observations. A zero count
+and a newly pending interrupt can both appear in one result. As a
+precaution an all-ones DWORD here returns `FloatingBus` and withholds
+the snapshot or guarded write. Reserved bits have unspecified defaults.
+
+Underflow from 0 to FFFFh sets the interrupt. For example, load 1
+reaches zero on the first decrement and expires on the second.
+`ticksToWrap()` gives count plus one while running and no value while
+stopped. Each tick lasts 100 microseconds. The current tick can be
+partial. Further expiries are 65,536 ticks (6.5536 seconds) apart until
+another load or stop. To change the countdown call `loadTimer` again.
+Stopping presets the preload to FFFFh. Stage a new load before enabling
+if a shorter interval is required.
+
+Use [host IRQ controls](#host-interrupts) to select `irq::timer` among
+the desired enables and configure the pin. An expiry just before the
+clear can merge with an earlier one and be lost. An expiry just after
+the clear can already be pending on return. A pending bit cannot count
+expiries. Bound any rechecks in the caller.
+
+The [timer model](../tests/support/IrqModel.h) assumes a full first tick
+after enable and preserves divider phase across a running load.
+[Bench 72](prompts/72_services-capture.md) must check these assumptions,
+the stopped count, tick timing, rollover and concurrent acknowledgement.
+See [Microchip](reference/README.md) DS00001909A sections 8.2.3 and 15,
+DS00003421B and DS00003422B sections 7.2.3 and 14, and reset table 6-1.
 
 ## AL event service
 
@@ -1524,6 +1585,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |
 | `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |
 | `writePossiblyCommitted` on a host IRQ operation | Keep any test pad isolated. After bus recovery and startup, read back the configuration, enables and causes. Reconcile possibly lost events at their sources. Never repeat an edge, restart or clear to test delivery. The clock workspace retains `previousConfig()` after uncertain writes. Request restoration only after checking the current settings and generation. | If drive or ownership remains unknown, isolate and reset externally. Verify the pin settings again before reconnecting. |
+| `writePossiblyCommitted` on a host timer operation | Restore the bus and repeat startup. Read the load, enable, count and pending event with `readTimer`. Account for elapsed ticks and possible event loss. Never replay a load, enable or stop to test delivery. | Reset externally if ownership or framing cannot be established. Discard previous intervals on reset. |
 | `writePossiblyCommitted` on an AL mask update | Resolve any outstanding command first. A failed stage alone affects DATA. After startup use `EventRegisters::startPoll` to verify 0204 and inspect all causes, including masked work. Keep polling until routing is known. Never repeat the write automatically. | Reset externally if engine ownership cannot be recovered. Recheck the reset mask after startup. |
 | `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |

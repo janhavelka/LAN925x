@@ -24,6 +24,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostIrq.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/HostTimers.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/ImageWindow.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/IrqClockTest.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/LatchCapture.cpp"
