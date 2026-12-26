@@ -1,7 +1,7 @@
 # Prompt 29 — Serialize management access to the PHYs
 
-Status: PARTIAL
-Revision: 61716c1ad6aab30abc628ee549b53f94c65988c2
+Status: COMPLETE
+Revision: 29e39b718d4d9eb28ec35198a95a18908e100206
 Output: mii-management
 Checks: PASS
 
@@ -262,7 +262,8 @@ the reset and release their latches on consumption.
 ### Phase d follow-up on PHY addresses and link transitions
 
 The wrapper passed both inventory checks on the reset correction and
-verified clean main equal to origin/main at the revision above. Clean
+verified clean main equal to origin/main at
+`61716c1ad6aab30abc628ee549b53f94c65988c2`. Clean
 acceptance passed whitespace, strict C++17 Release configure and build,
 all 31 suites, the LAN9253 budget example (592 B and 640 B used),
 eligibility, reports, repository integrity and 13 repository tests.
@@ -306,6 +307,35 @@ a brief link drop, losing the reply at exchange 92 consumed the latch
 in the model. The driver reported a possible effect, withheld data,
 retained claim and command obligations and issued no replay.
 
-Fresh wrapper verification and clean acceptance of the test changes
-remain pending. Hosted CI deferred. No local Clang or ASan run, hardware
-access, physical timing, interoperability or conformance evidence.
+### Phase d acceptance
+
+The wrapper passed both inventory checks on the simulator corrections
+and verified clean main equal to origin/main at the revision above.
+Clean acceptance on that revision passed whitespace, strict C++17
+Release configure and build, all 31 suites, the offline LAN9253 budget
+example (592 B and 640 B used), eligibility, reports, repository
+integrity and 13 repository tests.
+
+Two fresh parallel read-only reviews found no remaining software
+blocker. The source and rights review confirmed sampled routing,
+register 18 protection, the 0516 and 0517 claim rules and command
+ordering against all three sets of MII tables. The independent vector
+review confirmed the corrected address and link results, 164 exchanges
+per read and 216 per update at minimum limits, and 11,424 injected
+faults. Rechecked the diff, cached PDFs and inventory self-test.
+
+Reran the MII suite in both strict Debug UBSan builds. Reverified
+55 inputs per extraction and reran both native clients and both
+CMake consumer modes. All six rebuilt optimized UBSan runs passed
+the registered suite and extended vectors above, including the 220
+reset and link cases per run. Rechecked the SDK pin, target, board
+selection, 24 component objects, ELF and binary for each existing
+ESP32-S3 build. Production and package inputs are unchanged.
+
+Closure changes only the ledger, index and this report.
+[Prompt 30](../prompts/30_phy-status.md) consumes `mii-management`.
+[Bench 72](../prompts/72_services-capture.md) must confirm write enable,
+BUSY visibility and physical routing. [Bench 85](../prompts/85_board-options.md)
+covers media and reset wiring. Hosted CI deferred. No local Clang or
+ASan run, hardware access, physical timing, interoperability or
+conformance evidence.

@@ -33,7 +33,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [26](26_sync-pulses.md) | Observe, acknowledge and configure SYNC0 and SYNC1 | COMPLETE [report](../reports/prompt_26.md) |
 | [27](27_edge-capture.md) | Configure and consume hardware LATCH captures | COMPLETE [report](../reports/prompt_27.md) |
 | [28](28_eeprom-read.md) | Claim and read an external EEPROM window | COMPLETE [report](../reports/prompt_28.md) |
-| [29](29_mii-management.md) | Serialize management access to the PHYs | PARTIAL [report](../reports/prompt_29.md) |
+| [29](29_mii-management.md) | Serialize management access to the PHYs | COMPLETE [report](../reports/prompt_29.md) |
 | [30](30_phy-status.md) | Observe PHY identity, link and error evidence | NOT_STARTED |
 | [31](31_host-timers.md) | Operate the host timer and observe the free-running counter | NOT_STARTED |
 | [32](32_pin-functions.md) | Operate GPIO and LED functions per package | NOT_STARTED |
