@@ -6987,6 +6987,7 @@
       "test_names": [
         "register_catalog",
         "eeprom_read",
+        "eeprom_maintenance",
         "fixture_cases",
         "console_wire"
       ],
@@ -7077,6 +7078,7 @@
       "test_names": [
         "register_catalog",
         "eeprom_read",
+        "eeprom_maintenance",
         "fixture_cases",
         "console_wire"
       ],
@@ -7165,6 +7167,7 @@
       "test_names": [
         "register_catalog",
         "eeprom_read",
+        "eeprom_maintenance",
         "fixture_cases",
         "console_wire"
       ],
@@ -7286,6 +7289,7 @@
       "test_names": [
         "register_catalog",
         "eeprom_read",
+        "eeprom_maintenance",
         "fixture_cases",
         "console_wire"
       ],
@@ -7373,6 +7377,7 @@
       "test_names": [
         "register_catalog",
         "eeprom_read",
+        "eeprom_maintenance",
         "fixture_cases",
         "console_wire"
       ],
@@ -18830,12 +18835,12 @@
       "space": "pin",
       "address": "EEPROM:reload",
       "name": "EEPROM word write and reload",
-      "effect": "Write word or reload via command; preserve configuration and effects.",
+      "effect": "Compare and verify one word under one claim or request a reload and close access.",
       "owner_prompt": 43,
       "disposition": "operation",
-      "reason": "Documented chip function; ownership and pin constraints apply.",
-      "no_case": "Requires a sacrificial image, external programmer and verified recovery copy before modification.",
-      "test_names": [],
+      "reason": "Optional WRITE 010 needs ECAT enable. RELOAD 100 retains first-load settings. Idle command rights remain unverified until bench 76.",
+      "no_case": "Neither a fixture case nor a console command is safe without an authorized sacrificial word, verified backup and independent restoration after loss of the PDI.",
+      "test_names": ["eeprom_maintenance", "chip_model"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",

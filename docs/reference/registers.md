@@ -122,12 +122,21 @@ take on one and release on zero as on LAN9253/54, with readback.
 
 The command field gives conditional PDI write access. The associated
 notes describe acknowledging emulated requests while busy (52 note 21,
-53/54 note 24). The external path follows the assignment notes and
+53/54 note 24). The default read path follows the assignment notes and
 writes only `0100h` to the idle control word for READ. It never writes
 an error clear. A pending acknowledgement error can inhibit a command
 (52 note 22, 53/54 note 25). Treat claim semantics, acceptance and
 observable READ busy time as unverified until
 [bench 72](../prompts/72_services-capture.md).
+
+On all three parts [optional maintenance](../architecture.md#external-eeprom-maintenance)
+uses `0200h` for WRITE and `0400h` for RELOAD. Command `011` is reserved.
+Bit 0 of `0502` is read-only to the PDI. ECAT write enable expires at
+the next frame start (52 note 24, 53/54 note 28), including between
+the last observation and WRITE. The driver never sets it or echoes
+error bits. Only `0508–0509` accept write data. Higher bytes are read-only
+through `050B` on 52 and `050F` on 53/54. Check acceptance, enable lifetime
+and the effects of manual reload under [bench 76](../prompts/76_eeprom-capture.md).
 
 ### Offline read order
 

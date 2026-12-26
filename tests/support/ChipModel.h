@@ -122,11 +122,16 @@ public:
     ChipModel(const ChipModel&) = delete;
     ChipModel& operator=(const ChipModel&) = delete;
 
-    // Apply an independently checked SPI image at first load only (tables
-    // 12-3 and 11-4). The fixture's wiring stays fixed. No reload or bus I/O.
+    // Apply an independently checked SPI image (tables 12-3 and 11-4).
     bool initialSpiConfiguration(const std::array<Byte, 16>& image) {
+        return applySpiConfiguration(image, true);
+    }
+
+private:
+    bool applySpiConfiguration(const std::array<Byte, 16>& image, bool first) {
         if (image[0] != map.pdi || (map.pdi != 0x80 && map.pdi != 0x82)) return false;
-        core[0x141] = image[1] & 0x73;
+        const Byte link = (first ? image[1] : core[0x141]) & 0x72;
+        core[0x141] = Byte(link | (core[0x141] & 0x0C) | (image[1] & 1));
         if (map.part != 0x9252) {
             core[0x150] = image[2] & 7;
             interruptOutput = (image[2] & 4) != 0; // 53/54 section 9.2.7
@@ -135,13 +140,17 @@ public:
         for (unsigned i = 0; i < 2; ++i) {
             core[0x982+i] = image[4+i];
             core[0x152+i] = image[6+i];
-            core[0x012+i] = image[8+i];
-            core[0x142+i] = image[10+i] & (map.part == 0x9252 ? 0x80 : 0xC0);
+            if (first) core[0x012+i] = image[8+i];
         }
-        core[0x510] = Byte((core[0x510] & 0xFB) | ((image[11] >> 5) & 4));
+        // ASIC bit 15 and MI status bit 2 reflect the same first-load setting.
+        const Byte led = map.part == 0x9252 ? 0 : 0x40;
+        core[0x142] = Byte(image[10] & (0x80 | led));
+        core[0x143] = Byte(((first ? image[11] : core[0x143]) & 0x80) | (image[11] & led));
+        if (first) core[0x510] = Byte((core[0x510] & 0xFB) | ((image[11] >> 5) & 4));
         return true;
     }
 
+public:
     Bus& bus;
     const Map map;
     Hooks hooks{};
@@ -160,6 +169,34 @@ public:
     unsigned readDelay{1}, eepromReads{};
     Byte readError{}; // High status byte at completion.
     bool ignoreClaim{}, ignoreRead{}, ignoreRelease{};
+    unsigned writeDelay{1}, reloadDelay{1}, eepromWrites{}, eepromReloads{};
+    Byte writeError{}, reloadError{};
+    bool ignoreWrite{}, ignoreReload{}, writeProtected{};
+
+    // Independent completion, including after a lost CSR reply. Reload
+    // assumes a checked image for the same wiring. Inject checksum errors
+    // with reloadError. No power cycle or first-load settings here.
+    void finishEeprom() {
+        if (!eepromCommand) return;
+        const auto cmd = eepromCommand;
+        eepromCommand = 0;
+        auto& status = core[0x503];
+        status = cmd == 1 ? readError : cmd == 2 ? writeError : reloadError;
+        if (status) return;
+        if (cmd == 4) {
+            std::array<Byte,16> image{};
+            if (eeprom.size() < image.size()) { status = 32; return; }
+            std::copy_n(eeprom.begin(), image.size(), image.begin());
+            if (!applySpiConfiguration(image, false)) status = 16;
+            return;
+        }
+        const unsigned n = cmd == 2 ? 2u : map.part == 0x9252 ? 4u : 8u;
+        if (eepromOffset > eeprom.size() || n > eeprom.size() - eepromOffset) status = 32;
+        else if (cmd == 1)
+            std::copy_n(eeprom.begin() + eepromOffset, n, core.begin() + 0x508);
+        else if (!writeProtected)
+            std::copy_n(eepromWord.begin(), n, eeprom.begin() + eepromOffset);
+    }
     // MDIO address, then register number. External PHY presence is
     // independent of the host's declaration (a back-to-back link has none).
     std::array<std::array<std::uint16_t,32>,3> phys{};
@@ -817,7 +854,7 @@ private:
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
         errorCode = 0;
-        readingEeprom = false;
+        eepromCommand = 0;
         systemNs = systemLatches = 0;
         pulses = releases = {};
         remainingNs = {};
@@ -873,9 +910,10 @@ private:
     // EEPROM controller, 52 pp.260-263, 53 pp.331-334, 54 pp.353-356.
     // Simulate the assignment notes, including the PDI take/release
     // interpretation on 52. Force and assignment still gate 0501 writes.
-    bool readingEeprom{};
+    Byte eepromCommand{};
+    std::array<Byte,2> eepromWord{};
     unsigned busySamples{};
-    Word readOffset{};
+    Word eepromOffset{};
     bool accessEeprom(unsigned a, std::size_t n, bool write, Word& value, Session& s) {
         const unsigned window = map.part == 0x9252 ? 4u : 8u;
         if (write) {
@@ -886,28 +924,36 @@ private:
                     (core[0x502] & 32)) return false;
                 if (a == 0x504 && n == 4) {
                     for (unsigned i = 0; i < 4; ++i) core[a+i] = Byte(value >> (8*i));
-                } else if (a == 0x502 && n == 2 && value == 0x100) {
-                    if (!ignoreRead && !(core[0x503] & 32)) {
+                } else if (a == 0x508 && n == 2) {
+                    core[a] = Byte(value);
+                    core[a+1] = Byte(value >> 8);
+                } else if (a == 0x502 && n == 2 &&
+                           (value == 0x100 || value == 0x200 || value == 0x400)) {
+                    const Byte cmd = Byte(value >> 8);
+                    const bool ignored = cmd == 1 ? ignoreRead : cmd == 2 ? ignoreWrite : ignoreReload;
+                    if (!ignored && !(core[0x503] & 32)) {
+                        if (cmd == 2 && !(core[0x502] & 1)) {
+                            core[0x503] = 64;
+                            s.recordCore(write, n);
+                            return true;
+                        }
                         const Word address = core[0x504] | (Word{core[0x505]} << 8) |
                                              (Word{core[0x506]} << 16);
-                        readOffset = 2 * (address & (core[0x502] & 128 ? 0x3FFFFu : 0x3FFu));
-                        core[0x503] = 0x81;
-                        busySamples = readDelay;
-                        readingEeprom = true;
-                        ++eepromReads;
+                        eepromOffset = 2 * (address & (core[0x502] & 128 ? 0x3FFFFu : 0x3FFu));
+                        eepromWord = {core[0x508], core[0x509]};
+                        eepromCommand = cmd;
+                        core[0x503] = Byte((cmd == 4 ? 0x90 : 0x80) | cmd);
+                        busySamples = cmd == 1 ? readDelay : cmd == 2 ? writeDelay : reloadDelay;
+                        if (cmd == 1) ++eepromReads;
+                        else if (cmd == 2) ++eepromWrites;
+                        else ++eepromReloads;
                     }
-                } else return false; // No provisioning in this model.
+                } else return false;
             }
         } else {
-            if (a == 0x502 && readingEeprom) {
+            if (a == 0x502 && eepromCommand) {
                 if (busySamples) --busySamples;
-                else {
-                    readingEeprom = false;
-                    core[0x503] = readError;
-                    if (readOffset + window > eeprom.size()) core[0x503] |= 32;
-                    if (!core[0x503])
-                        std::copy_n(eeprom.begin() + readOffset, window, core.begin() + 0x508);
-                }
+                else finishEeprom();
             }
             if (!((a < 0x502 && n == 1) || (a == 0x502 && n == 2) ||
                   (a == 0x504 && n == 4) || (a >= 0x508 && a < 0x508 + window && n == 4)))

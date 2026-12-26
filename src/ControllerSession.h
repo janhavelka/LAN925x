@@ -66,6 +66,9 @@ private:
     friend class Controller::PinFunctions;
     friend class Controller::LatchCapture;
     friend class Controller::EepromRead;
+#if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
+    friend class Controller::EepromMaintenance;
+#endif
     friend class Controller::Mii;
     friend class Controller::PhyPorts;
     friend class Controller::Diagnostics;

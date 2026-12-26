@@ -1,0 +1,426 @@
+#include <LAN925x/Controller.h>
+#include <type_traits>
+
+template<class T, class = void> struct HasMaintenance : std::false_type {};
+template<class T> struct HasMaintenance<T,std::void_t<typename T::EepromMaintenance>> : std::true_type {};
+
+#if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
+#include "support/ChipModel.h"
+
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+using namespace lan925x;
+using namespace fixture;
+using Work = Controller::EepromMaintenance;
+using C = OperationCode;
+using A = AccessState;
+using Effect = CoreEffect;
+using Result = EepromMaintenanceResult;
+static_assert(!std::is_copy_constructible_v<Work> && !std::is_move_constructible_v<Work>);
+constexpr std::int64_t deadline = 100000;
+
+#define CHECK(test) do { if (!(test)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#test); std::abort(); } } while (false)
+
+struct Part {
+    Device device;
+    Map map;
+    bool first() const { return map.part == 0x9252; }
+};
+constexpr Part parts[]{{Device::Lan9252,compat52},{Device::Lan9253,compat53},{Device::Lan9254,compat54}};
+
+struct Rig {
+    ChipModel m;
+    Controller owner;
+    Work work{owner};
+    explicit Rig(Part p, Word capacity = 64, Word hz = 40000000) : m(p.map),
+        owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
+              {0x5678,0,Byte(capacity <= 1024 ? 1 : 2),p.first() ? std::nullopt : std::optional<Byte>{0}}) {
+        m.elapsed = 0;
+        if (capacity > 1024) {
+            m.core[0x502] |= 128;
+            m.core[0xE04] = p.first() ? 4 : 0xE8;
+        }
+        CHECK(work.startReload(deadline,2,1).detail.code == C::NotReady && m.log.empty());
+        CHECK(owner.startup(deadline,{1,1,1}).detail.code == C::Success);
+        m.log.clear();
+        m.bus.sessions = 0;
+        m.core[0x500] = 1;
+        m.core[0x502] |= 1;
+        m.core[0x220] = 32;
+        m.eeprom.resize(2*capacity,0xA6);
+        m.eeprom[0] = 0x80;
+        m.eeprom[1] = 0x72;
+        m.eeprom[2] = 0;
+        m.eeprom[3] = 0x41;
+        m.eeprom[11] = 128;
+        m.eeprom[32] = 0x34;
+        m.eeprom[33] = 0x12;
+    }
+    Result start(bool reload = false, std::uint16_t limit = 2, std::uint16_t csr = 1) {
+        return reload ? work.startReload(deadline,limit,csr) :
+                        work.startWrite(16,64,0x1234,0xCDBA,deadline,limit,csr);
+    }
+    Result advance(Result r, unsigned until = 10000) {
+        for (unsigned i = 0; r.detail.code == C::Pending && r.detail.attempts < until; ++i) {
+            CHECK(i < 1000 && owner.state() == A::Validating);
+            CHECK(start().detail.code == C::Busy && start(true).detail.code == C::Busy);
+            const auto prior = r.detail.attempts;
+            r = work.check();
+            CHECK(r.detail.attempts-prior <= 3);
+        }
+        CHECK(until != 10000 || r.detail.code != C::Pending);
+        return r;
+    }
+};
+
+// Independently construct each CSR frame, including the last partial
+// window at the end of the image. Every command uses one CSR poll.
+std::vector<Bytes> transcript(Part p, Word hz, bool reload, Word word, Word capacity) {
+    std::vector<Bytes> frames;
+    auto read = [&](Byte lo) {
+        if (hz <= 30000000) return Bytes{3,3,lo,0,0,0,Byte(p.first() ? 0 : 255)};
+        return p.first() ? Bytes{11,3,lo,0,0,0,0,0} : Bytes{11,3,lo,4,0,0,0,0,0};
+    };
+    auto csr = [&](Byte lo, Byte width, std::optional<Word> data = {}) {
+        frames.push_back(read(4));
+        if (data) frames.push_back({2,3,0,Byte(*data),Byte(*data>>8),Byte(*data>>16),0});
+        frames.push_back({2,3,4,lo,Byte(lo == 16 ? 1 : 5),width,Byte(data ? 128 : 192)});
+        frames.push_back(read(4));
+        if (!data) frames.push_back(read(0));
+    };
+    auto owner = [&] { csr(1,1); csr(0,1); };
+    auto guard = [&] { owner(); csr(2,2); };
+    auto command = [&](Word value) { guard(); csr(2,2,value); csr(2,2); csr(2,2); };
+    auto address = [&](Word w) { guard(); csr(4,4,w); csr(4,4); };
+    auto sample = [&] {
+        const auto first = (std::min)(word,capacity-(p.first() ? 2u : 4u));
+        address(first);
+        command(256);
+        owner();
+        csr(word-first < 2 ? 8 : 12,4);
+    };
+    csr(16,2);
+    csr(2,2);
+    owner();
+    csr(1,1,1);
+    if (reload) command(1024);
+    else {
+        sample();
+        address(word);
+        guard();
+        csr(8,2,0xCDBA);
+        csr(8,4);
+        command(512);
+        sample();
+    }
+    owner();
+    csr(1,1,0);
+    csr(1,1);
+    return frames;
+}
+
+void flags(const OpenConditions& o, bool claim = false, bool command = false,
+           bool csr = false, bool write = false, bool cs = false) {
+    CHECK(!o.transferNotRetired && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
+          !o.miiClaimUnresolved && !o.miiCommandOutstanding);
+    CHECK(o.eepromClaimUnresolved == claim && o.eepromCommandOutstanding == command);
+    CHECK(o.csrCommandOutstanding == csr && o.writePossiblyCommitted == write && o.busNotReleased == cs);
+}
+
+void success(Part p, Word hz, bool reload, Word capacity, Word word) {
+    Rig rig(p,capacity,hz);
+    auto& m = rig.m;
+    if (reload) {
+        m.core[0x502] &= 0xFE;
+        m.core[0x12] = 0x89;
+        m.core[0x13] = 0x67;
+        m.core[0x141] = 0x0C;
+        m.eeprom[11] |= 0x40;
+        if (hz == 20000000) {
+            m.core[0x141] |= 0x72;
+            m.core[0x143] = 0x80;
+            m.core[0x510] |= 4;
+            m.eeprom[1] = 0;
+            m.eeprom[11] = 0x40;
+        }
+    } else {
+        m.eeprom[2*word] = 0x34;
+        m.eeprom[2*word+1] = 0x12;
+    }
+    auto expected = m.eeprom;
+    auto r = reload ? rig.start(true) : rig.work.startWrite(word,capacity,0x1234,0xCDBA,deadline,2,1);
+    CHECK(r.detail.attempts == 2);
+    r = rig.advance(r);
+    const auto& d = r.detail;
+    const auto frames = transcript(p,hz,reload,word,capacity);
+    CHECK(d.code == C::Success && d.operation == (reload ? Operation::EepromReload : Operation::EepromWrite));
+    CHECK(frames.size() == (reload ? 60u : 212u) && d.attempts == frames.size());
+    CHECK(m.log.size() == frames.size() && m.bus.sessions == frames.size());
+    std::size_t bytes{};
+    for (std::size_t n = 0; n < frames.size(); ++n) {
+        const auto& s = m.log[n];
+        const auto size = frames[n].size();
+        bytes += size;
+        CHECK(s.requested == frames[n] && s.miso.size() == size && s.clocked == size &&
+              s.reported.received == size && s.released && s.deadline == deadline && s.error == Error::None);
+    }
+    CHECK(d.sent == bytes && d.received == bytes && r.claim == Effect::Completed &&
+          r.change.launch == Effect::Completed && r.change.polls == 2 && r.change.sawBusy &&
+          r.release == Effect::Completed && r.access == 0 && r.configuration == 1 &&
+          !m.core[0x501] && m.core[0x500] == 1 && m.core[0x220] == 32);
+    flags(d.open);
+    CHECK(rig.work.check().detail.code == C::InvalidRequest);
+    if (reload) {
+        CHECK(m.eepromReloads == 1 && !m.eepromReads && !m.eepromWrites && !r.before && !r.after);
+        CHECK(m.core[0x12] == 0x89 && m.core[0x13] == 0x67 && m.core[0x151] == 0x41);
+        CHECK(m.core[0x141] == (hz == 20000000 ? 0x7E : 0x0C));
+        CHECK((m.core[0x510] & 4) == (hz == 20000000 ? 4 : 0));
+        CHECK(m.core[0x143] == ((hz == 20000000 ? 0x80 : 0) | (p.first() ? 0 : 0x40)));
+        CHECK(rig.owner.state() == A::Closed && rig.start().detail.code == C::NotReady &&
+              rig.start(true).detail.code == C::NotReady && m.log.size() == frames.size());
+        CHECK(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success);
+    } else {
+        CHECK(r.wordAddress == word && r.before == 0x1234 && r.after == 0xCDBA);
+        CHECK(r.preRead.sawBusy && r.verifyRead.sawBusy && r.dataWrite == Effect::Completed);
+        CHECK(m.eepromReads == 2 && m.eepromWrites == 1 && !m.eepromReloads && rig.owner.state() == A::Ready);
+        expected[2*word] = 0xBA;
+        expected[2*word+1] = 0xCD;
+    }
+    CHECK(expected == m.eeprom);
+}
+
+void faults(Part p, bool reload) {
+    const auto frames = transcript(p,40000000,reload,16,64);
+    const unsigned change = reload ? 8 : 32;
+    const unsigned release = reload ? 13 : 51;
+    for (unsigned n = 1; n <= frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
+        Rig rig(p);
+        auto& m = rig.m;
+        auto& f = m.fault(n);
+        if (!k) f.refuse = true;
+        if (k == 1) f.stopAfter = frames[n-1].size()-1;
+        if (k == 2) f.loseAfter = 0;
+        if (k == 3) f.lateAfter = 1;
+        if (k == 4) f.resetAfter = frames[n-1].size();
+        if (k >= 5) f.releaseAfter = 1;
+        if (k == 6) f.report = SpiTransfer{0,0,-12,-6,ClockActivity::Possible};
+        const auto r = rig.advance(rig.start(reload));
+        const auto& d = r.detail;
+        constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
+                            C::Invalidated,C::CleanupError,C::TransferError};
+        const auto index = (n-1)/4, offset = (n-1)%4;
+        const bool write = index == 4 || index == change || index == release ||
+            (!reload && (index == 8 || index == 13 || index == 22 || index == 27 || index == 38 || index == 43));
+        const bool launch = k && offset == (write ? 2u : 1u);
+        const bool poll = offset == (write ? 3u : 2u);
+        const bool stage = write && offset == 1 && k;
+        auto effect = [&](unsigned field) {
+            if (index > field) return Effect::Completed;
+            return index == field && (launch || poll) ? Effect::Possible : Effect::None;
+        };
+        auto active = [&](unsigned field) { return effect(field) != Effect::None && index <= field+2; };
+        const bool command = active(change) || (!reload && (active(13) || active(43)));
+        CHECK(d.code == codes[k] && d.attempts == n && m.log.size() == n && m.bus.sessions == n - (k ? 0u : 1u));
+        CHECK(r.claim == effect(4) && r.change.launch == effect(change) && r.release == effect(release));
+        flags(d.open,effect(4) != Effect::None,command,launch || poll,
+              launch || stage || (write && poll) || effect(change) != Effect::None,k >= 5);
+        CHECK(d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9));
+        CHECK(d.attempt.lateReturn() == (k == 3) && rig.work.check().detail.code == C::InvalidRequest);
+        if (n == 1 && !k) {
+            CHECK(rig.owner.state() == A::Ready);
+            continue;
+        }
+        CHECK(rig.owner.state() == (k == 4 ? A::Closed : A::Uncertain));
+        CHECK(rig.start(reload).detail.code == C::NotReady && m.log.size() == n);
+        if (k >= 5) m.release();
+        if (m.busy()) {
+            Session completion{};
+            m.advanceCsr(completion);
+        }
+        m.finishEeprom();
+        if (k != 4) {
+            auto accepted = [&](unsigned field) {
+                const auto frame = 4*field+3;
+                return n > frame || (n == frame && k >= 2);
+            };
+            CHECK(m.core[0x501] == unsigned(accepted(4) && !accepted(release)));
+            CHECK(m.eepromWrites == unsigned(!reload && accepted(change)));
+            CHECK(m.eepromReloads == unsigned(reload && accepted(change)));
+            CHECK(m.eeprom[32] == (m.eepromWrites ? 0xBA : 0x34) && m.eeprom[33] == (m.eepromWrites ? 0xCD : 0x12));
+        }
+    }
+}
+
+void refusals(Part p) {
+    Rig bad(p);
+    unsigned observations{};
+    bad.m.hooks.observing = [&] { ++observations; };
+    for (Word cap : {0u,63u,1025u,2048u,0xFFFFFFFFu})
+        CHECK(bad.work.startWrite(0,cap,0,1,deadline,2,1).detail.code == C::InvalidRequest);
+    for (Word word : {64u,65536u,0xFFFFFFFFu})
+        CHECK(bad.work.startWrite(word,64,0,1,deadline,2,1).detail.code == C::InvalidRequest);
+    for (bool reload : {false,true}) {
+        CHECK(bad.start(reload,1).detail.code == C::InvalidRequest);
+        CHECK(bad.start(reload,2,0).detail.code == C::InvalidRequest);
+        CHECK(bad.start(reload,65535,65535).detail.code == C::InvalidRequest);
+        for (unsigned k = 0; k < 8; ++k) {
+            Rig rig(p);
+            auto& m = rig.m;
+            if (k == 0) m.core[0x500] = 0;
+            if (k == 1) m.core[0x500] = 3;
+            if (k == 2) m.core[0x501] = 1;
+            if (k == 3) m.core[0x503] = 0x82;
+            if (k == 4) m.core[0x503] = 0x20;
+            if (k == 5) m.core[0x502] |= 32;
+            if (k == 6) m.ignoreClaim = true;
+            if (k == 7) m.core[0x502] ^= 64;
+            const auto r = rig.advance(rig.start(reload));
+            CHECK(r.detail.code != C::Success && !m.eepromReads && !m.eepromWrites && !m.eepromReloads);
+            CHECK(r.release == Effect::None && r.change.launch == Effect::None);
+            flags(r.detail.open,k == 6);
+        }
+    }
+    CHECK(!observations && bad.m.log.empty());
+    for (unsigned k = 0; k < 8; ++k) {
+        Rig rig(p);
+        auto& m = rig.m;
+        if (!k) m.core[0x502] &= 0xFE;
+        if (k == 1) m.eeprom[33] = 0;
+        if (k == 2) m.ignoreRead = true;
+        if (k == 3) m.readDelay = 0;
+        if (k == 4) m.fault(96).corruptReply = 17;
+        if (k == 5) m.fault(116).corruptReply = 0;
+        auto r = rig.advance(rig.start(),116);
+        if (k == 6) m.core[0x500] = 3;
+        if (k == 7) m.core[0x502] &= 0xFE;
+        r = rig.advance(r);
+        CHECK(r.detail.code != C::Success && !m.eepromWrites && r.change.launch == Effect::None);
+        if (k == 1) CHECK(r.before == 0x34 && r.detail.code == C::ConfigurationMismatch);
+        flags(r.detail.open,k >= 4 && k <= 6);
+    }
+}
+
+void limits(Part p, bool reload) {
+    // At 40 MHz one microsecond clocks five bytes. The short paths
+    // use 44 reads and 9 writes, or 12 reads and 3 writes.
+    const auto minimum = reload ? (p.first() ? 93 : 101) : (p.first() ? 327 : 357);
+    for (int extra : {0,1}) {
+        Rig rig(p);
+        rig.m.bus.nowUs = deadline - minimum - extra;
+        const auto r = rig.advance(rig.start(reload));
+        CHECK(r.detail.code == (extra ? C::Success : C::Deadline));
+        CHECK(rig.m.log.size() == (extra ? (reload ? 60u : 212u) : 0u));
+    }
+    Rig rig(p);
+    const std::uint16_t last = reload ? 7277 : 2423;
+    CHECK(rig.start(reload,65535,std::uint16_t(last+1)).detail.code == C::InvalidRequest);
+    CHECK(rig.m.log.empty());
+    CHECK(rig.advance(rig.start(reload,65535,last)).detail.code == C::Success);
+
+    // Both levels of polling reach the last allowed observation.
+    Rig slow(p);
+    slow.m.busyReads = 2;
+    slow.m.readDelay = slow.m.writeDelay = slow.m.reloadDelay = 4;
+    const auto done = slow.advance(slow.start(reload,5,3));
+    CHECK(done.detail.code == C::Success && done.change.polls == 5);
+    CHECK(done.detail.attempts == (reload ? 18u : 62u) * 6);
+    CHECK(slow.m.eepromWrites + slow.m.eepromReloads == 1);
+    CHECK(reload || (done.preRead.polls == 5 && done.verifyRead.polls == 5 && done.after == 0xCDBA));
+    flags(done.detail.open);
+
+    Rig abandoned(p);
+    {
+        Work local(abandoned.owner);
+        auto r = reload ? local.startReload(deadline,2,1) :
+                          local.startWrite(16,64,0x1234,0xCDBA,deadline,2,1);
+        while (r.detail.code == C::Pending && !r.change.sawBusy) r = local.check();
+        CHECK(r.detail.code == C::Pending && r.change.sawBusy);
+        flags(r.detail.open,true,true,false,true);
+    }
+    CHECK(abandoned.owner.state() == A::Uncertain && abandoned.start(reload).detail.code == C::NotReady);
+    CHECK(abandoned.m.log.size() == (reload ? 40u : 136u) && abandoned.m.core[0x501] == 1);
+}
+
+void completion(Part p) {
+    for (bool reload : {false,true}) for (unsigned k = 0; k < 6; ++k) {
+        Rig rig(p);
+        auto& m = rig.m;
+        if (!k) (reload ? m.ignoreReload : m.ignoreWrite) = true;
+        if (k == 1) (reload ? m.reloadDelay : m.writeDelay) = 0;
+        if (k == 2) (reload ? m.reloadDelay : m.writeDelay) = 2;
+        if (k == 3) (reload ? m.reloadError : m.writeError) = 32;
+        if (k == 4) m.ignoreRelease = true;
+        if (k == 5) m.fault(reload ? 40 : 136).corruptReply = 0x8300u | m.core[0x502];
+        const auto r = rig.advance(rig.start(reload));
+        CHECK(r.detail.code == (k == 4 ? C::CleanupError : k == 5 ? C::Invalidated : C::NotReady));
+        CHECK(r.change.launch == Effect::Completed && m.eepromWrites + m.eepromReloads == unsigned(k != 0));
+        flags(r.detail.open,k == 2 || k >= 4,k == 2 || k == 5,false,true);
+        if (k == 3) CHECK(r.lastStatus == (0x2000u | m.core[0x502]));
+        CHECK(rig.start(reload).detail.code == C::NotReady);
+    }
+    Rig protectedWord(p);
+    protectedWord.m.writeProtected = true;
+    const auto failed = protectedWord.advance(protectedWord.start());
+    CHECK(failed.detail.code == C::ConfigurationMismatch && failed.after == 0x1234);
+    flags(failed.detail.open,false,false,false,true);
+
+    // The staged DATA still matches. Neither an ignored verification
+    // READ nor a missed busy interval may turn that into success.
+    for (bool ignored : {false,true}) {
+        Rig rig(p);
+        auto r = rig.advance(rig.start(),140);
+        rig.m.ignoreRead = ignored;
+        rig.m.readDelay = 0;
+        r = rig.advance(r);
+        CHECK(r.detail.code == C::NotReady && !r.after && rig.m.eepromWrites == 1);
+        CHECK(!rig.m.core[0x501] && rig.m.core[0x508] == 0xBA && rig.m.core[0x509] == 0xCD);
+        flags(r.detail.open,false,false,false,true);
+    }
+
+    Rig a(p), b(p);
+    auto r = a.advance(a.start(),128);
+    CHECK(b.advance(b.start(true)).detail.code == C::Success && a.m.log.size() == 128);
+    a.m.core[0x502] &= 0xFE; // ECAT SOF after the final enable check.
+    r = a.advance(r);
+    CHECK(r.detail.code == C::NotReady && r.lastStatus == (0x4000u | a.m.core[0x502]) && !a.m.eepromWrites);
+
+    Rig delayed(p);
+    auto pending = delayed.advance(delayed.start(),136);
+    CHECK(pending.change.sawBusy && delayed.m.eeprom[32] == 0x34);
+    delayed.m.bus.nowUs = deadline;
+    pending = delayed.advance(pending);
+    CHECK(pending.detail.code == C::Deadline && delayed.m.log.size() == 136);
+    flags(pending.detail.open,true,true,false,true);
+    delayed.m.finishEeprom();
+    CHECK(delayed.m.eeprom[32] == 0xBA && delayed.m.eeprom[33] == 0xCD);
+    CHECK(delayed.start().detail.code == C::NotReady && delayed.m.eepromWrites == 1);
+    delayed.m.reset();
+    CHECK(delayed.owner.startup(2*deadline,{2,1,1}).detail.code == C::Success);
+    delayed.m.core[0x500] = 1;
+    delayed.m.core[0x502] |= 1;
+    const auto fresh = delayed.advance(delayed.work.startWrite(16,64,0x1234,0xCDBA,2*deadline,2,1));
+    CHECK(fresh.detail.code == C::ConfigurationMismatch && fresh.before == 0xCDBA && delayed.m.eepromWrites == 1);
+}
+} // namespace
+
+int main() {
+    for (auto p : parts) {
+        for (auto hz : {20000000u,40000000u,80000000u}) {
+            success(p,hz,true,64,0);
+            for (auto capacity : {64u,1024u,2048u,262144u})
+                for (auto delta : {1u,2u,3u,4u,5u}) success(p,hz,false,capacity,capacity-delta);
+        }
+        refusals(p);
+        limits(p,false);
+        limits(p,true);
+        completion(p);
+        faults(p,false);
+        faults(p,true);
+    }
+}
+#else
+static_assert(!HasMaintenance<lan925x::Controller>::value);
+int main() {}
+#endif

@@ -637,7 +637,20 @@ void eepromRights(Map map) {
     write(1,1,1);
     chip.core[0x500] = 1;
     write(1,1,1,Error::None);
-    write(8,4,9); // No provisioning even when idle with both owner bits set.
+    write(8,4,9); // Only the low word is writable.
+    write(10,2,9);
+    write(12,2,9);
+    auto command = [&](Byte high, Error expected) {
+        send(chip,{2,3,0,0,high,0,0});
+        send(chip,{2,3,4,2,5,2,128});
+        send(chip,{3,3,4,0,0,0,end},expected);
+    };
+    command(3,Error::Rights);
+    check(!chip.eepromReloads && !chip.eepromWrites,"011 is reserved");
+    command(2,Error::None);
+    check(chip.core[0x503] == 64 && !chip.eepromWrites && !(chip.core[0x502] & 1),
+          "PDI cannot grant itself write enable");
+    chip.core[0x503] = 0;
     chip.core[0x500] = 0;
     write(1,1,0);
     // Either owner bit grants address access in the silicon notes.
@@ -645,6 +658,7 @@ void eepromRights(Map map) {
     chip.core[0x503] = 0x81;
     write(4,4,7);
     write(8,4,9);
+    write(8,2,9);
     check(chip.core[0x501] == 1 && chip.core[0x504] == 3 && !chip.core[0x508],
           "network-only assignment, forced access, claim and busy protection");
 }

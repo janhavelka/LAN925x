@@ -23,6 +23,8 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/DcRead.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Diagnostics.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/EepromRead.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/EepromReload.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/EepromWrite.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Events.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostIrq.cpp"
@@ -48,6 +50,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Watchdogs.cpp")
 set(LAN925X_PRIVATE_HEADERS
     "${CMAKE_CURRENT_LIST_DIR}/../src/ControllerSession.h"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/EepromAccess.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PramEngine.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.h"

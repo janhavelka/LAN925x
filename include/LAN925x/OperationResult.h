@@ -47,7 +47,7 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       PhyBankClear, PhyIdentityWrite,
                                       FreeRunRead, TimerRead, TimerLoad, TimerEnable, TimerStop,
                                       GpioRead, GpoWrite, LedRead, LedOverride, LedDisable, LedPolarity,
-                                      DiagnosticRead, SpanRead, SpanWrite };
+                                      DiagnosticRead, SpanRead, SpanWrite, EepromWrite, EepromReload };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,

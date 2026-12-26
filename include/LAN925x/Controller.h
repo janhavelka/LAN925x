@@ -730,6 +730,9 @@ public:
     class PinFunctions;
     class LatchCapture;
     class EepromRead;
+#if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
+    class EepromMaintenance;
+#endif
     class Mii;
     class PhyPorts;
     class Diagnostics;
@@ -1285,6 +1288,62 @@ private:
     OperationCode outcome_{};
     void observe(std::uint32_t value) noexcept;
 };
+
+#if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
+struct EepromCommandResult {
+    CoreEffect addressWrite{}, launch{}; ///< CSR effects only. A launch can be ignored.
+    std::uint16_t polls{};
+    bool sawBusy{};
+};
+
+struct EepromMaintenanceResult {
+    OperationResult detail{};
+    std::uint32_t generation{}, wordAddress{};
+    std::uint16_t address{}; ///< ESC register of the current step.
+    std::optional<std::uint32_t> lastCommand{};
+    std::optional<std::uint16_t> dlStatus{}, initialStatus{}, lastStatus{};
+    std::optional<std::uint8_t> configuration{}, access{};
+    CoreEffect claim{}, dataWrite{}, release{};
+    EepromCommandResult preRead{}, change{}, verifyRead{};
+    std::optional<std::uint16_t> before{}, after{}; ///< Observations, even on comparison failure.
+};
+
+/// Bench-unverified external EEPROM commands. Hold assignment and exclude
+/// other writers throughout. Use one exclusive deadline, at least two
+/// polls per EEPROM command and at least one poll per CSR. No retries.
+class Controller::EepromMaintenance final {
+public:
+    explicit EepromMaintenance(Controller& owner) noexcept : owner_(owner) {}
+    ~EepromMaintenance();
+    EepromMaintenance(const EepromMaintenance&) = delete;
+    EepromMaintenance& operator=(const EepromMaintenance&) = delete;
+
+    /// Address and capacity count 16-bit words. Write enable must come from ECAT.
+    [[nodiscard]] EepromMaintenanceResult startWrite(
+        std::uint32_t wordAddress, std::uint32_t capacityWords,
+        std::uint16_t expectedOld, std::uint16_t replacement,
+        std::int64_t deadlineUs, std::uint16_t eepromPolls, std::uint16_t csrPolls) noexcept;
+    /// Requires a fresh startup after reload, even on success.
+    [[nodiscard]] EepromMaintenanceResult startReload(
+        std::int64_t deadlineUs, std::uint16_t eepromPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] EepromMaintenanceResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    EepromMaintenanceResult result_{};
+    std::uint32_t readAddress_{};
+    std::uint16_t expected_{}, replacement_{}, limit_{}, csrPolls_{};
+    unsigned step_{};
+    bool running_{};
+    OperationCode outcome_{};
+    EepromMaintenanceResult begin(Operation op, std::uint32_t word, std::uint32_t capacity,
+                                   std::uint16_t expected, std::uint16_t replacement,
+                                   std::int64_t deadline, std::uint16_t limit, std::uint16_t csr) noexcept;
+    void observe(std::uint32_t value) noexcept;
+};
+#endif
 
 /// Hold exclusive PDI ownership through the final check. For Processing,
 /// exclude new receive captures. One deadline, two exchanges per call at

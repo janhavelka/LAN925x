@@ -1,5 +1,5 @@
 #include "ControllerSession.h"
-#include "FieldAccess.h"
+#include "EepromAccess.h"
 
 #include <limits>
 #include <new>
@@ -8,7 +8,6 @@ namespace lan925x {
 namespace {
 using Code = OperationCode;
 using E = EscRegister;
-using Owner = detail::FieldOwner;
 using Write = WriteEffect;
 
 // DS00001909A pp.260-263, DS00003421B pp.331-334, DS00003422B pp.353-356.
@@ -42,20 +41,6 @@ constexpr Write effect(unsigned step) noexcept {
     }
 }
 
-bool allowed(const SpiProfile& p, unsigned step, unsigned window) noexcept {
-    const auto reg = field(step);
-    const auto rule = detail::fieldRule(p.device, p.pdi, reg, 0);
-    const auto& info = rule.field;
-    const unsigned width = reg == E::EepromData ? window : reg == E::EepromAddress ? 4u :
-                           reg == E::EepromControlStatus || reg == E::DlStatus ? 2u : 1u;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != width ||
-        info.address % width || info.address > 0x1000u - width) return false;
-    if (effect(step) != Write::Unavailable)
-        return rule.writer == Owner::Eeprom && info.writeEffect == effect(step);
-    return rule.reader == (step == Link ? Owner::Passive : Owner::Eeprom) &&
-           info.readEffect == ReadEffect::Observe;
-}
-
 EepromReadResult refused(Code code) noexcept {
     EepromReadResult r{};
     r.detail.operation = Operation::EepromRead;
@@ -78,13 +63,13 @@ EepromReadResult Controller::EepromRead::start(std::uint32_t word, std::uint32_t
     const auto commands = std::uint32_t{limit} + End - 1u - (window == 4);
     const auto exchanges = std::uint32_t{csrPolls} + 3u;
     if (!p.externalEepromDefaults || p.pdi != SpiPdi::Compatibility ||
-        !(size == 1 ? capacity >= 64 && capacity <= 1024 :
-          size == 2 && capacity >= 2048 && capacity <= 262144) ||
+        !detail::eepromCapacity(size,capacity) ||
         word >= capacity || window / 2 > capacity - word || limit < 2 || !csrPolls ||
         commands > (std::numeric_limits<std::uint32_t>::max)() / 9 / exchanges)
         return refused(Code::InvalidRequest);
     for (unsigned i = 0; i < End; ++i)
-        if ((i != High || window == 8) && !allowed(p,i,window)) return refused(Code::InvalidRequest);
+        if ((i != High || window == 8) && !detail::eepromField(p,field(i),effect(i),window))
+            return refused(Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(Code::NotReady);
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(EepromRead));
     session_ = ::new (storage_) Session(owner_, deadlineUs);
