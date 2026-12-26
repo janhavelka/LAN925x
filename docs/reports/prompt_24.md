@@ -1,7 +1,7 @@
 # Prompt 24 — Distinguish PDI and process data watchdogs
 
-Status: PARTIAL
-Revision: 3bca5022f43ba1b539c676369049dc5607f44d60
+Status: COMPLETE
+Revision: e887a10fcf5d05f0c6d8e0d53fcb78d0332e47bf
 Output: watchdog-status
 Checks: PASS
 
@@ -109,7 +109,8 @@ the lost acknowledgement case to [recovery](../architecture.md#recovery).
 The wrapper receipt for phase b working changes on `31d507c` passed both
 inventory checks, whitespace, strict C++17 Release configure and build,
 all 26 suites, eligibility, reports, repository integrity and 13 repository
-tests. Main and origin/main matched at the revision above on dispatch.
+tests. Phase c started with main and origin/main at
+`3bca5022f43ba1b539c676369049dc5607f44d60`.
 
 Reviewed all 21 changed files since the phase b base against the prompt,
 the [CSR contract](prompt_13.md) and [recovery table](../architecture.md#recovery).
@@ -148,8 +149,41 @@ revision address their findings in the inventory and registered tests.
   The longest successful snapshot used 393,228 exchanges and 3,539,040
   bytes per direction on LAN9253 and LAN9254.
 
-Eligibility still selects 24 with 23 complete. Wrapper checks on these
-changes and clean phase d acceptance remain pending. Hosted CI deferred.
+### Phase d final acceptance
+
+The wrapper passed the phase c changes on `3bca502`, including both
+inventory checks. Clean acceptance passed on the revision above, with
+main and origin/main equal and zero ahead or behind. The receipt covers
+whitespace, strict C++17 Release configure and build, all 26 CTest suites,
+eligibility, reports, repository integrity and 13 repository tests.
+The offline LAN9253 example used four SyncManagers. With 96 input bytes
+it used 592 bytes and left 7,600 free. With 112 input bytes it used
+640 bytes and left 7,552 free.
+
+Two fresh parallel read-only reviews checked the sources and independent
+vectors. Verified all 32 cached PDFs offline and reproduced the conflicting
+zero-count notes on pp. 258, 329 and 351. The source review flagged the
+meaning of acknowledgement in the API description. Treat the 0440 read
+as potentially consuming the event. `Completed` confirms CSR completion
+only. Recheck AL events separately even on success. The register note
+does not establish the clearing granularity on silicon.
+
+The 60 recovery cases included 39 possible and 21 completed reads without
+usable status. The model cleared 48 original events, retained three and
+reset nine times. All cases preserved the subsequent expiry through an
+ordinary snapshot without replaying 0440.
+
+Both Debug UBSan feature settings again passed all 26 suites. Matched
+50 files in each of the three extractions and reran both PlatformIO
+clients and the linked and source CMake consumers. Six optimized UBSan
+runs passed the updated watchdog suite, all 65,536 divider and count
+values against the opposite maximum, 180 deadline cases, 240 interrupted
+launches, 12 maximum-poll cases and 1,395 generation changes each.
+Reverified the SDK pin, 19 component objects, ELF and binary for each
+of the three existing ESP32-S3 builds.
+
+Only the ledger, report and index changed for closure. Eligibility selects
+[25](../prompts/25_clock-observations.md) next. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 Zero-count behavior, DL reload order and byte-specific acknowledgement
 remain open for [bench 70](../prompts/70_interrupt-capture.md).
