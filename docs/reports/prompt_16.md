@@ -1,7 +1,7 @@
 # Prompt 16 — Observe SyncManagers and FMMUs and perform owned manager actions
 
 Status: PARTIAL
-Revision: 0e97910f5c050a27ff817b1c24c9fab0864dc876
+Revision: 010da5a92fb39d22e72a2acdf7e6d038337eda7a
 Output: mappings
 Checks: PASS
 
@@ -9,8 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper reported clean main equal to origin/main at the revision
-above. Eligibility selected 16 with 15 complete. Checked the
+Phase b started on clean main at `0e97910f5c050a27ff817b1c24c9fab0864dc876`,
+matching origin/main. Eligibility selected 16 with 15 complete. Checked the
 [checked-writes prerequisite](prompt_13.md), current [grouped AL/DL
 access](prompt_15.md) and [recovery](prompt_14.md) against the code,
 model, tests and package inputs. Results cover the working changes
@@ -133,9 +133,54 @@ unchanged across the callback. Regression tests pass without CS.
 The offline link check passed 1,826 links. Whitespace passed and
 eligibility still selects 16 with 15 complete.
 
-Phase c still requires independent review of the complete checkpoint.
-Wrapper native checks and clean phase d acceptance are pending. Hosted CI
-is deferred, including GCC, Clang, sanitizer, package and target jobs.
+### Phase c review and test corrections
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b native receipt covers the edits on `0e97910f`. Both inventory
+checks, whitespace, the build, all 18 suites, eligibility and both
+repository checks passed. The receipt records a modified source tree.
+
+Two fresh parallel reviews covered source rights and independent vectors.
+Rechecked the full phase b diff against the contracts and the cached PDFs
+above. Verified all 32 files. On each part Features bit 0 at `0008`
+is zero for bit-oriented FMMUs (pp. 230, 300 and 321 respectively).
+The base tables and resource counts resolve the heading conflict as
+described above. A separate enumeration by byte and bit matched the
+four inclusive intervals. The vector review also confirmed all six
+refusals to publish a range on each part.
+
+The vector review found that paired flags always had equal levels in
+the decoding checks. Extended [mappings](../../tests/test_mappings.cpp)
+on all three parts. No driver, model or package input changed.
+
+- `managerFlags` separates Enable from Repeat Request and sets individual
+  control and status bits. In temporary builds, swapping the two activation
+  flags, PDI and ECAT interrupts, read and write interrupts or the two
+  open flags passed the original suite. The revised suite rejected each
+  of the four swaps independently.
+- `publication` changes the generation or reaches the deadline after
+  the last timely exchange on each operation. In 24 cases no snapshot
+  escaped and no command was replayed. A completed +6 acknowledgement
+  survives loss of the result. An unconfirmed +7 write retains both
+  `csrCommandOutstanding` and `writePossiblyCommitted`.
+
+### Phase c checks
+
+- Both strict C++17 Debug configurations with trapping UBSan and
+  libstdc++ assertions passed all 18 suites. Inventory verification
+  passed 309 rows, 132 selectors and 11 rejection cases.
+- All 42 inputs in each phase b extraction still matched the checkout,
+  comparing the component manifest as YAML. Reran both PlatformIO
+  native clients and both CMake consumer modes successfully. Rebuilt
+  the optimized NDEBUG UBSan harness against each extraction. Each
+  passed the expanded suite, 24,576 ranges, 480 launch prefixes and
+  24 poll bounds. Checked the twelve source paths and application ELF
+  and binary in each existing ESP32-S3 build. No target rebuild for
+  these host test changes.
+
+Wrapper checks for this test correction and clean phase d acceptance
+remain pending. Hosted CI is deferred, including GCC, Clang, sanitizer,
+package and target jobs.
 No local Clang or ASan run, hardware, timing, master interoperability
 or conformance evidence. Peer measurements remain with
 [prompt 69](../prompts/69_manager-capture.md).

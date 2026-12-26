@@ -169,6 +169,30 @@ void success(Part p, Word hz, bool stepped) {
     }
 }
 
+void managerFlags(Part p) {
+    Rig rig(p);
+    auto& m = rig.chip;
+    for (Byte raw : {Byte{1}, Byte{2}}) {
+        check(m.activateManager(0,raw), "change activation level");
+        const auto r = rig.owner.consumeActivation(0,deadline,1);
+        check(r.activation && r.activation->raw == raw && r.activation->enabled == (raw == 1) &&
+              r.activation->repeatRequest == (raw == 2) && !m.changedManagers,
+              "enable and repeat request are independent");
+    }
+
+    // Set just one control or status bit at a time, keeping mode buffered.
+    for (unsigned bit : {4u,5u,6u,8u,9u,12u,13u,14u,15u}) {
+        m.core[0x804] = Byte(1u << bit);
+        m.core[0x805] = Byte((1u << bit) >> 8);
+        const auto s = rig.owner.readManager(0,deadline,1).manager;
+        check(s && s->ecatInterrupt == (bit == 4) && s->pdiInterrupt == (bit == 5) &&
+              s->watchdog == (bit == 6) && s->interruptWrite == (bit == 8) &&
+              s->interruptRead == (bit == 9) && s->readOpen == (bit == 14) &&
+              s->writeOpen == (bit == 15) && s->lastBuffer == (bit == 12 ? 1 : bit == 13 ? 2 : 0) &&
+              !s->mailboxFull, "independent control and status flags");
+    }
+}
+
 void race(Part p) {
     Rig rig(p);
     auto& m = rig.chip;
@@ -394,6 +418,37 @@ void bounds(Part p) {
     check(c.state() == A::Uncertain && m.log.size() == 4 && !m.core[0x807], "abandonment before write");
 }
 
+void publication(Part p, Op op) {
+    const auto frames = wire(op,p,40'000'000,1).size();
+    for (bool reset : {false,true}) {
+        Rig rig(p);
+        auto& m = rig.chip;
+        setup(p,m);
+        unsigned observations{};
+        m.hooks.observing = [&] {
+            // First sample confirms timely return. The second publishes the result.
+            if (m.log.size() == frames && ++observations == 2) {
+                if (reset) ++m.generation;
+                else m.bus.nowUs = deadline;
+            }
+        };
+        const auto r = run(rig,p,op);
+        m.hooks.observing = {};
+        const bool write = op == Op::ManagerControl;
+        const bool consume = op == Op::ActivationConsume;
+        check(r.detail.code == (reset ? C::Invalidated : C::Deadline) &&
+              r.detail.attempt.generationChanged == reset && r.detail.attempt.deadlineAfterReturn == !reset &&
+              !r.manager && !r.fmmu && !r.activation && flags(r.detail.open,write,write) &&
+              r.activationRead == (consume ? F::Completed : F::None) &&
+              r.pdiWrite == (write ? F::Possible : F::None), "failed publication retains effects");
+        check(m.core[0x220] == (consume ? 0x41 : 0x51) &&
+              m.core[0x807 + 8*p.lastSm()] == (write ? 3 : 0xFE) &&
+              rig.owner.state() == (reset ? A::Closed : A::Uncertain) &&
+              run(rig,p,op).detail.code == C::NotReady && m.log.size() == frames,
+              "no replay after final observation");
+    }
+}
+
 void faults(Part p, Op op) {
     const auto expected = wire(op,p,40'000'000,1);
     for (std::size_t n = 1; n <= expected.size(); ++n) {
@@ -469,12 +524,16 @@ int main() {
                    Part{Device::Lan9254,compat54}}) {
         for (Word hz : {20'000'000u,40'000'000u,80'000'000u})
             for (bool stepped : {false,true}) success(p,hz,stepped);
+        managerFlags(p);
         race(p);
         actions(p);
         ranges(p);
         tokens(p);
         bounds(p);
-        for (auto op : operations) faults(p,op);
+        for (auto op : operations) {
+            publication(p,op);
+            faults(p,op);
+        }
     }
     return failures ? 1 : 0;
 }
