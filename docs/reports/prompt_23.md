@@ -1,7 +1,7 @@
 # Prompt 23 — Service one bounded pass of pending AL events
 
 Status: PARTIAL
-Revision: 8e156cad882f45dfad144439261084f0689f503a
+Revision: eb069d40a4e7e05dff04cc50fc51ae9ab5d8d855
 Output: event-service
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b started on main at `8e156cad882f45dfad144439261084f0689f503a`,
+matching origin/main.
 Eligibility selected [23](../prompts/23_al-events.md) with 22 complete.
 Checked the [AL Control](prompt_15.md), [mapping](prompt_16.md),
 [buffer](prompt_21.md) and [host IRQ](prompt_22.md) producers against the
@@ -81,7 +82,7 @@ and the destination lifetime through retirement as the source review advised.
   Checked reset routing, reserved bits, readback mismatch, abandonment,
   frozen time, reentry, restart and a timer poll after a dropped edge.
 - At `0401` consumed AL Control once and raised bit 6 during the SM2
-  launch with IRQ held high. Withdrew the image immediately after
+  launch while IRQ stayed asserted. Withdrew the image immediately after
   launch. A clean drain rejected the image and the eight-exchange
   recheck found `0040`. A lost launch reply or failed CS release stopped
   access. Restored bus ownership where needed, aborted the owned FIFO,
@@ -111,8 +112,63 @@ and the destination lifetime through retirement as the source review advised.
   objects, ELF and binary in each ESP32-S3 consumer, offline bring-up
   and declared compile-only build.
 
-Phase c still requires independent review of the entire checkpoint and
-the wrapper receipt. Leave phase d acceptance open. Hosted CI deferred.
+### Phase c independent review and fixes
+
+Reviewed all 22 changed files through the revision above. The wrapper
+verified main equal to origin/main and reported a native pass on the
+phase b working tree. Inventory, whitespace, Release configure and build,
+25 suites, prompt eligibility and both repository checks passed there.
+The following corrections are on top of that published revision.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. Verified the 32 cached PDFs offline and checked the three original
+editions at the pages above. Traced every acknowledgement through its owner,
+including the possible launch, completed command and missing DATA cases.
+Mask verification preserves an unresolved write. A discarded image can
+drain and recheck once. A bus failure stops the pass with its original
+obligations. No interrupt handler or SPI dispatch from an ISR was added.
+Both reviewers flagged the IRQ wording. The model checks logical assertion.
+IRQ_CFG `0x100` selects active-low open drain on all three devices
+(52 p. 58, 53 and 54 p. 65). Corrected the test and guide.
+
+The vector review found that each action could spend the full wire budget
+again when the clock stopped. Reproduced five failing checks per part on
+the phase b code. At 20 MHz a 56-byte poll fit in 24 µs and a second one
+also succeeded despite the combined 44.8 µs minimum. The
+[pass](../../src/Events.cpp) now shares a private budget across register,
+AL Control, mapping and FIFO sessions. [SPI admission](../../src/SystemAccess.cpp)
+checks prior bytes plus the new action's progress and minimum remaining
+traffic. Each result still reports just its own action. A further test
+exposed a pause followed by a frozen clock. Once elapsed time covers the
+earlier traffic, the next action counts wire time from its own entry.
+
+### Phase c checks
+
+- [passBudget](../../tests/test_al_events.cpp) covers all three devices
+  at 20 MHz. When time runs short the pass refuses a recheck, Control,
+  the full Activate sweep or a buffered read before CS. Two polls need
+  an exclusive deadline of at least 46 µs. With Control and a drained
+  16-byte image the pass takes 194 bytes, failing at 78 µs and passing
+  at 79 µs. A 1 ms pause leaving 13 µs admits Control but stops after one
+  BUSY poll, retaining possible consumption and the outstanding CSR.
+- Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
+  no RTTI or exceptions passed isolated headers and all 25 suites with
+  all options off and on.
+- Verified 49 files in each of three fresh package extractions.
+  Managed PlatformIO 6.2.0 and isolated 6.1.19 native clients and both
+  CMake consumer modes passed. Six optimized NDEBUG UBSan runs across
+  those packages with options off and on each passed the event suite,
+  all 528 activation subsets and 90 temporary deadline cases covering
+  the five SPI rates above, zero to two BUSY replies and both sides of
+  the cumulative wire limit.
+- ESP-IDF wrapper activation still lacked esp-clangd. Used the pinned
+  side-by-side 6.1.1 tools with process-local paths. Verified the SDK
+  revision, 18 component objects per build, ELF and binary for the
+  ESP32-S3 consumer, offline bring-up and declared compile-only builds.
+  Whitespace passed and eligibility still selects 23.
+
+Phase d needs the wrapper's clean acceptance receipt for the corrected
+source, including the budget example. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Prompt 69](../prompts/69_manager-capture.md) covers physical buffer
 handoff and [70](../prompts/70_interrupt-capture.md) covers IRQ timing.

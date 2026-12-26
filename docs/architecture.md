@@ -787,8 +787,11 @@ in `pass.initial()`. Finish with `pass.recheck()` to resample both words
 into `pass.residual()`. Each action returns an `OperationResult` with its
 own wire progress. Keep the controller, buffers and bus exclusive and
 call `pass.check()` while the code is `Pending`. The workspace reuses
-the initial deadline and N. It permits each action once. A new startup
-invalidates the old pass even in the same reset generation.
+the initial deadline and N. It carries forward the wire time of earlier
+actions, including a drained image, until the clock accounts for it.
+A pause consumes time under the same deadline. The pass permits each
+action once. A new startup invalidates the old pass even in the same
+reset generation.
 
 | Cause | Explicit operation | Evidence |
 | --- | --- | --- |
@@ -817,7 +820,7 @@ and M Activate bytes (4 on LAN9252, 8 on LAN9253/54), plus at most
 `3 + W + (W + 1) * N` for one read of W padded FIFO words. Each call
 uses at most three exchanges. Budget separate owner operations such as
 `readManager` under the same deadline. On exhaustion retain the results
-and schedule another pass even if the GPIO stays high. An absent
+and schedule another pass even if IRQ stays asserted. An absent
 `residual()` means the current request is unknown. A successful recheck
 cannot prove a previously lost image was valid.
 

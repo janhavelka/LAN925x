@@ -396,6 +396,12 @@ private:
     class Session;
     class PramEngine;
     class FifoTransfer;
+    // Shared only by the actions of one event pass. Each action still
+    // reports its own OperationResult and owns its own session.
+    struct WireBudget {
+        std::int64_t startUs{};
+        std::uint32_t sent{};
+    };
 
     SpiPort port_;
     SpiProfile profile_;
@@ -461,7 +467,7 @@ private:
     PramEngine* engine_{};
     bool running_{};
     FifoResult start(std::variant<ScratchWindow, ImageWindow> window, RamSpan span,
-                     std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+                     std::int64_t deadlineUs, std::uint16_t polls, WireBudget* budget = nullptr) noexcept;
     FifoResult publish(FifoResult result) noexcept;
 };
 
@@ -506,11 +512,12 @@ public:
     [[nodiscard]] FifoResult check() noexcept;
 
 private:
+    friend class EventPass;
     ImageWindow window_;
     FifoTransfer fifo_;
     bool stopped_{};
     FifoResult start(SmMode mode, RamSpan span, bool permitted,
-                     std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+                     std::int64_t deadlineUs, std::uint16_t polls, WireBudget* budget = nullptr) noexcept;
     FifoResult publish(FifoResult result) noexcept;
 };
 
@@ -546,7 +553,8 @@ private:
     friend class EventPass;
     unsigned laterManagers_{};
     MappingResult start(Operation op, std::size_t index, std::int64_t deadlineUs,
-                        std::uint16_t polls, SmAction action = {}, unsigned laterManagers = 0) noexcept;
+                        std::uint16_t polls, SmAction action = {}, unsigned laterManagers = 0,
+                        WireBudget* budget = nullptr) noexcept;
 };
 
 /// One exclusive operation. Keep ownership across Pending and retain the
@@ -575,8 +583,9 @@ private:
     std::uint16_t polls_{}, value_{}, code_{};
     unsigned index_{};
     bool running_{};
+    friend class EventPass;
     AlDlResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
-                     std::uint32_t value = 0, std::uint32_t code = 0) noexcept;
+                     std::uint32_t value = 0, std::uint32_t code = 0, WireBudget* budget = nullptr) noexcept;
     void observe(std::uint32_t value) noexcept;
 };
 
@@ -603,8 +612,9 @@ private:
     std::uint32_t mask_{};
     std::uint16_t polls_{};
     bool second_{}, running_{};
+    friend class EventPass;
     EventRegisterResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
-                              std::uint32_t mask = 0) noexcept;
+                              std::uint32_t mask = 0, WireBudget* budget = nullptr) noexcept;
 };
 
 /// One caller-driven pass. Start with poll, select each desired action once,
@@ -635,6 +645,7 @@ private:
     Controller& owner_;
     enum class Stage { Fresh, Poll, Select, Control, Activate, Image, Recheck, Done };
     Stage stage_{Stage::Fresh};
+    WireBudget budget_{};
     std::variant<std::monostate, EventRegisters, AlDl, Mappings, BufferTransfer> work_{};
     std::optional<AlEvents> initial_{}, residual_{};
     AlDlResult control_{};
@@ -646,6 +657,7 @@ private:
     std::uint16_t polls_{};
     bool running_{}, discarded_{};
     OperationCode admit(std::uint32_t cause) const noexcept;
+    OperationResult sample(Stage stage) noexcept;
     OperationResult observe(EventRegisterResult r) noexcept;
     OperationResult record(MappingResult r) noexcept;
     OperationResult finish(OperationResult d) noexcept;

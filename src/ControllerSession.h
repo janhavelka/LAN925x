@@ -60,9 +60,10 @@ private:
     friend class Controller::EventRegisters;
     friend class Controller::PramEngine;
     friend class Controller::FifoAbort;
-    void beginGroup() noexcept;
+    void beginGroup(WireBudget* budget = nullptr) noexcept;
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
                                    unsigned laterReads, unsigned laterWrites) noexcept;
+    WireBudget* budget_{};
     bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };
     Key key_{};

@@ -16,7 +16,8 @@ public:
     PramEngine(Controller& owner, std::int64_t deadlineUs) noexcept
         : session_(owner, deadlineUs) {}
     [[nodiscard]] detail::PramReply start(std::variant<ScratchWindow, ImageWindow> window,
-                                          RamSpan span, std::uint16_t polls) noexcept;
+                                          RamSpan span, std::uint16_t polls,
+                                          WireBudget* budget = nullptr) noexcept;
     [[nodiscard]] detail::PramReply check() noexcept;
 
 private:

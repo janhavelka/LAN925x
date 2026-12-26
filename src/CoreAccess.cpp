@@ -75,8 +75,10 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     return launchCore();
 }
 
-void Controller::Session::beginGroup() noexcept {
+void Controller::Session::beginGroup(WireBudget* budget) noexcept {
     system_.resume(owner_.last_);
+    budget_ = budget;
+    if (budget_) system_.continueWire(budget_->startUs, budget_->sent);
     owner_.busy_ = active_ = grouped_ = true;
 }
 
@@ -199,6 +201,12 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
 }
 
 void Controller::Session::releaseField(const OperationResult& d) noexcept {
+    // Only successful actions can continue a pass. Include a clean FIFO
+    // drain even if the caller subsequently discards its image.
+    if (budget_ && d.code == Code::Success) {
+        budget_->startUs = system_.startUs();
+        budget_->sent = system_.wireBytes();
+    }
     if (d.space == RegisterPath::System && !d.attempt.invalidTime) owner_.last_ = system_.last();
     if (d.open.busNotReleased) owner_.state_ = AccessState::Uncertain;
     else if (d.attempt.generationChanged || d.attempt.invalidTime) owner_.state_ = AccessState::Closed;

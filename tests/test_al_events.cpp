@@ -256,7 +256,7 @@ void lostEdge(Part p) {
     auto& m = left.chip;
     m.enabled = 1;
     m.config = 256;
-    check(!m.asserted() && m.requestAl(4) && m.asserted(), "rising IRQ");
+    check(!m.asserted() && m.requestAl(4) && m.asserted(), "IRQ assertion");
     // Drop the wakeup. Another controller can run through startup while
     // the first chip holds its pin asserted until the next timer tick.
     right.chip.core[0x220] = 8;
@@ -321,7 +321,7 @@ void race(Part p, unsigned mode) {
     Rig rig(p);
     auto& m = rig.chip;
     auto& w = rig.pass;
-    // The IRQ line stays high across both acknowledgements.
+    // The active-low IRQ stays asserted across both acknowledgements.
     m.enabled = 1;
     m.config = 256;
     check(rig.finish(rig.regs.startMask(0x441,deadline,1)).readback == 0x441,"enable watchdog");
@@ -390,6 +390,94 @@ void race(Part p, unsigned mode) {
           "bounded held-level recheck");
 }
 
+void passBudget(Part p) {
+    // Frozen clock at 20 MHz. Every CSR read needs four seven-byte
+    // exchanges. The first pair alone consumes 22.4 us of wire time.
+    for (unsigned action = 0; action < 4; ++action) {
+        Rig rig(p,20000000);
+        auto& m = rig.chip;
+        auto& w = rig.pass;
+        constexpr ManagerSpan sm{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,16};
+        Bytes data(16,0x42), out(16,0xA7);
+        const auto token = rig.owner.bindMapping(sm);
+        check(token && m.configureBuffer(2,0x1100,16,false,true) && m.networkAccess(2,true,0,data) &&
+              m.requestAl(4) && m.activateManager(0,1), "all actions pending");
+        if (!token) return;
+        const auto until = m.bus.nowUs + (action == 2 ? 12*p.count()+1 : 24);
+        check(rig.finish(w.poll(until,1)).code == C::Success, "initial pair fits");
+        const auto d = rig.finish(action == 0 ? w.recheck() :
+                                  action == 1 ? w.consumeControl() :
+                                  action == 2 ? w.consumeActivations({}) :
+                                  w.readImage(*token,sm,{out.data(),nullptr,out.size()},true));
+        check(d.code == C::Deadline && !d.attempts && flags(d.open) &&
+              m.log.size() == 8 && w.initial() && w.initial()->request == 0x411 &&
+              !w.residual() && m.core[0x220] == 17 && m.core[0x221] == 4 &&
+              !m.buffers[2].reads && !w.activations().possible && !w.activations().consumed &&
+              w.control().controlRead == Effect::None && rig.owner.state() == A::Ready,
+              "earlier traffic counts before the next action");
+    }
+    // Round only once. 112 bytes take 44.8 us, so the exclusive
+    // deadline must be at least 46 us after entry.
+    for (int us : {45,46}) {
+        Rig rig(p,20000000);
+        auto& w = rig.pass;
+        auto& m = rig.chip;
+        const auto until = m.bus.nowUs + us;
+        check(rig.finish(w.poll(until,1)).code == C::Success, "frozen poll");
+        const auto d = rig.finish(w.recheck());
+        check(d.code == (us == 45 ? C::Deadline : C::Success) &&
+              d.attempts == (us == 45 ? 0u : 8u) && bool(w.residual()) == (us == 46) &&
+              m.log.back().deadline == until, "one exclusive wire deadline, separate progress");
+    }
+    // A long pause spends the time before it. Freeze again with room
+    // for the minimum four exchanges but not a fifth after a BUSY poll.
+    {
+        Rig rig(p,20000000);
+        auto& m = rig.chip;
+        auto& w = rig.pass;
+        const auto until = m.bus.nowUs + 1013;
+        check(m.requestAl(4) && rig.finish(w.poll(until,2)).code == C::Success, "before pause");
+        m.bus.advance(1000);
+        m.busyReads = 1;
+        const auto d = rig.finish(w.consumeControl());
+        check(d.code == C::Deadline && d.attempts == 3 && flags(d.open,true) &&
+              w.control().controlRead == Effect::Possible && !w.control().control &&
+              rig.owner.state() == A::Uncertain && m.log.size() == 11,
+              "extra busy poll cannot spend the pause");
+    }
+    // Two pairs, Control and a drained 16-byte FIFO read cost
+    // 56 + 28 + 54 + 56 = 194 bytes. Advancing the clock partway
+    // through must neither restart the budget nor charge elapsed time twice.
+    for (int us : {78,79}) {
+        Rig rig(p,20000000);
+        auto& m = rig.chip;
+        auto& w = rig.pass;
+        constexpr ManagerSpan sm{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,16};
+        Bytes data(16,0x42), out(16);
+        check(m.configureBuffer(2,0x1100,16,false,true) && m.networkAccess(2,true,0,data) &&
+              m.requestAl(4), "control and image pending");
+        const auto token = rig.owner.bindMapping(sm);
+        const auto status = rig.owner.readManager(2,deadline,1);
+        check(token && status.manager && status.manager->interruptWrite, "image offered");
+        if (!token || !status.manager) return;
+        const auto until = m.bus.nowUs + us;
+        check(rig.finish(w.poll(until,1)).code == C::Success, "initial sample fits");
+        m.bus.advance(22);
+        check(rig.finish(w.consumeControl()).sent == 28 && w.control().control == 4,
+              "consume one word");
+        const auto launch = w.readImage(*token,sm,{out.data(),nullptr,out.size()},
+                                        status.manager->interruptWrite);
+        check(launch.code == C::Pending && w.discardImage() &&
+              rig.finish(launch).code == C::Invalidated && w.image().detail.sent == 54 &&
+              !w.image().imageValid(), "discarded read still takes wire time");
+        const auto d = rig.finish(w.recheck());
+        check(d.code == (us == 78 ? C::Deadline : C::Success) &&
+              d.attempts == (us == 78 ? 0u : 8u) && bool(w.residual()) == (us == 79) &&
+              w.image().handshakePossiblyConsumed && m.buffers[2].reads == 1,
+              "recheck after a clean drain uses the remaining budget");
+    }
+}
+
 void limits(Part p) {
     {
         Rig rig(p);
@@ -448,6 +536,7 @@ int main() {
         faults(p,Op::ActivationConsume);
         for (unsigned fault : {0u,2u,3u,4u}) activation(p,fault);
         for (unsigned mode = 0; mode < 4; ++mode) race(p,mode);
+        passBudget(p);
         limits(p);
     }
     return failures ? 1 : 0;

@@ -68,7 +68,7 @@ void Controller::PramEngine::reserve(std::size_t remaining, bool includePoll) no
 }
 
 PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow> window,
-                                        RamSpan span, std::uint16_t polls) noexcept {
+                                        RamSpan span, std::uint16_t polls, WireBudget* budget) noexcept {
     auto& owner = session_.owner_;
     if (owner.busy_ || running_ || session_.step_ != Session::Step::Idle) return refused(Code::Busy);
     if (!polls || !allowed(owner.profile_, span.storage.source != nullptr))
@@ -98,7 +98,7 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
     words_ = static_cast<std::uint16_t>(((span.address & 3) + span.length + 3) / 4);
     polls_ = left_ = polls;
     running_ = true;
-    session_.beginGroup();
+    session_.beginGroup(budget);
     auto& system = session_.system_;
     system.watchMapping(owner.mappingEpoch_);
     reserve(words_, true);
@@ -253,7 +253,8 @@ FifoResult Controller::FifoTransfer::startImage(ImageWindow window, RamBuffer st
 }
 
 FifoResult Controller::FifoTransfer::start(std::variant<ScratchWindow, ImageWindow> window, RamSpan span,
-                                       std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+                                       std::int64_t deadlineUs, std::uint16_t polls,
+                                       WireBudget* budget) noexcept {
     const auto& buffer = span.storage;
     const bool valid = operation_ == Operation::PramWrite ? buffer.source && !buffer.destination
                                                           : buffer.destination && !buffer.source;
@@ -265,7 +266,7 @@ FifoResult Controller::FifoTransfer::start(std::variant<ScratchWindow, ImageWind
     static_assert(sizeof(PramEngine) <= sizeof(storage_) && alignof(PramEngine) <= alignof(FifoTransfer));
     running_ = true;
     engine_ = ::new (storage_) PramEngine(owner_, deadlineUs);
-    return publish(engine_->start(window, span, polls));
+    return publish(engine_->start(window, span, polls, budget));
 }
 
 FifoResult Controller::FifoTransfer::check() noexcept {
@@ -300,10 +301,11 @@ FifoResult Controller::BufferTransfer::startProcessImage(RamBuffer storage, bool
 }
 
 FifoResult Controller::BufferTransfer::start(SmMode mode, RamSpan span, bool permitted,
-                                             std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+                                             std::int64_t deadlineUs, std::uint16_t polls,
+                                             WireBudget* budget) noexcept {
     if (stopped_) return publish(refused(Code::Invalidated));
     if (!permitted || window_.image_.mode != mode) return publish(refused(Code::InvalidRequest));
-    return publish(fifo_.startSpan(window_, span, deadlineUs, polls));
+    return publish(fifo_.start(window_, span, deadlineUs, polls, budget));
 }
 
 FifoResult Controller::BufferTransfer::check() noexcept {

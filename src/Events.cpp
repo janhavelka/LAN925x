@@ -61,14 +61,15 @@ EventRegisterResult Controller::EventRegisters::startMask(std::uint32_t mask, st
 }
 
 EventRegisterResult Controller::EventRegisters::start(Op op, std::int64_t deadlineUs,
-                                                       std::uint16_t polls, std::uint32_t mask) noexcept {
+                                                       std::uint16_t polls, std::uint32_t mask,
+                                                       WireBudget* budget) noexcept {
     if (session_ || owner_.busy_) return {refusal(op, Code::Busy)};
     if (!polls || !allowed(owner_.profile_, op, false) || !allowed(owner_.profile_, op, true))
         return {refusal(op, Code::InvalidRequest)};
     if (owner_.state_ != AccessState::Ready) return {refusal(op, Code::NotReady)};
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(EventRegisters));
     session_ = ::new (storage_) Session(owner_, deadlineUs);
-    session_->beginGroup();
+    session_->beginGroup(budget);
     result_ = {};
     result_.detail.operation = op;
     mask_ = mask;
@@ -135,20 +136,23 @@ Code Controller::EventPass::admit(std::uint32_t cause) const noexcept {
 OperationResult Controller::EventPass::poll(std::int64_t deadlineUs, std::uint16_t polls) noexcept {
     if (running_ || owner_.busy_) return refusal(Op::AlEventRead, Code::Busy);
     if (stage_ != Stage::Fresh || !polls) return refusal(Op::AlEventRead, Code::InvalidRequest);
-    running_ = true;
-    stage_ = Stage::Poll;
     deadline_ = deadlineUs;
     polls_ = polls;
     epoch_ = owner_.startupEpoch_;
-    return observe(work_.emplace<EventRegisters>(owner_).startPoll(deadline_, polls_));
+    return sample(Stage::Poll);
 }
 
 OperationResult Controller::EventPass::recheck() noexcept {
     const auto code = admit(0);
     if (code != Code::Success) return refusal(Op::AlEventRead, code);
+    return sample(Stage::Recheck);
+}
+
+OperationResult Controller::EventPass::sample(Stage stage) noexcept {
     running_ = true;
-    stage_ = Stage::Recheck;
-    return observe(work_.emplace<EventRegisters>(owner_).startPoll(deadline_, polls_));
+    stage_ = stage;
+    auto& regs = work_.emplace<EventRegisters>(owner_);
+    return observe(regs.start(Op::AlEventRead, deadline_, polls_, 0, &budget_));
 }
 
 OperationResult Controller::EventPass::observe(EventRegisterResult r) noexcept {
@@ -162,7 +166,7 @@ OperationResult Controller::EventPass::consumeControl() noexcept {
     if (control_.control) return refusal(Op::AlControlConsume, Code::InvalidRequest);
     running_ = true;
     stage_ = Stage::Control;
-    control_ = work_.emplace<AlDl>(owner_).startConsume(deadline_, polls_);
+    control_ = work_.emplace<AlDl>(owner_).start(Op::AlControlConsume, deadline_, polls_, 0, 0, &budget_);
     return finish(control_.detail);
 }
 
@@ -175,7 +179,7 @@ OperationResult Controller::EventPass::consumeActivations(ActivationBytes previo
     previous_ = previous;
     const auto count = capabilities(owner_.profile_.device)->syncManagers;
     return record(work_.emplace<Mappings>(owner_).start(Op::ActivationConsume, 0, deadline_,
-                                                        polls_, {}, count - 1u));
+                                                        polls_, {}, count - 1u, &budget_));
 }
 
 OperationResult Controller::EventPass::record(MappingResult r) noexcept {
@@ -204,7 +208,8 @@ OperationResult Controller::EventPass::readImage(MappingToken token, ManagerSpan
     running_ = true;
     stage_ = Stage::Image;
     auto& buffer = work_.emplace<BufferTransfer>(owner_, token, expected, range);
-    image_ = buffer.startProcessImage(storage, permitted, deadline_, polls_);
+    image_ = buffer.start(SmMode::Buffered, {expected.start, expected.length, storage},
+                          permitted, deadline_, polls_, &budget_);
     return finish(image_.detail);
 }
 
