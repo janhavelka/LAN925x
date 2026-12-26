@@ -214,6 +214,9 @@ class Runner(unittest.TestCase):
             ("timer", b"value=65535 ", b"value=65536 "),
             ("consume-al", b"value=1 ", b"value=65536 "),
             ("field", b"value=48 ", b"value=256 "),
+            ("field", b"value=48 ", b"value=52 "),  # SmStatus bit 2 is masked out
+            ("link", b"value=1 ", b"value=0 "),  # PDI not operational
+            ("link", b"value=1 ", b"value=16 "),  # physical link alone is insufficient
             ("phy", b"value=7 ", b"value=65536 "),
             ("clock", b"command=2", b"command=1"),
             ("clock", b"al=0", b"al=2"),

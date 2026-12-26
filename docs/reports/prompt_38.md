@@ -1,7 +1,7 @@
 # Prompt 38 — Automate chip tests from one host script
 
 Status: PARTIAL
-Revision: 5ec7ca98c1e3b90ba8ba2fe09360709e6daf7510
+Revision: 2cf103fda3f8dd3cb5bc6bee95c17e6f23c46061
 Output: fixture-runner
 Checks: PASS
 
@@ -229,7 +229,50 @@ in help and operation output could also pass.
   separately with Xtensa GCC 15.2 and extracted headers in both
   maintenance settings. No application rebuild or target execution.
 
-Phase d remains open for wrapper checks and a fresh clean acceptance
-receipt on the corrected source. Keep fixture admission closed.
+### Phase d sample validation
+
+The wrapper verified main equal to origin/main at
+`2cf103fda3f8dd3cb5bc6bee95c17e6f23c46061`.
+The edit receipt on `5ec7ca9` passed both inventory checks and all native
+and repository checks. Clean acceptance on `2cf103f` passed whitespace,
+strict C++17 Release build, 43/43 tests, offline budget, eligibility,
+reports, repository checks and 13 repository tests. This receipt predates
+the following [runner](../../tools/lan925x_hil.py) change.
+
+Reviewed the ten prompt paths, qualification record, worksheet page 1
+and example boundary. Verified 32 cached PDFs. Two fresh parallel
+read-only reviews covered sources and rights, and independent replays.
+The latter rejected 1,386 case substitutions and 8,946 line faults.
+Across 216 partial replies, 12 timeouts and 18 interruptions the selected
+effect was dispatched once per run. The source review identified two
+impossible successful samples with intact request, boot and firmware.
+
+- [Link](../../src/AlDl.cpp) reports success only with DL Status bit 0
+  set. Physical link alone cannot establish that the external EEPROM
+  loaded and the PDI is operational. See DS00001909A pp. 238–239,
+  DS00003421B pp. 307–308 and DS00003422B pp. 328–329.
+- [Field access](../../src/FieldAccess.cpp) masks SM Status with `0xFB`.
+  Bit 2 is reserved in the same editions on pp. 274, 345 and 367.
+  The runner now checks both producer guarantees before publishing.
+  No change to the driver, console protocol or package.
+
+Reproduced both failures on all three parts with both switches off and
+both on. The three new [regression vectors](../../tests/test_hil.py)
+failed before the fix and passed afterward.
+
+- Replayed 94 valid plans including the last request number of a boot.
+  Matched dispatch, request, boot and firmware. Rejected all 12 changed
+  samples and 376 stale, reordered or mismatched replies. Checked every
+  16-bit link and 8-bit field value per part and both out-of-range
+  boundaries. A serial stub accepted six alternate valid samples and
+  rejected 24 sample, provenance, boot or firmware faults.
+- Strict GCC trapping UBSan passed 43/43 with both switches off and
+  43/43 with both on. Both opposite combinations passed six console
+  and 17 runner groups each. Matched 62 inputs in each extraction,
+  reran both PlatformIO native clients and both CMake consumers and
+  verified the three existing ESP-IDF 6.1.1 ESP32-S3 builds.
+
+Phase d remains open for wrapper checks and a clean acceptance receipt
+on the sample validation change. Keep fixture admission closed.
 Hosted CI deferred. Clang and ASan unrun. No port access, hardware,
 measurements, interoperability or conformance evidence.

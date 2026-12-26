@@ -360,6 +360,12 @@ class Run:
             # Match StartupRecipe's EEPROM status check, including the address strap.
             expected = 0x80 if self.identity["addressBytes"] == 2 else 0
             require(value & 0x98A0 == expected, "inconsistent EEPROM status")
+        elif name == "link":
+            # readLink requires DL Status bit 0 even when a physical link is up.
+            require(value & 1, "PDI not operational")
+        elif name == "field":
+            # readField returns SM Status after masking reserved bit 2.
+            require(value & 0x04 == 0, "unmasked SM status")
         elif name == "digital-reset":
             require(value != UINT32 and value & (1 << 27), "missing READY after reset")
         return sample
