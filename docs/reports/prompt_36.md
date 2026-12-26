@@ -1,7 +1,7 @@
 # Prompt 36 — Build named chip test cases with explicit effects
 
-Status: PARTIAL
-Revision: b674e35739eee5a96b10858185ce03802cda2a33
+Status: COMPLETE
+Revision: f34172e8881dd6cc329e655d5e36d8d18aa7dd75
 Output: fixture-cases
 Checks: PASS
 
@@ -117,7 +117,8 @@ possible writes, possible consumption and unreleased CS. No replay.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`b674e35739eee5a96b10858185ce03802cda2a33`.
 Its phase b native receipt on `6851c2d` covered the working changes.
 Both inventory checks, whitespace, Release configure and build, all 40
 suites, eligibility, reports and both repository checks passed.
@@ -179,6 +180,36 @@ and [inventory](../reference/chip-inventory.json).
   with the ESP-IDF 6.1.1 Xtensa GCC 15.2 toolchain and extracted headers.
   Record and runner still fit 256 and 512 bytes respectively.
 
-Phase d requires the wrapper's clean acceptance receipt after the review
-checkpoint. Hosted CI deferred. Clang and ASan unrun. No hardware access,
-target execution, measurements, interoperability or conformance evidence.
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the revision
+above. Both inventory checks passed on the phase c changes. The clean
+acceptance receipt passed whitespace, strict C++17 Release configure and
+build, all 40 suites including `fixture_cases`, the budget example,
+eligibility, reports, repository integrity and 13 repository tests.
+The LAN9253 example used 592 and 640 bytes with four SyncManagers.
+
+Two fresh parallel read-only reviews found no blocker. Rechecked the
+runner and test changes against the fixture selection and recovery rules.
+Verified 32 cached PDFs and rechecked the cited SPI, CSR, AL Control,
+PDI error, port counter, User RAM and reset pages for all three parts.
+
+- Both Debug UBSan builds passed 40/40 suites. Each optimized replay
+  passed the phase c sweep again. The three-port baseline also passed
+  at 20 MHz. At both rates all three models refused stale scratch after
+  external reset, cancelled before traffic and refused startup in the
+  revoked generation after digital reset. Cached lookup stayed silent
+  on the stopped bus.
+- Verified 309 preserved rows, 56 linked rows, 253 reasons, 11 cases,
+  132 selectors and 15 negative checks. Repeated the paired deletion in
+  a fresh disposable copy. The checker rejected the missing `free-run`
+  case at system 009Ch even with the public operation removed.
+- Matched 62 inputs in each of the three extractions and reran both
+  PlatformIO native clients and both CMake consumer modes. Verified
+  unchanged application inputs and the presence of 31 component objects,
+  ELF and binary per ESP32-S3 build. Recompiled the runner against
+  extracted headers with Xtensa GCC 15.2. No application rebuild.
+
+Only the ledger, index and this report changed at acceptance. Hosted CI
+deferred. Clang and ASan unrun. No hardware access, target execution,
+measurements, interoperability or conformance evidence.
