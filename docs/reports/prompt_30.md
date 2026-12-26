@@ -1,7 +1,7 @@
 # Prompt 30 — Observe PHY identity, link and error evidence
 
-Status: PARTIAL
-Revision: 4b43c301f189eb4c3f3e09bdb8ec1bb25fb117c9
+Status: COMPLETE
+Revision: 27e05edb773655e54899acfb84dd624e09ec61d5
 Output: phy-observations
 Checks: PASS
 
@@ -217,7 +217,8 @@ The single-port guard and bank-wide race described above still apply.
 ### Phase d acceptance review and test correction
 
 The wrapper passed the phase c edit checks including both inventory
-checks. It verified main equal to origin/main at the revision above.
+checks. It verified main equal to origin/main at
+`4b43c301f189eb4c3f3e09bdb8ec1bb25fb117c9`.
 Clean acceptance there passed whitespace, strict C++17 Release
 configure and build, all 32 suites, the offline LAN9253 budget example
 (592 B and 640 B used), eligibility, reports, repository integrity and
@@ -258,10 +259,34 @@ extraction, reran both native clients and both CMake consumer modes
 and checked the pinned SDK, application inputs, board selection,
 27 component objects, ELF and binary per existing ESP32-S3 build.
 
-### Remaining work
+### Phase d final acceptance
 
-Keep phase d open for wrapper checks on the model and tests and a
-fresh acceptance receipt on the resulting clean revision.
+The wrapper passed both inventory checks on the correction and
+verified main equal to origin/main at the revision above. Clean
+acceptance on that revision passed whitespace, strict C++17 Release
+configure and build, all 32 suites, the offline LAN9253 budget example
+(592 B and 640 B used), eligibility, reports, repository integrity
+and 13 repository tests.
+
+Two fresh parallel read-only reviews found no remaining software
+blocker. Rechecked the corrected link sequence against the three
+interrupt tables above, the port straps and the register effects.
+Masked edges leave the flags alone. A second drop while register 1
+bit 2 is still low adds no falling edge. The passive snapshot can
+reload the PDI watchdog without claiming MI. Losing the register 29
+reply at exchange 92 leaves both MI obligations open after a single
+consuming read. The driver withholds the result and never replays it.
+
+Verified the 32 cached PDFs and inventory self-test. Reran the chip
+model, MII and PHY suites in both strict Debug UBSan builds and all
+eight optimized PHY binaries from the correction. Rebuilt and passed
+the additional deadline, delay, all-ones, alternate source and bank
+cases listed above. Reverified 58 files per extraction and reran both
+native clients and both CMake consumer modes. Checked the pinned SDK,
+application inputs, board selection, 27 component objects, ELF and
+binary for each existing ESP32-S3 build.
+
+Closure changes only the ledger, index and this report.
 [Bench 72](../prompts/72_services-capture.md) must
 confirm actual routing, MI BUSY and ownership, competing scans,
 clear scope, identifier retention and alternate acknowledgement.
