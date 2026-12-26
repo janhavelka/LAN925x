@@ -19,6 +19,37 @@ The two memory reads give **no SPI framing or timing evidence**. Account
 for bus overhead and chip select separately in the
 [transport design](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md).
 
+## Two controllers in a full checkout
+
+Build the [portable client](https://github.com/janhavelka/LAN925x/tree/main/examples/portable)
+and its simulated boards from the repository root. The host launcher uses
+the test model. The client itself needs only public headers and C++17.
+Neither the launcher nor the model ships in the packages.
+
+```sh
+cmake -S . -B build -DLAN925X_BUILD_EXAMPLES=ON -DLAN925X_BUILD_TESTS=ON
+cmake --build build --parallel 2
+./build/lan925x_portable
+ctest --test-dir build -R portable_ --output-on-failure --no-tests=error
+```
+
+The owner supplies a 2 ms absolute deadline for each operation. Each
+dispatch runs one start or check. The owner keeps the bus exclusive
+between steps. The model charges 16 µs per exchange of up to 64 bytes
+including framing. A real port needs its own bound for return and CS
+cleanup. The simulation establishes no board timing.
+
+The mock wakeup requests a poll. Only a permitted read can consume the
+SM2 notification. Check the residual events even when the line drops.
+Keep the received bytes private until the pass succeeds. SM3 takes a
+separate immutable image. The fixture supplies stable, enabled mappings
+and permissions. Revoke them on change and discard saved tokens.
+Keep the first failure and follow the
+[recovery table](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#recovery).
+Share one `portable::Bus` per physical bus. Failed release stops all its
+clients until the owner restores CS and exclusive control. A reset
+requires a generation change and fresh startup.
+
 ## External CMake project
 
 Use the [standalone consumer](consumer/CMakeLists.txt) to check both
