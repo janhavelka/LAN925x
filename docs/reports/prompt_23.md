@@ -1,7 +1,7 @@
 # Prompt 23 — Service one bounded pass of pending AL events
 
-Status: PARTIAL
-Revision: 06cc346798c7820f88d47e1fd3bf195e616c6e74
+Status: COMPLETE
+Revision: 170e5f8d168daaa6a8f26f4bb87ec20fa073e202
 Output: event-service
 Checks: PASS
 
@@ -221,8 +221,9 @@ checks. Explicit reset holds retain their original time budget.
 
 ### Phase d correction before the first exchange
 
-The wrapper passed the previous correction and accepted the clean
-revision above. Main and origin/main matched with zero ahead or behind.
+The wrapper passed the previous correction and accepted clean revision
+`06cc346798c7820f88d47e1fd3bf195e616c6e74`.
+Main and origin/main matched with zero ahead or behind.
 Whitespace, strict C++17 Release configure and build, all 25 suites,
 prompt eligibility, reports, repository integrity and 13 repository
 tests passed. The LAN9253 example used 592 and 640 bytes with four
@@ -260,8 +261,37 @@ the same timing gap between entry and admission of the first frame.
   Verified the SDK revision, 18 component objects, ELF and binary per
   build. Whitespace passed and eligibility still selects 23.
 
-Phase d remains open for clean acceptance of this correction, including
-the budget example. Hosted CI deferred.
+### Phase d final acceptance
+
+The wrapper passed the first-admission correction on the preceding base,
+including both inventory checks. Main and origin/main then matched at
+`170e5f8d168daaa6a8f26f4bb87ec20fa073e202` with zero ahead or behind.
+Clean acceptance on that revision passed whitespace, strict C++17 Release
+configure and build, all 25 suites, eligibility and reports, repository
+integrity and 13 repository tests. The offline LAN9253 example used four
+SyncManagers in both cases. With 96 input bytes it used 592 bytes and
+left 7,600 free. With 112 input bytes it used 640 and left 7,552 free.
+
+Two fresh parallel read-only reviews found no blockers. Reverified all
+32 cached PDFs offline and checked the three editions' event tables
+and acknowledgement notes against the implementation. The simulated
+ISR only signals the owner. The held IRQ case consumes Control once,
+drains a withdrawn image once and finds bit 6 on recheck. A transport
+fault preserves possible consumption and stops access until recovery.
+The independent timing model matched 296,802 admission decisions,
+including pauses before the first exchange and between calls.
+
+Both strict Debug UBSan configurations again passed all 25 suites.
+Matched 49 files in each of the three existing extractions to the
+accepted tree. Both PlatformIO clients and both CMake consumer modes
+passed again. Each of six optimized UBSan reruns passed the event suite,
+528 activation subsets, 90 wire limits, 3,060 pauses between calls and
+22,830 clock observation cases. Reverified the pinned SDK and the
+18 component objects, ELF and binary in each of the three ESP32-S3
+builds from the correction.
+
+Only the report, index and ledger changed for closure. Eligibility
+selects [24](../prompts/24_watchdogs.md) next. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Prompt 69](../prompts/69_manager-capture.md) covers physical buffer
 handoff and [70](../prompts/70_interrupt-capture.md) covers IRQ timing.

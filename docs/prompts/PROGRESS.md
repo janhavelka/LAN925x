@@ -27,7 +27,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [20](20_fifo-write.md) | Write process RAM with explicit commitment uncertainty | COMPLETE [report](../reports/prompt_20.md) |
 | [21](21_buffer-handoff.md) | Transfer mailbox and process buffers and prove the handoff | COMPLETE [report](../reports/prompt_21.md) |
 | [22](22_host-irq.md) | Configure host IRQ and acknowledge selected causes | COMPLETE [report](../reports/prompt_22.md) |
-| [23](23_al-events.md) | Service one bounded pass of pending AL events | PARTIAL [report](../reports/prompt_23.md) |
+| [23](23_al-events.md) | Service one bounded pass of pending AL events | COMPLETE [report](../reports/prompt_23.md) |
 | [24](24_watchdogs.md) | Distinguish PDI and process data watchdogs | NOT_STARTED |
 | [25](25_clock-observations.md) | Read coherent distributed and buffer event times | NOT_STARTED |
 | [26](26_sync-pulses.md) | Observe, acknowledge and configure SYNC0 and SYNC1 | NOT_STARTED |
