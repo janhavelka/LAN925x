@@ -5125,7 +5125,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5206,7 +5206,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5287,7 +5287,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5368,7 +5368,7 @@
       "owner_prompt": 33,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
-      "test_names": [],
+      "test_names": ["diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5449,7 +5449,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5527,7 +5527,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5605,7 +5605,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5683,7 +5683,7 @@
       "owner_prompt": 33,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
-      "test_names": [],
+      "test_names": ["diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5761,7 +5761,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5839,9 +5839,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5919,9 +5917,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Available on LAN9253/54; LAN9252 reserves this field.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6034,7 +6030,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6112,7 +6108,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6190,7 +6186,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": ["register_catalog", "phy_observations"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6268,7 +6264,7 @@
       "owner_prompt": 33,
       "disposition": "excluded",
       "reason": "Port 3 is not implemented.",
-      "test_names": [],
+      "test_names": ["diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -12595,13 +12591,11 @@
       "space": "core",
       "address": "0x0E00",
       "name": "PRODUCT ID REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe the silicon revision, part number and sampled straps in two aligned words.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 8,
@@ -12678,13 +12672,11 @@
       "space": "core",
       "address": "0x0E08",
       "name": "VENDOR ID REGISTER",
-      "effect": "Read or write documented fields; preserve reserved bits, loaded configuration and ownership.",
+      "effect": "Observe the low 32 bits. The upper half is reserved.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "diagnostic_view"],
       "variants": {
         "LAN9252": {
           "width_bytes": 8,

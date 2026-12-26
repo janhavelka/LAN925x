@@ -110,6 +110,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_watchdog_tests tests/test_watchdogs.cpp)
     target_link_libraries(lan925x_watchdog_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME watchdogs COMMAND lan925x_watchdog_tests)
+    add_executable(lan925x_diagnostic_tests tests/test_diagnostics.cpp)
+    target_link_libraries(lan925x_diagnostic_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME diagnostic_view COMMAND lan925x_diagnostic_tests)
     add_executable(lan925x_dc_tests tests/test_dc.cpp)
     target_link_libraries(lan925x_dc_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME dc_snapshots COMMAND lan925x_dc_tests)
@@ -171,7 +174,7 @@ if(LAN925X_BUILD_TESTS)
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window pram_engine fifo_read fifo_write
                          buffer_handoff host_irq host_timers pin_functions al_events watchdogs dc_snapshots sync_pulses latch_capture
-                         eeprom_read mii_management phy_observations PROPERTIES TIMEOUT 15)
+                         eeprom_read mii_management phy_observations diagnostic_view PROPERTIES TIMEOUT 15)
 endif()
 
 if(LAN925X_BUILD_EXAMPLES)

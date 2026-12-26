@@ -135,6 +135,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   explicit acknowledgements and rechecks once even without another IRQ.
 - [Watchdog diagnostics](#watchdog-diagnostics) sample timer settings and
   counters separately from process status acknowledgement.
+- [Passive diagnostics](#passive-diagnostics) capture identity, link,
+  events and counters in order without taking a PHY management claim.
 - [Clock observations](#clock-observations) return one timestamp or
   deviation with its source and reset generation.
 - [SYNC pulses](#sync-pulses) expose next times, routing, individual
@@ -1452,6 +1454,70 @@ Allow `(17 + P) * (3 + C)` exchanges and at most three per call,
 including ownership checks and verified release. `portClear` reports
 CSR progress only. A later observation may already reflect a new event.
 See the [recovery table](#recovery).
+
+## Passive diagnostics
+
+After compatibility startup, give one pass exclusive use of the controller.
+The caller supplies one absolute deadline and a nonzero CSR poll limit.
+
+```cpp
+lan925x::Controller::Diagnostics work(controller);
+auto result = work.startSnapshot(deadlineUs, csrPolls);
+while (result.detail.code == lan925x::OperationCode::Pending) {
+    result = work.check();
+}
+const auto& snapshot = result.snapshot;
+const auto error = snapshot.pdiError();
+```
+
+Each call uses at most two exchanges. The whole pass uses two host reads
+and at most `F * (csrPolls + 3)` exchanges for F core fields. F is 28
+on a two-port LAN9252 and 29 on a two-port LAN9253/54. Add three for a
+third port. The loaded descriptor must agree with the startup straps.
+The first admission reserves enough wire time for every field with one
+poll each. Allow extra time for BUSY, scheduling and transport overhead.
+
+| Slots in `snapshot.samples` | Read order |
+| --- | --- |
+| 0–1 | Host ID_REV, INT_STS |
+| 2–3 | Loaded PDI, first DL Status |
+| 4–11 | Type, revision, build, FMMUs, SyncManagers, RAM KiB, port descriptor, feature word |
+| 12–14 | Product ID low then high DWORD, Vendor ID low DWORD |
+| 15–16 | AL Status and Status Code |
+| 17–20 | ECAT mask and request, AL mask and request |
+| 21–23 | Processing errors, PDI error count, PDI error code where implemented |
+| 24–32 | RX word, forwarded errors and lost links for each present ESC port in order |
+| 33 | Final DL Status |
+
+Use the terminal result. During `Pending`, `index` selects the field in
+progress or the next field. On return it identifies the last field reached.
+Each sample gives its address space, offset, width and raw value including
+reserved bits. Interpret only documented bits. `Unavailable` skips a
+missing port or the reserved code on LAN9252. `Unread` marks a field
+the pass never reached. `Failed` has no usable reply. A successful pass
+leaves the sampled slots `Observed`. On interruption or a contradiction
+with startup, completed observations become `Stale`, including any
+contradictory value. A rejected start supplies no capture.
+
+Keep the device and generation with cached results. A copy cannot detect
+a later reset. Compare its generation before use. The application sets
+age limits and interprets changes. Neither matching DL samples nor a
+successful pass proves the values were simultaneous. The network can
+clear a counter between reads and a new error can replace a code even
+at saturation. See [PDI error layouts](reference/registers.md#side-effects-and-diagnostics).
+
+**Every core read can restart the PDI watchdog**, even with a lost reply.
+The PDI byte precedes the first DL sample. Neither DL sample proves the
+watchdog state before capture. The pass writes only host CSR commands.
+It skips AL Control, manager activation and buffers, process watchdog
+status, SYNC status and timestamp latches. DL and AL Status clear their
+network events on ECAT reads. These PDI reads leave those events pending.
+Keep [PHY reads](#read-a-phy-deliberately) separate.
+
+On failure preserve `detail` and `lastCommand`. Follow [recovery](#recovery)
+for CS, outstanding CSR commands and lost access. A possible write here
+refers to CMD. Discard its DATA and never replay the launch to find out
+whether it completed. Only a fresh startup can restore revoked access.
 
 ## User RAM
 

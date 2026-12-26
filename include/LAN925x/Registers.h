@@ -115,7 +115,7 @@ enum class EscRegister : std::uint8_t {
     EcatEventRequest,        ///< EtherCAT-side events.
     EcatEventMask,           ///< EtherCAT-side event selection.
     PdiErrorCount,           ///< PDI access errors.
-    PdiErrorCode,            ///< SPI error detail on LAN9253/54.
+    PdiErrorCode,            ///< Interface error detail on LAN9253/54.
     ProcessingErrorCount,    ///< EtherCAT processing errors.
     RxErrorCount,            ///< Invalid frames and RX errors by ESC port.
     ForwardedRxErrorCount,   ///< Forwarded errors by ESC port.

@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::Diagnostics` for ordered passive observations after
+  compatibility startup and `decodePdiError` for offline interpretation
+  of LAN9253/54 error codes by loaded interface.
+
 - Added `Controller::PinFunctions` for routed GPIO, RUN and ERR overrides,
   global LED disable and LAN9253/54 LED polarity. Coordinate GPO writes
   with the network and verify the actual package wiring separately.

@@ -65,13 +65,12 @@ std::optional<StartupRead> checkFor(Device device, const StartupBoard& board,
 } // namespace
 
 bool detail::contradictsStartup(Device device, const StartupBoard& board,
-                                EscRegister reg, std::uint32_t value) noexcept {
+                                EscRegister reg, std::uint32_t value, bool productStraps) noexcept {
     // The recipe checks chip mode through Product ID. A later descriptor
     // must agree with those straps (pp. 229/299/320), even on a single read.
     if (reg == E::PortDescriptor) return value != ((*board.chipMode & 2) ? 0x3Fu : 0x1Fu);
-    // Product ID uses two partial reads, never a passive field.
-    if (reg == E::ProductId) return false;
-    const auto read = checkFor(device, board, reg);
+    // Product ID has one startup check in each aligned DWORD.
+    const auto read = checkFor(device, board, reg, productStraps);
     return read && (value & read->mask) != read->expected;
 }
 

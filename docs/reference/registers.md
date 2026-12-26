@@ -317,8 +317,20 @@ DS00003422B corresponding pp. 300–302, 305–307, 310–313.
   52 p. 42, 53/54 p. 50). Never replay a timed-out reset by default.
 - **Core PDI error diagnostics** are read-only from the PDI. Counter
   `0x030D` saturates at `0xFF`. On 52 the SPI code at `0x030E` is reserved.
-  On 53/54 bits 5–4 report termination or length errors and bit 3 reports
-  incomplete data. In `0x82`, bits 2, 1, 0 report a command during a write,
-  early read or write overrun. Later errors can replace the code. A counter
-  write from EtherCAT clears the code. See 52 pp. 255–256, 53 pp. 176,
-  326–327 and 54 pp. 197, 348–349. Preserve the transport result separately.
+  On 53/54 a later error replaces the code. Simultaneous end-of-transfer
+  conditions can share one increment. An EtherCAT write to the counter
+  clears the code. See 52 pp. 255–256, 53 pp. 176, 326–328 and 54
+  pp. 197, 348–350. Preserve the transport result separately.
+
+Use `decodePdiError(device, loadedPdi, raw)` with the observed byte from
+`0x0140`. The [snapshot](../architecture.md#passive-diagnostics) pairs
+these fields offline in `pdiError()`. No code is available for LAN9252.
+For LAN9253/54 the decoder retains the full byte alongside one of the
+following interpretations. Decoding a saved byte enables no bus interface.
+
+| Loaded PDI | Meaning of `0x030E` |
+| --- | --- |
+| Microchip SPI `0x80` and `0x82` | Bits 5–4 encode no termination error, missing final SI high, continuation after SI high or wrong length, in that order. Bit 3 flags an incomplete byte or DWORD. Only in `0x82` do bits 2, 1 and 0 report a command during a pending write, read data unavailable and write overrun. |
+| Beckhoff SPI `0x05` | Bits 7–6 carry command bits 2–1. Bits 5, 4 and 3 independently flag a termination error, missing termination and a busy violation on read. Bits 2–0 carry total clocks modulo eight. |
+| Direct HBI `0x90–0x95` on 53 or `0x90–0x97` on 54 | Bits 3 and 2 flag write and read addressing errors. Bits 1 and 0 flag write and read busy violations. |
+| Other values including `0x88–0x8F` | Raw only (`std::monostate`). Section 11.16.40 gives no compatible HBI layout. |

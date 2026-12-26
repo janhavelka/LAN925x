@@ -243,6 +243,15 @@ public:
     void processingError() {
         if (core[0x30C] != 255) ++core[0x30C];
     }
+    // One qualified error (including simultaneous conditions). A later
+    // event replaces the code even at saturation. 53/54 section 9.4.
+    void pdiError(Byte code) {
+        if (core[0x30D] != 255) ++core[0x30D];
+        if (map.part != 0x9252) core[0x30E] = code;
+    }
+    void networkClearPdiErrors() {
+        core[0x30D] = core[0x30E] = 0;
+    }
     // One erroneous packet or idle symbol. The fixture uses copper.
     void symbolError(unsigned address) {
         auto& phy = phys.at(address);
@@ -810,6 +819,11 @@ private:
         core[1] = first ? 2 : 3;
         core[4] = first ? 3 : 8;
         core[5] = core[6] = first ? 4 : 8;
+        // Features and Vendor ID, pp.230,292 / 300,363 / 321,385.
+        core[8] = 0xCC;
+        core[9] = 1;
+        core[0xE08] = 0xD8;
+        core[0xE09] = 4;
         core[0x100] = 1;
         core[0x102] = 7;
         core[0x110] = core[0x120] = core[0x130] = 1;
@@ -963,6 +977,12 @@ private:
         }
         if (a >= 0x500 && a < 0x510) return accessEeprom(a,n,write,value,s);
         if (a >= 0x510 && a < 0x51B) return accessMi(a,n,write,value,s);
+        if (a == 0x30E) {
+            if (first || write || n != 1) return false;
+            value = core[a];
+            s.recordCore(false,n);
+            return true;
+        }
         if (a >= 0x300 && a < 0x313 && a != 0x30C && a != 0x30D) {
             const unsigned ports = core[7] & 32 ? 3 : 2;
             const bool rx = a < 0x308;
@@ -1086,7 +1106,8 @@ private:
         // AL Control note 8 and watchdog status, pp. 239/259, 308/330, 329/352.
         const Field fields[]{
             {0x142, 2, false, 0}, {0x152, 2, false, 0},
-            {7, 1, false, 0}, {0x10, 2, false, 0}, {0x12, 2, true, 0},
+            {7, 1, false, 0}, {8, 2, false, 0}, {0xE08, 4, false, 0},
+            {0x10, 2, false, 0}, {0x12, 2, true, 0},
             {0x20, 1, false, 0}, {0x21, 1, false, 0}, {0x100, 4, false, 0},
             {0x30, 1, false, 0}, {0x31, 1, false, 0}, {0x40, 1, false, 0},
             {0x108, 2, false, 0}, {0x30C, 1, false, 0}, {0x30D, 1, false, 0},

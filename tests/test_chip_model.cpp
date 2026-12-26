@@ -587,6 +587,28 @@ void clockLatches(Map map) {
           "ownership, reserved bits and read-only fields");
 }
 
+void diagnosticRights(Map map) {
+    ChipModel chip(map);
+    const bool first = map.part == 0x9252;
+    const Bytes poll{3,3,4,0,0,0,Byte(first ? 0 : 255)};
+    for (unsigned i = 0; i < 256; ++i) chip.pdiError(0x10);
+    chip.pdiError(0x38);
+    check(chip.core[0x30D] == 255 && chip.core[0x30E] == (first ? 0 : 0x38),
+          "saturated count and latest conditions");
+    const auto before = chip.core;
+    send(chip,{2,3,4,14,3,1,192});
+    send(chip,poll,first ? Error::Rights : Error::None);
+    for (unsigned a : {8u,0x300u,0x308u,0x30Cu,0x30Du,0x30Eu,0x310u,0xE00u,0xE04u,0xE08u}) {
+        const Byte width = a >= 0xE00 ? 4 : a == 8 || a == 0x300 ? 2 : 1;
+        send(chip,{2,3,0,1,2,3,4});
+        send(chip,{2,3,4,Byte(a),Byte(a >> 8),width,128});
+        send(chip,poll,Error::Rights);
+    }
+    check(chip.core == before,"diagnostic writes denied");
+    chip.networkClearPdiErrors();
+    check(!chip.core[0x30D] && !chip.core[0x30E],"network clear also clears code");
+}
+
 void eepromRights(Map map) {
     ChipModel chip(map);
     const Byte end = map.part == 0x9252 ? 0 : 255;
@@ -687,6 +709,7 @@ int main() {
     framing();
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
+        diagnosticRights(map);
         eepromRights(map);
         miRights(map);
         syncRights(map);

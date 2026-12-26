@@ -32,6 +32,9 @@ require network assignment. PDI command rights remain bench-unverified.
 selects either integrated PHY or a declared third-port PHY after startup.
 [PHY observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-observations)
 separate passive ESC counters and port status from consuming PHY reads.
+The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
+records identity, status, events and error counters without acknowledging
+pending requests. It can restart the PDI watchdog.
 No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)

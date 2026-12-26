@@ -134,6 +134,53 @@ struct PhyPortResult {
     std::optional<PhyPortSnapshot> snapshot{};
 };
 
+/// Interpret 030E only with the loaded PDI. Raw includes reserved bits.
+enum class ReadTermination : std::uint8_t { None, Missing, Continued, WrongLength };
+struct MicrochipError {
+    ReadTermination termination{};
+    bool incomplete{}, commandDuringWrite{}, readNotReady{}, writeOverrun{};
+};
+struct BeckhoffError {
+    std::uint8_t commandBits21{}, clocksModulo8{};
+    bool terminationError{}, terminationMissing{}, readBusy{};
+};
+struct DirectHbiError {
+    bool writeAddress{}, readAddress{}, writeBusy{}, readBusy{};
+};
+struct PdiError {
+    std::uint8_t raw{};
+    std::variant<std::monostate, MicrochipError, BeckhoffError, DirectHbiError> decoded{};
+};
+
+/// Offline. LAN9252 reserves all bits. Undocumented layouts on 53/54 retain only raw.
+[[nodiscard]] std::optional<PdiError> decodePdiError(Device device, std::uint8_t loadedPdi,
+                                                     std::uint8_t raw) noexcept;
+
+enum class DiagnosticState : std::uint8_t { Unavailable, Unread, Observed, Stale, Failed };
+struct DiagnosticSample {
+    std::uint32_t raw{}; ///< Only Observed and Stale have a sample.
+    std::uint16_t address{};
+    RegisterPath path{};
+    std::uint8_t widthBytes{};
+    DiagnosticState state{};
+};
+
+/// Ordered register observations. Keep the generation with any cached copy.
+struct DiagnosticSnapshot {
+    Device device{};
+    std::uint32_t generation{};
+    std::array<DiagnosticSample, 34> samples{};
+    /// Decode from this capture alone. No value if either field is missing or stale.
+    [[nodiscard]] std::optional<PdiError> pdiError() const noexcept;
+};
+
+struct DiagnosticResult {
+    OperationResult detail{};
+    std::optional<std::uint32_t> lastCommand{};
+    std::uint8_t index{}; ///< Current or last slot in samples.
+    DiagnosticSnapshot snapshot{};
+};
+
 /// Decode successful samples from one PHY in one generation, in order.
 struct PhyIdentity {
     std::uint16_t msb{}, lsb{}; ///< Registers 2 and 3. Writable, not proof of the fitted part.
@@ -662,6 +709,7 @@ public:
     class EepromRead;
     class Mii;
     class PhyPorts;
+    class Diagnostics;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -1067,6 +1115,27 @@ private:
     LatchResult start(Operation op, LatchInput input, LatchModes modes, std::optional<LatchEdge> edge,
                       std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     void observe(EscRegister reg, std::uint32_t word) noexcept;
+};
+
+/// One passive pass. No MI claim or event acknowledgement. May reload the
+/// PDI watchdog. At most two exchanges per call, 2 + 32*(csrPolls+3) total.
+class Controller::Diagnostics final {
+public:
+    explicit Diagnostics(Controller& owner) noexcept : owner_(owner) {}
+    ~Diagnostics();
+    Diagnostics(const Diagnostics&) = delete;
+    Diagnostics& operator=(const Diagnostics&) = delete;
+    [[nodiscard]] DiagnosticResult startSnapshot(std::int64_t deadlineUs, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] DiagnosticResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    DiagnosticResult result_{};
+    std::uint16_t polls_{};
+    unsigned remaining_{};
+    bool running_{};
 };
 
 /// Sequential ESC counters and optional MI scan results. No management claim.
