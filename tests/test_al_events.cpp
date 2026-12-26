@@ -478,6 +478,38 @@ void passBudget(Part p) {
     }
 }
 
+void firstAdmission(Part p) {
+    // At 20 MHz the initial pair needs at least eight seven-byte frames.
+    // One BUSY reply per command raises that to ten frames (28 us).
+    // Pause between entry and first admission, then freeze the clock.
+    constexpr struct { int us; unsigned frames; } cases[]{
+        {23,0}, {24,3}, {26,3}, {27,8}, {28,8}, {29,10}
+    };
+    for (const auto& [us, frames] : cases) {
+        Rig rig(p,20000000);
+        auto& m = rig.chip;
+        m.busyReads = 1;
+        unsigned observations{};
+        m.hooks.observing = [&] {
+            if (++observations == 2) {
+                check(m.log.empty(), "pause precedes the first exchange");
+                m.bus.advance(1000);
+            }
+        };
+        const auto until = m.bus.nowUs + 1000 + us;
+        const auto d = rig.finish(rig.pass.poll(until,2));
+        m.hooks.observing = {};
+        const bool fits = frames == 10;
+        const bool outstanding = frames && !fits;
+        check(d.code == (fits ? C::Success : C::Deadline) && d.attempts == frames &&
+              m.bus.sessions == frames && m.log.size() == frames && d.sent == 7*frames &&
+              d.received == d.sent && flags(d.open,outstanding) &&
+              bool(rig.pass.initial()) == fits && !rig.pass.residual() &&
+              rig.owner.state() == (outstanding ? A::Uncertain : A::Ready),
+              "time before admission cannot cover the first frame");
+    }
+}
+
 void pendingPause(Part p) {
     // At 20 MHz the two polls and DATA after launch take 8.4 us.
     // Only the first poll and the reserved DATA fit in 7 us.
@@ -591,6 +623,7 @@ int main() {
         for (unsigned fault : {0u,2u,3u,4u}) activation(p,fault);
         for (unsigned mode = 0; mode < 4; ++mode) race(p,mode);
         passBudget(p);
+        firstAdmission(p);
         pendingPause(p);
         limits(p);
     }

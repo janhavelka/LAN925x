@@ -141,7 +141,6 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         } else {
             previous_ = port_.observe(port_.context);
         }
-        if (!wireBytes_) start_ = previous_.nowUs;
     }
     const auto admission = checkpoint(d.attempt);
     if (admission != OperationCode::Success) return fail(admission);
@@ -151,11 +150,12 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     const auto wireUs = [&](std::int64_t bytes) {
         return (bytes * 8'000'000 + profile_.clockHz - 1) / profile_.clockHz;
     };
-    // A caller can pause at any Pending return. Once elapsed time covers
-    // all earlier clocks, count from here without losing reported progress.
-    // Keep an explicit reset hold anchored to its original budget.
-    if (wireBytes_ && !reservedHoldUs_ && !elapsedHoldUs_ &&
-        previous_.nowUs - start_ >= wireUs(wireBytes_)) {
+    // The first frame can start only after admission. A pause since
+    // entry cannot account for any of its clocks. On later admissions
+    // restart only when elapsed time covers all earlier clocks and no
+    // explicit reset hold needs the original budget.
+    if (!wireBytes_ || (!reservedHoldUs_ && !elapsedHoldUs_ &&
+                        previous_.nowUs - start_ >= wireUs(wireBytes_))) {
         start_ = previous_.nowUs;
         wireBytes_ = 0;
     }

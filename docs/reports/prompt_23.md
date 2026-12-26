@@ -1,7 +1,7 @@
 # Prompt 23 — Service one bounded pass of pending AL events
 
 Status: PARTIAL
-Revision: e2eb877edecf310af7c45f408d75d035a6d934d3
+Revision: 06cc346798c7820f88d47e1fd3bf195e616c6e74
 Output: event-service
 Checks: PASS
 
@@ -171,7 +171,8 @@ earlier traffic, the next action counts wire time from its own entry.
 ### Phase d correction
 
 The wrapper passed the phase c working changes and verified main equal
-to origin/main at the revision above. Clean acceptance there passed
+to origin/main at `e2eb877edecf310af7c45f408d75d035a6d934d3`.
+Clean acceptance there passed
 whitespace, strict C++17 Release configure and build, all 25 suites,
 prompt eligibility, reports, repository checks and 13 repository tests.
 The LAN9253 budget example used 592 and 640 bytes with four SyncManagers.
@@ -218,7 +219,48 @@ checks. Explicit reset holds retain their original time budget.
   binary for each ESP32-S3 consumer, offline bring-up and declared
   compile-only build. Whitespace passed and eligibility still selects 23.
 
-Phase d remains open for clean acceptance of the correction, including
+### Phase d correction before the first exchange
+
+The wrapper passed the previous correction and accepted the clean
+revision above. Main and origin/main matched with zero ahead or behind.
+Whitespace, strict C++17 Release configure and build, all 25 suites,
+prompt eligibility, reports, repository integrity and 13 repository
+tests passed. The LAN9253 example used 592 and 640 bytes with four
+SyncManagers. These receipts precede the changes below.
+
+Verified all 32 cached PDFs offline and checked mask rights, reset values
+and acknowledgement notes in the three editions above. The source review
+confirmed event ownership. Both fresh parallel read-only reviews identified
+the same timing gap between entry and admission of the first frame.
+
+- Reproduced on all three devices. At 20 MHz a 1 ms pause before the
+  first exchange left 27 µs. With one BUSY reply per command and time
+  frozen, the initial poll succeeded despite needing 28 µs. The next
+  admission had counted the pause against the first frame.
+- [SPI admission](../../src/SystemAccess.cpp) now starts an empty wire
+  budget at the successful admission sample. Earlier traffic carried
+  across actions and explicit reset holds keep their existing rules.
+  [firstAdmission](../../tests/test_al_events.cpp) failed four checks
+  per chip before the fix. At 23 µs the first exchange is refused.
+  At 27 and 28 µs the pass stops after eight exchanges with an outstanding
+  CSR and no sample. At 29 µs all ten exchanges complete.
+- Both strict GCC 15.1 C++17 Debug UBSan configurations passed all 25
+  suites after the fix, including reset recovery. Both native PlatformIO
+  clients and both CMake consumer modes passed on fresh extractions.
+- Six optimized NDEBUG UBSan runs on the three packages with options
+  off and on each passed the event suite, 528 activation subsets, 90
+  wire limits and 3,060 pauses between calls. Each also passed 22,830
+  temporary cases pausing at individual clock observations. These covered
+  mask updates, network and AL polls, and a pass with Control, activation,
+  SM2 image and recheck across five SPI rates and zero to two BUSY
+  replies. Checked both sides of the remaining wire time limit.
+- Matched 49 files per extraction. The SDK wrapper still lacked esp-clangd.
+  Used the pinned 6.1.1 tools with process-local settings. Rebuilt the
+  ESP32-S3 consumer, offline bring-up and declared compile-only examples.
+  Verified the SDK revision, 18 component objects, ELF and binary per
+  build. Whitespace passed and eligibility still selects 23.
+
+Phase d remains open for clean acceptance of this correction, including
 the budget example. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Prompt 69](../prompts/69_manager-capture.md) covers physical buffer
