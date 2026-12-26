@@ -1,7 +1,7 @@
 # Prompt 29 — Serialize management access to the PHYs
 
 Status: PARTIAL
-Revision: c99ab0397c0ad76b32e6d038f2cdf6b05c1faaf3
+Revision: 61716c1ad6aab30abc628ee549b53f94c65988c2
 Output: mii-management
 Checks: PASS
 
@@ -208,7 +208,8 @@ limits, launch indices and post-WRITE timing above.
 ### Phase d review and test correction
 
 The wrapper passed both inventory checks on the phase c changes and
-verified clean main equal to origin/main at the revision above. The
+verified clean main equal to origin/main at
+`c99ab0397c0ad76b32e6d038f2cdf6b05c1faaf3`. The
 acceptance receipt for that revision passed whitespace, strict C++17
 Release configure and build, all 31 suites, the LAN9253 budget example
 (592 B and 640 B used), eligibility, reports, repository integrity and
@@ -258,6 +259,53 @@ the reset and release their latches on consumption.
   poll, with and without CS release failure. Exactly 120 writes committed.
   Both outcomes retained the possible effect and neither triggered replay.
 
-The test changes require a fresh wrapper checkpoint and clean acceptance
-before closure. Hosted CI deferred. No local Clang or ASan run, hardware
+### Phase d follow-up on PHY addresses and link transitions
+
+The wrapper passed both inventory checks on the reset correction and
+verified clean main equal to origin/main at the revision above. Clean
+acceptance passed whitespace, strict C++17 Release configure and build,
+all 31 suites, the LAN9253 budget example (592 B and 640 B used),
+eligibility, reports, repository integrity and 13 repository tests.
+That receipt predates the following simulator corrections.
+
+Two fresh parallel read-only reviews confirmed the production routing
+and command sequence. Verified all 32 cached PDFs offline and checked
+the Product ID, PHY addressing and 0510–0517 tables above for all parts.
+The [new tests](../../tests/test_mii.cpp) reproduced both findings
+before the [model](../../tests/support/ChipModel.h) changed.
+
+- Register 18 returned zero even on PHY B and on PHY A at address 2.
+  The model now supplies the sampled address and copper mode for each
+  integrated PHY and leaves the external register independent. See
+  52 p. 162 notes 9–12, 53 p. 224 and 54 p. 245 notes 12–14.
+  On 53/54, 100FD_A shares CHIP_MODE0 in two-port mode and moves to
+  MII_TXD0 in three-port mode. Checked the resulting Product ID, HW_CFG
+  disable bits and register 18 together. See both parts pp. 28, 32,
+  Product ID note 44 and HW_CFG notes 2–3 on 53 pp. 377–378 and
+  54 pp. 399–400. The tests use synthetic PHY inputs and copper on
+  both integrated ports. They do not qualify a strap circuit.
+- Register 1 could report the previous link level after a drop and
+  miss a drop followed by recovery between reads. The model now
+  latches bit 2 low when the link falls. Recovery alone cannot erase
+  that evidence. See the LL definition on p. 7 of each edition and
+  the status tables on 52 p. 147, 53 p. 209 and 54 p. 230.
+
+All 31 strict Debug UBSan suites passed with features OFF and ON after
+the fixes. The inventory self-test passed 309 rows, 132 selectors and
+11 rejection cases. Production and package inputs are unchanged.
+Reverified all 55 inputs per extraction, the SDK pin, application
+inputs, board selection and 24 component objects, ELF and binary per
+ESP32-S3 build. Both PlatformIO clients and both CMake modes passed.
+
+Each of six rebuilt optimized UBSan runs passed the updated MII suite
+and the earlier vectors. An additional 220 cases per run covered both
+integrated PHYs, every valid mode, both link levels and five SPI rates
+after an external reset. Ten reads per case checked status, partner
+pages, address, errors, interrupts and negotiation completion. After
+a brief link drop, losing the reply at exchange 92 consumed the latch
+in the model. The driver reported a possible effect, withheld data,
+retained claim and command obligations and issued no replay.
+
+Fresh wrapper verification and clean acceptance of the test changes
+remain pending. Hosted CI deferred. No local Clang or ASan run, hardware
 access, physical timing, interoperability or conformance evidence.

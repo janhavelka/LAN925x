@@ -140,7 +140,6 @@ public:
     // MDIO address, then register number. External PHY presence is
     // independent of the host's declaration (a back-to-back link has none).
     std::array<std::array<std::uint16_t,32>,3> phys{};
-    std::array<bool,3> linkUp{}; // Current signal, independent of the latched low.
     // Seed asserted primary interrupts separately from register 29's latched evidence.
     std::array<std::uint16_t,3> primaryInterrupts{};
     std::optional<Byte> externalPhy{};
@@ -200,6 +199,13 @@ public:
     }
 
     bool busy() const { return (command & 0x80000000u) != 0; }
+
+    // Register 1 bit 2 is latched low (p.7 and pp.147/209/230).
+    // A rising edge cannot erase a drop between management commands.
+    void setPhyLink(unsigned address, bool up) {
+        linkUp.at(address) = up;
+        if (!up) phys[address][1] &= 0xFFFBu;
+    }
 
     // Also callable after reply loss. No host poll is needed for an
     // accepted management command to reach the wire.
@@ -573,6 +579,7 @@ private:
     }
 
     std::deque<Fault> script;
+    std::array<bool,3> linkUp{};
     Word command{}, staged{}, result{};
     std::size_t pollsLeft{};
     Word ramEpoch{4};
@@ -610,6 +617,10 @@ private:
         phy[31] &= 0xEFFFu; // Autodone clears. Speed is unspecified (pp.174/234/255).
         primaryInterrupts[address] = 0;
         phy[17] &= 0xFFBFu;
+        // Special Modes pp.162/224/245. The fixture uses copper for
+        // both integrated PHYs. RESET_CTL does not resample the pins.
+        const bool fixed = (core[0xE05] & (address == 1 ? 0x10 : 1)) != 0;
+        phy[18] = std::uint16_t((fixed ? 0x60u : 0x80u) | address);
         phy[29] = phy[30] = 0;
     }
 
@@ -624,6 +635,10 @@ private:
             const auto derived = (strapInputs & 0xC0) == 0xC0 ? 0 : 4;
             setLatchedLow(static_cast<Byte>((strapInputs & 0xFB) | derived));
             core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
+            // 53/54 p.32. Only in two-port mode does CHIP_MODE0
+            // double as 100FD_A (Product ID bit 40).
+            if (!(strapInputs & 2))
+                core[0xE05] = Byte((core[0xE05] & 0xFE) | (strapInputs & 1));
         }
         resetPhyStatus(phyA());
         resetPhyStatus(1);
@@ -1096,6 +1111,12 @@ private:
         if (!write && a == map.byteTest) data = 0x87654321;
         else if (!write && a == map.hwCfg) {
             data = readyLowReads ? 0u : 0x08000004u;
+            // 53 pp.377-378, 54 pp.399-400. 100FD disables both
+            // auto-negotiation and Auto-MDIX for the selected PHY.
+            if (data && map.part != 0x9252) {
+                if (core[0xE05] & 1) data |= 0x02800000u;
+                if (core[0xE05] & 16) data |= 0x05000000u;
+            }
             if (readyLowReads) --readyLowReads;
         } else if (!write && map.pdi == 0x80 && a == 0x84 && hooks.system) {
             // PMT_CTRL remains readable while READY is low (pp. 49/59/59).

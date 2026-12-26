@@ -305,12 +305,59 @@ void lifecycle(Part p) {
           consumed.m.miReads == 1,"lost consuming read");
 }
 
+void sampledPhy(Part p, Byte mode) {
+    const Byte a = mode == 3 ? 2 : 0;
+    const Byte ext = mode == 3 ? 0 : 2;
+    Rig rig(p,mode);
+    auto& m = rig.m;
+    m.phys[ext][18] = 0x55AA;
+    auto verify = [&](P target, Word expected) {
+        const auto r = rig.finish(rig.work.startRead(target,18,deadline,2,1));
+        check(r.detail.code == C::Success && r.data == expected && r.phyAddress == (expected & 31) &&
+              r.restored && flags(r.detail.open) && !m.miWrites,"sampled PHY mode and address");
+    };
+    verify(P::A,(mode == 1 ? 0x60u : 0x80u) | a);
+    verify(P::B,0x81);
+    if (!p.first()) {
+        // The two-port 100FD_A pin is also CHIP_MODE0. In three-port
+        // mode it moves to MII_TXD0. Set 100FD_B in both configurations.
+        m.setStrapInputs(std::uint16_t(0x10C0 | mode | (mode >= 2 ? 0x100 : 0)));
+        check(rig.owner.notify(OwnerEvent::ExternalReset),"reset before sampling fixed mode");
+        m.reset();
+        m.log.clear();
+        const auto start = rig.owner.startup(deadline,{2,1,1});
+        check(start.detail.code == C::Success && start.validation.straps &&
+              (*start.validation.straps & 0x1100) == (mode == 0 ? 0x1000 : 0x1100),
+              "fixed-mode Product ID");
+        bool hw{};
+        for (const auto& frame : m.log) {
+            if (frame.requested == Bytes{11,0,0x74,4,0,0,0,0,0} && frame.miso.size() == 9)
+                hw = frame.miso[7] == (mode == 0 ? 0 : 0x80) &&
+                     frame.miso[8] == (mode == 0 ? 0x0D : 0x0F);
+        }
+        check(hw,"HW_CFG reports ANEG and AMDIX disables for the same PHYs");
+        verify(P::A,(mode == 0 ? 0x80u : 0x60u) | a);
+        verify(P::B,0x61);
+    }
+    check(m.phys[ext][18] == 0x55AA,"integrated straps leave external register 18 alone");
+    auto status = [&] { return rig.finish(rig.work.startConsume(P::A,1,deadline,2,1)).data; };
+    m.setPhyLink(a,true);
+    check(status() == 0x7809 && status() == 0x780D,"initial link latch");
+    m.setPhyLink(a,false);
+    check(status() == 0x7809,"falling link visible immediately");
+    m.setPhyLink(a,true);
+    check(status() == 0x7809 && status() == 0x780D,"recover from persistent down");
+    m.setPhyLink(a,false);
+    m.setPhyLink(a,true);
+    check(status() == 0x7809 && status() == 0x780D,"brief link drop survives until consumption");
+}
+
 void consumingReads(Part p) {
     for (bool up : {false,true}) {
         Rig link(p);
         link.m.phys[0][1] = 0x1B; // Remote fault, jabber, latched down.
         link.m.primaryInterrupts[0] = link.m.phys[0][29] = 0x236;
-        link.m.linkUp[0] = up;
+        link.m.setPhyLink(0,up);
         auto consume = [&](Word n) { return link.finish(link.work.startConsume(P::A,n,deadline,2,1)); };
         check(consume(1).data == 0x1B && link.m.primaryInterrupts[0] == 0x206 &&
               consume(1).data == (up ? 0xD : 9),"latches versus current link and interrupt signals");
@@ -386,7 +433,7 @@ void resetPhyStatus(Part p) {
             phy[26] = 17;
             phy[31] = 0x1058;
         }
-        m.linkUp.fill(true);
+        for (unsigned address = 0; address < 3; ++address) m.setPhyLink(address,true);
         check(rig.finish(rig.work.startWrite(P::A,30,4,4,deadline,2,1)).data == 0x86 &&
               rig.run(true).data == 0x202,"both integrated masks programmed");
         Controller::Reset reset(rig.owner);
@@ -544,6 +591,7 @@ int main() {
     for (auto p : parts) {
         for (Byte mode : {Byte(0),Byte(1),Byte(2),Byte(3)}) {
             if (mode == 1 && p.first()) continue;
+            sampledPhy(p,mode);
             for (auto hz : {20000000u,40000000u,80000000u}) for (bool write : {false,true}) {
                 transcript(p,mode,P::A,mode == 3 ? 2 : 0,hz,write);
                 transcript(p,mode,P::B,1,hz,write);
