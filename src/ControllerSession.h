@@ -60,6 +60,7 @@ private:
     friend class Controller::EventRegisters;
     friend class Controller::Watchdogs;
     friend class Controller::DcRead;
+    friend class Controller::SyncPulses;
     friend class Controller::PramEngine;
     friend class Controller::FifoAbort;
     void beginGroup(WireBudget* budget = nullptr) noexcept;

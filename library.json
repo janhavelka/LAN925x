@@ -75,6 +75,7 @@
       "src/RamBudget.cpp",
       "src/Reset.cpp",
       "src/StartupRecipe.cpp",
+      "src/SyncPulses.cpp",
       "src/SystemAccess.cpp",
       "src/SystemAccess.h",
       "src/SystemTiming.h",

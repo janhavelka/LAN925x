@@ -18,7 +18,9 @@ support polling and selective acknowledgement. A [bounded AL event pass](https:/
 can run on a wakeup or a caller's timer. [Watchdog diagnostics](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#watchdog-diagnostics)
 keep process event acknowledgement separate from ordinary sampling.
 [Clock observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-observations)
-distinguish system time from local capture times. No board or cycle rate is qualified.
+distinguish system time from local capture times. [SYNC operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#sync-pulses)
+read the next pulse per channel, acknowledge one signal or update PDI-owned
+cycle and activation settings. No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
 

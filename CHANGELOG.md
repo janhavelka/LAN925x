@@ -11,6 +11,8 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::SyncPulses` for routing, pulse mode, independent next
+  times, selective acknowledgement and PDI-owned cycle and activation writes.
 - Added `Controller::DcRead` for system time, local receive and buffer
   timestamps, system time difference and speed counter deviation.
 - Added `Controller::Watchdogs` for timer settings, DL state, expiry

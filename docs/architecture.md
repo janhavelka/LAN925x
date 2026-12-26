@@ -135,6 +135,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   counters separately from process status acknowledgement.
 - [Clock observations](#clock-observations) return one timestamp or
   deviation with its source and reset generation.
+- [SYNC pulses](#sync-pulses) expose next times, routing, individual
+  acknowledgements and PDI-owned writes.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -934,6 +936,83 @@ three for `Processing` and one for any other source. On failure retain
 A possible latch can outlive a lost reply. Even `Completed` covers only
 the low command for a system pair. Discard both halves on failure.
 
+## SYNC pulses
+
+After compatibility startup, give `Controller::SyncPulses` exclusive PDI
+access. Coordinate with the network to keep ownership, configuration
+and clock settings stable across calls. A guard read and the following
+command are separate transactions. Each new command checks the previous
+idle echo. An identical intervening access can escape detection.
+
+```cpp
+using namespace lan925x;
+Controller::SyncPulses sync(controller);
+auto result = sync.startNext(SyncChannel::Sync1, deadlineUs, 3);
+while (result.detail.code == OperationCode::Pending) {
+    result = sync.check();
+}
+if (result.next) {
+    // Keep result.next->ns with result.channel and result.generation.
+}
+```
+
+| Start call before deadline and poll arguments | Result on success | CSR commands |
+| --- | --- | --- |
+| `startSnapshot` | Sequential routing, ownership, activation, pulse length, first pending flags, plausibility and both cycle settings | 7 |
+| `startNext(channel)` | One `SystemTime<std::uint64_t>` in nanoseconds, SYNC0 at 0990 or SYNC1 at 0998 | 3 |
+| `startAcknowledge(channel)` | `wasAsserted` holds status bit 0 from the selected byte, 098E or 098F | 3 |
+| `startCycle(channel, ns)` | Write one full DWORD, SYNC0 interval at 09A0 (zero for single shot) or SYNC1 offset from SYNC0 at 09A4 | 2 |
+| `startActivation(bits)` | Write the entire byte at 0981 once | 2 |
+
+Use one absolute deadline and a nonzero poll limit N. Allow N + 3
+exchanges per CSR and at most three exchanges per call. Snapshot and
+acknowledgement add one initial PMT_CTRL read on LAN9253/54. A low
+READY closes access. Reserved PME selections 5–7 return
+`ConfigurationMismatch` before any CSR command.
+
+Neither passive operation reads status at 098E/F. Each next time uses
+high, low, high reads. Different upper words give `Invalidated` without
+a sample. Matching words cannot exclude replacement and return. The two
+channels can advance independently between observations. A pending
+first pulse at 0984 gives no evidence that the pad has already switched.
+
+Check the [pin routes](hardware.md#clock-and-capture) and board wiring.
+The EEPROM selects the shared pad and driver via 0151. A SYNC output
+displaces its LATCH input. On SPI the alternate input exists only on
+LAN9254. A PME assignment takes the shared pad on LAN9253/54 even
+when PME output is disabled. The selection survives digital reset.
+`outputRouted()` describes the mux. It cannot confirm a physical edge.
+`mappedToAl` independently selects AL request bit 2 or 3. Masking that
+request can suppress IRQ. An MCU interrupt or task wakeup is local to
+the caller. Use [AL event polling](#al-event-service) to check causes
+and recheck after release.
+
+With pulse length zero the host can release one channel under either
+owner. Require an available output or an AL route. This permits an
+event-only channel with the pad configured for LATCH. A missing route
+or a timed pulse returns `ConfigurationMismatch` without reading status.
+Nonzero lengths use 10 ns units. Do not clear a timed pulse by reading
+its acknowledgement byte. Confirm timed AL behavior on the bench.
+
+Both writes check 0980 bit 0 first. ECAT assignment returns
+`ConfigurationMismatch` before staging. Supply a complete byte from
+`syncActivation` for Activation. Set `active` only after the start time
+has been prepared. Select `generate0` and `generate1` individually.
+`autoActivate` requests activation after a start write and `extendStart`
+selects 32-bit extension in the Activation table. The
+[start write conflict](reference/events-and-clocks.md#read-the-right-clock)
+remains with [prompt 44](prompts/44_clock-controls.md). These calls never
+write 0990. With `checkStart`, a start outside the near future can
+generate a signal immediately. `shortHorizon` selects about 2.1 s
+instead of half the DC range. `debugPulse` immediately pulses the
+selected channels. Never copy a previous Activation byte into a write
+without reviewing these effects.
+
+Retain `statusRead`, `controlWrite`, `address`, `lastCommand` and the
+[recovery flags](#recovery) on failure. A matching command completion
+cannot prove the electrical result. Keep scheduling and decisions about
+samples with the caller.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -1144,6 +1223,8 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
 | Possible or completed process watchdog status read without a usable reply | Resolve any outstanding command and revalidate startup. Preserve the earlier event. Read AL events and the ordinary watchdog snapshot, then reconcile counters and peer activity. Never replay 0440 to check delivery. | Reset externally if engine ownership cannot be recovered. Reset cannot restore the lost event or status. |
 | Possible or completed timestamp latch without a usable sample | Discard partial data. Resolve the CSR and bus obligations and revalidate startup. Never resume with the upper word. A later caller request starts a new observation. | Reset externally if ownership or framing cannot be recovered. A reset discards capture history. |
+| Possible or completed SYNC status read without a usable reply | Resolve bus and CSR obligations, revalidate startup and check AL events. Reconcile any missing pulse with the peer. Never read status again to test delivery. | Reset externally if ownership cannot be recovered. A reset cannot restore a pulse. |
+| `writePossiblyCommitted` on a SYNC control write | Inhibit dependent outputs. Resolve bus and CSR obligations, revalidate startup and check routing, activation and both cycles. Staging alone changes DATA. A launched command may already have emitted a pulse. Never replay it automatically. | Reset externally if control or framing remains unknown. Recheck retained PME routing after digital reset. |
 | Invalidated or uncertain without open flags | Discard stale work. Report the event, restore known board and port settings and use a fresh bounded startup. A probe alone cannot restore access. | Require an external reset if power, framing or reset state remains unknown. |
 
 The synchronous port returns only retired transfers. It cannot raise

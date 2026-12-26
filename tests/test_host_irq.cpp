@@ -430,6 +430,7 @@ void resetScopes(Part p) {
     for (auto scope : {ResetScope::Digital, ResetScope::Chip, ResetScope::EtherCatCore}) {
         Rig r(p,40000000,false);
         r.chip.config = 0xFF000113;
+        if (p.modern()) r.chip.power = 0x1C6; // PME on SYNC0, push-pull, high, enabled.
         r.chip.enabled = 0x40000000;
         r.chip.setPhy(0x0C000000);
         r.chip.core[0x204] = r.chip.core[0x205] = r.chip.core[0x206] = 0;
@@ -444,6 +445,9 @@ void resetScopes(Part p) {
         ++r.chip.generation;
         check(r.owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup after reset");
         const auto irqState = r.owner.readIrq(deadline);
+        if (p.modern())
+            check(r.chip.power == (scope == ResetScope::Chip ? 0u :
+                  scope == ResetScope::Digital ? 0x1C4u : 0x1C6u), "PME pad retention");
         const auto expected = scope == ResetScope::Chip ? 0u :
                               scope == ResetScope::Digital ? 0x11u : 0xFF001113u;
         check(irqState.snapshot && irqState.snapshot->config == expected &&

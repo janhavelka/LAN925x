@@ -75,6 +75,31 @@ const Bytes readControl{2, 3, 4, 0x21, 1, 1, 0xC0};
 const Bytes stage{2, 3, 0, 0x34, 0x12, 0, 0};
 const Bytes writeRam{2, 3, 4, 0x82, 0x0F, 2, 0x80};
 
+void syncRights(Map map) {
+    ChipModel chip(map);
+    const Bytes poll{3,3,4,0,0,0,Byte(map.part == 0x9252 ? 0 : 255)};
+    chip.core[0x151] = 0xCC;
+    chip.pulse(0);
+    chip.pulse(1);
+    send(chip, stage);
+    for (Byte low : {Byte(0x81),Byte(0xA0),Byte(0xA4)}) {
+        send(chip, {2,3,4,low,9,Byte(low == 0x81 ? 1 : 4),128});
+        send(chip, poll, Error::Rights);
+    }
+    for (Byte owner : {Byte(0),Byte(1)}) {
+        chip.core[0x980] = owner;
+        send(chip, {2,3,4,0x90,9,4,128});
+        send(chip, poll, Error::Rights);
+    }
+    send(chip, {2,3,4,0x8E,9,2,192});
+    send(chip, poll, Error::Rights);
+    chip.core[0x983] = 1;
+    send(chip, {2,3,4,0x8F,9,1,192});
+    send(chip, poll, Error::Rights);
+    check(chip.core[0x220] == 12 && !chip.core[0x981] && !chip.core[0x990] &&
+          !chip.core[0x9A0] && !chip.core[0x9A4], "denied SYNC accesses leave state intact");
+}
+
 void commands(Map map) {
     ChipModel chip(map);
     const Byte end = map.part == 0x9252 ? 0 : 255;
@@ -553,6 +578,7 @@ int main() {
     framing();
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
+        syncRights(map);
         clockLatches(map);
         processRam(map);
         writeBurst(map);

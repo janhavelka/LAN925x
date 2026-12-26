@@ -180,7 +180,7 @@ void refusals(Part p) {
               "no generic watchdog programming, acknowledgement or counter clear");
     }
     for (Word a : {0x900u,0x904u,0x908u,0x910u,0x914u,0x918u,0x91Cu,0x92Cu,
-                   0x932u,0x9F0u,0x9F8u,0x9FCu}) {
+                   0x932u,0x990u,0x994u,0x998u,0x99Cu,0x9A0u,0x9A4u,0x9F0u,0x9F8u,0x9FCu}) {
         const Word width = a == 0x932 ? 2 : 4;
         check(access.startCore({a,width,0},1,detail::csrMask(width)).detail.code == C::InvalidRequest,
               "no generic DC capture, comparison or diagnostic writes");

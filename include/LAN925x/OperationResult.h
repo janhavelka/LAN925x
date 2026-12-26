@@ -39,7 +39,9 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       IrqRead, IrqConfigure, IrqSources, SoftwareIrq, IrqClear,
                                       IrqClockStart, IrqClockRestore,
                                       AlEventRead, AlEventMaskWrite, EcatEventRead,
-                                      WatchdogRead, ProcessWatchdogConsume, DcRead };
+                                      WatchdogRead, ProcessWatchdogConsume, DcRead,
+                                      SyncRead, SyncNext, SyncAcknowledge, SyncCycleWrite,
+                                      SyncActivationWrite };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,

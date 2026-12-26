@@ -105,6 +105,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_dc_tests tests/test_dc.cpp)
     target_link_libraries(lan925x_dc_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME dc_snapshots COMMAND lan925x_dc_tests)
+    add_executable(lan925x_sync_tests tests/test_sync.cpp)
+    target_link_libraries(lan925x_sync_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME sync_pulses COMMAND lan925x_sync_tests)
     add_executable(lan925x_mappings_tests tests/test_mappings.cpp)
     target_link_libraries(lan925x_mappings_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME mappings COMMAND lan925x_mappings_tests)
@@ -147,7 +150,7 @@ if(LAN925X_BUILD_TESTS)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog field_access spi_host_probe
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window pram_engine fifo_read fifo_write
-                         buffer_handoff host_irq al_events watchdogs dc_snapshots PROPERTIES TIMEOUT 15)
+                         buffer_handoff host_irq al_events watchdogs dc_snapshots sync_pulses PROPERTIES TIMEOUT 15)
 endif()
 
 if(LAN925X_BUILD_EXAMPLES)

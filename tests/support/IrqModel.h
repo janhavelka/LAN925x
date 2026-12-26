@@ -19,7 +19,9 @@ struct IrqModel : ChipModel {
         hooks.reset = [this](bool chip) {
             // IRQ_CFG note 1. Digital reset retains the two NASR fields.
             config &= chip ? 0u : 0x11u;
-            enabled = power = 0;
+            // 53/54 pp. 58-59. PME map, driver and polarity are NASR too.
+            power &= chip || map.part == 0x9252 ? 0u : 0x3C4u;
+            enabled = 0;
             if (chip) phy = 0; // DIGITAL_RST excludes both PHYs.
             latched = 1u << 30;
             start.reset();

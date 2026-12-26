@@ -102,6 +102,51 @@ struct DcResult {
     std::optional<DcSample> sample{}; ///< Only on complete success.
 };
 
+enum class SyncChannel : std::uint8_t { Sync0, Sync1 };
+enum class SyncDrive : std::uint8_t { PushPullLow, OpenDrainLow, PushPullHigh, OpenSourceHigh };
+enum class LatchRoute : std::uint8_t { SharedPad, Unavailable, HeldLow, AlternatePad };
+
+/// Complete Activation byte. Never merge a readback into a new write.
+namespace syncActivation {
+inline constexpr std::uint8_t active = 1, generate0 = 2, generate1 = 4, autoActivate = 8,
+                              extendStart = 16, checkStart = 32, shortHorizon = 64, debugPulse = 128;
+}
+
+struct SyncRoute {
+    std::uint8_t packagePin{}; ///< Shared pad on the ESC package, independent of board wiring.
+    SyncDrive drive{};
+    bool outputSelected{}, mappedToAl{}, pmeSelected{};
+    LatchRoute latch{};
+    [[nodiscard]] constexpr bool outputRouted() const noexcept { return outputSelected && !pmeSelected; }
+};
+
+/// Sequential observations. First pending flags describe activation, not signal levels.
+struct SyncSnapshot {
+    std::uint8_t control{}, activation{}, activationStatus{};
+    std::uint16_t pulseLength10Ns{};
+    std::uint32_t interval0Ns{}, offset1Ns{};
+    SyncRoute sync0{}, sync1{};
+    [[nodiscard]] constexpr bool pdiOwned() const noexcept { return (control & 1) != 0; }
+    [[nodiscard]] constexpr bool first0Pending() const noexcept { return (activationStatus & 1) != 0; }
+    [[nodiscard]] constexpr bool first1Pending() const noexcept { return (activationStatus & 2) != 0; }
+    [[nodiscard]] constexpr bool outsideHorizon() const noexcept { return (activationStatus & 4) != 0; }
+    [[nodiscard]] constexpr bool singleShot() const noexcept { return interval0Ns == 0; }
+    [[nodiscard]] constexpr bool acknowledgeMode() const noexcept { return pulseLength10Ns == 0; }
+    [[nodiscard]] constexpr std::uint32_t pulseNs() const noexcept { return 10u * pulseLength10Ns; }
+};
+
+struct SyncResult {
+    OperationResult detail{};
+    std::uint16_t address{}; ///< Current indirect target, zero during PMT_CTRL.
+    std::optional<std::uint32_t> lastCommand{};
+    std::uint32_t generation{};
+    std::optional<SyncChannel> channel{};
+    std::optional<SyncSnapshot> snapshot{};
+    std::optional<SystemTime<std::uint64_t>> next{};
+    std::optional<bool> wasAsserted{}; ///< Status sampled by this acknowledgement only.
+    CoreEffect statusRead{}, controlWrite{};
+};
+
 /// Sequential PDI observations. Diagnostic reads can themselves reload the PDI timer.
 struct WatchdogSnapshot {
     std::uint16_t dlStatus{}, divider{}, pdiTicks{}, processTicks{};
@@ -387,6 +432,7 @@ public:
     class EventPass;
     class Watchdogs;
     class DcRead;
+    class SyncPulses;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -663,6 +709,43 @@ private:
     AlDlResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
                      std::uint32_t value = 0, std::uint32_t code = 0, WireBudget* budget = nullptr) noexcept;
     void observe(std::uint32_t value) noexcept;
+};
+
+/// Keep exclusive access and stable assignment through the final check.
+/// One deadline, at most three exchanges per call, polls + 3 per CSR.
+/// Snapshot takes seven CSRs, next and acknowledge three, writes two.
+/// Snapshot and acknowledge add one PMT_CTRL read on LAN9253/54.
+class Controller::SyncPulses final {
+public:
+    explicit SyncPulses(Controller& owner) noexcept : owner_(owner) {}
+    ~SyncPulses();
+    SyncPulses(const SyncPulses&) = delete;
+    SyncPulses& operator=(const SyncPulses&) = delete;
+    [[nodiscard]] SyncResult startSnapshot(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] SyncResult startNext(SyncChannel channel, std::int64_t deadlineUs,
+                                       std::uint16_t polls) noexcept;
+    [[nodiscard]] SyncResult startAcknowledge(SyncChannel channel, std::int64_t deadlineUs,
+                                              std::uint16_t polls) noexcept;
+    [[nodiscard]] SyncResult startCycle(SyncChannel channel, std::uint32_t ns,
+                                        std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// Set active only after start time is prepared. Debug can emit immediately.
+    [[nodiscard]] SyncResult startActivation(std::uint32_t bits, std::int64_t deadlineUs,
+                                             std::uint16_t polls) noexcept;
+    [[nodiscard]] SyncResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    SyncResult result_{};
+    SyncSnapshot sample_{};
+    std::uint32_t value_{}, high_{};
+    std::uint16_t polls_{};
+    unsigned step_{}, pme_{};
+    bool running_{}, readPower_{};
+    SyncResult start(Operation op, std::optional<SyncChannel> channel, std::uint32_t value,
+                     std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    void observe(EscRegister reg, unsigned index, std::uint32_t word) noexcept;
 };
 
 /// Hold exclusive PDI ownership through the final check. For Processing,

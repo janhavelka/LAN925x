@@ -4422,7 +4422,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses"
       ],
       "variants": {
         "LAN9252": {
@@ -10770,7 +10771,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses"
       ],
       "variants": {
         "LAN9252": {
@@ -10862,7 +10864,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses",
+        "chip_model"
       ],
       "variants": {
         "LAN9252": {
@@ -10963,7 +10967,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses"
       ],
       "variants": {
         "LAN9252": {
@@ -11052,7 +11057,8 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses"
       ],
       "variants": {
         "LAN9252": {
@@ -11138,10 +11144,12 @@
       "name": "SYNC0 STATUS REGISTER",
       "effect": "In acknowledge mode a PDI read clears this SYNC channel even with network ownership.",
       "owner_prompt": 26,
-      "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "disposition": "operation",
+      "reason": "One consuming PDI read requires acknowledge mode and an output or AL route.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses",
+        "chip_model"
       ],
       "variants": {
         "LAN9252": {
@@ -11221,10 +11229,12 @@
       "name": "SYNC1 STATUS REGISTER",
       "effect": "In acknowledge mode a PDI read clears this SYNC channel even with network ownership.",
       "owner_prompt": 26,
-      "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "disposition": "operation",
+      "reason": "One consuming PDI read requires acknowledge mode and an output or AL route.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses",
+        "chip_model"
       ],
       "variants": {
         "LAN9252": {
@@ -11307,7 +11317,10 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -11396,7 +11409,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -11476,7 +11491,10 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -11556,7 +11574,10 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "sync_pulses",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -21392,21 +21413,24 @@
       "space": "pin",
       "address": "pin:SYNC_LATCH",
       "name": "SYNC/LATCH routing",
-      "effect": "Select pulse or capture routing from EEPROM and DC settings.",
+      "effect": "Observe EEPROM selection of SYNC outputs, LATCH inputs and AL mapping. Check PME sharing on LAN9253/54.",
       "owner_prompt": 26,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "test_names": [
+        "sync_pulses",
+        "host_irq"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
           "pdi_write": "configuration",
           "reset_default": "See the selected interface and register fields.",
           "source_pages": [
-            245,
-            246,
-            282,
-            287
+            12,
+            13,
+            197,
+            247
           ]
         },
         "LAN9253": {
@@ -21414,10 +21438,10 @@
           "pdi_write": "configuration",
           "reset_default": "See the selected interface and register fields.",
           "source_pages": [
-            316,
-            317,
-            353,
-            358
+            13,
+            14,
+            262,
+            317
           ]
         },
         "LAN9254": {
@@ -21425,11 +21449,11 @@
           "pdi_write": "configuration",
           "reset_default": "See the selected interface and register fields.",
           "source_pages": [
-            337,
-            338,
-            374,
-            375,
-            380
+            13,
+            14,
+            15,
+            283,
+            338
           ]
         }
       }

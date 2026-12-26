@@ -197,6 +197,44 @@ public:
     // receiver. Supply the processing time separately (port 0 may be closed).
     std::uint64_t systemNs{};
     unsigned systemLatches{};
+
+    // Independent pulse stimulus. No relation to the SPI deadline clock.
+    // 52 pp.197,247,282-286 / 53 pp.262,317,353-357 / 54 pp.283,338,375-379.
+    std::array<unsigned,2> pulses{}, releases{};
+    std::array<Word,2> remainingNs{};
+    std::optional<std::uint64_t> repeat0{};
+    void nextPulse(unsigned channel, std::uint64_t ns) {
+        storeTime(0x990 + 8*channel, ns, 8);
+    }
+    void pulse(unsigned channel) {
+        ++pulses.at(channel);
+        core[0x984] &= Byte(~(1u << channel));
+        remainingNs[channel] = 10u * (core[0x982] + 256u * core[0x983]);
+        if (!remainingNs[channel]) core[0x98E + channel] = 1;
+        if (core[0x151] & (8u << (4*channel))) core[0x220] |= Byte(4u << channel);
+    }
+    void elapsePulseTime(Word ns) {
+        for (auto& left : remainingNs) left -= (std::min)(ns, left);
+    }
+    // A selected cycle starts at a supplied system time. Model a single
+    // SYNC1 offset, without assuming further scheduling or drift behavior.
+    void beginCycle(std::uint64_t start) {
+        const auto cycle = [&](unsigned a) {
+            Word v{};
+            for (unsigned i = 0; i < 4; ++i) v |= Word{core[a+i]} << (8*i);
+            return v;
+        };
+        repeat0.reset();
+        if (!(core[0x981] & 1)) return;
+        if (core[0x981] & 2) {
+            pulse(0);
+            if (cycle(0x9A0)) {
+                repeat0 = start + cycle(0x9A0);
+                nextPulse(0, *repeat0);
+            }
+        }
+        if (core[0x981] & 4) nextPulse(1, start + cycle(0x9A4));
+    }
     void captureReceive(std::array<Word, 3> ports, std::uint64_t processing) {
         for (unsigned i = 0; i < ports.size(); ++i) storeTime(0x900 + i*4, ports[i], 4);
         storeTime(0x918, processing, 8);
@@ -522,6 +560,9 @@ private:
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
         systemNs = systemLatches = 0;
+        pulses = releases = {};
+        remainingNs = {};
+        repeat0.reset();
         bufferLatch = {};
         reader = writer = {};
         buffers = {};
@@ -628,6 +669,30 @@ private:
             s.recordCore(false, n);
             return true;
         }
+        if (a == 0x98E || a == 0x98F) {
+            if (write || n != 1 || core[0x982] || core[0x983]) return false;
+            const auto channel = a - 0x98Eu;
+            ++releases[channel];
+            const auto event = Byte(4u << channel);
+            value = (value & 0xFFFFFF00u) | core[a];
+            core[a] = 0;
+            s.acknowledged |= Byte(core[0x220] & event);
+            clearAlEvent(0, event);
+            s.recordCore(false, 1);
+            return true;
+        }
+        if (write && (a == 0x981 || a == 0x9A0 || a == 0x9A4)) {
+            if (!(core[0x980] & 1) || n != (a == 0x981 ? 1u : 4u)) return false;
+            if (a == 0x981) {
+                core[a] = Byte(value);
+                if (value & 0x80) {
+                    if (value & 2) pulse(0);
+                    if (value & 4) pulse(1);
+                }
+            } else storeTime(a, value, 4);
+            s.recordCore(true, n);
+            return true;
+        }
         struct Field { unsigned start, size; bool writable; Byte ack; };
         // AL Control note 8 and watchdog status, pp. 239/259, 308/330, 329/352.
         const Field fields[]{
@@ -649,6 +714,10 @@ private:
             {0x900, 4, false, 0}, {0x904, 4, false, 0}, {0x908, 4, false, 0},
             {0x910, 8, false, 0}, {0x918, 8, false, 0}, {0x92C, 4, false, 0},
             {0x932, 2, false, 0},
+            {0x151, 1, false, 0}, {0x980, 1, false, 0}, {0x981, 1, false, 0},
+            {0x982, 2, false, 0}, {0x984, 1, false, 0},
+            {0x990, 8, false, 0}, {0x998, 8, false, 0},
+            {0x9A0, 4, false, 0}, {0x9A4, 4, false, 0},
             {0xF80, 128, true, 0}
         };
         for (auto f : fields) {

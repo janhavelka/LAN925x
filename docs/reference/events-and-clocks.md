@@ -129,7 +129,9 @@ subtract one from the other.
 | System time difference | `0x092C–0x092F` | Bits 30–0 hold the mean difference magnitude. When the local copy of system time is smaller than the received system time, bit 31 is **set** on 52 and **clear** on 53/54. Keep the raw word. A write to `0x0930` or `0x0934` clears it. |
 | Speed counter difference | `0x0932–0x0933` | Signed 16-bit two's complement counts. The valid magnitude depends on Speed Counter Start. |
 | Cyclic unit control | `0x0980` | Read-only for the PDI. Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Bit 4 is always 1 when the PDI controls system time. |
-| Activation, start and cycle times | `0x0981`, `0x0990`, `0x09A0/4` | The PDI may write Activation and cycle times when `0x0980[0]` is 1. The start time is writable only when it is 0. |
+| Activation and cycles | `0x0981`, `0x09A0/4` | PDI writes require `0x0980[0]` set. SYNC0 interval zero selects single shot. The SYNC1 value is relative to SYNC0. Both use ns. |
+| Activation status | `0x0984` | Bits 0 and 1 mark pending first SYNC0 and SYNC1 pulses. Bit 2 records a start outside the selected horizon at activation. |
+| Next pulses | `0x0990`, `0x0998` | Read each as independent 64-bit system ns. Neither describes a PDI latch. The start write note at `0x0990` requires `0x0980[0]` clear, assigning the unit to ECAT. [SYNC operations](../architecture.md#sync-pulses) leave it read-only. |
 | Pulse length | `0x0982–0x0983` | Nonzero values use 10 ns units. Zero selects acknowledge mode. Separate the two one-byte status reads. |
 | Latch controls and status | `0x09A8/9`, `0x09AE/F` | Both edges are always captured. Control bits 0 and 1 set the mode of the rising and falling edge: 0 continuous, 1 single event. Status bits 0 and 1 flag single events only. Bit 2 samples pin state. |
 | Latch 0 rising / falling | `0x09B0` / `0x09B8` | Each time is 64 bits. Reading a time may clear its event according to ownership. |
