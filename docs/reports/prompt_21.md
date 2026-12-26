@@ -1,7 +1,7 @@
 # Prompt 21 — Transfer mailbox and process buffers and prove the handoff
 
 Status: PARTIAL
-Revision: 5ce46787d33f7f0323dfcbfb324083acfb2d1b15
+Revision: c3853cff333c1565b4999f7feabff9901c50998a
 Output: buffer-handoff
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-Main and origin/main matched the revision above. Eligibility selected
+Phase b began with main and origin/main at
+`5ce46787d33f7f0323dfcbfb324083acfb2d1b15`. Eligibility selected
 [21](../prompts/21_buffer-handoff.md) with 20 complete. Compared
 [FIFO reads](prompt_19.md) and [writes](prompt_20.md) with the live
 window, engine, status and recovery paths. The focused checks below
@@ -81,7 +82,8 @@ checks and guarded optional mapping results.
   revocation, reentry, a foreign controller and no double close or
   implicit acknowledgement. The 36 tail interruptions covered pre-CS
   refusal, short, lost and late replies, reset and failed CS release.
-- SM3 at `0x1130–0x119F` used 63- and 55-byte pushes, eight exchanges
+- SM3 at `0x1130–0x119F` used 60 and 52 payload bytes in 63- and
+  55-byte SPI frames, eight exchanges
   and 164 wire bytes on LAN9252 or 168 on LAN9253/54. Stopping at 0,
   1 or 111 core bytes left the previous image visible. Losing the
   reply after byte 112 exposed the next one. Confirmed host, confirmed
@@ -111,10 +113,57 @@ checks and guarded optional mapping results.
   15 component sources and objects, ELFs and binaries for ESP32-S3
   consumer, offline and declared compile-only configurations.
 
+### Phase c independent review
+
+Main and origin/main matched the revision above. The wrapper receipt
+for the phase b working changes passed both inventory checks, whitespace,
+strict Release configuration and build, all 23 suites, eligibility,
+reports and both repository checks. Reviewed the full diff from the
+phase b base against the prompt and the window, FIFO and recovery
+contracts. Two fresh parallel reviews checked source and access rights
+and independently derived wire and failure vectors. Reverified all 32
+cached PDFs and checked the cited pages and notes, including the status
+defaults, first access and last DWORD. No production changes were needed.
+
+- The [model](../../tests/support/ChipModel.h) now preserves the reset
+  value of status bits 5–4 in mailbox mode. These bits are reserved in
+  this mode on all three parts (pp. 274, 345 and 367). With those bits
+  set, the previous refusal and reset assertions failed on every part.
+  The [tests](../../tests/test_buffer_handoff.cpp) now compare only
+  open, full and interrupt bits. They still check that deactivation
+  clears the selected manager and leaves the other interrupt pending.
+- Added paired SM2 read launch failures on each model. Refusal before
+  CS left the write interrupt pending with no core access. Losing the
+  reply after launch let prefetch clear the interrupt and release the
+  16-byte image once. The result reported possible opening, closure
+  and handshake consumption with an untouched destination. Explicit
+  abort preserved the next publication's interrupt. Both failed sessions
+  refused replay. A new startup, mapping and session read the pending image.
+
+### Phase c focused checks
+
+- Both strict Debug UBSan builds passed all 23 suites. The upper option
+  was set on zero and 48 of 48 compilation units respectively. Inventory
+  checks passed 309 rows and 132 selectors and rejected all 11 mutations.
+  The suite detected all five driver mutations above and a sixth that
+  suppressed first-byte notification evidence on a length mismatch.
+- Matched all 46 files in each existing extraction, comparing the component
+  manifest as YAML. Reran both PlatformIO native clients and both CMake
+  consumer tests. Rechecked the SDK pin, all 15 component objects, ELF
+  and binary for each of the three ESP32-S3 builds. Package inputs were
+  unchanged.
+- Rebuilt and ran the revised suite, guide example and a temporary SM3
+  sweep against each extraction with the upper option off and on under
+  optimized NDEBUG UBSan. Each of six runs passed 339 interruptions
+  covering 0 through 112 core bytes on each part. The peer saw the old
+  image through byte count 111 and the new image after a lost reply at
+  112. Every observed byte count stayed within the reported bounds.
+  Abort left the peer image and publication count unchanged.
+
 ### Remaining work
 
-Await the wrapper checkpoint receipt, phase c independent review and
-phase d clean acceptance. Hosted CI deferred. No Clang, ASan, physical
+Await the wrapper's checked review checkpoint and phase d clean acceptance
+on the resulting revision. Hosted CI deferred. No Clang, ASan, physical
 timing, hardware, interoperability or conformance run. The model
 assumes valid network frames and simulates byte boundaries independently
 of SPI reports. Upper aliasing and physical handoff, including release

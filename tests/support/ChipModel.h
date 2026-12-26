@@ -237,7 +237,8 @@ public:
         core[reg+2] = Byte(length);
         core[reg+3] = Byte(length >> 8);
         core[reg+4] = Byte(32 + (mailbox ? 2 : 0) + (networkWrites ? 4 : 0));
-        core[reg+5] = mailbox ? 0 : 0x30;
+        // Status bits 5:4 reset to 11 and are reserved in mailbox mode.
+        core[reg+5] = 0x30;
         core[reg+6] = 1;
         return true;
     }
@@ -305,7 +306,7 @@ private:
         if (!sm.length) return;
         sm.producer = sm.consumer = 0;
         sm.latest = 3;
-        core[0x805 + index*8] = sm.mailbox ? 0 : 0x30;
+        core[0x805 + index*8] = 0x30;
         core[0x221] &= Byte(~(1u << index));
     }
 
@@ -345,7 +346,8 @@ private:
                 if (write) {
                     ++sm.writes;
                     sm.latest = sm.producer;
-                    status = Byte((status & 0xCF) | 1 | (sm.mailbox ? 8u : Word{sm.latest}*16));
+                    if (sm.mailbox) status |= 9; // Full and write interrupt.
+                    else status = Byte((status & 0xCF) | 1 | Word{sm.latest}*16);
                 } else {
                     ++sm.reads;
                     status = Byte((status & 0xF7) | 2);

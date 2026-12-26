@@ -9,6 +9,7 @@ constexpr ManagerSpan incoming{0,read,SmMode::Mailbox,0x1000,128};
 constexpr ManagerSpan outgoing{1,write,SmMode::Mailbox,0x1080,128};
 constexpr ManagerSpan outputs{2,read,SmMode::Buffered,0x1100,16};
 constexpr ManagerSpan inputs{3,write,SmMode::Buffered,0x1130,112};
+constexpr Byte mailboxStatusMask = 0xCB; // Open, full and interrupt bits only.
 
 Bytes pattern(unsigned size, unsigned tag) {
     Bytes bytes;
@@ -210,6 +211,50 @@ void processImages(Part p) {
     }
 }
 
+void lostReadLaunch(Part p, bool refused) {
+    Rig rig(p,40000000);
+    auto& chip = rig.chip;
+    auto data = pattern(16,5);
+    Bytes out(16,guard);
+    check(chip.configureBuffer(2,0x1100,16,false,true) && chip.networkAccess(2,true,0,data) &&
+          chip.core[0x221] == 4,"SM2 write interrupt pending");
+    Transfer work(rig.owner,bind(rig,outputs),outputs);
+    if (refused) chip.fault(3).refuse = true;
+    else chip.fault(3).loseAfter = 0;
+    const auto r = work.startProcessImage(destination(out),true,deadline,1);
+    const auto& d = r.detail;
+    const auto effect = refused ? E::None : E::Possible;
+    check(d.code == (refused ? C::TransferError : C::LengthMismatch) && d.phase == P::FifoLaunch &&
+          d.attempts == 3 && chip.log.size() == 3 && chip.bus.sessions == (refused ? 2u : 3u) &&
+          chip.log.back().requested == Bytes{2,3,12,0,0,0,128} && !chip.log.back().reported.received &&
+          flags(d.open,!refused,!refused,!refused) && r.handshakePossiblyConsumed == !refused &&
+          r.opened == effect && r.closed == effect && !r.coreBytes && r.possibleBytes == (refused ? 0u : 16u) &&
+          !r.hostBytes && !r.hostWords && !r.next && !r.spanValid() && out == Bytes(16,guard),
+          "launch uncertainty with no host data");
+    check(chip.reader.coreBytes == (refused ? 0u : 16u) && chip.buffers[2].reads == (refused ? 0u : 1u) &&
+          chip.core[0x221] == (refused ? 4 : 0) && (chip.core[0x815] & 0x43) == (refused ? 1 : 2),
+          "only accepted launch consumes the notification and releases SM2");
+    Controller::FifoAbort abort(rig.owner);
+    if (refused) {
+        check(abort.start(deadline,1).detail.code == C::InvalidRequest,"no command to abort");
+    } else {
+        data = pattern(16,9);
+        check(chip.networkAccess(2,true,0,data) && chip.core[0x221] == 4,"new publication before abort");
+        check(abort.start(deadline,1).detail.code == C::Pending,"abort lost launch");
+        const auto end = abort.check();
+        check(end.detail.code == C::Success && flags(end.detail.open,false,true,true) &&
+              chip.buffers[2].reads == 1 && chip.core[0x221] == 4 && chip.reader.words.empty(),
+              "abort discards prefetch and leaves the new interrupt pending");
+    }
+    check(work.startProcessImage(destination(out),true,deadline,1).detail.code == C::Invalidated &&
+          chip.log.size() == (refused ? 3u : 5u),"no launch replay");
+    check(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success,"revalidate after launch failure");
+    Transfer fresh(rig.owner,bind(rig,outputs),outputs);
+    const auto next = finish(fresh,fresh.startProcessImage(destination(out),true,deadline,1));
+    check(next.imageValid() && out == data && !chip.core[0x221] &&
+          chip.buffers[2].reads == (refused ? 1u : 2u),"fresh transfer sees only the pending publication");
+}
+
 void slowReader(Part p, unsigned base, FifoWindow range) {
     Rig rig(p,40000000);
     auto& chip = rig.chip;
@@ -299,7 +344,8 @@ void revoke(Part p) {
         const auto r = work.startMailbox(tail,allowed,deadline,1);
         check(r.detail.code == C::InvalidRequest && flags(r.detail.open,false,true) &&
               r.handshakePossiblyConsumed && !r.next && chip.log.size() == calls &&
-              !chip.buffers[1].writes && chip.core[0x80D] == 128,"refusal keeps open obligation");
+              !chip.buffers[1].writes && (chip.core[0x80D] & mailboxStatusMask) == 128,
+              "refusal keeps open obligation");
     }
 }
 
@@ -373,12 +419,12 @@ void deactivate(Part p) {
     control(1,SmAction::AcknowledgeHigh);
     control(1,SmAction::Deactivate);
     check(chip.core[0x80F] == 3 && !chip.networkAccess(1,false,0,peer) &&
-          !status(rig,1).status && chip.core[0x221] == 1,"reset only this manager");
+          !(status(rig,1).status & mailboxStatusMask) && chip.core[0x221] == 1,"reset only this manager");
     control(1,SmAction::Reactivate);
     check(chip.core[0x80F] == 2 && !chip.networkAccess(1,false,0,peer) &&
           !chip.buffers[1].reads && chip.buffers[1].writes == 1,"no stale mailbox");
     control(0,SmAction::Deactivate);
-    check(!chip.core[0x221] && !status(rig,0).status,"clear pending manager interrupt");
+    check(!chip.core[0x221] && !(status(rig,0).status & mailboxStatusMask),"clear pending manager interrupt");
     bytes = pattern(128,89);
     Transfer fresh(rig.owner,bind(rig,outgoing),outgoing);
     check(finish(fresh,fresh.startMailbox({0x1080,128,source(bytes)},true,deadline,1)).detail.code == C::Success &&
@@ -419,6 +465,7 @@ int main() {
                 interrupted(p,sending,stop);
         }
         processImages(p);
+        for (bool refused : {false,true}) lostReadLaunch(p,refused);
         slowReader(p,0x1101,FifoWindow::Lower);
         for (unsigned cut : {0u,1u,111u,112u}) boundary(p,cut);
         revoke(p);
