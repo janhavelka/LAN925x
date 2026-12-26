@@ -483,7 +483,7 @@ struct FreeRunSample {
     const Controller* owner{}; ///< Compare only within the lifetime of the binding.
     static constexpr std::uint64_t wrapNs = (std::uint64_t{1} << 32) * 40;
 
-    /// Ordered samples less than one counter period apart. Full turns are invisible.
+    /// Ordered samples fewer than 2^32 increments apart. Full turns are invisible.
     [[nodiscard]] std::optional<FreeRunInterval> elapsedSince(const FreeRunSample& earlier) const noexcept {
         if (!owner || owner != earlier.owner || generation != earlier.generation) return {};
         return FreeRunInterval{static_cast<std::uint32_t>(ticks - earlier.ticks), ticks < earlier.ticks};

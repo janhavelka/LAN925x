@@ -780,8 +780,12 @@ clock. On failure check `detail` for a read or the returned
 | `clearIrq(irq::timer, deadlineUs)` | 1 | Write only INT_STS bit 19. Recheck for a new expiry. |
 
 **Free-running counter.** Keep two successful `sample` values from the
-same live controller in capture order. Independently bound the separation
-to less than `FreeRunSample::wrapNs` (171.79869184 seconds nominal).
+same live controller in capture order. Independently ensure that fewer
+than 2³² increments separate the samples. A full turn takes
+`FreeRunSample::wrapNs` (171.79869184 seconds nominal), but the first
+increment can follow the earlier sample immediately. With unknown phase,
+allow at most 2³² − 1 tick periods (171.79869180 seconds nominal) between
+captures. Use the fastest possible clock and include capture uncertainty.
 `later.elapsedSince(earlier)` returns no interval across a binding or
 [generation](#controller-lifetime) change. Otherwise it returns the
 modulo difference in `ticks`, a `wrapped` flag for a decreasing count and

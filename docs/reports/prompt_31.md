@@ -1,7 +1,7 @@
 # Prompt 31 — Operate the host timer and observe the free-running counter
 
 Status: PARTIAL
-Revision: 169ae459fe5bbf0003d6467c3cd546db43fa003c
+Revision: 9fd1b6a7a38e38111d6f1b9c535113b0abce0310
 Output: host-timers
 Checks: PASS
 
@@ -9,8 +9,9 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified clean main equal to origin/main at the revision
-above. Eligibility selected [31](../prompts/31_host-timers.md) with 30
+The wrapper verified clean main equal to origin/main at
+`169ae459fe5bbf0003d6467c3cd546db43fa003c`.
+Eligibility selected [31](../prompts/31_host-timers.md) with 30
 complete. Checked the [host IRQ producer](prompt_22.md), startup,
 register rights, session handling, timing, recovery, tests and package
 inputs. Focused checks below cover working changes on this base for
@@ -31,8 +32,8 @@ Microchip SPI 0x80 and external configuration EEPROM.
   The [inventory](../reference/chip-inventory.json) names the new
   suite for all three timer rows.
 - `readFreeRun` accepts all 32 bits. All-high MISO is indistinguishable
-  from the last count before wrap. Ordered observations less than a
-  full period apart on the same live binding and generation give a
+  from the last count before wrap. Ordered observations fewer than
+  2³² increments apart on the same live binding and generation give a
   modulo delta and a wrap flag. Conversion widens before multiplying
   by 40 ns. No comparison across different bindings or generations.
 - `readTimer` reads configuration, count and sticky status in order.
@@ -114,10 +115,62 @@ and crossed FREE_RUN rollover between exchange and publication.
   binary for each ESP32-S3 consumer, offline and declared compile-only
   build against the extracted component.
 
+### Phase c review and corrections
+
+Reviewed the full phase b diff through the revision above. The wrapper
+verified main equal to origin/main. Its native receipt for the phase b
+working changes on `169ae45` passed inventory, whitespace, Release
+configure and build, 33 suites, eligibility, reports and both repository
+checks. The receipt predates the following corrections.
+
+Two fresh parallel read-only reviews covered source rights and independent
+test vectors. Verified all 32 cached PDFs offline and checked the three
+timer chapters and interrupt tables cited above against the public calls,
+session handling, wire frames and model. All three use DWORD transfers,
+16-bit GPT fields and a 32-bit FREE_RUN. The first expiry takes load + 1
+decrements. Each subsequent wrap takes 65,536. Only INT_STS bit 19 is
+written for a timer clear. Reset table 6-1 and RESET_CTL on pp. 42/50/50
+confirm chip and digital reset affect both counters. A core reset leaves
+both running counters intact but still invalidates elapsed comparisons.
+The review found no driver logic change necessary.
+
+- Corrected the [sample contract](../../include/LAN925x/Controller.h)
+  and [timing guidance](../architecture.md#host-timers). The first tick
+  can occur immediately after capture. Checking all 40 integer nanosecond
+  phases at 25 MHz showed that 171,798,691,801 ns can span 2³² increments.
+  At 171,798,691,800 ns every phase gave 2³² − 1. Allow for actual clock
+  limits and capture uncertainty. The [suite](../../tests/test_host_timers.cpp)
+  now shows that a full turn aliases the same count without an interrupt.
+- Moved the live load to one clock before a divider edge. In a temporary
+  model copy that reset the divider on every load, the original suite
+  passed and the revised test failed on all three parts. The preserved
+  phase remains a model assumption.
+- Checked a running reload with a pending expiry and a lost reply after
+  W1C. The accepted clear changed `40080000` to `40000000`, reported
+  `writePossiblyCommitted` and closed access as uncertain. The next
+  expiry survived startup and readback at `40080000` without replay.
+
+### Phase c checks
+
+- Strict C++17 Debug GCC 15.1 with trapping UBSan, libstdc++ assertions,
+  no RTTI or exceptions passed isolated headers and all 33 suites with
+  all options off and on.
+- Verified 59 files in each fresh extraction. PlatformIO Core 6.2.0 and
+  6.1.19 native clients and both CMake consumer modes passed. Six optimized
+  NDEBUG UBSan runs across the three extractions and both option settings
+  each passed the revised suite and temporary sweeps of 196,608 live loads,
+  7,500 divider positions and three maximum wrapped FREE_RUN deltas.
+- Verified ESP-IDF 6.1.1 at workflow pin `051e4c4e`. Activation again
+  failed to locate esp-clangd. Used the installed side-by-side helper,
+  process-local paths, SDK Python and Xtensa GCC 15.2. The ESP32-S3
+  consumer, offline and declared compile-only builds each produced 28
+  component objects including HostTimers, an ELF and a binary against
+  the extracted component.
+
 ### Remaining work
 
-Phase c independently reviews the complete change and the wrapper
-receipt. Phase d needs clean acceptance. Hosted CI remains deferred.
+The ledger remains PARTIAL. Phase d needs the wrapper's clean acceptance
+receipt for the corrected revision. Hosted CI remains deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Bench 72](../prompts/72_services-capture.md) must check the modeled
 full first tick, preserved divider phase on live load, stopped count,

@@ -91,11 +91,13 @@ void interrupts(Part p) {
     check(c.enableTimer(deadline).code == Code::Success &&
           c.configureIrq(IrqPin::OpenDrainLow,true,0,false,deadline).code == Code::Success &&
           c.setIrqSources(irq::timer,deadline).code == Code::Success, "route only GPT");
-    m.advanceTimers(7500);
+    // Load one clock before a divider edge. The model preserves the
+    // partial tick on a live load, pending bench verification.
+    m.advanceTimers(9999);
     check(c.loadTimer(1,deadline).code == Code::Success && m.count == 1 && m.running &&
           m.log.back().requested == Bytes{2,0,140,1,0,0,32}, "new running load");
-    m.advanceTimers(2500);
-    check(!m.asserted() && m.count == 0, "no IRQ at zero");
+    m.advanceTimers(1);
+    check(!m.asserted() && m.count == 0, "live load preserves phase, no IRQ at zero");
     // A wrap between the count and status reads leaves two distinct observations.
     m.hooks.selected = [&] { if (m.log.back().requested[2] == 88) m.advanceTimers(2500); };
     const auto t = c.readTimer(deadline).snapshot;
@@ -151,6 +153,11 @@ void counters(Part p) {
           shortSpan->nanoseconds() == 120 && after->wrapNs == 171798691840ULL &&
           !other->elapsedSince(*after) && !other->ticks && m.systemNs == 42 && m.status() == 0x40000000,
           "wide conversion, rollover and independent chips, clocks and IRQ");
+    // Outside elapsedSince's domain, a full turn aliases the previous reading.
+    m.advanceTimers(std::uint64_t{1} << 32);
+    const auto alias = c.readFreeRun(deadline).sample;
+    check(alias && alias->ticks == after->ticks && alias->generation == after->generation &&
+          m.status() == 0x40000000, "a full FREE_RUN turn leaves no trace");
     m.hooks.selected = [&] {
         check(c.stopTimer(deadline).code == Code::Busy && c.readFreeRun(deadline).detail.code == Code::Busy,
               "reentry rejected");
@@ -360,6 +367,21 @@ void recover(Part p) {
     const auto current = c.readTimer(deadline).snapshot;
     check(current && current->load == 1 && current->enabled && current->count == 0 &&
           !current->pending, "readback without restarting countdown");
+
+    m.advanceTimers(2500);
+    check(c.loadTimer(0,deadline).code == Code::Success && m.status() == 0x40080000,
+          "live reload leaves an earlier expiry pending");
+    const auto clear = m.log.size() + 1;
+    m.fault(clear).loseAfter = 0;
+    const auto lost = c.clearIrq(irq::timer,deadline);
+    check(lost.code == Code::LengthMismatch && flags(lost.open,true) &&
+          c.state() == State::Uncertain && m.log.size() == clear && m.status() == 0x40000000,
+          "lost acknowledgement reply after W1C");
+    m.advanceTimers(2500);
+    check(c.startup(deadline,{1,1,1}).detail.code == Code::Success, "revalidate after lost W1C");
+    const auto next = c.readTimer(deadline).snapshot;
+    check(next && next->pending && next->count == 65535 && next->load == 0 &&
+          m.status() == 0x40080000, "no replay of W1C over a new expiry");
 }
 } // namespace
 
