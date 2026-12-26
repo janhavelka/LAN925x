@@ -1,7 +1,7 @@
 # Prompt 17 — Define the process RAM window and its partial spans
 
-Status: PARTIAL
-Revision: f8d55e85b132d6a7de51357dd24d31861ba73545
+Status: COMPLETE
+Revision: 451395c211897419e22016b79f9f94ec9906a99e
 Output: image-window
 Checks: PASS
 
@@ -118,8 +118,8 @@ more than one byte for activation. The directions, EEPROM prerequisite
 and conflicting FIFO limits agree with the source audit above. Neither
 review found a driver defect.
 
-Extended [image_window](../../tests/test_image_window.cpp) on the revision
-above. The source review distinguished the scratch refusal from a mapped
+Extended [image_window](../../tests/test_image_window.cpp) on `f8d55e85`.
+The source review distinguished the scratch refusal from a mapped
 upper mailbox. The vector review supplied two additional boundary cases.
 Both PDI directions now exercise the following with zero CS after startup.
 
@@ -156,7 +156,39 @@ Both PDI directions now exercise the following with zero CS after startup.
   and binaries in the three existing ESP32-S3 builds. The changes cover
   host tests and reports only. No package input or target rebuild.
 
-Eligibility still selects 17 with 16 complete. The wrapper checkpoint
-and clean phase d acceptance remain pending. Hosted GCC, Clang, sanitizer,
-package and target jobs remain deferred. No local Clang or ASan run,
-hardware, timing, interoperability or conformance evidence.
+### Phase d acceptance
+
+The wrapper passed the phase c checkpoint on `f8d55e85`, including both
+inventory checks. Clean acceptance passed on the exact revision above
+with main equal to origin/main. The wrapper verified whitespace, strict
+C++17 Release configuration and build, all 19 suites, prompt eligibility,
+reports and both repository checks. The LAN9253 budget example used
+592 B and 640 B with four SyncManagers in each case.
+
+Two fresh parallel reviews checked source rights and independent vectors.
+Neither found a blocker. Verified all 32 cached PDFs and rechecked the
+PDI, EEPROM, manager and FIFO limits in the three editions above. The
+mailbox restart follows the stack convention. The upper LAN9253/54
+window remains bench-unverified pending [prompt 68](../prompts/68_ram-capture.md).
+
+- Both UBSan configurations passed all 19 suites. The individual upper
+  option passed both focused Release suites.
+- A temporary UBSan test injected mapping revocation, a generation change
+  or clock rollback during the observation for each of five mailbox
+  spans, a whole image and a scratch span. Both directions ran on all
+  three parts, including upper crossings on enabled LAN9253/54 builds.
+  Across both builds all 112 controls passed and all 336 fault cases
+  refused the plan. Each call sampled once, rejected nested planning
+  and issued zero exchanges and zero CS after startup.
+- All 44 inputs matched each extraction, comparing the component
+  manifest as YAML. Reran both PlatformIO native clients and both
+  CMake consumer modes. All passed. Rebuilt the optimized NDEBUG UBSan
+  harness with the option off and on for each extraction. All six runs
+  passed the window suite and reproduced the phase c range, session and
+  burst counts.
+
+Closure changes only the ledger, index and this report. Eligibility
+selected [prompt 18](../prompts/18_pram-engine.md) with 17 complete.
+Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
+No local Clang or ASan run, hardware, timing, interoperability or
+conformance evidence.
