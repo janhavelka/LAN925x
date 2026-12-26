@@ -314,6 +314,28 @@ void completion(Part p) {
     }
 }
 
+void pollBudget(Part p) {
+    // At 40 MHz the first poll still needs a second poll, the owner
+    // checks, DATA, release and readback. Eight or nine reads and one
+    // write cost 278 or 338 wire bytes, rounded up to 56 or 68 us.
+    for (int extra : {0,1}) {
+        Rig rig(p);
+        auto r = rig.work.start(0,64,deadline,2,1);
+        while (r.detail.code == C::Pending && r.command != Effect::Completed) r = rig.work.check();
+        check(r.detail.attempts == 56 && flags(r.detail.open,true,true),"before first poll");
+        rig.m.bus.nowUs = deadline - (p.first() ? 56 : 68) - extra;
+        r = rig.finish(r);
+        if (!extra) {
+            check(r.detail.code == C::Deadline && r.detail.attempts == 56 && rig.m.log.size() == 56 &&
+                  !r.polls && !r.data && flags(r.detail.open,true,true) &&
+                  rig.m.core[0x501] == 1 && rig.m.eepromReads == 1,"reserve both polls after pause");
+        } else {
+            check(r.detail.code == C::Success && r.polls == 2 && r.data && flags(r.detail.open) &&
+                  rig.m.core[0x501] == 0,"minimum remaining poll budget");
+        }
+    }
+}
+
 void lifecycle(Part p) {
     Rig a(p), b(p);
     auto r = a.work.start(0,64,deadline,2,1);
@@ -350,6 +372,7 @@ int main() {
             for (auto hz : {20000000u,40000000u,80000000u}) transcript(p,capacity,hz);
         refusals(p);
         completion(p);
+        pollBudget(p);
         lifecycle(p);
         faults(p);
     }

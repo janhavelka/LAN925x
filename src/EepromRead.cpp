@@ -185,8 +185,9 @@ EepromReadResult Controller::EepromRead::check() noexcept {
     default: break;
     }
 
-    // Reserve the shortest successful path including release and readback.
-    unsigned reads = step_ < Poll ? 1u : 0u, writes = 0;
+    // The loop counts Poll once before we reach it. Through the first
+    // poll, reserve a second status read for idle after witnessing busy.
+    unsigned reads = step_ <= Poll && !r.sawReadBusy ? 1u : 0u, writes = 0;
     for (unsigned i = step_ + 1; i < End; ++i) {
         if (i == High && r.windowBytes == 4) continue;
         if (effect(i) == Write::Unavailable) ++reads;

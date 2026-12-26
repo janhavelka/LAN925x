@@ -581,6 +581,7 @@ void eepromRights(Map map) {
     write(1,1,1);
     chip.core[0x500] = 1;
     write(1,1,1,Error::None);
+    write(8,4,9); // No provisioning even when idle with both owner bits set.
     chip.core[0x500] = 0;
     write(1,1,0);
     // Either owner bit grants address access in the silicon notes.

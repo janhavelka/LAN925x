@@ -1,7 +1,7 @@
 # Prompt 28 — Claim and read an external EEPROM window
 
 Status: PARTIAL
-Revision: 177b0527bb89e901e1e8c20ca0f7d02f93fdd4b1
+Revision: cc223bb99fc64e7c480d94395e018a5d63603fb2
 Output: eeprom-read
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The dispatch receipt matched main and origin/main at the revision above.
+Phase b started on main at `177b0527bb89e901e1e8c20ca0f7d02f93fdd4b1`,
+matching origin/main.
 Eligibility selected [28](../prompts/28_eeprom-read.md) with 27 complete.
 Checked the [prompt 13 producer](prompt_13.md), startup declaration,
 field ownership, grouped CSR engine, model, tests and package inputs.
@@ -112,6 +113,70 @@ limits and the actual claim after delayed CSR completion.
   consumer, offline bring-up and compile-only declared ESP32-S3 builds
   passed. Verified all 23 component objects, ELF and binary per build.
 
-Wrapper checkpoint checks, phase c independent review and clean phase d
-acceptance remain pending. Hosted CI deferred. No local Clang or ASan run,
-hardware access, physical timing, interoperability or conformance evidence.
+### Phase c independent review and fixes
+
+The wrapper verified main equal to origin/main at the revision above.
+The native receipt on the phase b working tree passed both inventory
+checks, whitespace, Release configure and build, all 30 suites, eligibility,
+reports, repository integrity and 13 repository tests. That receipt
+predates the corrections below.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. Reviewed the full change from the phase b base through the
+dispatch revision against prompt 28 and the checked CSR contract.
+Verified all 32 cached PDFs offline and checked the pin tables, PDI,
+CSR figures, alignment, DL and EEPROM pages cited above.
+
+- The 10-bit and 18-bit fields count words. In a 4 Mbit image the
+  final windows span bytes `7FFFC–7FFFF` on 52 and `7FFF8–7FFFF` on
+  53/54. Only the model doubles the word offset to index bytes.
+- Recorded the disputed LAN9252 claim semantics and the idle READ
+  right on each part in the [inventory](../reference/chip-inventory.json).
+  Added an idle, assigned DATA write refusal to
+  [chip_model](../../tests/test_chip_model.cpp) so BUSY cannot mask
+  the model's exclusion of provisioning. Actual command acceptance,
+  observable busy time and contents still need bench 72.
+- [EepromRead](../../src/EepromRead.cpp) dropped the time for the
+  second status read when entering the first poll. After the READ
+  write completes at exchange 56, success still requires eight CSR
+  reads on 52 or nine on 53/54, plus one release write. At 40 MHz
+  that costs 278 or 338 bytes, rounded up to 56 or 68 microseconds.
+  At exactly that remaining time the old build issued exchanges
+  57–60 before reporting `Deadline`. Reproduced on all three models.
+  The driver now reserves time for idle until it sees READ busy. The new
+  [pollBudget test](../../tests/test_eeprom.cpp) stops before exchange
+  57 with both EEPROM obligations open. One more microsecond under
+  the frozen clock permits 92 or 96 exchanges and verified release.
+
+### Phase c checks
+
+- Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
+  no exceptions or RTTI passed isolated headers and all 30 suites with
+  features OFF and ON. Inventory self-test passed 309 rows, 132 selectors
+  and 11 rejection cases.
+- Repacked with PlatformIO 6.2.0 and 6.1.19 and ESP-IDF. All 54 inputs
+  matched each extraction, comparing the component manifest as YAML.
+  Both native 1.2.1 consumers and both CMake modes passed.
+- Six optimized NDEBUG UBSan runs across those extractions and both
+  feature settings each passed the EEPROM suite, the 6,240 reads and
+  six limit cases above. Additional temporary model tests per run
+  covered five clock rates and all three parts.
+  - 1,420 pauses checked the exclusive deadline at every dispatch
+    boundary of the shortest successful sequence and one tick beyond
+    its minimum wire budget.
+  - 960 cases reported unknown progress after zero through seven
+    clocked bytes of claim, address, READ or release launch, with and
+    without failed CS release. Only seven bytes launched. The driver
+    retained the possible effect, open CSR and claim, and the command
+    obligation on a lost READ launch. No replay or data publication.
+  - 60 losses of the access bit before address, command, data or
+    release stopped the operation without releasing another claim.
+- The pinned ESP-IDF 6.1.1 launcher again failed to find esp-clangd.
+  Verified SDK HEAD against the workflow and used the side-by-side
+  helper, SDK Python, process-local paths and Xtensa GCC 15.2.
+  ESP32-S3 consumer, offline and declared compile-only builds passed.
+  Verified all 23 component objects and the ELF and binary per build.
+
+Wrapper checks for this correction and clean phase d acceptance remain
+pending. Hosted CI deferred. No local Clang or ASan run, hardware access,
+physical timing, interoperability or conformance evidence.

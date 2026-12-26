@@ -6970,6 +6970,7 @@
             ["7:1", "Reserved", "RO", "0000000b"],
             ["0", "Access to EEPROM", "R/W Note 19", "0b"]
           ],
+          "evidence_gap": "The LAN9252 bit labels say no change and reset. Confirm take on one and release on zero under network assignment in bench 72.",
           "table": "core",
           "table_pages": [
             223,
@@ -7071,7 +7072,8 @@
             225,
             226
           ],
-          "condition": "EEPROM emulation bit 5 must stay zero; note 21 defines busy acknowledgement and AL bit 5."
+          "condition": "EEPROM emulation bit 5 must stay zero; note 21 defines busy acknowledgement and AL bit 5.",
+          "evidence_gap": "Note 21 describes busy acknowledgement. Confirm that the assigned PDI can issue an idle external READ and observe READ busy in bench 72."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -7097,6 +7099,7 @@
             ["4:1", "Reserved", "RO", "0b"],
             ["0", "ECAT Write Enable", "RO", "0b"]
           ],
+          "evidence_gap": "Note 24 describes busy acknowledgement. Confirm that the assigned PDI can issue an idle external READ and observe READ busy in bench 72.",
           "table": "core",
           "table_pages": [
             293,
@@ -7129,6 +7132,7 @@
             ["4:1", "Reserved", "RO", "0b"],
             ["0", "ECAT Write Enable", "RO", "0b"]
           ],
+          "evidence_gap": "Note 24 describes busy acknowledgement. Confirm that the assigned PDI can issue an idle external READ and observe READ busy in bench 72.",
           "table": "core",
           "table_pages": [
             314,
