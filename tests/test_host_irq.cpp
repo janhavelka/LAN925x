@@ -397,6 +397,35 @@ void lostReadiness(Part p, Word hz) {
     }
 }
 
+void coreResetInterval(Part p) {
+    for (bool phyHeld : {false,true}) {
+        Rig r(p,40000000,false);
+        auto& m = r.chip;
+        auto& c = r.owner;
+        m.elapsed = 0;
+        if (phyHeld) m.setPhy(0x04000000);
+        check(c.configureIrq(Pin::OpenDrainLow,true,255,false,deadline).code == C::Success &&
+              c.setIrqSources(irq::etherCat | irq::phyA,deadline).code == C::Success &&
+              m.requestAl(8) && m.asserted() && !m.active(), "IRQ asserted before core reset");
+        Controller::Reset reset(c);
+        auto result = reset.start(ResetScope::EtherCatCore,deadline,2);
+        for (int step = 0; step < 4 && result.detail.code == C::Pending; ++step)
+            result = reset.check();
+        check(result.detail.code == C::Success && m.asserted() == phyHeld && !m.alInterrupt(),
+              "core reset releases AL but preserves the PHY level");
+        ++m.generation;
+        check(c.startup(deadline,{1,1,1}).detail.code == C::Success && m.requestAl(8),
+              "another AL request after revalidation");
+        m.bus.advance(2549);
+        const auto sample = c.readIrq(deadline);
+        check(sample.snapshot && sample.snapshot->pending() == (phyHeld ? 0x04000001u : 1u) &&
+              sample.snapshot->internalIrq() && sample.snapshot->intervalActive() == !phyHeld &&
+              m.asserted() == phyHeld, "only an actual IRQ deassertion starts the interval");
+        m.bus.advance(1);
+        check(m.asserted() && !m.active(), "pending IRQ at the interval boundary");
+    }
+}
+
 void resetScopes(Part p) {
     for (auto scope : {ResetScope::Digital, ResetScope::Chip, ResetScope::EtherCatCore}) {
         Rig r(p,40000000,false);
@@ -475,6 +504,10 @@ void recovery(Part p) {
     d = r.clock.start(Pin::IsolatedClock,deadline);
     check(flags(d.open,true) && r.clock.previousConfig() == 0xFF000111 && r.chip.config == 0xFF000113 &&
           r.owner.startup(deadline,{1,1,1}).detail.code == C::Success, "uncertain clock preserved");
+    const auto current = r.owner.readIrq(deadline);
+    check(current.snapshot && current.snapshot->config == 0xFF000113 &&
+          !current.snapshot->enabled && current.snapshot->status == 0x40000000 &&
+          flags(d.open,true), "verify uncertain clock entry before requesting restoration");
     check(r.clock.start(Pin::IsolatedClock,deadline).code == C::InvalidRequest &&
           r.clock.restore(Pin::Disabled,deadline).code == C::InvalidRequest &&
           r.clock.restore(Pin::IsolatedClock,deadline).code == C::Success &&
@@ -496,6 +529,7 @@ int main() {
         intervals(p);
         reflectedInterval(p);
         recovery(p);
+        coreResetInterval(p);
         resetScopes(p);
         for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) {
             lostReadiness(p,hz);

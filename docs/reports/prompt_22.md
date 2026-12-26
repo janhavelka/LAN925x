@@ -1,7 +1,7 @@
 # Prompt 22 — Configure host IRQ and acknowledge selected causes
 
 Status: PARTIAL
-Revision: 2e9dea77afb1de0a5393f2482175836bc26b33b2
+Revision: f4fbaf98f8e1916ecda44554c986684ddc1f4cae
 Output: host-irq
 Checks: PASS
 
@@ -179,9 +179,52 @@ interrupt chapters, pin tables, SPI timing, effects and reset domains.
   set for Component Manager. Verified the workflow pin, all 17 component
   objects, ELF and binary for each of the three ESP32-S3 builds.
 
+### Phase d correction
+
+The wrapper passed the phase c working changes, then verified clean
+acceptance at `f4fbaf98f8e1916ecda44554c986684ddc1f4cae`. Main and origin/main
+matched with zero ahead or behind. The clean receipt covered whitespace,
+strict C++17 Release configure and build, all 24 suites, the budget
+example (592 and 640 bytes used), eligibility, reports, repository
+integrity and 13 repository tests. These results precede the test changes
+below.
+
+Verified all 32 cached PDFs offline and rechecked the three interrupt
+tables and reset rules. Two fresh parallel reviews independently confirmed
+the bit classification above. The source review found that a core-only
+reset could remove the last AL event without starting the modeled IRQ
+interval. The test review also recommended reading back IRQ state before
+restoring an uncertain clock selection.
+
+- Reproduced the missing interval on all three parts. With 2,550 µs
+  configured, the second AL request had already asserted the pin by
+  180 µs on 52 and 192 µs on 53/54 after starting the simulated reset. The
+  [new regression](../../tests/test_host_irq.cpp) failed on all three.
+  [ChipModel](../../tests/support/ChipModel.h) now remembers whether an
+  AL interrupt was active before the core reload and reports its release
+  to the surviving IRQ controller. RESET_CTL bit 6 (pp. 42/50/50) and
+  the deassertion rule (pp. 54/60/60) apply. The corrected snapshot
+  changed from `FF001100` to `FF003100` with the second request pending
+  and the pin inactive. A PHY holding the pin asserted prevents a false
+  interval. The clock recovery test now uses `readIrq()` after startup
+  to confirm configuration, enables and causes before restoration.
+- Both strict Debug UBSan builds passed all 24 suites after the fix.
+  A temporary optimized UBSan sweep passed 3,840 core resets across
+  three parts, 256 interval values and five cases. Only the 765 cases
+  with a pin deassertion and nonzero interval delayed the next event.
+  Checked immediately before and at expiry, including a held PHY,
+  disabled pin, masked host source and masked AL source. All 800 PMT
+  guard cases passed again.
+- Package inputs stayed unchanged. Matched 48 files in each extraction,
+  reran both PlatformIO clients and both CMake consumer modes, and
+  verified the SDK pin, 17 component objects, ELF and binary for each
+  existing ESP32-S3 build. Six optimized NDEBUG UBSan runs on the
+  extractions passed the revised suite, 384 enable cases and 45 clears
+  each. Each clock-enabled run also passed 6,144 restoration cases.
+
 ### Outstanding
 
-Await the wrapper's checks on these corrections and clean phase d acceptance.
+The model and test correction needs a new clean phase d acceptance receipt.
 The ledger remains PARTIAL and eligibility selects 22 with 21 complete.
 Hosted CI deferred. No Clang or ASan run,
 physical measurements, interoperability or conformance evidence.

@@ -421,7 +421,11 @@ private:
         waitingForRise = true;
         ++ramEpoch;
         const Byte low = core[0xE04], high = core[0xE05];
+        // A core-only reset clears AL requests but leaves the host IRQ
+        // controller running (RESET_CTL pp. 42/50/50, IRQ pp. 54/60/60).
+        const bool dropsAl = !systemRegisters && alInterrupt();
         load();
+        if (dropsAl && hooks.alDeasserted) hooks.alDeasserted();
         setLatchedLow(low);
         core[0xE05] = high;
         if (chip) {
