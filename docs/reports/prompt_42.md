@@ -1,7 +1,7 @@
 # Prompt 42 — Encode and check the ESC configuration area for every PDI
 
-Status: PARTIAL
-Revision: 032b21683f8e12706690bd589ae9e08206eb2738
+Status: COMPLETE
+Revision: 4b1a8f5074a23c8f24cc98ca417a637c6a37e0a0
 Output: config-area
 Checks: PASS
 
@@ -87,8 +87,9 @@ package tables. All 32 cached PDFs passed verification. Key decisions follow.
 
 ### Phase c review and corrections
 
-The wrapper verified main equal to origin/main at the phase c revision
-above. The phase b edit receipt on `8e76195` passed both inventory
+The wrapper verified main equal to origin/main at the phase c base
+`032b21683f8e12706690bd589ae9e08206eb2738`.
+The phase b edit receipt on `8e76195` passed both inventory
 checks, whitespace, native configure and build, 46/46 native suites,
 eligibility, reports, repository integrity and 17 repository tests.
 
@@ -142,8 +143,42 @@ checksums by reducing polynomial powers. No mask or pin changes needed.
   from the fresh component with the codec enabled. Confirmed all five
   API symbols in the component archive. No firmware execution.
 
-### Remaining work
+### Phase d acceptance
 
-Phase d needs the wrapper edit receipt and clean acceptance on the
-corrected revision. Hosted CI is deferred. No local Clang or ASan run,
-hardware, programming, electrical, interoperability or conformance evidence.
+The wrapper verified clean main equal to origin/main at the revision
+above. The phase c edit receipt on `032b216` passed both inventory
+checks, whitespace, the native build and 46 suites, eligibility, reports,
+repository integrity and 17 repository tests. Clean acceptance on
+`4b1a8f5` passed whitespace, strict C++17 Release with options and
+maintenance off, 46/46 native suites, the offline budget example,
+eligibility, reports, repository integrity and 17 repository tests.
+The LAN9253 layouts used 592 and 640 bytes with four SyncManagers.
+
+Two fresh parallel read-only reviews covered sources and rights and
+independent vectors across the 19-file delivery. Neither found an
+acceptance defect. Reverified all 32 cached PDFs, the EEPROM tables,
+PDI-specific bit definitions, pulse settings and digital timing in
+the [field audit](../config-area.md). All 12 owned inventory rows
+link the registered suite.
+
+- Derived the PDI lists and DIGIO pins from the register and package
+  tables, including both LAN9252 packages. A separate calculation using
+  reduced powers of the CRC polynomial reproduced CDh, C6h and all
+  8/16/20 hand-image checksums. Rebuilt the word 3 sweep and reproduced
+  the phase c results for all 3,080,192 cases.
+- All seven focused suites and standalone headers passed again with
+  just the codec in Release and with all options on and off under
+  trapping UBSan. Both fresh extractions passed the target and direct
+  source consumers, isolated clients and Windows-first sample checks.
+  Both disabled archives retained all 31 previous members byte for byte
+  and the same global symbols. Managed PlatformIO native ran the
+  112-byte measurement consumer.
+- All 64 files in each extraction matched the corresponding phase c
+  inputs byte for byte. Rechecked the pinned SDK revision, enabled
+  ESP32-S3 build settings, successful build log and five component
+  archive symbols. Reused that firmware build without running it.
+
+Only the ledger, report and index changed at closure. Hosted CI remains
+deferred. No local Clang or ASan run, hardware access, programming,
+electrical measurements, interoperability or conformance evidence.
+The LAN9252 input edge and HBI timing still need bench verification.
