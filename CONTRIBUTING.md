@@ -27,6 +27,37 @@ in the root CMake file. This prefix is reserved for library features.
 The switch overrides individual choices for the build without rewriting
 their cache values. Generate the public API locally with `doxygen Doxyfile`.
 
+## Standalone acceptance
+
+Use GCC, GNU nm, Ninja and CMake/CTest 3.21+ for the
+[standalone check](scripts/check_standalone.py). Give each configuration
+a separate fresh directory. Run these sequentially so compilation does
+not compete with the time-limited replay tests.
+
+```sh
+python3 scripts/check_standalone.py host build/release
+python3 scripts/check_standalone.py host build/options --all
+python3 scripts/check_standalone.py host build/ubsan --all --sanitize
+python3 scripts/check_standalone.py packages ../standalone-packages --idf-python /path/to/idf/python
+```
+
+The host runs compile each public header alone and run the complete
+suite, including the two-controller faults and simulated console.
+`--all` selects both library options and maintenance in this check.
+`--sanitize` selects Debug with trapping UBSan. Each run compares
+`results.xml` with the [inventory](docs/reference/chip-inventory.json).
+Filter `coverage.csv` by part and status. Rows marked `open` belong to
+later optional software, even if a read is already tested. Release also
+checks the unstripped archive for unexpected code, imports and writable
+storage. Review unfamiliar compiler helpers before changing the allowlist.
+
+The packages command needs the packers below. Use an output directory
+outside the checkout. The IDF interpreter defaults to the current Python.
+Both extractions build the exported CMake target and the direct source
+consumer. A separate [client](tests/standalone_client.cpp) checks the
+default workspace sizes and startup with no port. Its disabled build
+receives no library headers or objects. These are host checks only.
+
 ## Metadata and packages
 
 Maintain the package version in `library.json`. Match it in

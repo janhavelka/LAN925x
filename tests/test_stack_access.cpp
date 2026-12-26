@@ -250,6 +250,12 @@ void images(Part p, bool mail) {
 void rights(Part p) {
     Rig rig(p,40000000);
     auto& m = rig.chip;
+    // Network-only writes, even with every consuming effect declared.
+    for (unsigned a : {0x20u,0x21u,0x30u,0x31u})
+        deny(rig,{a,1,true},{~Word{}},1);
+    deny(rig,{0x40,1,true},{~Word{}},0x52);
+    deny(rig,{0xF00,p.device == Device::Lan9254 ? 4u : 2u,true},{~Word{}});
+    check(!m.bus.sessions,"network writes never select the chip");
     for (unsigned a = 0xE00; a < 0xF80; ++a) deny(rig,{a,1,true},{~Word{}});
     for (unsigned a : {0xE00u,0xE08u,0xF00u,0xF18u,0x220u,0x510u,0x500u,0x120u,0x800u})
         deny(rig,{a,2,true},{~Word{}});

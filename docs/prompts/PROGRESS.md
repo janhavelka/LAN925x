@@ -43,7 +43,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [36](36_fixture-cases.md) | Build named chip test cases with explicit effects | COMPLETE [report](../reports/prompt_36.md) |
 | [37](37_console.md) | Add one bounded test console shared by all examples | COMPLETE [report](../reports/prompt_37.md) |
 | [38](38_fixture-runner.md) | Automate chip tests from one host script | COMPLETE [report](../reports/prompt_38.md) |
-| [39](39_standalone-checks.md) | Verify the complete standalone driver | NOT_STARTED |
+| [39](39_standalone-checks.md) | Verify the complete standalone driver | PARTIAL [report](../reports/prompt_39.md) |
 | [40](40_idf-exerciser.md) | Run the console and cases on ESP32-S3 | NOT_STARTED |
 | [41](41_arduino-console.md) | Run the console on Arduino-hosted ESP32-S3 | NOT_STARTED |
 | [42](42_config-area.md) | Encode and check the ESC configuration area for every PDI | NOT_STARTED |

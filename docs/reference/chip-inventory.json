@@ -180,6 +180,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "case_names": ["startup", "probe"],
       "test_names": [
+        "spi_host_probe",
         "register_catalog",
         "fixture_cases",
         "console_wire"
@@ -611,6 +612,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "case_names": ["startup", "probe"],
       "test_names": [
+        "spi_host_probe",
         "register_catalog",
         "fixture_cases",
         "console_wire"
@@ -1785,6 +1787,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "compatibility_startup",
         "fixture_cases"
       ],
       "variants": {
@@ -1868,6 +1871,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "compatibility_startup",
         "fixture_cases"
       ],
       "variants": {
@@ -1951,6 +1955,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "compatibility_startup",
         "fixture_cases"
       ],
       "variants": {
@@ -2034,6 +2039,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "compatibility_startup",
         "fixture_cases"
       ],
       "variants": {
@@ -2117,6 +2123,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "compatibility_startup",
         "fixture_cases"
       ],
       "variants": {
@@ -2200,6 +2207,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "compatibility_startup",
         "fixture_cases"
       ],
       "variants": {
@@ -2283,6 +2291,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "diagnostic_view",
         "field_access",
         "al_dl",
         "fixture_cases"
@@ -2377,6 +2386,7 @@
       "test_names": [
         "register_catalog",
         "startup_recipe",
+        "diagnostic_view",
         "fixture_cases"
       ],
       "variants": {
@@ -2670,6 +2680,7 @@
       "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
+        "stack_access",
         "field_access"
       ],
       "variants": {
@@ -2756,6 +2767,7 @@
       "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
+        "stack_access",
         "field_access"
       ],
       "variants": {
@@ -2844,6 +2856,7 @@
       "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
+        "stack_access",
         "field_access"
       ],
       "variants": {
@@ -2929,6 +2942,7 @@
       "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
+        "stack_access",
         "field_access"
       ],
       "variants": {
@@ -3014,6 +3028,7 @@
       "no_case": "Only a network peer may change protection or request the network reset.",
       "test_names": [
         "register_catalog",
+        "stack_access",
         "field_access",
         "chip_model",
         "reset_recovery"
@@ -12972,6 +12987,7 @@
       "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
       "test_names": [
         "register_catalog",
+        "stack_access",
         "field_access",
         "chip_model",
         "pin_functions"

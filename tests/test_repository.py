@@ -16,6 +16,7 @@ from check_package import verify
 import check_inventory
 import check_promptset
 import check_repository
+import check_standalone
 from check_repository import check_docs, check_manifests, check_reference_index
 from fetch_references import read_sources
 from generate_version import render
@@ -29,6 +30,33 @@ class InventoryTests(unittest.TestCase):
         arguments = check_inventory.inputs()
         check_inventory.check_inventory(self.document, *arguments)
         check_inventory.mutation_checks(self.document, arguments)
+
+    def test_standalone_symbols(self):
+        baseline = "_ZN7lan925x10Controller11readFreeRunEx T 0\nabort U\n.data d 0\n"
+        self.assertEqual(check_standalone.check_symbols(baseline), ["abort"])
+        for symbol in ("malloc U", "_Znwy U", "bus b 0", "read_gpio T 0",
+                       "_ZN7lan925x8examples11Lan925xCli4feedEc T 0",
+                       "_ZN7fixture9ChipModel4readEv t 0"):
+            with self.subTest(symbol=symbol), self.assertRaises(ValueError):
+                check_standalone.check_symbols(baseline + symbol)
+
+    def test_standalone_evidence(self):
+        tests = {name for row in self.document["rows"] for name in row["test_names"]}
+        tests.update(("portable_independent", "portable_refusal", "portable_release", "console_wire",
+                      "console_transcript", "fixture_runner", "probe_compatibility", "compatibility_startup"))
+        counts = check_standalone.reconcile(self.document, tests, io.StringIO())
+        for part in check_inventory.PARTS:
+            self.assertGreater(counts[part]["open"], 0)
+            self.assertEqual(counts[part].total(), sum(check_inventory.MAP_COUNTS[part].values()))
+        for name in ("diagnostic_view", "host_timers", "stack_access", "portable_release", "console_transcript"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                check_standalone.reconcile(self.document, tests - {name}, io.StringIO())
+
+    def test_standalone_requires_a_completed_run(self):
+        test = '<testcase name="host_timers" status="{}">{}</testcase>'
+        for status, body in (("notrun", ""), ("run", "<failure/>"), ("run", "<skipped/>")):
+            with self.subTest(status=status, body=body), self.assertRaises(ValueError):
+                check_standalone.passed_tests(io.StringIO(test.format(status, body)))
 
     def test_part_specific_defaults_and_rights(self):
         registers = {(r["space"], r["address"]): r["variants"] for r in self.document["rows"]}

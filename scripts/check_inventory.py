@@ -134,6 +134,10 @@ def check_inventory(document, prompts, sources, expected_selectors, registered):
         require(row["disposition"] in DISPOSITIONS, f"{key}: invalid disposition")
         require(isinstance(row["test_names"], list) and all(
             isinstance(t, str) and t.strip() for t in row["test_names"]), f"{key}: invalid tests")
+        if row["owner_prompt"] <= 39 and row["disposition"] in {"operation", "observation", "refusal"}:
+            require(set(row["test_names"]) - {"register_catalog", "chip_model", "startup_recipe", "fixture_cases",
+                                               "console_wire", "console_transcript", "fixture_runner"},
+                    f"{key}: missing driver test")
         require(("case_names" in row) != ("no_case" in row),
                 f"{key}: provide fixture cases or a safety/equipment reason")
         if "case_names" in row:
@@ -252,6 +256,8 @@ def mutation_checks(document, arguments):
         "missing field": lambda d: variant(d, "0x0074")["fields"].pop(),
         "invalid HBI span": lambda d: variant(d, "HBI-indexed:0x00", "pin").update(width_bytes=0),
         "missing fixture link": lambda d: row(d, "system", "0x009C").pop("case_names"),
+        "metadata and fixture only": lambda d: row(d, "system", "0x009C")["test_names"].remove("host_timers"),
+        "untested refusal": lambda d: row(d, "core", "0x0020").update(test_names=[]),
         "unknown case": lambda d: row(d, "core", "0x0120").update(case_names=["sweep"]),
         "missing equipment reason": lambda d: row(d, "system", "0x0000").update(no_case=""),
         "conflicting case and reason": lambda d: row(d, "ram", "0x0F80").update(no_case="unsafe"),

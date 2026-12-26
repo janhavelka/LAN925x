@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Exercise the standalone compatibility driver and its isolated consumers."""
+
+import argparse
+from collections import Counter
+import csv
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+from check_inventory import INVENTORY, PARTS, ROOT, check_inventory, inputs, read_json, require
+
+FLAGS = ("-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror "
+         "-fno-exceptions -fno-rtti")
+SANITIZER = " -fsanitize=undefined -fsanitize-trap=all -D_GLIBCXX_ASSERTIONS"
+
+
+def passed_tests(results):
+    passed = set()
+    for test in ET.parse(results).iter("testcase"):
+        name = test.attrib["name"]
+        require(test.get("status") == "run" and not any(
+            test.find(tag) is not None for tag in ("failure", "error", "skipped")),
+            f"Test did not pass: {name}")
+        require(name not in passed, f"Duplicate test: {name}")
+        passed.add(name)
+    return passed
+
+
+def reconcile(document, passed, output):
+    counts = {part: Counter() for part in PARTS}
+    table = csv.writer(output)
+    table.writerow(("part", "space", "address", "owner", "status", "tests", "reason"))
+    for row in document["rows"]:
+        key = (row["space"], row["address"])
+        missing = set(row["test_names"]) - passed
+        require(not missing, f"{key}: no passing result for {sorted(missing)}")
+        owner = row["owner_prompt"]
+        for part, variant in row["variants"].items():
+            status = row["disposition"]
+            # Keep the whole optional backlog visible, even where an address
+            # already has metadata or a partial read on the compatibility path.
+            if 39 < owner < 65:
+                status = "open"
+            elif variant["pdi_read"] == variant["pdi_write"] == "no":
+                status = "excluded"
+            counts[part][status] += 1
+            table.writerow((part, *key, owner, status, " ".join(row["test_names"]), row["reason"]))
+    required = {"portable_independent", "portable_refusal", "portable_release", "console_wire",
+                "console_transcript", "fixture_runner", "probe_compatibility", "compatibility_startup"}
+    require(required <= passed, f"Missing standalone checks: {sorted(required - passed)}")
+    return counts
+
+
+def run(*args, cwd):
+    subprocess.run(args, cwd=cwd, check=True)
+
+
+def build(source, directory, *settings, sanitize=False):
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    mode = "Debug" if sanitize else "Release"
+    flags = FLAGS + (SANITIZER if sanitize else "")
+    run("cmake", "-G", "Ninja", "-S", source, "-B", directory, f"-DCMAKE_BUILD_TYPE={mode}",
+        "-DCMAKE_CXX_STANDARD=17", "-DCMAKE_CXX_EXTENSIONS=OFF", f"-DCMAKE_CXX_FLAGS={flags}",
+        *settings, cwd=directory.parent)
+    run("cmake", "--build", directory, "--parallel", "4", cwd=directory.parent)
+    run("ctest", "--output-on-failure", "--no-tests=error", "--output-junit", "results.xml",
+        cwd=directory)
+    return passed_tests(directory / "results.xml")
+
+
+def check_symbols(symbols):
+    """Audit GNU nm -P output for the strict GCC build, before dead stripping."""
+    defined, imported = set(), set()
+    for line in symbols.splitlines():
+        if not line.strip() or line.endswith(":"):
+            continue
+        name, kind, *_ = line.split()
+        if kind in {"U", "w", "v"}:
+            imported.add(name)
+        elif kind.isupper():
+            defined.add(name)
+        if kind in {"t", "T", "W"} and not name.startswith(".text"):
+            # GCC emits variant helpers for stepped operations in addition
+            # to the driver functions. Review any other code pulled in.
+            driver = name.startswith(("_ZN7lan925x", "_ZNK7lan925x"))
+            variant = name.startswith(("_ZSt", "_ZNSt")) and "9__variant" in name and "7lan925x" in name
+            require((driver or variant) and "8examples" not in name and "7fixture" not in name,
+                    f"Review executable symbol: {name}")
+        if kind in "bBdDgGsSC":
+            require(name in {".bss", ".data"}, f"Review writable storage: {name}")
+    require(any("lan925x" in name and "readFreeRun" in name for name in defined),
+            "Missing LAN925x host timer operation in archive")
+    external = imported - defined
+    allowed = {"abort", "strlen", "memcpy", "memmove", "memset", "memcmp"}
+    require(external <= allowed, f"Review external dependencies: {sorted(external - allowed)}")
+    return sorted(external)
+
+
+def audit_archive(archive):
+    symbols = subprocess.check_output(["nm", "-P", archive], text=True, cwd=archive.parent)
+    print(f"{archive}: imports {check_symbols(symbols)}, no writable objects")
+
+
+def check_isolation(directory):
+    dependencies = subprocess.check_output(["ninja", "-t", "deps"], cwd=directory, text=True)
+    paths = dependencies.replace("\\", "/").casefold()
+    require("/include/lan925x/" in paths, f"{directory}: missing library dependencies")
+    require(ROOT.as_posix().casefold() + "/" not in paths, f"{directory}: checkout dependency")
+
+
+def host(args):
+    document = read_json(INVENTORY)
+    check_inventory(document, *inputs())
+    switch = "ON" if args.all else "OFF"
+    passed = build(ROOT, args.directory, "-DLAN925X_BUILD_TESTS=ON", "-DLAN925X_BUILD_EXAMPLES=ON",
+                   f"-DLAN925X_ENABLE_ALL={switch}", f"-DLAN925X_CLI_MAINTENANCE={switch}",
+                   sanitize=args.sanitize)
+    with (args.directory / "coverage.csv").open("w", newline="", encoding="utf-8") as output:
+        counts = reconcile(document, passed, output)
+    for part, count in counts.items():
+        print(part, count.total(), dict(count))
+    if not args.sanitize:
+        audit_archive(args.directory / "libLAN925x.a")
+
+
+def packages(args):
+    work = args.directory
+    require(not work.is_relative_to(ROOT), "Use a new folder outside the checkout")
+    work.mkdir(parents=True)
+    # Copy just the external translation unit. Its disabled build gets
+    # neither an include path nor a link dependency on the library.
+    client = work / "client.cpp"
+    shutil.copyfile(ROOT / "tests/standalone_client.cpp", client)
+    compiler = ["g++", "-std=c++17", "-O3", "-DNDEBUG", *FLAGS.split()]
+    suffix = ".exe" if sys.platform == "win32" else ""
+    omitted = work / ("omitted" + suffix)
+    run(*compiler, client, "-o", omitted, cwd=work)
+    run(omitted, cwd=work)
+    for tool, python in [("platformio", sys.executable), ("esp-idf", args.idf_python)]:
+        library = work / tool
+        run(python, ROOT / "scripts/check_package.py", tool, library, cwd=work)
+        include = library / "include"
+        for header in sorted(include.rglob("*.h")):
+            unit = work / "header.cpp"
+            unit.write_text(f"#include <{header.relative_to(include).as_posix()}>\n", encoding="utf-8")
+            run(*compiler, "-I", include, "-fsyntax-only", unit, cwd=work)
+        for mode in ("OFF", "ON"):
+            directory = work / f"{tool}-{mode}"
+            passed = build(library / "examples/consumer", directory, f"-DUSE_SOURCES={mode}")
+            require("consumer" in passed, f"{directory}: missing consumer")
+            check_isolation(directory)
+            if mode == "OFF":
+                archive = directory / "lan925x/libLAN925x.a"
+                audit_archive(archive)
+                enabled = directory / ("enabled" + suffix)
+                run(*compiler, "-DWITH_ESC", "-I", include, client, archive, "-o", enabled, cwd=work)
+                run(enabled, cwd=work)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(required=True)
+    native = modes.add_parser("host", help="Run the full checkout and reconcile actual CTest results")
+    native.add_argument("--all", action="store_true", help="Enable library options and CLI maintenance")
+    native.add_argument("--sanitize", action="store_true", help="Use Debug and trapping UBSan")
+    native.set_defaults(check=host)
+    export = modes.add_parser("packages", help="Pack both formats and test external firmware builds")
+    export.add_argument("--idf-python", type=Path, default=sys.executable)
+    export.set_defaults(check=packages)
+    for command in (native, export):
+        command.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    args.directory = args.directory.resolve()
+    args.check(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Standalone check failed: {error}")
