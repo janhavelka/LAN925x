@@ -10370,7 +10370,7 @@
             279
           ],
           "fields": [
-            ["31", "Set when local time is less than received system time", "RO", "0b"],
+            ["31", "Set when the local copy of system time is less than received system time", "RO", "0b"],
             ["30:0", "Mean difference magnitude", "RO", "00000000h"]
           ],
           "table": "core",
@@ -10392,7 +10392,7 @@
             350
           ],
           "fields": [
-            ["31", "Set when local time is greater than or equal to received system time", "RO", "0b"],
+            ["31", "Set when the local copy of system time is greater than or equal to received system time", "RO", "0b"],
             ["30:0", "Mean difference magnitude", "RO", "00000000h"]
           ],
           "table": "core",
@@ -10414,7 +10414,7 @@
             372
           ],
           "fields": [
-            ["31", "Set when local time is greater than or equal to received system time", "RO", "0b"],
+            ["31", "Set when the local copy of system time is greater than or equal to received system time", "RO", "0b"],
             ["30:0", "Mean difference magnitude", "RO", "00000000h"]
           ],
           "table": "core",

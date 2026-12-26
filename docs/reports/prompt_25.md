@@ -1,7 +1,7 @@
 # Prompt 25 — Read coherent distributed and buffer event times
 
-Status: PARTIAL
-Revision: d5ef3c7607d014810a1f15ced2301c51febaae1c
+Status: COMPLETE
+Revision: ccbae68a8b7868d4c5431378704ffcfa77c96b98
 Output: dc-snapshots
 Checks: PASS
 
@@ -112,7 +112,8 @@ points on the pages above and against the tested diff.
 
 ### Phase c independent review and correction
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c started with main equal to origin/main at
+`d5ef3c7607d014810a1f15ced2301c51febaae1c`.
 Its phase b receipt on the working changes from `d39d0a11` passed both
 inventory checks, whitespace, native configure and build, all 27 suites,
 eligibility, reports, repository integrity and 13 repository tests.
@@ -166,9 +167,43 @@ all three chip models against the phase b library.
   revision and all 20 extracted objects, ELF and binary for the ESP32-S3
   consumer, offline bring-up and declared compile-only builds.
 
-### Remaining work
+### Phase d acceptance
 
-Phase d needs the wrapper checkpoint and clean acceptance receipts for
-the corrected source. Hosted CI deferred.
-No local Clang or ASan, physical, interoperability or conformance evidence.
-Confirm triggers, timing, rollover and polarity on [bench 71](../prompts/71_clock-capture.md).
+The wrapper passed both inventory checks and the native checkpoint on
+the phase c changes. It verified clean main equal to origin/main at the
+revision above. Acceptance on that commit passed whitespace, strict
+C++17 Release configure and build, all 27 CTest suites, eligibility,
+reports, repository integrity and all 13 repository tests. The offline
+LAN9253 example used four managers and 592 B or 640 B for 96 B or 112 B
+of input respectively.
+
+Two fresh parallel read-only reviews covered the full change from
+`d39d0a11` through the idle command correction. The vector review
+confirmed rollover, deadline limits, competing reads and recovery.
+The source review found ambiguous wording for bit 31 of `092C`.
+Rechecked all three register tables (52 p. 279, 53 p. 350, 54 p. 372)
+and clarified the [reference](../reference/events-and-clocks.md#read-the-right-clock)
+and [inventory](../reference/chip-inventory.json). The comparison uses
+the local copy of system time and received system time. The driver
+already decodes this comparison correctly. Verified 32 cached PDFs
+offline and checked the latch points, widths and time bases above.
+The updated inventory passed all 309 rows, 132 selectors and 11 rejection
+cases.
+
+- Both Debug UBSan settings passed all 27 suites again. All 51 files
+  in each phase c extraction matched the accepted inputs. Reran both
+  PlatformIO clients and both CMake client modes. Reverified the SDK pin,
+  20 component objects, ELF and binary per existing ESP32-S3 build.
+- Six optimized UBSan runs on those extractions repeated the clock suite,
+  idle bit, generation and maximum-poll checks. Each added 540 cases
+  across all parts, five SPI rates and zero, one or three busy polls.
+  Advancing 32 ns crossed the low word, bit 63 or the full 64-bit wrap.
+  All 135 uninterrupted pairs retained the original value and the next
+  sample reflected the advance. All 270 byte or word relatches and 135
+  reported identical DWORD relatches invalidated the pair without a sample.
+
+Closure changes only the two reference descriptions, ledger, index and
+report. Eligibility selects [26](../prompts/26_sync-pulses.md) next.
+Hosted CI remains deferred. No local Clang or ASan, physical,
+interoperability or conformance evidence. Confirm triggers, timing,
+rollover and polarity on [bench 71](../prompts/71_clock-capture.md).

@@ -126,7 +126,7 @@ subtract one from the other.
 | Port receive times | `0x0900`, `0x0904`, `0x0908` | Local 32-bit times at preamble start. Initial values are undefined. A qualifying network write to `0x0900` captures the times. Read in a later frame. |
 | System time | `0x0910–0x0917` | PDI read latches the local copy on access to `0x0910`. Network reads have a frame-related reference instant. |
 | Processing unit receive time | `0x0918–0x091F` | Local 64-bit capture from the same trigger. Reflects port 0 when open. No PDI read latch is specified. |
-| System time difference | `0x092C–0x092F` | Bits 30–0 are the magnitude. Bit 31 **set** means local time is smaller on 52. On 53/54 bit 31 **clear** means that. Keep the raw word. A write to `0x0930` or `0x0934` clears it. |
+| System time difference | `0x092C–0x092F` | Bits 30–0 hold the mean difference magnitude. When the local copy of system time is smaller than the received system time, bit 31 is **set** on 52 and **clear** on 53/54. Keep the raw word. A write to `0x0930` or `0x0934` clears it. |
 | Speed counter difference | `0x0932–0x0933` | Signed 16-bit two's complement counts. The valid magnitude depends on Speed Counter Start. |
 | Cyclic unit control | `0x0980` | Read-only for the PDI. Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Bit 4 is always 1 when the PDI controls system time. |
 | Activation, start and cycle times | `0x0981`, `0x0990`, `0x09A0/4` | The PDI may write Activation and cycle times when `0x0980[0]` is 1. The start time is writable only when it is 0. |
