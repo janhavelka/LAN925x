@@ -966,8 +966,11 @@ if (result.next) {
 
 Use one absolute deadline and a nonzero poll limit N. Allow N + 3
 exchanges per CSR and at most three exchanges per call. Snapshot and
-acknowledgement add one initial PMT_CTRL read on LAN9253/54. A low
-READY closes access. Reserved PME selections 5–7 return
+acknowledgement add one initial PMT_CTRL read on LAN9253/54. If READY
+is low or ECAT_DIS is set, the call returns `NotReady` and closes access
+before the first CSR. Keep core clocks enabled throughout all operations
+on all three parts. Other SYNC calls rely on that precondition without
+reading PMT_CTRL. Reserved PME selections 5–7 return
 `ConfigurationMismatch` before any CSR command.
 
 Neither passive operation reads status at 098E/F. Each next time uses

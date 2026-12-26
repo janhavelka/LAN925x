@@ -1,7 +1,7 @@
 # Prompt 26 — Observe, acknowledge and configure SYNC0 and SYNC1
 
 Status: PARTIAL
-Revision: d49ab307d7a9565eccb617619ab1ce654a7b9da0
+Revision: 9f126fe3d27185770fae348333c39681456cd2a5
 Output: sync-pulses
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The dispatch receipt matched main and origin/main at the revision above.
+The phase b dispatch receipt matched main and origin/main at
+`d49ab307d7a9565eccb617619ab1ce654a7b9da0`.
 Eligibility selected [26](../prompts/26_sync-pulses.md) with 25 complete.
 Checked the [host IRQ](prompt_22.md) and [clock](prompt_25.md) producers,
 CSR session, field assignments, model, tests and package inputs.
@@ -116,10 +117,70 @@ of the low read.
   component objects, ELF and binary per ESP32-S3 consumer, offline
   bring-up and declared compile-only build.
 
+### Phase c review and corrections
+
+The wrapper passed both inventory checks, whitespace, native configure
+and build, 28 CTest suites, eligibility, reports and both repository
+checks on the phase b changes. The dispatch receipt matched main and
+origin/main at the revision above. Reviewed the full change from
+`d49ab30` through that revision, including the two producer contracts,
+CSR group, exports and recovery flags. Two fresh parallel read-only
+reviews covered source rights and independent test vectors. Verified
+the 32 cached PDFs offline and rechecked the three cyclic unit tables,
+CSR figures, alignment notes, package pins, PME retention and AL routes.
+
+- READY can remain high with the EtherCAT core clocks disabled.
+  See 52 pp. 44, 48–49 and 53/54 pp. 53, 57, 59. With PMT_CTRL
+  `0x00200001`, the phase b library failed all six new cases on 53/54.
+  [SyncPulses](../../src/SyncPulses.cpp) now checks ECAT_DIS when
+  reading PMT_CTRL for snapshots and both acknowledgements. One
+  exchange returns `NotReady` and closes access with both events intact.
+  The [caller](../architecture.md#sync-pulses) keeps core clocks enabled
+  on all three parts. The other paths retain their existing wire bounds.
+- [SyncSnapshot](../../include/LAN925x/Controller.h) and the model
+  now widen the pulse count before multiplication. A simulated 16-bit
+  unsigned intermediate reduced 6,554 ticks to 4 ns and 32,768 ticks
+  to zero. The latter could make the model assert acknowledgement
+  status. Checked all 65,536 inputs per part against a 64-bit calculation.
+  No 16-bit target build was run.
+- [sync_pulses](../../tests/test_sync.cpp) checks those boundaries,
+  the maximum duration and both PME assignments with `0151 = 0x88`.
+  The selected LATCH pad is unavailable, the other stays shared and
+  each AL-only event can still be released independently under network
+  ownership. Corrected the [AL table](../reference/events-and-clocks.md#who-acknowledges-each-al-event)
+  to limit status reads to zero pulse length. The timed-event conflict
+  remains open. No start time writes were added.
+
+### Phase c checks
+
+On the changes above, using the same synthetic four-wire SPI and
+external EEPROM profiles as phase b, the following checks passed.
+
+- Strict GCC 15.1 C++17 Debug, trapping UBSan, libstdc++ assertions,
+  no exceptions or RTTI, isolated headers and all 28 suites with
+  `LAN925X_ENABLE_ALL` OFF and ON. Inventory self-test passed 309 rows,
+  132 selectors and 11 rejections. Three temporary builds each swapped
+  the SYNC pins on one part. All failed the ordered routing assertion.
+- Verified 52 files in each fresh extraction. PlatformIO 6.2.0 and
+  isolated 6.1.19 native clients and both CMake client modes passed.
+  The isolated tool reported an unavailable upgrade check.
+- Six optimized NDEBUG UBSan runs across the three extractions and
+  both settings each passed the registered SYNC suite, 17,408 routing
+  cases, 72 assignment checks, 180 rollover cases, 792 generation
+  changes and 48 maximum-poll cases. Each run also passed 90 lost
+  DATA replies with a new pulse before recovery. Startup and passive
+  observation preserved both pending channels without a second release.
+  The initial temporary harness allowed one CSR poll with up to three
+  busy replies. Corrected the startup limit to four and reran all six.
+- ESP-IDF 6.1.1 activation could not find esp-clangd. Used the installed
+  side-by-side helper with process-local tool paths and component
+  discovery disabled. Verified the pinned SDK revision, all 21 extracted
+  objects, ELF and binary per ESP32-S3 consumer, offline bring-up and
+  declared compile-only build.
+
 ### Remaining work
 
-Await the wrapper checkpoint and receipt. Phase c must independently
-review the full diff and primary sources before phase d acceptance.
+Await the wrapper checkpoint and phase d acceptance on the clean revision.
 Hosted CI is deferred. No local Clang or ASan run, hardware access,
 interoperability or conformance evidence. Physical signal timing,
 routing and behavior after a lost event remain open for bench 71.

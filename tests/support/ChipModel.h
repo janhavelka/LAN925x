@@ -209,7 +209,8 @@ public:
     void pulse(unsigned channel) {
         ++pulses.at(channel);
         core[0x984] &= Byte(~(1u << channel));
-        remainingNs[channel] = 10u * (core[0x982] + 256u * core[0x983]);
+        const Word ticks = core[0x982] | (Word{core[0x983]} << 8);
+        remainingNs[channel] = ticks * 10;
         if (!remainingNs[channel]) core[0x98E + channel] = 1;
         if (core[0x151] & (8u << (4*channel))) core[0x220] |= Byte(4u << channel);
     }

@@ -132,7 +132,9 @@ struct SyncSnapshot {
     [[nodiscard]] constexpr bool outsideHorizon() const noexcept { return (activationStatus & 4) != 0; }
     [[nodiscard]] constexpr bool singleShot() const noexcept { return interval0Ns == 0; }
     [[nodiscard]] constexpr bool acknowledgeMode() const noexcept { return pulseLength10Ns == 0; }
-    [[nodiscard]] constexpr std::uint32_t pulseNs() const noexcept { return 10u * pulseLength10Ns; }
+    [[nodiscard]] constexpr std::uint32_t pulseNs() const noexcept {
+        return std::uint32_t{10} * pulseLength10Ns;
+    }
 };
 
 struct SyncResult {

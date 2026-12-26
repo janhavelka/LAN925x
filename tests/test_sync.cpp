@@ -284,13 +284,16 @@ void routing(Part p) {
               rig.owner.state() == A::Ready, "missing route");
     m.core[0x151] = 0x48; // SYNC0 event only, SYNC1 output only.
     m.core[0x98E] = m.core[0x98F] = 0;
-    for (Word length : {1u,256u,65535u}) {
+    struct Duration { Word length, ns; };
+    constexpr Duration durations[]{{1,10}, {256,2560}, {6554,65540}, {32768,327680}, {65535,655350}};
+    for (auto [length,ns] : durations) {
         m.core[0x982] = Byte(length);
         m.core[0x983] = Byte(length>>8);
         m.pulse(1);
         const auto s = rig.run({Op::SyncRead}).snapshot;
-        check(s && !s->acknowledgeMode() && s->pulseNs() == 10*length, "10 ns units");
-        m.elapsePulseTime(10*length-1);
+        check(s && !s->acknowledgeMode() && s->pulseNs() == ns && m.remainingNs[1] == ns &&
+              !m.core[0x98F], "10 ns units without narrow intermediate");
+        m.elapsePulseTime(ns-1);
         for (auto channel : {zero,one})
             check(rig.run({Op::SyncAcknowledge,channel}).detail.code == C::ConfigurationMismatch &&
                   !m.releases[0] && !m.releases[1] && m.remainingNs[1] == 1, "timed signal held");
@@ -311,6 +314,41 @@ void routing(Part p) {
     check(rig.run({Op::SyncAcknowledge,one}).wasAsserted == true && m.core[0x220] == 4 &&
           rig.run({Op::SyncAcknowledge,zero}).wasAsserted == true && !m.core[0x220] &&
           rig.run({Op::SyncAcknowledge,zero}).wasAsserted == false, "pad and event independent");
+}
+
+void powerAndEvents(Part p) {
+    if (p.first()) return;
+    for (Case v : {Case{Op::SyncRead}, Case{Op::SyncAcknowledge,zero}, Case{Op::SyncAcknowledge,one}}) {
+        Rig rig(p);
+        auto& m = rig.chip;
+        m.power = Word{1} << 21; // ECAT_DIS while READY is still high.
+        const auto r = rig.run(v);
+        check(r.detail.code == C::NotReady && r.detail.phase == OperationPhase::SystemRead &&
+              r.detail.offset == 0x84 && r.detail.attempts == 1 && m.bus.sessions == 1 &&
+              flags(r.detail.open) && !r.snapshot && !r.wasAsserted && r.statusRead == Effect::None &&
+              m.core[0x220] == 12 && !m.releases[0] && !m.releases[1] && rig.owner.state() == A::Closed,
+              "disabled EtherCAT clocks stop SYNC before CSR");
+    }
+    for (auto channel : {zero,one}) {
+        Rig rig(p);
+        auto& m = rig.chip;
+        m.power = channel == zero ? 0x180 : 0x200;
+        m.core[0x151] = 0x88;
+        m.core[0x220] = m.core[0x98E] = m.core[0x98F] = 0;
+        m.pulse(0);
+        m.pulse(1);
+        const auto s = rig.run({Op::SyncRead}).snapshot;
+        check(s && !s->pdiOwned() && s->sync0.mappedToAl && s->sync1.mappedToAl &&
+              !s->sync0.outputRouted() && !s->sync1.outputRouted() &&
+              s->sync0.pmeSelected == (channel == zero) && s->sync1.pmeSelected == (channel == one) &&
+              s->sync0.latch == (channel == zero ? LatchRoute::Unavailable : LatchRoute::SharedPad) &&
+              s->sync1.latch == (channel == one ? LatchRoute::Unavailable : LatchRoute::SharedPad),
+              "PME takes only the selected LATCH pad");
+        check(rig.run({Op::SyncAcknowledge,channel}).wasAsserted == true &&
+              m.core[0x220] == (channel == zero ? 8 : 4) &&
+              rig.run({Op::SyncAcknowledge,channel == zero ? one : zero}).wasAsserted == true &&
+              !m.core[0x220] && m.releases[0] == 1 && m.releases[1] == 1, "AL routing survives PME");
+    }
 }
 
 void controls(Part p) {
@@ -422,6 +460,7 @@ int main() {
         }
         limits(p);
         routing(p);
+        powerAndEvents(p);
         controls(p);
     }
     return failures ? 1 : 0;

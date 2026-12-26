@@ -49,7 +49,7 @@ operations for the declared PDI. The host interrupt controller has its own map.
 | --- | --- | --- |
 | 0 | AL Control written with Device Emulation off | [Consume both bytes once](../architecture.md#link-and-al-registers) at `0x0120`. Keep both bytes out of generic dumps. |
 | 1 | PDI-controlled DC latch event | Capture the corresponding edge times until the pending flags have cleared. Observe the assigned owner. |
-| 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Read the matching status at `0x098E` or `0x098F`. In acknowledge mode this also releases the signal. |
+| 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Only for zero pulse length, use [startAcknowledge](../architecture.md#sync-pulses) to read the matching byte at `0x098E` or `0x098F` and release that signal. |
 | 4 | One or more SyncManager activations changed | Read +6 through [consumeActivation](../architecture.md#syncmanagers-and-fmmus) for a known manager or use [the explicit sweep](../architecture.md#one-pass). Pass captured values and any uncertainty to the stack. |
 | 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. It is masked by default, so an emulated boot must poll it. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
 | 6 | Process data watchdog expired | Use [startConsumeProcessStatus](../architecture.md#watchdog-diagnostics) to read `0x0440` once and preserve the result with the event. |
@@ -62,6 +62,11 @@ Use the byte definition. Despite the AL Control PDI column's R/WC
 label, note 8 on pp. 239, 308 and 329 explicitly assigns release to
 a PDI read of either byte. Use that read alone. Only bit 0 of
 `0x0220` is acknowledged. Other causes remain with their owners.
+
+The AL request tables describe a status read to clear each SYNC event.
+The SYNC status tables (52 p. 285, 53 p. 356, 54 p. 378) restrict that
+read to acknowledge mode. Leave timed pulses alone and verify how their
+mapped events clear on [bench 71](../prompts/71_clock-capture.md).
 
 For a manager at `0x0800 + 8 × n`, Control bit 5 routes the PDI interrupt.
 Status bit 0 follows a successful complete write and clears on the first

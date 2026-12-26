@@ -193,7 +193,9 @@ SyncResult Controller::SyncPulses::check() noexcept {
         if (d.space == RegisterPath::System) session_->system_.publish(d);
         if (d.code == Code::Success) {
             pme_ = (*pm.value >> 7) & 7;
-            if (!(*pm.value & 1)) d.code = Code::NotReady;
+            // 53/54 pp. 53, 57, 59. READY alone does not establish core clocks.
+            constexpr std::uint32_t ecatDisabled = 0x00200000u;
+            if (!(*pm.value & 1) || (*pm.value & ecatDisabled)) d.code = Code::NotReady;
             else if (pme_ > 4) d.code = Code::ConfigurationMismatch;
             else d.code = Code::Pending;
         }
