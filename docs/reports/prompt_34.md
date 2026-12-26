@@ -1,7 +1,7 @@
 # Prompt 34 — Prove that a slave stack can sit on the public API
 
 Status: PARTIAL
-Revision: bb0669fcca3a610d58527369cb9b22e944a7a599
+Revision: 4274447d4820abc120e81d203bb52216c26a4ec8
 Output: stack-access
 Checks: PASS
 
@@ -9,15 +9,15 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`bb0669fcca3a610d58527369cb9b22e944a7a599`.
 Eligibility selected [34](../prompts/34_stack-access.md) with 33 complete.
 Checked the producer reports for [AL/DL](prompt_15.md),
 [buffer handoff](prompt_21.md), [events](prompt_23.md),
 [watchdogs](prompt_24.md), [SYNC](prompt_26.md),
 [LATCH](prompt_27.md) and [pins](prompt_32.md) against the current
-controller, model, tests and package inputs. PASS covers the focused
-checks below on the working changes. Independent phase c review and
-wrapper acceptance remain open.
+controller, model, tests and package inputs. PASS covers the local
+checks below. Clean wrapper acceptance remains open.
 
 - Extended the [model](../../tests/support/ChipModel.h) to record the
   individual manager change cleared before the aggregate AL event falls.
@@ -68,7 +68,7 @@ the calls from SOES at `28459b2`, including
 [cyclic images](https://github.com/OpenEtherCATsociety/SOES/blob/28459b2cb65853fcb67985c83d3e3540a18cdf4a/soes/ecat_slv.c#L146-L178)
 and [time and link reads](https://github.com/OpenEtherCATsociety/SOES/blob/28459b2cb65853fcb67985c83d3e3540a18cdf4a/soes/ecat_slv.c#L303-L366).
 Checked byte, word, DWORD, buffer and mailbox call forms against
-[Beckhoff AN ET9300 v1.10](https://download.beckhoff.com/download/Document/io/ethercat-development-products/an_et9300_v1i10.pdf#page=29)
+[Beckhoff AN ET9300 v1.10 §§5.2.2–5.2.3, printed pp. 27–32](https://download.beckhoff.com/download/Document/io/ethercat-development-products/an_et9300_v1i10.pdf#page=29)
 and the HAL boundary against Microchip AN2655 DS00002655A §5.1 p. 9.
 No generated or external stack code was imported.
 
@@ -86,6 +86,12 @@ visible when selecting or configuring a stack.
   The [optional ID response](https://github.com/OpenEtherCATsociety/SOES/blob/28459b2cb65853fcb67985c83d3e3540a18cdf4a/soes/esc.c#L1320-L1325)
   can set reserved AL Status bit 5. Neither access can be made legal
   by an adapter mask. Tests reject both before CS.
+- The [SOES activation handler](https://github.com/OpenEtherCATsociety/SOES/blob/28459b2cb65853fcb67985c83d3e3540a18cdf4a/soes/esc.c#L939-L1022)
+  can acknowledge managers 0 through 7 individually in INIT, BOOT or
+  with mailboxes stopped. Limit the loop to
+  `capabilities(device)->syncManagers`. On LAN9252 the first four
+  reads can consume changes before the first unavailable manager
+  at 0826 fails. LAN9253 and LAN9254 support all eight.
 - Skip a zero-length payload read and retain any separate last-byte
   touch. Budget any [extra event refresh](../reference/implementations.md#stack-boundaries)
   as its own call. ISR hooks must signal the bus owner. Keep stack
@@ -157,10 +163,65 @@ event write refusals, a real length field and zero acknowledgement bytes.
   The consumer, offline and declared compile-only ESP32-S3 builds each
   produced 31 component objects including SpanAccess, an ELF and a binary.
 
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+The native receipt for the phase b changes on `bb0669f` passed both
+inventory checks, whitespace, configure, build, all 36 suites,
+eligibility, reports and both repository checks. It covers the working
+tree before that checkpoint.
+
+Reviewed the 23-file change with two fresh parallel read-only reviews
+of rights and independent test vectors. Verified 32 cached originals
+and rechecked the printed pages above, the pinned SOES calls and the
+public SSC hardware interface. The adapter exceptions above include
+the manager count found during review. All listed legal calls still
+use public headers and the caller's single serialized port.
+
+- Reproduced a failure after a clean SYNC ownership refusal. With
+  `0x0980` set to `0x30`, the guard read succeeded but the binding became
+  uncertain. The [span path](../../src/SpanAccess.cpp) now uses the
+  same guard release as [SyncPulses](../../src/SyncPulses.cpp).
+  See Cyclic Unit Control bit 0 and the activation and cycle write
+  notes on pp. 282–286, 353–357 and 375–379 respectively.
+- [Stack tests](../../tests/test_stack_access.cpp) now check the four
+  guard exchanges, zero target progress and a subsequent successful
+  read for activation, either cycle or both cycles. An all-ones sample
+  or a change in Device Emulation still closes access.
+  The manager sweep checks each byte, pending bitmap, final AL clear
+  and silent rejection of the four absent managers on LAN9252.
+  The missing Repeat Ack mask test now supplies a valid value of 2.
+  Each whole image test omits the start and end bits separately.
+  Updated the [adapter guide](../architecture.md#stack-access).
+
+### Phase c checks
+
+- Both strict C++17 Debug builds with trapping UBSan and libstdc++
+  assertions passed 36 suites each. Checked the feature settings in
+  both builds. The inventory self-test passed 309 rows, 132 selectors
+  and 11 rejection cases.
+- Verified 62 files each in fresh PlatformIO 6.1.19, managed 6.2.0
+  and ESP-IDF extractions. Both native clients, both CMake modes and
+  six optimized NDEBUG replays with features off and on passed.
+  Repeated the phase b read sweep against the component in both
+  settings with identical counts.
+- A temporary optimized UBSan test tried every 0980 byte for the four
+  write shapes on all three parts. Per feature setting, 1,536 clean
+  refusals preserved readiness, 1,524 writes completed and 12 all-ones
+  samples stopped access. All 336 guard faults passed. Corrected the
+  test expectation for a one-byte reset interruption. The short frame
+  reports `LengthMismatch` with generation change recorded, while a
+  reset at full length reports `Invalidated`. Both close the binding.
+- Rechecked ESP-IDF 6.1.1 at `051e4c4e`. Activation again failed to
+  locate esp-clangd. Used the installed side-by-side tools with
+  process-local paths to rebuild the packaged consumer, offline and
+  compile-only declared configurations. Each ESP32-S3 build produced
+  31 component objects including SpanAccess, an ELF and a binary.
+
 ### Remaining work
 
-Verify the phase b wrapper receipt and review the complete change in
-phase c. Keep phase d open for clean acceptance. Hosted CI deferred.
+Verify the phase c checkpoint and obtain the clean acceptance receipt
+in phase d. Eligibility still selects 34 with 33 complete. Hosted CI deferred.
 Clang and ASan unrun. No hardware, real stack, master interoperability
 or conformance evidence. Physical handoff, event and timing checks
 remain with [69](../prompts/69_manager-capture.md),

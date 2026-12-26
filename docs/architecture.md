@@ -359,8 +359,9 @@ their documented bits. In `physicalLink`, `loopClosed` and
 ports report zero. Check the [board routing](hardware.md#port-and-strap-review)
 before relating port numbers to connectors.
 
-Only `consumeAlControl` reads `0x0120`. It returns the raw word in
-`control` on success. A single aligned read retrieves both bytes.
+`consumeAlControl` reads `0x0120` and returns the raw word in
+`control` on success. A [stack read](#stack-access) requires
+`spanEffect::alControl`. A single aligned read retrieves both bytes.
 With Device Emulation off, reading either byte releases the mailbox and
 acknowledges AL event bit 0. Another request can arrive before DATA
 reaches the caller. Recheck `AlEventRequest` separately. A successful
@@ -712,6 +713,11 @@ The call above makes six CSR reads in order, two words and four bytes.
 Reading +6 can acknowledge the activation change before +7 is available.
 Use the block only on success. A changed mapping still requires the
 stack to revoke old tokens, validate the new layout and bind it.
+When acknowledging changes one manager at a time, use indices below
+`capabilities(device)->syncManagers` for the validated device.
+LAN9252 has four managers. A fixed sweep of eight would fail at
+`0x0826` after the first four reads have already taken effect.
+LAN9253 and LAN9254 have eight managers.
 
 ### Effects and limits
 
@@ -747,6 +753,10 @@ or the paired [AL operation](#link-and-al-registers). No pair is atomic.
 The event mask requires readback. For GPO declare `options.gpio` with
 all 16 outputs connected and verified, or use the named masked operation
 for a subset. Exclude competing writers. SYNC activation can emit a pulse.
+If 0980 bit 0 assigns SYNC to the network, the write returns
+`ConfigurationMismatch` after the guard read. The controller stays
+`Ready` and the target remains untouched. An all-ones guard sample
+returns `FloatingBus` and requires recovery.
 
 Use separate calls for each guarded SYNC status or next pulse, processing
 time, LATCH field, GPO write and event mask write. These retain the named
@@ -1104,9 +1114,11 @@ process interval absent. The [disable note](reference/events-and-clocks.md#two-h
 names the PDI timer in both sections. Keep zero-count behavior open
 until measured on the selected revision.
 
-Only the separate consume reads process status. Save the original event
-and check `statusRead` even on failure. `Completed` describes the CSR
-read. Its reply can still be lost. Bit 0 gives `Expired` or
+Use the separate consume call for process status or supply
+`spanEffect::watchdog` for a [stack read](#stack-access). Save the
+original event and check `statusRead` on the named call even on failure.
+`Completed` describes the CSR read. Its reply can still be lost.
+Bit 0 gives `Expired` or
 `ActiveOrDisabled`. It can already reflect a later manager write.
 Recheck AL events separately. A new expiry can race the acknowledgement.
 

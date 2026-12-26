@@ -401,7 +401,10 @@ SpanResult Controller::SpanAccess::publish() noexcept {
     if (d.code == C::Success) result_.possible = result_.completed = span_.length;
     if (d.code != C::Pending) {
         if (session_) {
-            session_->releaseField(d);
+            // Network ownership is a normal SYNC guard refusal. As in
+            // SyncPulses, keep the binding ready after that clean read.
+            if (guard_ == E::DcCyclicControl) session_->releasePad(d);
+            else session_->releaseField(d);
             session_->~Session();
             session_ = nullptr;
         }

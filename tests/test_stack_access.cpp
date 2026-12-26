@@ -106,12 +106,12 @@ struct Wire {
     }
 };
 
-void deny(Rig& rig, Access a, SpanOptions options = {}) {
+void deny(Rig& rig, Access a, SpanOptions options = {}, Byte fill = guard) {
     const auto before = rig.chip.log.size();
-    Bytes data(a.length,guard);
+    Bytes data(a.length,fill);
     const auto r = run(rig.owner,a,data,options);
     check(r.detail.code == C::InvalidRequest && !r.detail.attempts && !r.completed && !r.possible &&
-          !r.possibleEffects && rig.chip.log.size() == before && data == Bytes(a.length,guard),
+          !r.possibleEffects && rig.chip.log.size() == before && data == Bytes(a.length,fill),
           "whole span refused before CS");
 }
 
@@ -128,7 +128,8 @@ void replay(Part p) {
     m.core[0x9A4] = 99;
     m.systemNs = 0x1234567887654321ull;
     for (auto a : registers) {
-        if (a.effects) deny(rig,a,{~a.effects});
+        // A missing managerControl bit must reject an otherwise valid Repeat Ack.
+        if (a.effects) deny(rig,a,{~a.effects},a.write ? Byte{2} : guard);
         const auto before = m.log.size();
         const auto pending = m.core[0x220];
         Bytes expected(m.core.data()+a.address,m.core.data()+a.address+a.length);
@@ -191,8 +192,9 @@ void images(Part p, bool mail) {
     auto transfer = [&](Access a) {
         if (a.address == out.start) options.window = read;
         if (a.address == in.start && !m.buffers[tx].writes) options.window = write;
-        if (a.effects) {
-            options.effects = a.effects & (a.effects-1);
+        for (auto bit : {fx::bufferStart,fx::bufferEnd}) {
+            if (!(a.effects & bit)) continue;
+            options.effects = a.effects & ~bit;
             deny(rig,a,options);
         }
         options.effects = a.effects;
@@ -289,7 +291,8 @@ void rights(Part p) {
     value = {4,0};
     r = run(rig.owner,{0x130,2,true},value,{});
     check(r.detail.code == C::ConfigurationMismatch && r.detail.attempts == 4 &&
-          !r.possible && m.core[0x130] == 1,"live emulation guard");
+          !r.possible && m.core[0x130] == 1 && rig.owner.state() == AccessState::Uncertain,
+          "changed emulation contradicts startup");
 }
 
 void interrupted(Part p) {
@@ -343,6 +346,26 @@ void banks(Part p) {
           !m.changedManagers && !m.core[0x220],"all available managers");
     for (unsigned i = 0; i < count && m.log.size() == 24*count; ++i)
         check(m.log[24*i+18].activationCleared == (1u<<i),"individual activation effect");
+
+    // A stack can also acknowledge each change with a separate byte read.
+    for (unsigned i = 0; i < count; ++i) check(m.activateManager(i,1),"change Repeat Request");
+    for (unsigned i = 0; i < 8; ++i) {
+        const Access ack{0x806+8*i,1,false,fx::activation};
+        if (i >= count) {
+            deny(rig,ack,{fx::activation});
+            continue;
+        }
+        deny(rig,ack);
+        const auto first = m.log.size();
+        Wire wire{p.modern()};
+        wire.csr(ack.address,1);
+        const auto single = run(rig.owner,ack,data,{fx::activation});
+        wire.verify(m,first,single);
+        const auto pending = (1u << count) - (2u << i);
+        check(single.detail.code == C::Success && single.completed == 1 && data[0] == 1 &&
+              single.completedEffects == fx::activation && m.changedManagers == pending &&
+              (m.core[0x220] & 16) == (pending ? 16 : 0),"only last acknowledgement clears AL");
+    }
     if (!p.modern()) return;
     const ManagerSpan high{4,SmDirection::PdiWrite,SmMode::Mailbox,0x2000,16};
     const auto token = rig.owner.bindMapping(high).value();
@@ -356,6 +379,30 @@ void banks(Part p) {
 #else
     deny(rig,send,upper);
 #endif
+}
+
+void syncOwnership(Part p) {
+    for (Access a : {Access{0x981,1,true},{0x9A0,4,true},{0x9A4,4,true},{0x9A0,8,true}}) {
+        Rig rig(p,40000000);
+        auto& m = rig.chip;
+        m.core[0x980] = 0x30;
+        Bytes data(a.length,1);
+        Wire wire{p.modern()};
+        wire.csr(0x980,1);
+        auto r = run(rig.owner,a,data,{});
+        wire.verify(m,0,r);
+        check(r.detail.code == C::ConfigurationMismatch && !r.completed && !r.possible &&
+              !r.detail.open.writePossiblyCommitted && !r.detail.open.csrCommandOutstanding &&
+              rig.owner.state() == AccessState::Ready,"network owns SYNC, no target write");
+        check(run(rig.owner,{0x980,1,false},data,{}).completed == 1 && data[0] == 0x30,
+              "stack can read after clean ownership refusal");
+    }
+    Rig rig(p,40000000);
+    rig.chip.core[0x980] = 0xFF;
+    Bytes data(1,1);
+    const auto r = run(rig.owner,{0x981,1,true},data,{});
+    check(r.detail.code == C::FloatingBus && !r.possible && r.detail.attempts == 4 &&
+          rig.owner.state() == AccessState::Uncertain,"invalid SYNC guard still closes access");
 }
 
 void clocks(Part p) {
@@ -532,6 +579,7 @@ int main() {
         interrupted(p);
         banks(p);
         rights(p);
+        syncOwnership(p);
         clocks(p);
         bounds(p);
         writeFaults(p);
