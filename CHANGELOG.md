@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::BufferTransfer` for raw mailbox spans and buffered
+  process images. Rebuild consumers for the new `FifoResult` field
+  `handshakePossiblyConsumed`.
+
 - Added `Controller::FifoWrite` for credit-limited compatibility bursts
   with separate host and core progress. Rebuild consumers for the shared
   stepping implementation of `FifoRead` and `FifoWrite`.

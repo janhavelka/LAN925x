@@ -209,6 +209,7 @@ PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
         if (last_) r.closed = effect(r.length);
     }
     if (success) r.next = successor_;
+    r.handshakePossiblyConsumed = alreadyOpen_ || r.opened != CoreEffect::None;
     d.open.bufferPossiblyOpened = successor_ && (alreadyOpen_ || r.possibleBytes) && !(success && last_);
     d.open.writePossiblyCommitted |= write_ && r.possibleBytes && !success;
     d.open.fifoEngineActive = active || (launched_ && !success);
@@ -283,6 +284,44 @@ FifoResult Controller::FifoTransfer::publish(FifoResult r) noexcept {
     if (r.detail.code != Code::Pending) {
         engine_->~PramEngine();
         engine_ = nullptr;
+    }
+    return r;
+}
+
+FifoResult Controller::BufferTransfer::startMailbox(RamSpan span, bool permitted,
+                                                    std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    return start(SmMode::Mailbox, span, permitted, deadlineUs, polls);
+}
+
+FifoResult Controller::BufferTransfer::startProcessImage(RamBuffer storage, bool permitted,
+                                                         std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    const auto& image = window_.image_;
+    return start(SmMode::Buffered, {image.start, image.length, storage}, permitted, deadlineUs, polls);
+}
+
+FifoResult Controller::BufferTransfer::start(SmMode mode, RamSpan span, bool permitted,
+                                             std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    if (stopped_) return publish(refused(Code::Invalidated));
+    if (!permitted || window_.image_.mode != mode) return publish(refused(Code::InvalidRequest));
+    return publish(fifo_.startSpan(window_, span, deadlineUs, polls));
+}
+
+FifoResult Controller::BufferTransfer::check() noexcept {
+    return publish(fifo_.check());
+}
+
+FifoResult Controller::BufferTransfer::publish(FifoResult r) noexcept {
+    r.detail.operation = fifo_.operation_;
+    if (r.next) {
+        window_ = *r.next;
+    } else {
+        // Even a silent refusal between spans leaves the earlier opening
+        // unresolved. Only the original result describes an interrupted FIFO.
+        if (window_.opened() != CoreEffect::None && window_.closed() == CoreEffect::None) {
+            r.handshakePossiblyConsumed = true;
+            r.detail.open.bufferPossiblyOpened = true;
+        }
+        if (r.detail.attempts && r.detail.code != Code::Pending) stopped_ = true;
     }
     return r;
 }

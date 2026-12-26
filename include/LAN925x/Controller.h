@@ -205,6 +205,7 @@ struct FifoResult {
     std::size_t coreBytes{}, possibleBytes{}; ///< Bounds on core progress in this span.
     CoreEffect opened{}, closed{}; ///< First and last manager bytes touched by this span.
     std::optional<ImageWindow> next{}; ///< Only after a successful managed span.
+    bool handshakePossiblyConsumed{}; ///< First-byte notification may be gone, including earlier spans.
 
     /// Only a completed read makes the requested destination usable.
     [[nodiscard]] bool spanValid() const noexcept {
@@ -243,6 +244,7 @@ public:
     class FifoAbort;
     class FifoRead;
     class FifoWrite;
+    class BufferTransfer;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -351,7 +353,7 @@ private:
     FifoAbortResult publish() noexcept;
 };
 
-// Shared stepping and storage. Only the two named operations select direction.
+// Shared stepping and storage. The named operations select direction.
 class Controller::FifoTransfer {
 public:
     FifoTransfer(const FifoTransfer&) = delete;
@@ -370,6 +372,7 @@ protected:
 private:
     friend class FifoRead;
     friend class FifoWrite;
+    friend class BufferTransfer;
     FifoTransfer(Controller& owner, Operation operation) noexcept
         : owner_(owner), operation_(operation) {}
     Controller& owner_;
@@ -402,6 +405,33 @@ public:
 class Controller::FifoWrite final : public FifoTransfer {
 public:
     explicit FifoWrite(Controller& owner) noexcept : FifoTransfer(owner, Operation::PramWrite) {}
+};
+
+/// One mapped manager. The caller checks readManager() and supplies permission
+/// for each span. No implicit status read, repeat acknowledgement or retry.
+/// Same lifetime and exchange bounds per start/check as FifoRead and FifoWrite.
+class Controller::BufferTransfer final {
+public:
+    BufferTransfer(Controller& owner, MappingToken token, ManagerSpan expected,
+                   FifoWindow range = FifoWindow::Lower) noexcept
+        : window_(token, expected, range),
+          fifo_(owner, expected.direction == SmDirection::PdiRead ?
+                       Operation::PramRead : Operation::PramWrite) {}
+    /// Begin at the base, continue forward or explicitly restart at the base.
+    [[nodiscard]] FifoResult startMailbox(RamSpan span, bool permitted,
+                                          std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// One entire buffered image, with no access to the other two copies.
+    [[nodiscard]] FifoResult startProcessImage(RamBuffer storage, bool permitted,
+                                               std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] FifoResult check() noexcept;
+
+private:
+    ImageWindow window_;
+    FifoTransfer fifo_;
+    bool stopped_{};
+    FifoResult start(SmMode mode, RamSpan span, bool permitted,
+                     std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    FifoResult publish(FifoResult result) noexcept;
 };
 
 /// Keep the controller and bus exclusive across Pending. A start or check

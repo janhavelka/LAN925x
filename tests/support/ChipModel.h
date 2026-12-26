@@ -98,6 +98,16 @@ struct ProcessFifo {
     std::deque<Word> words;
     bool busy{}, aborting{}, stall{}, holdCompletion{}, holdAbort{};
     std::size_t coreBytes{}, hostWords{};
+    std::optional<std::size_t> pauseWriteAt; // Core bytes, even inside a queued DWORD.
+};
+
+// Configured independently of driver declarations. Keep the read slot fixed
+// until the last byte even when the producer publishes several more images.
+struct SyncBuffer {
+    Word base{}, length{};
+    bool mailbox{}, networkWrites{};
+    Byte producer{}, consumer{}, latest{3};
+    unsigned writes{}, reads{}, denied{};
 };
 
 class ChipModel {
@@ -126,6 +136,7 @@ public:
     std::array<Byte, 4096> core{};
     std::array<Byte, 8192> ram{};
     ProcessFifo reader, writer;
+    std::array<SyncBuffer, 8> buffers{};
     std::deque<Session> log;
 
     Fault& fault(std::size_t call) { // one-based exchange attempt, including refusals
@@ -189,23 +200,56 @@ public:
         while (limit && f.remaining && (write ? !f.words.empty() : f.words.size() < 16)) {
             --limit;
             Word data = write ? f.words.front() : 0xDEDEDEDEu;
-            if (write) f.words.pop_front();
             do {
-                auto& b = ram.at(f.address - 0x1000);
+                if (write && f.pauseWriteAt == f.coreBytes) return;
                 const auto shift = (f.address % 4) * 8;
-                if (write) b = static_cast<Byte>(data >> shift);
-                else data = (data & ~(Word{255} << shift)) | (Word{b} << shift);
+                auto b = static_cast<Byte>(data >> shift);
+                if (!processByte(f.address, write, false, b)) b = 0;
+                if (!write) data = (data & ~(Word{255} << shift)) | (Word{b} << shift);
                 s.recordCore(write, 1);
                 ++f.coreBytes;
                 ++f.address;
                 --f.remaining;
             } while (f.remaining && f.address % 4);
-            if (!write) f.words.push_back(data);
+            if (write) f.words.pop_front();
+            else f.words.push_back(data);
         }
         if (!f.remaining && f.words.empty() && !f.holdCompletion) {
             f.busy = false;
             s.completed = true;
         }
+    }
+
+    // Install a stable network configuration with PDI interrupts enabled.
+    // Only the first window is visible. Backing storage is reserved too.
+    bool configureBuffer(unsigned index, Word base, Word length, bool mailbox, bool networkWrites) {
+        const Word end = map.part == 0x9252 ? 0x2000 : 0x3000;
+        const Word copies = mailbox ? 1u : 3u;
+        if (index >= (map.part == 0x9252 ? 4u : 8u) || buffers[index].length ||
+            base < 0x1000 || base >= end || length < 2 || length > (end-base)/copies) return false;
+        for (const auto& other : buffers)
+            if (other.length && other.base < base + copies*length &&
+                base < other.base + other.length*(other.mailbox ? 1u : 3u)) return false;
+        buffers[index] = {base,length,mailbox,networkWrites};
+        const auto reg = 0x800 + index*8;
+        core[reg] = Byte(base);
+        core[reg+1] = Byte(base >> 8);
+        core[reg+2] = Byte(length);
+        core[reg+3] = Byte(length >> 8);
+        core[reg+4] = Byte(32 + (mailbox ? 2 : 0) + (networkWrites ? 4 : 0));
+        core[reg+5] = mailbox ? 0 : 0x30;
+        core[reg+6] = 1;
+        return true;
+    }
+
+    // Valid network frames, with no simulation of forwarding or FCS timing.
+    bool networkAccess(unsigned index, bool write, Word offset, Bytes& bytes) {
+        if (index >= buffers.size()) return false;
+        const auto& sm = buffers[index];
+        if (bytes.empty() || offset >= sm.length || bytes.size() > sm.length-offset) return false;
+        for (auto& b : bytes)
+            if (!processByte(sm.base + offset++, write, true, b)) return false;
+        return true;
     }
 
     // Network stimulus. Notes 8 and 9 on pp. 239-240, 308-309, 329-330.
@@ -228,6 +272,7 @@ public:
         if (index >= (map.part == 0x9252 ? 4u : 8u) || (value & 0x3C)) return false;
         auto& current = core[0x806 + index * 8];
         if (current != value) {
+            if (!(value & 1)) resetBuffer(index);
             current = value;
             changedManagers |= static_cast<Byte>(1u << index);
             core[0x220] |= 0x10;
@@ -252,6 +297,71 @@ public:
     }
 
 private:
+    // PDI deactivation resets the manager and clears its IRQ, without
+    // erasing RAM, historical counters or Repeat Ack. See ESC Technology
+    // v2.5 section 8.7 and the PDI Control fields on pp. 276/347/369.
+    void resetBuffer(unsigned index) {
+        auto& sm = buffers[index];
+        if (!sm.length) return;
+        sm.producer = sm.consumer = 0;
+        sm.latest = 3;
+        core[0x805 + index*8] = sm.mailbox ? 0 : 0x30;
+        core[0x221] &= Byte(~(1u << index));
+    }
+
+    // Beckhoff ESC Technology v2.5 sections 8-8.2, Microchip pp. 274/345/367.
+    // A denied access cannot change RAM or acknowledge a notification.
+    bool processByte(Word address, bool write, bool network, Byte& data) {
+        Word physical = address;
+        for (unsigned i = 0; i < buffers.size(); ++i) {
+            auto& sm = buffers[i];
+            if (!sm.length || address < sm.base) continue;
+            const auto offset = address - sm.base;
+            if (offset >= sm.length*(sm.mailbox ? 1u : 3u)) continue;
+            const auto reg = 0x800 + i*8;
+            if (!(core[reg+6] & 1)) break;
+            auto& status = core[reg+5];
+            const Byte open = write ? 128 : 64;
+            const bool producer = network == sm.networkWrites;
+            if (offset >= sm.length || (core[reg+7] & 1) || producer != write ||
+                (!write && sm.latest == 3) ||
+                (sm.mailbox && bool(status & 8) == write) || (offset && !(status & open))) {
+                ++sm.denied;
+                return false;
+            }
+            if (!offset) {
+                if (!sm.mailbox && !(status & open)) {
+                    if (write) {
+                        sm.producer = 0;
+                        while (sm.producer == sm.latest || sm.producer == sm.consumer) ++sm.producer;
+                    } else if (sm.latest != 3) sm.consumer = sm.latest;
+                }
+                status |= open;
+                status &= Byte(write ? 0xFD : 0xFE);
+            }
+            physical += sm.length * (write ? sm.producer : sm.consumer);
+            if (offset == sm.length-1) {
+                status &= Byte(~open);
+                if (write) {
+                    ++sm.writes;
+                    sm.latest = sm.producer;
+                    status = Byte((status & 0xCF) | 1 | (sm.mailbox ? 8u : Word{sm.latest}*16));
+                } else {
+                    ++sm.reads;
+                    status = Byte((status & 0xF7) | 2);
+                }
+            }
+            const auto mask = Byte(1u << i);
+            if ((core[reg+4] & 32) && (status & (sm.networkWrites ? 1 : 2))) core[0x221] |= mask;
+            else core[0x221] &= Byte(~mask);
+            break;
+        }
+        auto& byte = ram.at(physical-0x1000);
+        if (write) byte = data;
+        else data = byte;
+        return true;
+    }
+
     std::deque<Fault> script;
     Word command{}, staged{}, result{};
     std::size_t pollsLeft{};
@@ -311,6 +421,7 @@ private:
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
         reader = writer = {};
+        buffers = {};
         ram.fill(static_cast<Byte>(ramEpoch));
         // Undefined after reset (pp. 293/364/386). Use changing poison
         // so neither cleared nor retained RAM is a model guarantee.
@@ -372,6 +483,7 @@ private:
             if (write) {
                 if (!sm || a % 8 != 7 || (value & 0xFC)) return false;
                 core[a] = static_cast<Byte>(value);
+                if (value & 1) resetBuffer((a - 0x800u)/8);
             } else {
                 if (sm && a % 8 == 6) {
                     changedManagers &= static_cast<Byte>(~(1u << ((a - 0x800) / 8)));

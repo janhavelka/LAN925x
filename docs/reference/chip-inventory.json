@@ -25,7 +25,8 @@
       "reason": "Only the read engine consumes FIFO words after a fresh credit check. The host cannot write this port.",
       "test_names": [
         "register_catalog",
-        "fifo_read"
+        "fifo_read",
+        "buffer_handoff"
       ],
       "variants": {
         "LAN9252": {
@@ -100,7 +101,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "fifo_write"
+        "fifo_write",
+        "buffer_handoff"
       ],
       "variants": {
         "LAN9252": {
@@ -9312,7 +9314,8 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
         "register_catalog",
-        "mappings"
+        "mappings",
+        "buffer_handoff"
       ],
       "variants": {
         "LAN9252": {
@@ -9504,7 +9507,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "mappings"
+        "mappings",
+        "buffer_handoff"
       ],
       "variants": {
         "LAN9252": {
@@ -13074,7 +13078,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "image_window"
+        "image_window",
+        "buffer_handoff"
       ],
       "variants": {
         "LAN9252": {
@@ -20128,7 +20133,8 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "test_names": [
-        "image_window"
+        "image_window",
+        "buffer_handoff"
       ],
       "variants": {
         "LAN9253": {

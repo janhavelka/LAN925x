@@ -127,6 +127,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   mapped image or a caller-declared scratch region without traffic.
 - [Controller::FifoRead and Controller::FifoWrite](#compatibility-fifo-control)
   transfer a complete image, one span or scratch bytes after startup.
+- [Controller::BufferTransfer](#buffer-handoff) retains a mailbox cursor
+  or transfers one complete buffered image under caller control.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -613,6 +615,67 @@ or 16 free write slots and the corresponding availability bit. Keep
 the original result. A successful abort leaves any buffer and write
 obligations in place and does not restore readiness.
 
+### Buffer handoff
+
+Use one `Controller::BufferTransfer` per active manager on the
+[compatibility path](#compatibility-fifo-control). Supply the controller,
+a current mapping token, the expected single image and optionally the
+FIFO range. Construction performs no I/O. The expected direction selects
+the FIFO. Keep the manager exclusive across spans and the bus exclusive
+through each operation. Revoke mappings on configuration changes.
+
+The stack checks [manager status](#syncmanagers-and-fmmus) separately
+with `readManager`. Inspect the snapshot's `mailboxFull`, `lastBuffer`,
+open and interrupt bits. They can change before the transfer. Only the
+stack decides whether the requested access is permitted. Passing false
+rejects it before CS. No transfer reads Activate, writes Repeat Ack,
+checks a mailbox header or resends a buffer.
+
+| Start call | Scope |
+| --- | --- |
+| `startMailbox(span, permitted, deadlineUs, N)` | One absolute `RamSpan` in a mailbox. The first span starts at the base. Forward gaps are allowed. The configured last byte closes the buffer. |
+| `startProcessImage(storage, permitted, deadlineUs, N)` | All bytes of one buffered image. Both sides address the first window. The ESC selects the backing copy. |
+
+Use the [FIFO storage rules and bounds](#compatibility-fifo-control)
+for each call. Check while pending. A successful span advances the
+internal window. For example, with a validated SM0 at `0x1000`, use this
+helper for each separately approved read.
+
+```cpp
+using namespace lan925x;
+FifoResult readMailboxSpan(Controller::BufferTransfer& mailbox,
+                           std::size_t address, std::uint8_t* out, std::size_t size,
+                           bool permitted, std::int64_t deadlineUs) {
+    RamSpan span{address, size, {out, nullptr, size}};
+    auto result = mailbox.startMailbox(span, permitted, deadlineUs, 3);
+    while (result.detail.code == OperationCode::Pending)
+        result = mailbox.check();
+    return result;
+}
+```
+
+Read six bytes at `0x1000`. After validating the header, the stack
+could request 13 bytes at `0x1006` and one at `0x107F`. Check
+`spanValid()` each time. The skipped bytes stay outside the result.
+For SM1 at `0x1080`, supply immutable sources instead. After the peer
+reads the outgoing mailbox, the stack can acknowledge its read with a
+one-byte write at `0x1080`. Start the next message at `0x1080` again.
+This explicit restart does not touch the final byte or acknowledge a
+Repeat Request. See the [two-sided simulation](../tests/test_buffer_handoff.cpp).
+
+`handshakePossiblyConsumed` means the first-byte access in this
+session could already have cleared a notification. It includes a prior
+open span even on a refused continuation. Check `opened` and `closed`
+for the current span. A short read can release a mailbox at launch.
+FIFO completion alone cannot establish manager ownership, peer receipt
+or freshness. An overrun can skip complete process images. A stalled
+producer can leave the same image available again.
+
+Retain the original result. A failed operation that entered the transport
+stops this workspace. A silent refusal leaves the cursor unchanged.
+After interruption, abandonment or remap follow [recovery](#recovery)
+before creating a new session. Never substitute an offline projection.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -814,6 +877,8 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
+| `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |
+| `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |
 | `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
