@@ -1,7 +1,7 @@
 # Prompt 27 — Configure and consume hardware LATCH captures
 
 Status: PARTIAL
-Revision: 4bf4aeca4d272caff4822c385415a5385d00bd2c
+Revision: e67cd7e0136c55e228630d659e249a2d36cae0cf
 Output: latch-capture
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The dispatch receipt matched main and origin/main at the revision above.
+The phase b dispatch receipt matched main and origin/main at
+`4bf4aeca4d272caff4822c385415a5385d00bd2c`.
 Eligibility selected [27](../prompts/27_edge-capture.md) with 26 complete.
 Checked the [write](prompt_13.md) and [time](prompt_25.md) producers,
 [SYNC routing](prompt_26.md), field owners, CSR session, recovery rules,
@@ -98,12 +99,12 @@ completed low-read evidence and mask 2 without a sample.
   Recovery preserves replacement edges across startup and status checks.
 - Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
   no RTTI or exceptions passed isolated headers and all 29 suites with
-  features OFF and ON. Initially the model test expected a clear AL byte
+  features enabled. Initially the model test expected a clear AL byte
   despite an earlier manager activation. Corrected the assertions to
   require bit 4 to survive alongside the independent latch request.
   Inventory self-test passed 309 rows, 132 selectors and 11 rejections.
 - Verified 53 files in each fresh extraction. PlatformIO 6.2.0 and
-  isolated 6.1.19 native clients and both CMake client modes passed.
+  isolated 6.1.19 native clients and the CMake source snapshot passed.
   The isolated tool reported an unavailable upgrade check.
   Six optimized NDEBUG UBSan runs across all three extractions and both
   settings each passed the registered LATCH suite, 34,816 route cases,
@@ -115,9 +116,62 @@ completed low-read evidence and mask 2 without a sample.
   component objects, ELF and binary per ESP32-S3 consumer, offline
   bring-up and declared compile-only build.
 
+### Phase c independent review and regression test
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b receipt on the changes from `4bf4aeca` passed both inventory
+checks, whitespace, native configure and build, 29 CTest suites,
+eligibility, reports, repository integrity and all 13 repository tests.
+That receipt predates the new regression test.
+
+Reviewed all 23 changed files, the prompt and the contracts from
+[13](prompt_13.md), [25](prompt_25.md) and [26](prompt_26.md).
+Two fresh parallel read-only reviews covered source rights and
+independent vectors. Neither found a production defect. Verified all
+32 cached PDFs offline and rechecked the three parts against the pages
+above, including pin selection, EEPROM routing, PME, CSR figures and
+alignment, ownership, AL and ECAT events and the time register notes.
+All four low and high address pairs and masks match the table above.
+Only the selected single event is at risk from a time read. The pin
+level and the other edge remain independent.
+
+The vector review identified a gap in mixed-mode fault coverage.
+[mixedModes](../../tests/test_latch.cpp) now stops FASTREAD after
+seven bytes of the low DATA exchange on a continuous edge. It checks
+completed low-command evidence, zero possible event mask, no sample or
+stale status, and preservation of the opposite single event and AL bit 1.
+After startup the first single timestamp is still available and the
+continuous read count has not advanced. A temporary build that wrongly
+set the mask on every short time read passed the previous suite and
+failed all 12 new part, channel and edge combinations.
+
+### Phase c checks
+
+- Both phase b Debug caches held literal `$o` for `LAN925X_ENABLE_ALL`.
+  Both CMake client caches had the same issue for `USE_SOURCES`.
+  The generated commands enabled all features and used the source
+  snapshot in both runs. Corrected the phase b evidence above.
+- Fresh strict GCC 15.1 C++17 Debug builds with trapping UBSan,
+  libstdc++ assertions, no exceptions or RTTI passed isolated headers
+  and all 29 suites with features OFF and ON. Verified the cache values
+  and feature definitions in the compiler commands. Both CMake clients
+  passed against the 6.1.19 extraction. Verified that one linked the
+  library target and the other compiled the sources directly.
+- The inventory self-test passed 309 rows, 132 selectors and 11
+  rejections. Rechecked 53 files in each of the three extractions and
+  the existing ESP32-S3 build artifacts against the pinned SDK and
+  component sources. No packaged files or build inputs changed.
+- Six optimized NDEBUG UBSan runs across those extractions and both
+  feature settings repeated the phase b sweeps and the updated suite.
+  Each also passed 7,680 short or lost DATA replies across all mode
+  combinations, both DWORDs and five clock rates. An edge arrived
+  after status and a replacement followed the low read. Revalidation
+  and status preserved the replacement for a fresh caller request.
+
 ### Remaining work
 
-Await the wrapper checkpoint and native receipt. Phase c must review
-the entire prompt independently before phase d acceptance. Hosted CI
-is deferred. No local Clang or ASan run, hardware access, physical
-timing, interoperability or conformance evidence.
+Phase d needs the wrapper checkpoint and clean acceptance receipt for
+the updated test. Partial-read clearing and mode changes with pending
+flags remain for bench 71. Hosted CI is deferred. No local Clang or
+ASan run, hardware access, physical timing, interoperability or
+conformance evidence.

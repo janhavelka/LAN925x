@@ -392,6 +392,20 @@ void mixedModes(Part p, Vector v) {
     check(r.status && r.status->risingPending == rising && r.status->fallingPending != rising &&
           r.overwriteRisk() && !r.possibleEventMask && r.time && r.time->ns == (rising ? 250u : 200u) &&
           m.core[0x220] == 2,"continuous edge updates while single edge stays pending");
+
+    // A short DATA reply for the continuous edge must not implicate the
+    // opposite single event, even after a successful pair on this workspace.
+    m.latchLevel(i,true,300);
+    m.latchLevel(i,false,350);
+    const auto lowData = m.log.size() + 20 + p.extra();
+    m.fault(lowData).stopAfter = 7; // FASTREAD with only part of the low DWORD.
+    r = rig.run(Op::LatchConsume,other);
+    check(r.detail.code == C::LengthMismatch && flags(r.detail.open) && m.log.size() == lowData &&
+          r.timeRead == Effect::Completed && !r.possibleEventMask && !r.time && !r.status &&
+          m.core[0x900 + v.status] == v.mask && m.core[0x220] == 2 &&
+          rig.owner.state() == A::Uncertain,"short continuous read preserves opposite event");
+    check(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success &&
+          m.edgeReads[(other.low-0xB0u)/8] == 2,"revalidation does not replay the continuous read");
     r = rig.run(Op::LatchConsume,v);
     check(!r.overwriteRisk() && r.time && r.time->ns == (rising ? 100u : 150u) &&
           !m.core[0x220] && r.possibleEventMask == v.mask,"first single edge held");
