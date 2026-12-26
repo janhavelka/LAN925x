@@ -72,6 +72,54 @@ struct ExternalPhy {
     Medium medium{Medium::Copper};
 };
 
+/// One ESC port, independent of the PHY address. All four bytes saturate.
+struct PortErrors {
+    std::uint8_t invalidFrames{}, receive{}, forwarded{}, lostLink{};
+    std::optional<std::uint8_t> status{}; ///< 0518+n, only with MI link detection active.
+};
+
+struct PhyPortSnapshot {
+    std::uint8_t portCount{}, processingErrors{};
+    std::array<PortErrors,3> ports{}; ///< Only indices below portCount are present.
+    bool linkDetection{};
+};
+
+struct PhyPortResult {
+    OperationResult detail{};
+    std::uint32_t generation{};
+    std::uint16_t address{};
+    std::optional<std::uint32_t> lastCommand{};
+    std::optional<PhyPortSnapshot> snapshot{};
+};
+
+/// Decode successful samples from one PHY in one generation, in order.
+struct PhyIdentity {
+    std::uint16_t msb{}, lsb{}; ///< Registers 2 and 3. Writable, not proof of the fitted part.
+    constexpr std::uint32_t identifier() const noexcept { return (std::uint32_t{msb} << 16) | lsb; }
+    constexpr unsigned model() const noexcept { return (lsb >> 4) & 63u; }
+    constexpr unsigned revision() const noexcept { return lsb & 15u; }
+};
+
+/// Keep both register 1 samples. Either can include an intervening drop.
+struct PhyLinkEvidence {
+    std::uint16_t first{}, current{};
+    constexpr bool firstUp() const noexcept { return (first & 4) != 0; }
+    constexpr bool currentUp() const noexcept { return (current & 4) != 0; }
+    constexpr bool remoteFault() const noexcept { return ((first | current) & 16) != 0; }
+    constexpr bool jabber() const noexcept { return ((first | current) & 2) != 0; }
+};
+
+struct PhyMode {
+    enum class Speed { Unknown, Mbps10, Mbps100 };
+    Speed speed{};
+    std::optional<bool> fullDuplex{}, reversedPolarity{}, resolvedMdix{};
+    bool autoDone{}; ///< Without this, speed describes configuration only.
+};
+
+/// Integrated register 31 and optional register 27. Ignore reserved bits.
+[[nodiscard]] PhyMode phyMode(std::uint16_t special,
+                              std::optional<std::uint16_t> indication = {}) noexcept;
+
 struct MiiResult {
     OperationResult detail{};
     std::uint32_t generation{};
@@ -86,6 +134,9 @@ struct MiiResult {
     std::uint16_t readPolls{}, writePolls{};
     bool restored{}; ///< Verified prior selector and data words before release.
     std::optional<std::uint16_t> data{}; ///< Successful read or word sent by a successful update.
+    CoreEffect portClear{}; ///< One CSR write can clear bits 5 and 3 across ALL ports.
+    std::optional<std::uint8_t> port{}; ///< Requested single port. Empty for a whole-bank clear.
+    std::array<std::optional<std::uint8_t>,3> beforeClear{};
 };
 
 struct EepromReadResult {
@@ -520,6 +571,7 @@ public:
     class LatchCapture;
     class EepromRead;
     class Mii;
+    class PhyPorts;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -868,6 +920,27 @@ private:
     void observe(EscRegister reg, std::uint32_t word) noexcept;
 };
 
+/// Sequential ESC counters and optional MI scan results. No management claim.
+class Controller::PhyPorts final {
+public:
+    explicit PhyPorts(Controller& owner) noexcept : owner_(owner) {}
+    ~PhyPorts();
+    PhyPorts(const PhyPorts&) = delete;
+    PhyPorts& operator=(const PhyPorts&) = delete;
+    [[nodiscard]] PhyPortResult startSnapshot(std::int64_t deadlineUs, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] PhyPortResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    PhyPortResult result_{};
+    PhyPortSnapshot sample_{};
+    std::uint16_t polls_{};
+    unsigned index_{};
+    bool running_{};
+};
+
 /// One managed PHY register by number, never a scan. Keep the network
 /// assignment stable through release. Allow at least two MI status polls
 /// per command. Each start or check uses at most three SPI exchanges.
@@ -888,6 +961,28 @@ public:
     [[nodiscard]] MiiResult startWrite(MiiPhy phy, std::uint32_t number, std::uint32_t mask,
                                        std::uint32_t value, std::int64_t deadlineUs,
                                        std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] MiiResult startConsumeLink(MiiPhy phy, std::int64_t deadlineUs,
+                                              std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] MiiResult startConsumeExpansion(MiiPhy phy, std::int64_t deadlineUs,
+                                                   std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] MiiResult startConsumeInterrupts(MiiPhy phy, std::int64_t deadlineUs,
+                                                    std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] MiiResult startInterruptMask(MiiPhy phy, std::uint32_t mask, std::uint32_t value,
+                                               std::int64_t deadlineUs, std::uint16_t miPolls,
+                                               std::uint16_t csrPolls) noexcept;
+    /// Requires a quiescent bank. Refuse observed peer latches. A racing
+    /// event on ANY port can still be lost to the single byte write.
+    [[nodiscard]] MiiResult startClearPortErrors(std::uint32_t port, std::int64_t deadlineUs,
+                                                 std::uint16_t csrPolls) noexcept;
+    /// Explicitly acknowledge all observed ports together through 0518.
+    [[nodiscard]] MiiResult startClearPortBank(std::int64_t deadlineUs, std::uint16_t csrPolls) noexcept;
+#if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
+    [[nodiscard]] MiiResult startAlternateInterrupts(MiiPhy phy, bool enable, std::int64_t deadlineUs,
+                                                     std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Bench-unverified. Remove the selected sources first.
+    [[nodiscard]] MiiResult startInterruptRecheck(MiiPhy phy, std::uint32_t flags, std::int64_t deadlineUs,
+                                                  std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+#endif
     [[nodiscard]] MiiResult check() noexcept;
 
 private:
@@ -905,6 +1000,9 @@ private:
                     std::uint32_t value, std::int64_t deadlineUs,
                     std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
     void observe(std::uint16_t value) noexcept;
+#if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
+    bool prepareAlternate(std::uint16_t mode) noexcept;
+#endif
 };
 
 /// One external EEPROM window. Keep network assignment and exclusive PDI

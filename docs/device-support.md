@@ -18,6 +18,7 @@ and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),
 [LATCH capture](architecture.md#latch-capture),
 [external EEPROM reads](architecture.md#external-eeprom-read),
 [MII management](architecture.md#mii-management),
+[PHY observations](architecture.md#phy-observations),
 [User RAM](architecture.md#user-ram) and
 [stepped resets](architecture.md#resets) on that same binding.
 GPIO register values alone cannot verify pin routing. A product still needs

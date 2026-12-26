@@ -73,6 +73,8 @@
       "src/LatchCapture.cpp",
       "src/Mappings.cpp",
       "src/Mii.cpp",
+      "src/PhyAlternate.cpp",
+      "src/PhyPorts.cpp",
       "src/PramEngine.cpp",
       "src/PramEngine.h",
       "src/RamBudget.cpp",

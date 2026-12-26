@@ -19,7 +19,8 @@ enum Action {
     Initial, Ecat, Free, Claim, Held, Idle, SavePhy, SaveRegister, SaveData,
     SelectPhy, SelectRegister, CheckPhy, CheckRegister, Read, PollRead, Data,
     Stage, CheckStage, Write, PollWrite, RestorePhy, RestoreRegister, RestoreData,
-    PriorPhy, PriorRegister, PriorData, Release, Released
+    PriorPhy, PriorRegister, PriorData, Release, Released,
+    Descriptor, Port0, Port1, Port2, Clear, Repoint
 };
 constexpr Action begin[]{
     Initial, Ecat, Free, Claim,
@@ -29,33 +30,60 @@ constexpr Action begin[]{
     Ecat, Held, Idle, Data
 };
 constexpr Action update[]{
-    Ecat, Held, Idle, Stage, CheckStage, CheckPhy, CheckRegister,
+    Ecat, Held, Idle, Repoint, Stage, CheckStage, CheckPhy, CheckRegister,
     Ecat, Held, Idle, Write, PollWrite
 };
 constexpr Action cleanup[]{
     Ecat, Held, Idle, RestorePhy, RestoreRegister, RestoreData, PriorPhy, PriorRegister, PriorData,
     Ecat, Held, Idle, Release, Released
 };
+// A single port write can destroy evidence on every port. Read the
+// bank under the claim. Only a whole-bank request permits peer latches.
+constexpr Action clear[]{
+    Descriptor, Initial, Ecat, Free, Claim, Ecat, Held, Idle, Port0, Port1, Port2,
+    Ecat, Held, Idle, Clear, Ecat, Held, Idle, Release, Released
+};
 constexpr unsigned restore = std::size(begin) + std::size(update);
 constexpr unsigned end = restore + std::size(cleanup);
 
-constexpr Action action(unsigned i) noexcept {
-    if (i < std::size(begin)) return begin[i];
-    if (i < restore) return update[i - std::size(begin)];
-    return cleanup[i - restore];
+constexpr bool clearingPorts(Operation op) noexcept {
+    return op == Operation::PhyPortClear || op == Operation::PhyBankClear;
 }
 
-constexpr unsigned next(unsigned i, bool writing) noexcept {
-    return !writing && i+1 == std::size(begin) ? restore : i+1;
-}
+struct Plan {
+    Operation op;
+    unsigned mode;
+
+    constexpr unsigned size() const noexcept {
+        return clearingPorts(op) ? static_cast<unsigned>(std::size(clear)) : end;
+    }
+
+    constexpr Action action(unsigned i) const noexcept {
+        if (clearingPorts(op)) return clear[i];
+        if (i < std::size(begin)) return begin[i];
+        if (i < restore) return update[i - std::size(begin)];
+        return cleanup[i - restore];
+    }
+
+    constexpr unsigned next(unsigned i) const noexcept {
+        ++i;
+        if (i == size()) return i;
+        if (clearingPorts(op)) return i + (mode < 2 && clear[i] == Port2 ? 1u : 0u);
+        if (i == std::size(begin) && (op == Operation::MiiRead || op == Operation::MiiConsume))
+            return restore;
+        return i + (action(i) == Repoint && op != Operation::PhyInterruptRecheck ? 1u : 0u);
+    }
+};
 
 constexpr E field(Action a) noexcept {
     switch (a) {
+    case Descriptor: return E::PortDescriptor;
+    case Port0: case Port1: case Port2: case Clear: return E::PhyPortStatus;
     case Ecat: return E::MiiEcatAccess;
     case Free: case Claim: case Held: case Release: case Released: return E::MiiPdiAccess;
     case SavePhy: case SelectPhy: case CheckPhy: case RestorePhy: case PriorPhy:
         return E::MiiPhyAddress;
-    case SaveRegister: case SelectRegister: case CheckRegister: case RestoreRegister: case PriorRegister:
+    case SaveRegister: case SelectRegister: case Repoint: case CheckRegister: case RestoreRegister: case PriorRegister:
         return E::MiiRegisterAddress;
     case SaveData: case Data: case Stage: case CheckStage: case RestoreData: case PriorData:
         return E::MiiData;
@@ -65,6 +93,8 @@ constexpr E field(Action a) noexcept {
 
 constexpr W effect(Action a) noexcept {
     switch (a) {
+    case Clear: return W::ClearOnWrite;
+    case Repoint: return W::Stage;
     case Claim: case Release: return W::Fields;
     case SelectPhy: case SelectRegister: case Stage:
     case RestorePhy: case RestoreRegister: case RestoreData: return W::Stage;
@@ -73,16 +103,24 @@ constexpr W effect(Action a) noexcept {
     }
 }
 
-bool allowed(const SpiProfile& p, Action a) noexcept {
+unsigned index(Action a, unsigned target) noexcept {
+    if (a == Clear) return target;
+    return a >= Port0 && a <= Port2 ? unsigned(a-Port0) : 0;
+}
+
+bool allowed(const SpiProfile& p, Action a, unsigned target) noexcept {
     const auto reg = field(a);
-    const auto rule = detail::fieldRule(p.device, p.pdi, reg, 0);
+    const auto rule = detail::fieldRule(p.device, p.pdi, reg, index(a,target));
     const auto& info = rule.field;
     const unsigned width = reg == E::MiiControlStatus || reg == E::MiiData ? 2u : 1u;
     if (info.path != RegisterPath::EscCsr || info.widthBytes != width ||
         info.address % width || info.address > 0x1000u - width) return false;
+    if (a == Descriptor)
+        return rule.permits(Owner::Passive,detail::Direction::Read,info.path,width,0xFF);
+    const auto owner = reg == E::PhyPortStatus ? Owner::PhyStatus : Owner::Mii;
     if (effect(a) == W::Unavailable)
-        return rule.reader == Owner::Mii && info.readEffect == ReadEffect::Observe;
-    return rule.writer == Owner::Mii && info.writeEffect == effect(a);
+        return rule.reader == owner && info.readEffect == ReadEffect::Observe;
+    return rule.writer == owner && info.writeEffect == effect(a);
 }
 
 // Tables 11-11 and 10-12. Preserve identity, mode and address (18).
@@ -99,7 +137,21 @@ bool permitted(Operation op, bool external, std::uint32_t number,
     const bool consume = number == 1 || number == 6 || (!external && number == 29);
     if (consume) return op == Operation::MiiConsume;
     return op == Operation::MiiRead && (number <= 8 || (!external &&
-           (number == 18 || number == 26 || number == 30 || number == 31)));
+           (number == 18 || number == 26 || number == 27 || number == 30 || number == 31)));
+}
+
+Code checkBank(const MiiResult& r) noexcept {
+    bool pending = false;
+    const unsigned ports = r.chipMode < 2 ? 2 : 3;
+    for (unsigned i = 0; i < ports; ++i) {
+        const auto status = r.beforeClear[i];
+        if (!status || (*status & 0xC0)) return Code::ConfigurationMismatch;
+        if (*status & 0x28) {
+            if (r.port && i != *r.port) return Code::NotReady;
+            pending = true;
+        }
+    }
+    return pending ? Code::Success : Code::NotReady;
 }
 
 MiiResult refused(Operation op, Code code) noexcept {
@@ -130,6 +182,36 @@ MiiResult Controller::Mii::startWrite(MiiPhy phy, std::uint32_t number, std::uin
     return start(Operation::MiiWrite,phy,number,mask,value,deadline,limit,csr);
 }
 
+MiiResult Controller::Mii::startConsumeLink(MiiPhy phy, std::int64_t deadline,
+                                            std::uint16_t limit, std::uint16_t csr) noexcept {
+    return startConsume(phy,1,deadline,limit,csr);
+}
+
+MiiResult Controller::Mii::startConsumeExpansion(MiiPhy phy, std::int64_t deadline,
+                                                 std::uint16_t limit, std::uint16_t csr) noexcept {
+    return startConsume(phy,6,deadline,limit,csr);
+}
+
+MiiResult Controller::Mii::startConsumeInterrupts(MiiPhy phy, std::int64_t deadline,
+                                                  std::uint16_t limit, std::uint16_t csr) noexcept {
+    return startConsume(phy,29,deadline,limit,csr);
+}
+
+MiiResult Controller::Mii::startInterruptMask(MiiPhy phy, std::uint32_t mask, std::uint32_t value,
+                                             std::int64_t deadline, std::uint16_t limit,
+                                             std::uint16_t csr) noexcept {
+    return startWrite(phy,30,mask,value,deadline,limit,csr);
+}
+
+MiiResult Controller::Mii::startClearPortErrors(std::uint32_t port, std::int64_t deadline,
+                                               std::uint16_t csr) noexcept {
+    return start(Operation::PhyPortClear,MiiPhy::A,port,0,0,deadline,0,csr);
+}
+
+MiiResult Controller::Mii::startClearPortBank(std::int64_t deadline, std::uint16_t csr) noexcept {
+    return start(Operation::PhyBankClear,MiiPhy::A,0,0,0,deadline,0,csr);
+}
+
 MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number, std::uint32_t mask,
                                  std::uint32_t value, std::int64_t deadline,
                                  std::uint16_t limit, std::uint16_t csr) noexcept {
@@ -139,7 +221,13 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     // declaration. Tables 14-1/13-1 and external routing pp.203/270/291.
     const auto mode = owner_.board_.chipMode.value_or(255);
     const bool external = phy == MiiPhy::External;
-    const bool writing = op == Operation::MiiWrite;
+    const Plan plan{op,mode};
+    const bool clearing = clearingPorts(op);
+    bool valid = clearing ? number < (mode < 2 ? 2u : 3u) : permitted(op,external,number,mask,value);
+#if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
+    if (op == Operation::PhyInterruptMode || op == Operation::PhyInterruptRecheck)
+        valid = !external && number == 17;
+#endif
     if (external_) {
         if (mode < 2 || external_->address != (mode == 3 ? 0u : 2u))
             return refused(op,Code::InvalidRequest);
@@ -150,17 +238,19 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
         } else if (external_->medium != ExternalPhy::Medium::Copper)
             return refused(op,Code::InvalidRequest);
     }
-    const auto fields = std::uint32_t{limit} * (writing ? 2u : 1u) +
-                        (writing ? end-2 : end-std::size(update)-1);
     if (p.pdi != SpiPdi::Compatibility || !p.externalEepromDefaults ||
         mode > 3 || (p.device == Device::Lan9252 && mode == 1) ||
         (phy != MiiPhy::A && phy != MiiPhy::B && !external) ||
-        (external && (!external_ || (writing && !external_->pauseAdvertisement))) ||
-        !permitted(op,external,number,mask,value) || limit < 2 || !csr ||
-        fields > (std::numeric_limits<std::uint32_t>::max)() / 9 / (std::uint32_t{csr}+3u))
+        (external && (!external_ || (op == Operation::MiiWrite && !external_->pauseAdvertisement))) ||
+        !valid || (!clearing && limit < 2) || !csr) return refused(op,Code::InvalidRequest);
+    unsigned fields = 0;
+    for (unsigned i = 0; i < plan.size(); i = plan.next(i)) {
+        const auto a = plan.action(i);
+        if (!allowed(p,a,number)) return refused(op,Code::InvalidRequest);
+        fields += a == PollRead || a == PollWrite ? limit : 1u;
+    }
+    if (fields > (std::numeric_limits<std::uint32_t>::max)() / 9 / (std::uint32_t{csr}+3u))
         return refused(op,Code::InvalidRequest);
-    for (unsigned i = 0; i < end; i = next(i,writing))
-        if (!allowed(p,action(i))) return refused(op,Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(Mii));
     session_ = ::new (storage_) Session(owner_,deadline);
@@ -169,9 +259,12 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     result_.detail.operation = op;
     result_.generation = owner_.last_.generation;
     result_.chipMode = mode;
-    result_.phyAddress = external ? static_cast<std::uint8_t>(external_->address) :
-                         phy == MiiPhy::B ? 1 : mode == 3 ? 2 : 0;
-    result_.registerNumber = static_cast<std::uint8_t>(number);
+    if (op == Operation::PhyPortClear) result_.port = static_cast<std::uint8_t>(number);
+    if (!clearing) {
+        result_.phyAddress = external ? static_cast<std::uint8_t>(external_->address) :
+                             phy == MiiPhy::B ? 1 : mode == 3 ? 2 : 0;
+        result_.registerNumber = static_cast<std::uint8_t>(number);
+    }
     limit_ = limit;
     csrPolls_ = csr;
     mask_ = static_cast<std::uint16_t>(mask);
@@ -185,8 +278,18 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
     auto& r = result_;
     auto& d = r.detail;
     auto& code = d.code;
-    const auto a = action(step_);
+    const auto a = Plan{d.operation,r.chipMode}.action(step_);
     switch (a) {
+    case Descriptor:
+        if (detail::contradictsStartup(owner_.profile_.device,owner_.board_,E::PortDescriptor,v))
+            code = Code::ConfigurationMismatch;
+        break;
+    case Port0: case Port1: case Port2: {
+        const auto port = index(a,0);
+        r.beforeClear[port] = static_cast<std::uint8_t>(v);
+        if (port == (r.chipMode < 2 ? 1u : 2u)) outcome_ = checkBank(r);
+        break;
+    }
     case Ecat:
         r.ecatAccess = static_cast<std::uint8_t>(v);
         if (v) code = d.open.miiClaimUnresolved ? Code::Invalidated : Code::Busy;
@@ -213,7 +316,8 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
             (external_ && external_->medium == ExternalPhy::Medium::Fiber);
         if (v == 0xFFFF) code = Code::FloatingBus;
         else if ((v & 0xFA) != 2 || ((v ^ *r.initialStatus) & 4) ||
-                 (requireDetectionOff && (v & 4))) code = Code::ConfigurationMismatch;
+                 (requireDetectionOff && (v & 4)) || (clearingPorts(d.operation) && !(v & 4)))
+            code = Code::ConfigurationMismatch;
         else if (a != Initial && !(v & 1)) code = Code::Invalidated;
         else if (!poll) {
             if ((v & 0x8300) || (a == Initial && (v & 1))) code = Code::Busy;
@@ -243,6 +347,24 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
     case CheckRegister: if (v != r.registerNumber) code = Code::Invalidated; break;
     case Data:
         word_ = v;
+        // All ones can be a valid symbol count, but cannot authorize
+        // a read-modify-write or a check of the interrupt mode.
+        if (v == 0xFFFF && (r.registerNumber == 17 || (r.registerNumber == 30 && mask_))) {
+            outcome_ = Code::FloatingBus;
+            step_ = restore;
+            code = Code::Pending;
+            break;
+        }
+#if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
+        if (d.operation == Operation::PhyInterruptMode || d.operation == Operation::PhyInterruptRecheck) {
+            if (!prepareAlternate(v)) {
+                outcome_ = Code::ConfigurationMismatch;
+                step_ = restore;
+                code = Code::Pending;
+            }
+            break;
+        }
+#endif
         if (mask_) {
             if (r.registerNumber == 30) word_ &= 0x03FE; // Reserved bits write zero.
             else if ((v & 0x521F) != 1) {
@@ -274,14 +396,16 @@ MiiResult Controller::Mii::check() noexcept {
     if (!session_) return refused(op,Code::InvalidRequest);
     running_ = true;
     const auto& p = owner_.profile_;
-    const auto a = action(step_);
-    const auto info = detail::fieldRule(p.device,p.pdi,field(a),0).field;
+    const Plan plan{op,r.chipMode};
+    const auto a = plan.action(step_);
+    const auto info = detail::fieldRule(p.device,p.pdi,field(a),index(a,r.port.value_or(0))).field;
     r.address = info.address;
     detail::CoreRequest request{info.address,info.widthBytes};
     switch (a) {
     case Claim: request.data = 1; break;
     case SelectPhy: request.data = r.phyAddress; break;
-    case SelectRegister: request.data = r.registerNumber; break;
+    case Clear: request.data = 0; break;
+    case SelectRegister: case Repoint: request.data = r.registerNumber; break;
     case Read: request.data = 0x100; break;
     case Stage: request.data = word_; break;
     case Write: request.data = 0x200; break;
@@ -294,11 +418,10 @@ MiiResult Controller::Mii::check() noexcept {
 
     // Reserve the entire remaining path, including a busy and an idle
     // sample per command, even across a pause before its first poll.
-    const bool writing = op == Operation::MiiWrite;
     unsigned reads = (a == PollRead && !r.readPolls) || (a == PollWrite && !r.writePolls) ? 1u : 0u;
     unsigned writes = 0;
-    for (unsigned i = next(step_,writing); i < end; i = next(i,writing)) {
-        const auto later = action(i);
+    for (unsigned i = plan.next(step_); i < plan.size(); i = plan.next(i)) {
+        const auto later = plan.action(i);
         if (effect(later) != W::Unavailable) ++writes;
         else reads += later == PollRead || later == PollWrite ? 2u : 1u;
     }
@@ -314,6 +437,7 @@ MiiResult Controller::Mii::check() noexcept {
             r.claim = CoreEffect::Possible;
             d.open.miiClaimUnresolved = true;
         }
+        if (a == Clear) r.portClear = CoreEffect::Possible;
         if (a == Release) r.release = CoreEffect::Possible;
         if (a == Read || a == Write) {
             (a == Read ? r.read : r.write) = CoreEffect::Possible;
@@ -322,13 +446,16 @@ MiiResult Controller::Mii::check() noexcept {
     }
     if (d.code == Code::Success) {
         if (a == Claim) r.claim = CoreEffect::Completed;
+        if (a == Clear) r.portClear = CoreEffect::Completed;
         if (a == Release) r.release = CoreEffect::Completed;
         if (reply.value) observe(static_cast<std::uint16_t>(*reply.value));
     }
     if (d.code == Code::Success) {
-        step_ = next(step_,writing);
-        d.code = step_ == end ? outcome_ : Code::Pending;
-        if (d.code == Code::Success) r.data = word_;
+        step_ = plan.next(step_);
+        if (step_ < plan.size() && plan.action(step_) == Clear && outcome_ != Code::Success)
+            step_ = plan.next(step_);
+        d.code = step_ == plan.size() ? outcome_ : Code::Pending;
+        if (d.code == Code::Success && !clearingPorts(op)) r.data = word_;
     }
     if (r.write == CoreEffect::Possible) d.open.writePossiblyCommitted = true;
     if (d.code != Code::Pending) {

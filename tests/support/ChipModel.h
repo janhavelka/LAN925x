@@ -142,6 +142,7 @@ public:
     std::array<std::array<std::uint16_t,32>,3> phys{};
     // Seed asserted primary interrupts separately from register 29's latched evidence.
     std::array<std::uint16_t,3> primaryInterrupts{};
+    std::array<std::uint16_t,3> activeAlternate{}; // Independent interrupt inputs.
     std::optional<Byte> externalPhy{};
     unsigned miReadDelay{1}, miWriteDelay{1}, miReads{}, miWrites{};
     Byte miReadError{}, miWriteError{};
@@ -207,6 +208,34 @@ public:
         if (!up) phys[address][1] &= 0xFFFBu;
     }
 
+    // Qualified ESC events. Supply only open Auto/Auto-Close losses.
+    // pp.254-257 / 325-328 / 347-350. Each byte saturates independently.
+    void portErrors(unsigned port, bool invalid, bool rx, bool forwarded, bool lost) {
+        if (port >= ((core[7] & 32) ? 3u : 2u)) return;
+        auto increment = [&](unsigned a, bool event) {
+            if (event && core[a] != 255) ++core[a];
+        };
+        increment(0x300 + 2*port,invalid);
+        increment(0x301 + 2*port,rx);
+        increment(0x308 + port,forwarded);
+        increment(0x310 + port,lost);
+    }
+    void processingError() {
+        if (core[0x30C] != 255) ++core[0x30C];
+    }
+    // One erroneous packet or idle symbol. The fixture uses copper.
+    void symbolError(unsigned address) {
+        auto& phy = phys.at(address);
+        if ((phy[31] & 12) == 8) ++phy[26];
+    }
+    // The core can consume the same status latch as an explicit MII read.
+    void scanLink(unsigned address) {
+        if (!(core[0x510] & 4) || address >= ((core[7] & 32) ? 3u : 2u)) return;
+        auto& port = core[0x518 + address];
+        port = Byte((port & 0xFEu) | ((phys[address][1] >> 2) & 1u));
+        consumeBasic(address);
+    }
+
     // Also callable after reply loss. No host poll is needed for an
     // accepted management command to reach the wire.
     void finishMi() {
@@ -219,18 +248,23 @@ public:
             core[0x511] = 32;
         if (!core[0x511]) {
             auto& field = phys[miTarget][miRegister];
-            if (write) field = miValue;
+            if (write && !external && miRegister == 29) {
+                // Alternate interrupt tables 11-3 / 10-3. Only selected
+                // flags with the deassertion condition met can clear.
+                if (phys[miTarget][17] & 64)
+                    field &= std::uint16_t(~(miValue & ~activeAlternate[miTarget] & 0x3FE));
+            } else if (write && !external && miRegister == 17) {
+                field = std::uint16_t((field & 2) | (miValue & 0x2040));
+            } else if (write) field = miValue;
             else {
                 core[0x514] = Byte(field);
                 core[0x515] = Byte(field >> 8);
-                if (miRegister == 1)
-                    field = std::uint16_t((field & 0xFFE9u) | (linkUp[miTarget] ? 4u : 0u));
+                if (miRegister == 1) consumeBasic(miTarget);
                 if (miRegister == 6) field &= 0xFFEDu;
                 // Primary interrupt tables pp.129/188/209. ALTINT has a
-                // separate write-to-check protocol outside this model.
+                // separate write-to-check path above.
                 if (!external && !(phys[miTarget][17] & 0x40)) {
                     auto& signals = primaryInterrupts[miTarget];
-                    if (miRegister == 1) signals &= 0xFFCFu;
                     if (miRegister == 6) signals &= 0xFFF9u;
                     if (miRegister == 29) signals = field = 0;
                 }
@@ -602,6 +636,13 @@ private:
 
     unsigned phyA() const { return (core[0xE04] & 3) == 3 ? 2u : 0u; }
 
+    void consumeBasic(unsigned address) {
+        auto& status = phys[address][1];
+        status = std::uint16_t((status & 0xFFE9u) | (linkUp[address] ? 4u : 0u));
+        if ((address == phyA() || address == 1) && !(phys[address][17] & 64))
+            primaryInterrupts[address] &= 0xFFCFu;
+    }
+
     // Chip or selected PHY reset, never core or digital reset
     // (pp.135/194/215). The external PHY has its own reset domain.
     void resetPhyStatus(unsigned address) {
@@ -616,7 +657,8 @@ private:
         phy[26] = 0; // Symbol errors clear on reset (pp.166/227/248).
         phy[31] &= 0xEFFFu; // Autodone clears. Speed is unspecified (pp.174/234/255).
         primaryInterrupts[address] = 0;
-        phy[17] &= 0xFFBFu;
+        phy[17] = 2; // ENERGYON at acquisition, no ALTINT or EDPD.
+        phy[27] = 0; // Copper defaults, including manual crossover and XPOL.
         // Special Modes pp.162/224/245. The fixture uses copper for
         // both integrated PHYs. RESET_CTL does not resample the pins.
         const bool fixed = (core[0xE05] & (address == 1 ? 0x10 : 1)) != 0;
@@ -778,8 +820,8 @@ private:
     std::uint16_t miValue{};
     unsigned miLeft{};
     bool accessMi(unsigned a, std::size_t n, bool write, Word& value, Session& s) {
-        constexpr unsigned widths[]{2,0,1,1,2,0,1,1};
-        if (n != widths[a-0x510]) return false;
+        constexpr unsigned widths[]{2,0,1,1,2,0,1,1,1,1,1};
+        if (n != widths[a-0x510] || (a == 0x51A && !(core[7] & 32))) return false;
         const bool available = (core[0x510] & 2) && !core[0x516] && !(core[0x517] & 2);
         const bool heldByPdi = available && (core[0x517] & 1);
         if (!write) {
@@ -795,7 +837,12 @@ private:
             if (!(value ? ignoreMiClaim : ignoreMiRelease)) core[a] = Byte(value);
         } else {
             if (!heldByPdi || (core[0x511] & 128) || a == 0x516) return false;
-            if (a == 0x510) {
+            if (a >= 0x518) {
+                // pp.267,338,360. ANY member write clears BOTH latches
+                // across the bank, regardless of the written value.
+                for (unsigned i = 0; i < ((core[7] & 32) ? 3u : 2u); ++i)
+                    core[0x518+i] &= 0xD7u;
+            } else if (a == 0x510) {
                 if (value != 0 && value != 0x100 && value != 0x200) return false;
                 if (!value) core[0x511] = 0;
                 else if (!(value == 0x100 ? ignoreMiRead : ignoreMiWrite)) {
@@ -841,7 +888,17 @@ private:
             }
         }
         if (a >= 0x500 && a < 0x510) return accessEeprom(a,n,write,value,s);
-        if (a >= 0x510 && a < 0x518) return accessMi(a,n,write,value,s);
+        if (a >= 0x510 && a < 0x51B) return accessMi(a,n,write,value,s);
+        if (a >= 0x300 && a < 0x313 && a != 0x30C && a != 0x30D) {
+            const unsigned ports = core[7] & 32 ? 3 : 2;
+            const bool rx = a < 0x308;
+            if (write || (rx ? (n != 2 || a % 2 || a >= 0x300 + 2*ports)
+                             : (n != 1 || (a & 7) >= ports))) return false;
+            value = core[a];
+            if (rx) value |= Word{core[a+1]} << 8;
+            s.recordCore(false,n);
+            return true;
+        }
         // Tables 12-16/17 and 11-19/20. Demand the documented field
         // width. Only Activate acknowledges, only PDI Control is writable.
         const bool sm = a >= 0x800 && a < (first ? 0x820 : 0x840);

@@ -184,7 +184,11 @@ restart the PDI watchdog. Reading a PHY can require several ESC writes.
   consuming and do not assume acknowledgement. See 52 pp. 129–130, 170,
   53 pp. 188–189, 230 and 54 pp. 209–210, 251. Reading
   `SymbolErrorCount` preserves its wrapping count. A write to any ESC
-  `PhyPortStatus` can clear evidence across the group. The PDI column for
+  `PhyPortStatus` can clear evidence across the group. Use the
+  [named port and interrupt operations](../architecture.md#phy-observations).
+  Only the optional ALTINT path issues a conditional recheck after
+  confirming register 17 bit 6. The catalog still refuses general
+  writes to 29. The PDI column for
   `AlControl` also specifies write-to-clear behavior. Use the documented
   PDI read for the mailbox handshake.
 * **Check the individual bits.** `IntSts` mixes write-one-to-clear and

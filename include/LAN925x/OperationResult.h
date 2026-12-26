@@ -42,7 +42,9 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       WatchdogRead, ProcessWatchdogConsume, DcRead,
                                       SyncRead, SyncNext, SyncAcknowledge, SyncCycleWrite,
                                       SyncActivationWrite, LatchConfigure, LatchStatusRead,
-                                      LatchConsume, EepromRead, MiiRead, MiiConsume, MiiWrite };
+                                      LatchConsume, EepromRead, MiiRead, MiiConsume, MiiWrite,
+                                      PhyPortsRead, PhyPortClear, PhyInterruptMode, PhyInterruptRecheck,
+                                      PhyBankClear };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,

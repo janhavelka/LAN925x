@@ -5119,9 +5119,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5202,9 +5200,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5285,9 +5281,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5449,9 +5443,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5529,9 +5521,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5609,9 +5599,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -5767,9 +5755,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6042,9 +6028,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6122,9 +6106,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6202,9 +6184,7 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -7869,9 +7849,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations", "chip_model"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -7973,9 +7951,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations", "chip_model"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -8077,9 +8053,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Conditional status acknowledgement when management belongs to PDI.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -13381,9 +13355,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -13508,10 +13480,8 @@
       "effect": "Writable PHY identifier field; preserve declared identity.",
       "owner_prompt": 30,
       "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "reason": "Read identity only. Preserve writable identifiers and never use them to infer the fitted device.",
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -13585,10 +13555,8 @@
       "effect": "Writable model/revision identity fields; preserve declared identity.",
       "owner_prompt": 30,
       "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "reason": "Read identity only. Preserve writable identifiers and never use them to infer the fitted device.",
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -13782,9 +13750,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -13895,7 +13861,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [],
+      "test_names": ["phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14078,7 +14044,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [],
+      "test_names": ["phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14774,9 +14740,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14851,7 +14815,7 @@
       "owner_prompt": 46,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "test_names": [],
+      "test_names": ["phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15024,10 +14988,8 @@
       "effect": "Primary mode reads clear latched flags. In alternate mode the functional chapter specifies writing one after removing the source.",
       "owner_prompt": 30,
       "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "reason": "Consume explicitly. Only the optional alternate mode recheck uses the disputed write with ALTINT confirmed.",
+      "test_names": ["register_catalog", "phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15153,9 +15115,7 @@
       "owner_prompt": 30,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations", "mii_management"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15272,9 +15232,7 @@
       "owner_prompt": 30,
       "disposition": "observation",
       "reason": "Functional fields are read-only; reserved write pattern is not a host operation.",
-      "test_names": [
-        "register_catalog"
-      ],
+      "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -22077,9 +22035,9 @@
       "name": "Alternate PHY interrupt mode (ALTINT)",
       "owner_prompt": 30,
       "disposition": "operation",
-      "reason": "ALTINT is writable and changes how PHY 29 is acknowledged.",
+      "reason": "LAN925X_ENABLE_PHY_ALTINT selects the mode update and conditional recheck. Confirm on bench 72.",
       "effect": "Select alternate mode. After source removal a one written to the corresponding PHY 29 flag requests a recheck. This write is disputed.",
-      "test_names": [],
+      "test_names": ["phy_observations"],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",

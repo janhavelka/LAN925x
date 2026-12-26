@@ -5,6 +5,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/LAN925xSources.cmake")
 # Declare individual LAN925X_ENABLE_<NAME> options here, before collecting them.
 option(LAN925X_ENABLE_IRQ_CLOCK_TEST "Allow crystal clock output on an isolated IRQ pad" OFF)
 option(LAN925X_ENABLE_UPPER_FIFO_WINDOW "Allow explicit bench-unverified 8 KiB FIFO windows on LAN9253/54" OFF)
+option(LAN925X_ENABLE_PHY_ALTINT "Allow alternate PHY interrupt mode and disputed flag recheck" OFF)
 option(LAN925X_ENABLE_ALL "Enable every optional LAN925x library feature" OFF)
 set(lan925x_features "")
 # Include ordinary variables too. A parent's setting can suppress creation
@@ -117,6 +118,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_mii_tests tests/test_mii.cpp)
     target_link_libraries(lan925x_mii_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME mii_management COMMAND lan925x_mii_tests)
+    add_executable(lan925x_phy_tests tests/test_phy.cpp)
+    target_link_libraries(lan925x_phy_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME phy_observations COMMAND lan925x_phy_tests)
     add_executable(lan925x_mappings_tests tests/test_mappings.cpp)
     target_link_libraries(lan925x_mappings_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME mappings COMMAND lan925x_mappings_tests)
@@ -160,7 +164,7 @@ if(LAN925X_BUILD_TESTS)
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window pram_engine fifo_read fifo_write
                          buffer_handoff host_irq al_events watchdogs dc_snapshots sync_pulses latch_capture
-                         eeprom_read mii_management PROPERTIES TIMEOUT 15)
+                         eeprom_read mii_management phy_observations PROPERTIES TIMEOUT 15)
 endif()
 
 if(LAN925X_BUILD_EXAMPLES)

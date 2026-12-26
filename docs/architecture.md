@@ -1173,7 +1173,7 @@ board's [external reset logic](hardware.md#port-and-strap-review).
 For integrated PHYs and an external 100BASE-TX PHY, use these calls.
 
 - Use `startRead` for 0, 2–5, 7 and 8. Integrated PHYs also permit
-  18, 26, 30 and 31. Read 18 to inspect the mode and address. Writing
+  18, 26, 27, 30 and 31. Read 18 to inspect the mode and address. Writing
   the address bits would break the ESC's own management path.
 - Use `startConsume` for 1 and 6 or integrated 29. Check the
   [interrupt and latch effects](reference/register-catalog.md#side-effects-to-account-for)
@@ -1214,6 +1214,87 @@ prove the PHY retained a write. `readStatus` and `writeStatus` keep
 the last command polls through cleanup. `restored` confirms readback
 of the old selectors and data. Only a verified release permits success.
 Retain the last result on abandonment. Destruction issues no I/O.
+
+## PHY observations
+
+Start with `Controller::PhyPorts ports(controller)` after startup. Call
+`ports.startSnapshot(deadlineUs, csrPolls)`, then `ports.check()` while
+pending. Only success supplies a snapshot. Keep its generation. The
+samples are sequential and the master can clear counts between them.
+This operation makes no MI claim and writes no ESC or PHY field.
+Each indirect read still writes host CSR CMD and can reload the PDI
+watchdog. Use [the port straps](hardware.md#port-and-strap-review) to
+match ESC indices to connectors. A routed MII port does not prove that
+an external PHY is fitted.
+
+1. Check the descriptor against the startup mode. Use only indices
+   below `portCount`. Read the single processing error byte at 030C.
+2. In ascending port order, read each RX word (invalid frames low,
+   receive errors high), forwarded errors and lost links. Every byte
+   saturates independently at 255. Only open ports in Auto or Auto-Close
+   count lost links.
+3. Read 0510. With bit 2 clear the optional `status` bytes are absent.
+   Otherwise read 0518 through the last present port and recheck bit 2.
+   A change invalidates the snapshot. Bits 0 and 1 report physical and
+   qualified link respectively. Bits 2 and 4 indicate link inhibition
+   and partner error. Bit 3 latches a read error. The description of
+   bit 5 reports a configuration update despite its lost-link heading.
+   Use 0310+n for the lost-link count.
+
+For P present ports and C CSR polls, allow `(4 + 4*P) * (3 + C)`
+exchanges, at most two per call. With detection off the snapshot takes
+at most `(3 + 3*P) * (3 + C)`. Admission reserves the longer path.
+
+### Read a PHY deliberately
+
+Use [MII management](#mii-management) for one register at a time. Even
+an ordinary PHY read changes the management claim, selectors and DATA.
+Pair only successful samples of the same PHY and generation. Retain the
+first result even when a subsequent operation fails.
+
+| Evidence | Operation and interpretation |
+| --- | --- |
+| Identity | Read 2 and 3 into `PhyIdentity{msb, lsb}`. The identifier, model and revision are writable observations. |
+| Link | `startConsumeLink` reads 1 once. If a second observation is needed, retain both in `PhyLinkEvidence{first, current}`. Link latches low, remote fault and jabber latch high. A drop between calls can also latch the second result low. |
+| Partner | Read 5 and 8 for partner pages. `startConsumeExpansion` reads 6, releasing negotiation latches. |
+| Speed and duplex | For an integrated PHY pass 31 and optionally 27 to `phyMode`. Check `autoDone` before calling this negotiated. Reserved codes yield unknown speed and absent duplex. XPOL applies only to 10BASE-T. No resolved MDI crossover is documented. Both results are absent at 100 Mb/s. |
+| Symbol errors | Read integrated 26. The 16-bit count wraps and survives reads. It counts erroneous 100BASE-TX packets at most once each and includes invalid idle symbols. It stops at 10 Mb/s and clears on PHY reset. |
+| Interrupts | `startConsumeInterrupts` reads integrated 29. In primary mode this clears flags. Use `startInterruptMask` to update selected enables in 30 bits 9 through 1 under one claim. |
+
+In primary mode reading 1 can also release link-down and remote-fault
+interrupts. Reading 6 can release page-received and parallel-detection
+interrupts. The ESC can poll the same PHY while MI detection is active.
+One clean result cannot rule out a flap. Check [the interrupt notes](reference/register-catalog.md#side-effects-to-account-for)
+before consuming any evidence.
+
+The optional `LAN925X_ENABLE_PHY_ALTINT` build adds integrated
+`startAlternateInterrupts` and `startInterruptRecheck`. The first
+updates 17 bit 6 while preserving bit 13. Remove selected sources before
+requesting a recheck. The second reads 17, requires ALTINT, then selects
+29 and writes the requested ones in bits 9 through 1 without reading 29.
+The read effect refers to 17 even after `registerNumber` changes to 29.
+Allow `(50 + 2*M) * (3 + C)` and `(51 + 2*M) * (3 + C)` exchanges
+respectively. The functional description conflicts with the read-only
+flag table. Treat reads as potentially consuming and writes as
+bench-unverified until [bench 72](prompts/72_services-capture.md).
+
+### Clear port latches
+
+**Any write to a PHY Port Status byte can clear bits 3 and 5 on every
+port.** Quiesce event sources first and retain all evidence.
+`Mii::startClearPortErrors(port, deadlineUs, csrPolls)` checks the live
+descriptor and MI detection, claims management and reads all present
+status bytes into `beforeClear`. It writes one zero byte to the requested
+port only if that port alone has latched evidence. To acknowledge
+multiple ports explicitly, `startClearPortBank(deadlineUs, csrPolls)`
+writes one byte through 0518. Both skip an empty clear and return
+`NotReady` after release. A new peer event after sampling can still be
+lost. Neither operation issues a PHY command or changes MI staging.
+
+Allow `(17 + P) * (3 + C)` exchanges and at most three per call,
+including ownership checks and verified release. `portClear` reports
+CSR progress only. A later observation may already reflect a new event.
+See the [recovery table](#recovery).
 
 ## User RAM
 
@@ -1416,6 +1497,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
+| Possible or completed port status clear | Preserve `beforeClear` and account for potential loss across the entire bank. Restore CS, resolve CSR and confirm MI ownership with the master. After startup take a new passive snapshot. Never repeat the clear to test delivery. | Isolate and reset externally if bus or claim state is unknown. A reset cannot recover lost evidence. |
 | `miiClaimUnresolved`, `miiCommandOutstanding` or interrupted MII access | Resolve CS and CSR first. Coordinate with the master to confirm idle, selectors, data and control before reuse. A failed stage may affect only CSR DATA. Check `writePossiblyCommitted` and the separate MI effects. Verify any possible or completed PHY update and account for lost status or interrupts. Never replay a claim, command, consuming read or release to determine delivery. | If command state or ownership remains unknown, isolate and reset externally, advance generation and revalidate startup. Recheck the external PHY separately. Startup cannot prove release or recover lost events. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |

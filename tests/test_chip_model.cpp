@@ -601,6 +601,9 @@ void miRights(Map map) {
         send(chip,{2,3,4,low,5,width,128});
         send(chip,{3,3,4,0,0,0,end},expected);
     };
+    chip.core[0x518] = 0x3F;
+    chip.core[0x519] = 0x29;
+    write(0x18,1,0);
     write(0x16,1,1);
     write(0x12,1,1);
     write(0x10,2,0x100);
@@ -612,6 +615,11 @@ void miRights(Map map) {
     chip.core[0x517] = 0;
     write(0x17,1,3);
     write(0x17,1,1,Error::None);
+    write(0x18,2,0);
+    write(0x1A,1,0);
+    check(chip.core[0x518] == 0x3F && chip.core[0x519] == 0x29,"unowned or invalid clear");
+    write(0x19,1,0x08,Error::None);
+    check(chip.core[0x518] == 0x17 && chip.core[0x519] == 1,"one byte clears both latches bank-wide");
     write(0x12,1,32);
     write(0x12,2,1);
     write(0x10,2,0x300);

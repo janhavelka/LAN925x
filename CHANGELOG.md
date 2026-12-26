@@ -11,6 +11,11 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::PhyPorts`, PHY decoders and named MII interrupt
+  and status operations. A port clear can affect the entire bank.
+  Rebuild consumers for the appended `MiiResult` fields. The optional
+  `LAN925X_ENABLE_PHY_ALTINT` recheck is off by default and unverified.
+
 - Added `Controller::Mii` for stepped reads, consuming reads and masked
   updates under a verified PDI claim. `ExternalPhy::medium` defaults to
   copper. Select fiber explicitly for a LAN9252 external 100BASE-FX PHY.
