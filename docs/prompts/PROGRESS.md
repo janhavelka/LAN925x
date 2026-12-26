@@ -25,7 +25,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [18](18_pram-engine.md) | Control FIFO launch, credits, completion and abort | COMPLETE [report](../reports/prompt_18.md) |
 | [19](19_fifo-read.md) | Read process RAM through the compatibility FIFO | COMPLETE [report](../reports/prompt_19.md) |
 | [20](20_fifo-write.md) | Write process RAM with explicit commitment uncertainty | COMPLETE [report](../reports/prompt_20.md) |
-| [21](21_buffer-handoff.md) | Transfer mailbox and process buffers and prove the handoff | PARTIAL [report](../reports/prompt_21.md) |
+| [21](21_buffer-handoff.md) | Transfer mailbox and process buffers and prove the handoff | COMPLETE [report](../reports/prompt_21.md) |
 | [22](22_host-irq.md) | Configure host IRQ and acknowledge selected causes | NOT_STARTED |
 | [23](23_al-events.md) | Service one bounded pass of pending AL events | NOT_STARTED |
 | [24](24_watchdogs.md) | Distinguish PDI and process data watchdogs | NOT_STARTED |

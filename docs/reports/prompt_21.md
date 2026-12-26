@@ -1,7 +1,7 @@
 # Prompt 21 — Transfer mailbox and process buffers and prove the handoff
 
-Status: PARTIAL
-Revision: c3853cff333c1565b4999f7feabff9901c50998a
+Status: COMPLETE
+Revision: 0d0aecdbaf9118f942bd204c90683e7c102e6c21
 Output: buffer-handoff
 Checks: PASS
 
@@ -115,7 +115,8 @@ checks and guarded optional mapping results.
 
 ### Phase c independent review
 
-Main and origin/main matched the revision above. The wrapper receipt
+Phase c began with main and origin/main at
+`c3853cff333c1565b4999f7feabff9901c50998a`. The wrapper receipt
 for the phase b working changes passed both inventory checks, whitespace,
 strict Release configuration and build, all 23 suites, eligibility,
 reports and both repository checks. Reviewed the full diff from the
@@ -160,10 +161,43 @@ defaults, first access and last DWORD. No production changes were needed.
   112. Every observed byte count stayed within the reported bounds.
   Abort left the peer image and publication count unchanged.
 
-### Remaining work
+### Phase d acceptance
 
-Await the wrapper's checked review checkpoint and phase d clean acceptance
-on the resulting revision. Hosted CI deferred. No Clang, ASan, physical
+The wrapper passed the phase c working changes, then verified the clean
+revision above. Main and origin/main matched with zero ahead or behind.
+Acceptance passed whitespace, strict C++17 Release configuration and
+build, all 23 suites, the budget example, eligibility, reports, repository
+integrity and all 13 repository tests. The LAN9253 example used 592 B
+and 640 B with four SyncManagers in each case.
+
+Two fresh parallel reviews checked source and access rights and derived
+independent wire and failure vectors. Neither found a blocker. Verified
+all 32 cached PDFs offline and rechecked the SPI figures, FIFO notes,
+manager defaults, interrupt clearing and repeat controls on all three
+parts. All 144 bytes in the injected prefix differed from the expected
+suffix at offset 256. The tests detected both offset mutations and the
+four other driver mutations from phase c.
+
+- Both strict Debug UBSan builds passed all 23 suites. The upper option
+  was enabled in zero of 48 units by default and all 48 with all features
+  on. Inventory checks passed 309 rows and 132 selectors and rejected
+  all 11 mutations.
+- Matched 46 files per extraction and reran both PlatformIO clients and
+  both CMake consumer tests. Rechecked the SDK pin, 15 component objects,
+  ELF and binary for each existing ESP32-S3 build. All six optimized
+  package runs passed the suite, guide example and 339 SM3 interruptions.
+- Each run also passed 768 temporary SM2 launch cases across three
+  parts, four alignments, eight lengths and all byte cuts of the seven-byte
+  launch frame. Each cut returned the same zero-count transport error
+  with unknown clocks. Only the complete frame cleared the simulated
+  write interrupt. Possible closure matched the 16-word prefetch limit
+  of 64, 63, 62 or 61 valid bytes. The destination stayed untouched.
+  Abort left any open reader and the next publication's interrupt intact.
+  The failed session refused a second launch without traffic.
+
+Closure changes only the ledger, report and index. Eligibility selects
+[prompt 22](../prompts/22_host-irq.md) with 21 complete.
+Hosted CI deferred. No Clang, ASan, physical
 timing, hardware, interoperability or conformance run. The model
 assumes valid network frames and simulates byte boundaries independently
 of SPI reports. Upper aliasing and physical handoff, including release
