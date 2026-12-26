@@ -70,6 +70,9 @@ Keep cached, skipped, blocked, failed and cancelled records separate from
 successful observations. `Source::Model` produces simulated observations.
 Only use `Source::Fixture` with an [admitted fixture](../../docs/prompts/65_fixture-admission.md).
 A measured observation still needs its profile, trace and limits.
+The [Arduino example](../02_arduino_bringup_cli/README.md) uses
+`Source::Console`. Its successful live calls return `Outcome::Console`.
+The Arduino SPI API cannot certify transfer completion or retirement.
 The [inventory](../../docs/reference/chip-inventory.json) links cases by
 name or identifies missing equipment and unsafe accesses. A case may
 exercise only a subset of a register's available operations.

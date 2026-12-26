@@ -84,8 +84,8 @@ inline const Case* findCase(std::string_view name) noexcept {
     return nullptr;
 }
 
-enum class Source { Model, Fixture };
-enum class Outcome { Blocked, Skipped, Cached, Simulated, Measured, Cancelled, Failed };
+enum class Source { Model, Fixture, Console };
+enum class Outcome { Blocked, Skipped, Cached, Simulated, Measured, Cancelled, Failed, Console };
 enum class Reason { None, UnknownCase, Unsupported, Busy, Stopped, Declaration, Pins, Equipment,
                     Range, EffectMismatch, NotReady, Generation, Clock, Operation, Mismatch };
 enum class Restore { None, Unverified, Verified };
@@ -150,7 +150,8 @@ public:
         r.part = setup_.profile.device;
         if (!r.test) return skip(r, Reason::UnknownCase);
         if (bus_.active) return block(r, Reason::Busy);
-        if (source_ != Source::Model && source_ != Source::Fixture) return block(r, Reason::Declaration);
+        if (source_ != Source::Model && source_ != Source::Fixture && source_ != Source::Console)
+            return block(r, Reason::Declaration);
         const auto& c = *r.test;
         if (requested != c.effect) return block(r, Reason::EffectMismatch);
         const auto* part = capabilities(r.part);
@@ -287,7 +288,8 @@ private:
             r.outcome = Outcome::Cancelled;
         } else {
             if (samples) *samples = batch;
-            r.outcome = source_ == Source::Fixture ? Outcome::Measured : Outcome::Simulated;
+            r.outcome = source_ == Source::Fixture ? Outcome::Measured :
+                        source_ == Source::Console ? Outcome::Console : Outcome::Simulated;
         }
     }
 

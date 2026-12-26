@@ -92,7 +92,8 @@ private:
              "mode=%u hz=%lu limit=%lu external=%u addressBytes=%d words=%lu chipMode=%d "
              "spiConfig=%d maintenance=%u\n",
              static_cast<unsigned long>(firmware_), VERSION,
-             owner_.source() == Source::Model ? "model" : owner_.source() == Source::Fixture ? "fixture" : "unknown",
+             owner_.source() == Source::Model ? "model" : owner_.source() == Source::Fixture ? "fixture" :
+             owner_.source() == Source::Console ? "console" : "unknown",
              part, field(p.revision), field(b.siliconRevision), unsigned(p.pdi), unsigned(p.mode),
              static_cast<unsigned long>(p.clockHz), static_cast<unsigned long>(p.boardLimitHz),
              unsigned(p.externalEepromDefaults), field(b.addressBytes), static_cast<unsigned long>(s.eepromWords),
@@ -145,14 +146,15 @@ private:
                 "pins","equipment","range","effect","not-ready","generation","clock","operation","mismatch"};
             emit("reason %s\n", reasons[unsigned(r.reason)]);
         }
-        if (r.outcome == Outcome::Cached || r.outcome == Outcome::Simulated || r.outcome == Outcome::Measured) {
+        if (r.outcome == Outcome::Cached || r.outcome == Outcome::Simulated ||
+            r.outcome == Outcome::Measured || r.outcome == Outcome::Console) {
             for (unsigned i = 0; i < count; ++i) {
                 const auto low = count == 1 ? *r.value : samples[i];
                 const auto value = (static_cast<unsigned long long>(r.high) << 32) | low;
                 emit("sample %u value=%llu windowBytes=%u\n", i, value, unsigned(r.bytes));
             }
         }
-        constexpr const char* outcomes[]{"blocked","skipped","cached","simulated","measured","cancelled","failed"};
+        constexpr const char* outcomes[]{"blocked","skipped","cached","simulated","measured","cancelled","failed","console"};
         end(outcomes[unsigned(r.outcome)], r.calls);
     }
 

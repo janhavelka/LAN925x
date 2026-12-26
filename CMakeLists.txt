@@ -204,6 +204,14 @@ if(LAN925X_BUILD_TESTS)
     target_compile_definitions(lan925x_exerciser_tests PRIVATE LAN925X_BENCH_FRAME=1)
     add_test(NAME idf_exerciser COMMAND lan925x_exerciser_tests)
     set_tests_properties(idf_exerciser PROPERTIES TIMEOUT 15)
+
+    add_executable(lan925x_arduino_tests tests/test_arduino_console.cpp)
+    target_include_directories(lan925x_arduino_tests PRIVATE
+        examples/02_arduino_bringup_cli/src examples/esp_idf_bringup/main)
+    target_link_libraries(lan925x_arduino_tests PRIVATE lan925x_cli_common)
+    add_test(NAME arduino_console COMMAND lan925x_arduino_tests)
+    set_tests_properties(arduino_console PROPERTIES TIMEOUT 15)
+
     add_executable(lan925x_frame_tests tests/test_system_access.cpp)
     target_include_directories(lan925x_frame_tests PRIVATE src)
     target_link_libraries(lan925x_frame_tests PRIVATE LAN925x::LAN925x)

@@ -72,6 +72,24 @@ jobs:
             ctest --test-dir "build-$sources" --output-on-failure --no-tests=error
           done
 
+  arduino:
+    name: ESP32-S3 Arduino console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build offline and declared images from a verified package
+        env:
+          PLATFORMIO_SETTING_ENABLE_TELEMETRY: "no"
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pio"
+          . "$RUNNER_TEMP/pio/bin/activate"
+          python -m pip install platformio==6.1.19
+          python scripts/check_package.py platformio "$RUNNER_TEMP/library"
+          python scripts/build_arduino.py "$RUNNER_TEMP/library" "$RUNNER_TEMP/arduino"
+
   esp-idf:
     name: ESP32-S3 component consumer
     runs-on: ubuntu-24.04
