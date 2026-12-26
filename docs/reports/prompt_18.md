@@ -1,7 +1,7 @@
 # Prompt 18 — Control FIFO launch, credits, completion and abort
 
 Status: PARTIAL
-Revision: 06b464262c37c36f8a322027dfe32a086f5d232b
+Revision: df42059a1f23c67b62dde9864d002c3df673dca3
 Output: pram-engine
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`06b464262c37c36f8a322027dfe32a086f5d232b`.
 Eligibility selected 18 with 17 complete. Rechecked the [write executor](prompt_13.md),
 [reset and recovery](prompt_14.md) and [image window](prompt_17.md)
 against the controller, system executor, model and registered tests.
@@ -118,6 +119,82 @@ The new regressions failed before the fixes and passed afterwards.
   objects, application ELFs and binaries for the ESP32-S3 consumer,
   offline and declared compile-only builds.
 
-Wrapper checkpoint checks, phase c independent review and clean phase d
-acceptance remain pending. Hosted CI is deferred. No local Clang or
-ASan, hardware, timing measurement, interoperability or conformance run.
+### Phase c independent review and correction
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b working-tree receipt passed both inventory checks, whitespace,
+Release configure and build, all 20 suites, eligibility, reports and
+both repository checks. Reviewed the full change from the phase b base
+against the three producer contracts and the prompt. Eligibility still
+selected 18 with 17 complete.
+
+Two fresh parallel read-only reviews checked source rights and independent
+vectors. Verified all 32 cached PDFs offline and rechecked the pages
+above. The write lane tables and abort instructions continue on pp. 213,
+281 and 302. Process RAM requires a loaded EEPROM on pp. 294, 365 and
+387. For short reads the model uses the shift-start effect on 52 p. 106.
+On 53 p. 166 and 54 p. 187 the non-core register discussion in the direct
+mode section refers back to compatibility behavior. Treat shift-start
+consumption as possible and verify it on the bench. No outside code,
+fixtures or dependencies were added.
+
+The source review found that an unexpected BUSY or ABORT at entry
+allowed a new abort for a command this binding never launched. An
+unexpected ABORT after launch could also lead to a second abort.
+[PramEngine::publish](../../src/PramEngine.cpp) now offers recovery
+only after a possible launch with no observed ABORT. Otherwise it keeps
+the FIFO obligation and blocks discovery in that generation. The
+[recovery table](../architecture.md#recovery) requires external reset
+when ownership is unknown.
+
+The expanded [engine suite](../../tests/test_pram_engine.cpp) reproduced
+36 failures on the phase b component. Both directions on each part
+received `0x101`, `0x80000000`, `0xC0000000` or `0xFFFFFFFF` at entry
+and the last two samples also during transfer. With the correction,
+abort and startup issue no further CS. A simulated reset permits
+startup again. Abandoning an admitted abort before idle confirmation
+also prevents another attempt.
+
+The vector review led to three further checks on all parts.
+
+- A lost first pop at `0x1001` lets the model fetch byte 64. The host
+  has zero confirmed bytes, the core has 63 confirmed and 64 possible.
+  The possible last access and buffer obligation survive recovery.
+- A read count of one after a three-word prefill and one pop, or 14
+  write slots after two pushes and one confirmed delivery, would undo
+  known progress. Both stop before another FIFO exchange.
+- With a frozen clock and three polls per wait, 17 words reach the
+  tight bounds above. Reads use three setup, 51 credit, 17 data and
+  three completion exchanges, totalling 74. Writes use 16 immediate
+  grants and three polls for the final slot, totalling 42. A stuck
+  abort costs at most four additional exchanges.
+
+### Phase c checks
+
+- Strict GCC 15.1 C++17 Debug with the phase b trapping UBSan flags
+  passed isolated headers and all 20 suites with features off and on.
+  The inventory self-test passed 309 rows and 132 selectors and rejected
+  all 11 mutations.
+- Repacked with PlatformIO 6.2.0, 6.1.19 and ESP-IDF. All 46 inputs
+  matched each extraction, comparing the component manifest as YAML.
+  Both native clients and both CMake consumer modes passed. The offline
+  PlatformIO upgrade check was unavailable.
+- Optimized NDEBUG UBSan runs on each extraction with the upper window
+  off and on passed the registered suite, 1,440 spans and three maximum
+  poll cases per run. Each run also tested 495 clocked prefixes across
+  launch and the first data exchange at five rates. With identical
+  zero-byte reports and unknown clocks, the model recorded 75 FIFO
+  pushes or pops and 165 cases with core activity. The reported bounds
+  covered every case. One explicit abort preserved RAM and outstanding
+  effects. A second attempt issued no traffic.
+- ESP-IDF 6.1.1 activation still lacked esp-clangd. The sandbox account
+  could not query SDK Git metadata. Checked the detached HEAD against
+  the workflow pin directly. After supplying the missing SDK version
+  to the side-by-side environment helper's process, SDK Python and
+  Xtensa GCC 15.2 built the ESP32-S3 consumer, offline and declared
+  compile-only applications with caching disabled. Verified all 15
+  component source paths and objects, ELFs and binaries in each build.
+
+Wrapper checks on the correction and clean phase d acceptance remain
+pending. Hosted CI is deferred. No local Clang or ASan, hardware,
+timing measurement, interoperability or conformance run.

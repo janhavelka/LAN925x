@@ -176,9 +176,88 @@ void reject(Part p, bool write) {
               !other.chip.reader.hostWords && !other.chip.writer.hostWords,
               "impossible count, flag, idle space or lost BUSY");
     }
-    chip.fault(1).corruptReply = 0x80000000u;
-    check(rig.start(work,write).detail.code == C::Busy && chip.bus.sessions == 1 &&
-          !chip.log.front().staged, "preexisting busy excludes stage");
+}
+
+void unowned(Part p, bool write) {
+    for (bool atEntry : {true,false}) {
+        for (Word status : {0x101u,0x80000000u,0xC0000000u,0xFFFFFFFFu}) {
+            if (!atEntry && !(status & 0x40000000u)) continue; // Unexpected ABORT only.
+            Rig rig(p);
+            auto& chip = rig.chip;
+            const auto exchanges = atEntry ? 1u : 4u;
+            chip.fault(exchanges).corruptReply = status;
+            Engine work(rig.owner,deadline);
+            auto r = rig.start(work,write);
+            if (!atEntry) r = work.check();
+            check(r.detail.code == (atEntry && status != 0x101u ? C::Busy : C::Invalidated) &&
+                  r.lastCommand == status && r.detail.open.fifoEngineActive &&
+                  chip.bus.sessions == exchanges && !chip.log.front().staged,
+                  "unexpected command at entry or abort during transfer");
+            check(Abort(rig.owner).start(deadline,1).detail.code == C::InvalidRequest &&
+                  rig.owner.startup(deadline,{1,1,1}).detail.code == C::Invalidated &&
+                  chip.log.size() == exchanges, "no abort or restart with unknown ownership");
+            chip.reset();
+            check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success,
+                  "external reset restores discovery");
+        }
+    }
+}
+
+void abandonedAbort(Part p, bool write) {
+    Rig rig(p);
+    {
+        Engine work(rig.owner,deadline);
+        check(rig.start(work,write).detail.code == C::Pending, "abandon after launch");
+    }
+    {
+        Abort abort(rig.owner);
+        check(abort.start(deadline,1).detail.code == C::Pending, "abandon before idle confirmation");
+    }
+    check(Abort(rig.owner).start(deadline,1).detail.code == C::InvalidRequest &&
+          rig.owner.startup(deadline,{1,1,1}).detail.code == C::Invalidated &&
+          rig.chip.log.size() == 4, "no replay or discovery after abandoned abort");
+    rig.chip.reset();
+    check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success,
+          "external reset after abandoned abort");
+}
+
+void backwardProgress(Part p, bool write) {
+    Rig rig(p);
+    auto& chip = rig.chip;
+    const auto at = write ? 8u : 6u;
+    chip.fault(at).corruptReply = write ? 0x80000E01u : 0x80000101u;
+    Engine work(rig.owner,deadline);
+    auto r = rig.start(work,write,12);
+    r = work.check();
+    if (write) r = work.check();
+    check(r.coreBytes == (write ? 4u : 12u), "known progress before inconsistent count");
+    r = work.check();
+    check(r.detail.code == C::Invalidated && r.detail.phase == P::FifoCredits &&
+          r.detail.open.fifoEngineActive && r.coreBytes == (write ? 4u : 12u) &&
+          r.hostWords == (write ? 2u : 1u) && chip.bus.sessions == at,
+          "plausible credits cannot reverse a prior core transfer");
+}
+
+void lostPop(Part p) {
+    Rig rig(p);
+    auto& chip = rig.chip;
+    chip.fault(5).loseAfter = 0;
+    Engine work(rig.owner,deadline);
+    auto r = rig.start(work,false,64,1,0x1001);
+    check(chip.reader.coreBytes == 63 && r.possibleBytes == 63 && r.closed == E::None,
+          "unaligned prefill stops one byte short");
+    r = work.check();
+    check(r.detail.code == C::LengthMismatch && r.detail.phase == P::FifoData &&
+          !r.hostBytes && r.coreBytes == 63 && r.possibleBytes == 64 &&
+          r.opened == E::Completed && r.closed == E::Possible &&
+          flags(r.detail.open,true,true,false) && chip.reader.hostWords == 1 &&
+          chip.reader.coreBytes == 64 && chip.bus.sessions == 5,
+          "lost pop permits refill and possible last-byte access");
+    Abort abort(rig.owner);
+    check(abort.start(deadline,1).detail.code == C::Pending, "abort after lost pop");
+    const auto done = abort.check();
+    check(done.detail.code == C::Success && flags(done.detail.open,false,true,false) &&
+          chip.bus.sessions == 7 && chip.reader.coreBytes == 64, "abort preserves refill effects");
 }
 
 void frozen(Part p, bool write) {
@@ -276,6 +355,36 @@ void recovery(Part p, bool write) {
     check(write ? chip.ram[0] == 160 && chip.ram[3] == 163 && chip.ram[4] == 4 :
                   chip.reader.coreBytes == 64, "abort cannot undo a transfer");
     check(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success, "new startup after abort");
+}
+
+void maximumWait(Part p, bool write) {
+    Rig rig(p);
+    auto& chip = rig.chip;
+    auto& fifo = write ? chip.writer : chip.reader;
+    fifo.stall = true;
+    fifo.holdCompletion = true;
+    Engine work(rig.owner,deadline);
+    auto r = rig.start(work,write,68,3);
+    fixture::Session step{};
+    for (unsigned word = 1; word <= 17; ++word) {
+        if (!write || word > 16) {
+            for (unsigned i = 0; i < 2; ++i) {
+                r = work.check();
+                check(r.detail.code == C::Pending && r.detail.phase == P::FifoCredits &&
+                      r.hostWords == word-1, "no credit until third poll");
+            }
+            fifo.stall = false;
+            chip.advanceFifo(write,step,1);
+            fifo.stall = true;
+        }
+        r = work.check();
+        check(r.detail.code == C::Pending && r.hostWords == word, "one grant per word");
+    }
+    for (unsigned i = 0; i < 3; ++i) r = work.check();
+    check(r.detail.code == C::NotReady && r.detail.phase == P::FifoComplete &&
+          chip.bus.nowUs == 10 && chip.bus.sessions == (write ? 42u : 74u) &&
+          r.detail.attempts == chip.bus.sessions && r.hostBytes == 68 &&
+          r.coreBytes == (write ? 4u : 68u), "tight 17-word frozen-clock bound");
 }
 
 enum class FaultKind { Refuse, Short, Lost, Late, Reset, Release, Combined };
@@ -461,6 +570,7 @@ int main() {
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         credits(p);
+        lostPop(p);
         delayedWrite(p);
         restart(p,false);
         restart(p,true);
@@ -468,7 +578,11 @@ int main() {
             for (Word hz : {20000000u,40000000u,80000000u}) frames(p,hz,write);
             scratch(p,write);
             reject(p,write);
+            unowned(p,write);
+            abandonedAbort(p,write);
+            backwardProgress(p,write);
             frozen(p,write);
+            maximumWait(p,write);
             recovery(p,write);
             faults(p,write,false);
             faults(p,write,true);

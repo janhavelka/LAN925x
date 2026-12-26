@@ -209,7 +209,11 @@ PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
         // abort or a new reset generation before letting startup run.
         owner.revokedGeneration_ = owner.last_.generation;
         owner.fifoOpen_ = d.open;
-        owner.abortable_ = write_ ? FifoDirection::Write : FifoDirection::Read;
+        // A non-idle engine at entry is not ours. An unexpected ABORT
+        // during our transfer also rules out issuing another abort.
+        if (launched_ && !(r.lastCommand.value_or(0) & abortBit))
+            owner.abortable_ = write_ ? FifoDirection::Write : FifoDirection::Read;
+        else owner.abortable_.reset();
     } else if (success) {
         owner.revokedGeneration_.reset();
         owner.abortable_.reset();
