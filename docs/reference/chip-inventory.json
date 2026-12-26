@@ -12591,7 +12591,7 @@
       "space": "core",
       "address": "0x0E00",
       "name": "PRODUCT ID REGISTER",
-      "effect": "Observe the silicon revision, part number and sampled straps in two aligned words.",
+      "effect": "The diagnostic snapshot reads the silicon revision, part number and sampled straps in two aligned DWORDs.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",

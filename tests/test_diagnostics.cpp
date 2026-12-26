@@ -135,8 +135,8 @@ void exact(Part p, Byte mode, Word hz) {
     const auto phys = m.phys;
     const auto pending = m.status();
     auto expected = m.core;
-    check((expected[0x210] & 0x0D) == 0x0D && (expected[0x220] & 0x53) == 0x53 &&
-          pending == 0x48000001,"simultaneous pending events");
+    check((expected[0x210] & 0x0D) == 0x0D && (expected[0x220] & 0x5F) == 0x5F &&
+          expected[0x221] == 5 && pending == 0x48000001,"simultaneous pending events");
     expected[0x110] |= 2;
     const auto r = rig.run(2);
     const auto& d = r.detail;
@@ -174,6 +174,7 @@ void exact(Part p, Byte mode, Word hz) {
               v.address == f.address && v.path == (i < 2 ? RegisterPath::System : RegisterPath::EscCsr),
               "ordered raw values and widths");
     }
+    check(s.samples[11].raw == 0x01CC && s.samples[14].raw == 0x04D8,"features and vendor ID");
     const auto code = s.pdiError();
     const auto* spi = code ? std::get_if<MicrochipError>(&code->decoded) : nullptr;
     check(s.samples[22].raw == 255 && (p.first() ? !code : spi && spi->incomplete &&
@@ -246,9 +247,12 @@ void race(Part p) {
 
 void faults(Part p) {
     const auto frames = wire(p,3,40000000,1);
+    using Phase = OperationPhase;
+    constexpr Phase csr[]{Phase::CsrIdle,Phase::CsrLaunch,Phase::CsrWait,Phase::CsrData};
     for (unsigned n = 1; n <= frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
         Rig rig(p,3);
         auto& m = rig.m;
+        m.advanceWatchdogs(0);
         const auto generation = m.generation;
         auto& f = m.fault(n);
         if (!k) f.refuse = true;
@@ -266,6 +270,18 @@ void faults(Part p) {
         const bool poll = n > 2 && n%4 == 1;
         const unsigned slot = n <= 2 ? n-1 : 2+(n-3)/4;
         const unsigned failed = slot + unsigned(p.first() && slot >= 23);
+        const auto phase = n <= 2 ? Phase::SystemRead : csr[(n-3)%4];
+        const auto& frame = frames[n-1];
+        std::size_t prior{};
+        for (unsigned i = 0; i < n-1; ++i) prior += frames[i].size();
+        const auto sent = !k || k == 6 ? 0u : frame.size() - unsigned(k == 1);
+        const auto received = k == 2 ? 0u : sent;
+        check(d.operation == Operation::DiagnosticRead && d.phase == phase &&
+              d.space == RegisterPath::System && d.offset == 256u*frame[1] + frame[2] &&
+              d.attempt.requested == frame.size() && d.attempt.sent == sent &&
+              d.attempt.received == received && d.sent == prior + sent && d.received == prior + received &&
+              d.attempt.deviceEffectPossible == (k != 0) && d.deviceEffectPossible == (n > 1 || k != 0),
+              "failed frame and cumulative wire progress");
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && r.index == failed &&
               r.snapshot.generation == generation && !r.snapshot.pdiError() &&
               m.bus.sessions == n - unsigned(!k) && flags(d.open,launch || poll,launch,k >= 5) &&
@@ -273,6 +289,9 @@ void faults(Part p) {
               d.attempt.lateReturn() == (k == 3) && d.attempt.generationChanged == (k == 4),
               "exact fault, progress and recovery flags");
         if (k == 2 && launch) check(!m.log.empty() && m.log.back().launched,"accepted command with lost reply");
+        if (k == 2 && n == 5)
+            check(!m.log.empty() && m.log.back().coreRead && (m.core[0x110] & 2) &&
+                  r.snapshot.samples[2].state == State::Failed,"lost first poll after watchdog reload");
         for (unsigned i = 0; i < std::size(reads); ++i) {
             const auto state = absent(p,3,i) ? State::Unavailable :
                 i < failed ? State::Stale : i == failed ? State::Failed : State::Unread;

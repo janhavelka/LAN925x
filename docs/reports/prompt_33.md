@@ -1,7 +1,7 @@
 # Prompt 33 — Provide a bounded passive chip snapshot
 
 Status: PARTIAL
-Revision: 4c3aef819d8a27b198c2cd9be9b826da2029aedb
+Revision: ccdddb70cab9568ed0291e3d3fda7886cf0dc8ac
 Output: diagnostic-view
 Checks: PASS
 
@@ -9,7 +9,7 @@ Checks: PASS
 
 ### Phase b delivery
 
-The first phase b dispatch started on clean main at the revision above,
+Phase b started on clean main at `4c3aef819d8a27b198c2cd9be9b826da2029aedb`,
 matching origin/main. The retry resumed the uncommitted changes on that base.
 Eligibility selected [33](../prompts/33_diagnostics.md) with 32 complete.
 Checked the [AL/DL](prompt_15.md), [mapping](prompt_16.md),
@@ -128,11 +128,58 @@ examples rebuilt with the verified component using the same SDK fallback.
 Each build produced 30 component objects including Diagnostics, an ELF
 and a binary.
 
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at `ccdddb70`. Its native
+receipt for the phase b changes on `4c3aef81` passed both inventory checks,
+whitespace, Release configure and build, all 35 suites, eligibility,
+reports and both repository checks. That receipt covers the pre-commit
+tree. Clean acceptance remains open.
+
+Reviewed the full 24-file change against the six producer contracts and
+the primary pages above. Verified all 32 cached PDFs offline. Two fresh
+parallel read-only reviews checked register rights and independent test
+vectors. Neither found a blocker. Rechecked the part-specific decoder
+limits, ECAT-only event clearing, watchdog reload, reserved offsets and
+the two- and three-port access lists. Capture leaves PHY management and
+consuming reads to their owners. No health decision is made.
+
+- Clarified the [inventory](../reference/chip-inventory.json) at 0E00.
+  The snapshot reads two aligned DWORDs. Startup uses two narrower
+  reads. See CSR CMD note 4 on pp. 218, 288 and 309 respectively.
+- Strengthened [diagnostic_view](../../tests/test_diagnostics.cpp).
+  Check both SYNC requests and SM buffer interrupts in the initial state,
+  plus the feature word and Vendor ID against independent constants.
+  All 2,702 injected failures now check phase, physical offset, attempted
+  and cumulative byte counts and possible effects. Losing the first
+  completion poll leaves the PDI sample failed even though the model
+  executed the read and reloaded the watchdog. No driver change was needed.
+
+### Phase c checks
+
+- Both strict C++17 Debug configurations with trapping UBSan and
+  libstdc++ assertions passed all 35 suites. Inventory self-test passed
+  309 rows, 132 selectors and 11 rejection cases.
+- Matched all 61 package inputs in each phase b extraction, comparing
+  the component manifest as YAML. Reran both PlatformIO native clients,
+  both CMake modes and the updated optimized diagnostic tests with features
+  off and on against each of the three packages. All passed. Rechecked
+  the pinned SDK, target, example sources, 30 component objects including
+  Diagnostics, ELF and binary for each unchanged phase b ESP32-S3 build.
+- A temporary optimized UBSan test against the extracted component
+  passed with features off and on. With frozen time, all 55 strap and
+  clock combinations refused the rounded minimum wire time before CS
+  and completed with one extra microsecond. At 80 MHz with three ports
+  and every CSR completing on poll 65,535, LAN9252 used 2,031,680
+  exchanges and LAN9253/54 each used 2,097,218. Exhausting the first
+  command stopped at 65,539 exchanges on each chip with only
+  `csrCommandOutstanding` open.
+
 ### Remaining work
 
-Phase c must independently review the entire checkpoint and phase d
-needs clean wrapper acceptance. Standard Release and repository checks
-belong to the wrapper. Hosted CI deferred. Clang and ASan unrun. No
+Phase d needs clean wrapper acceptance after this test, inventory and
+report checkpoint. Eligibility still selects 33 with 32 complete.
+Hosted CI deferred. Clang and ASan unrun. No
 hardware, interoperability or conformance evidence. Verify physical
 side effects and recovery under [bench 72](../prompts/72_services-capture.md)
 and [bench 73](../prompts/73_load-recovery.md). Interface-specific
