@@ -5378,8 +5378,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a fitted third port and an independent peer to stimulate its counters.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -5700,8 +5700,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a fitted third port and an independent peer to stimulate its counters.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -6288,8 +6288,8 @@
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a fitted third port and an independent peer to stimulate its counters.",
-      "test_names": ["register_catalog", "phy_observations", "diagnostic_view"],
+      "case_names": ["diagnostics"],
+      "test_names": ["register_catalog", "phy_observations", "diagnostic_view", "fixture_cases"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,

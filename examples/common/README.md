@@ -32,8 +32,9 @@ wake the part, issue CSR read commands and refresh the PDI watchdog.
 Only the cached lookup needs no live board declarations beyond part
 and PDI. It returns capacity in bytes. Startup checks the loaded KiB
 field. A snapshot samples registers in order and returns one selected
-value. The diagnostic case reports the AL request. Its PDI error
-variant skips LAN9252 before callbacks.
+value. With CHIP_MODE 2 or 3 the snapshot includes the third port's
+error and lost-link counters. The diagnostic case reports the AL
+request. Its PDI error variant skips LAN9252 before callbacks.
 
 - Use an isolated test peer for AL Control. A complete read can release
   a pending request when Device Emulation is off. Read completion alone
@@ -41,19 +42,27 @@ variant skips LAN9252 before callbacks.
 - Supply `{0x0FFC, 4}` as the third argument to the reversible case only
   after initializing and reserving that User RAM word against other
   writers in the current generation. Each run needs a fresh declaration.
+  The runner budgets each exchange at the host read frame length and
+  checks the remaining wire time again before writing the pattern.
+  Leave margin for scheduling and transport overhead on the actual port.
   The owner can signal `cancel()` from a synchronous callback. The runner
   finishes the current public operation. After a confirmed write it
-  restores and checks the original even on cancellation. A mismatch or
-  uncertain operation stops traffic immediately. Retain the saved word
-  and treat `Restore::Unverified` as requiring independent inspection.
+  restores and checks the original even on cancellation. Cleanup failure
+  takes precedence over cancellation. A mismatch or uncertain operation
+  stops traffic immediately. A generation change or clock failure through
+  final publication invalidates the restoration check. Retain the saved
+  word and treat `Restore::Unverified` as requiring independent inspection.
 - Digital reset requires isolated outputs and reset recovery. It can
   reload the EEPROM and invalidate RAM. Honor `advanceGeneration` after
   return and run a fresh startup before further access.
 
 One absolute deadline includes cleanup. The returned fixed-size record
 keeps the total exchange count and the last operation's details, including
-native errors and open conditions. Only a confirmed first refusal before
-CS leaves the bus usable after a failed transfer. When stopped, follow
+native errors and open conditions. On indirect access, inspect
+`escAddress` and `lastCommand` for the core target and last reliable
+command sample. The physical host offset stays in `detail.offset`.
+Only a confirmed first refusal before CS leaves the bus usable after
+a failed transfer. When stopped, follow
 the [recovery table](../../docs/architecture.md#recovery) for every affected
 chip before replacing the bindings. Never replay a possible effect.
 

@@ -1,7 +1,7 @@
 # Prompt 36 — Build named chip test cases with explicit effects
 
 Status: PARTIAL
-Revision: 6851c2df3c8e68e4504e9ba53ac11a825a7dfbe2
+Revision: b674e35739eee5a96b10858185ce03802cda2a33
 Output: fixture-cases
 Checks: PASS
 
@@ -9,12 +9,12 @@ Checks: PASS
 
 ### Phase b delivery
 
-The dispatch receipt matched main and origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`6851c2df3c8e68e4504e9ba53ac11a825a7dfbe2`.
 Eligibility selected [36](../prompts/36_fixture-cases.md) with 35 complete.
 Checked [portable-client](prompt_35.md), its public calls, model tests and
 bus ownership against the checkout. The following focused checks cover
-the working changes on that base. Phase c review and phase d acceptance
-remain open.
+the working changes on that base.
 
 The [runner](../../examples/common/FixtureCases.h) and [usage notes](../../examples/common/README.md)
 provide 11 named cases for a serialized caller. The caller selects the
@@ -28,8 +28,8 @@ policy changed. [CMake](../../CMakeLists.txt) registers the
 
 Checked the [verification levels](../verification.md), [fixture selection](../reference/boards.md#selecting-a-fixture)
 and [prompt 3](prompt_3.md) against the [inventory](../reference/chip-inventory.json).
-All 309 rows retain their prior fields and tests. 53 rows link to named
-cases and the registered suite. The other 256 give a safety, silicon or
+All 309 rows retained their prior fields and tests. Phase b linked 53 rows
+to named cases and the registered suite. The other 256 gave a safety, silicon or
 equipment reason. Links identify the selected observation or action only.
 For example, observing IRQ status does not exercise clearing it. Optional
 operation owners still need to add their cases.
@@ -92,7 +92,7 @@ after transfer failure. Retain the original on failed restore. Follow
 the [recovery table](../architecture.md#recovery) for outstanding CSR,
 possible writes, possible consumption and unreleased CS. No replay.
 
-### Local checks
+### Phase b checks
 
 - GCC 15.1 strict C++17 Debug with trapping UBSan, libstdc++ assertions,
   exceptions and RTTI disabled passed 40/40 suites with features off
@@ -115,5 +115,70 @@ possible writes, possible consumption and unreleased CS. No replay.
   against extracted headers for ESP32-S3 in strict C++17 with record and
   runner bounds of 256 and 512 bytes. No target execution.
 
-The wrapper owns the Release and repository checkpoint receipts, commits
-and synchronization. Hosted CI deferred. Clang and ASan unrun.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b native receipt on `6851c2d` covered the working changes.
+Both inventory checks, whitespace, Release configure and build, all 40
+suites, eligibility, reports and both repository checks passed.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. Checked the full ten-file diff against [prompt 36](../prompts/36_fixture-cases.md),
+the producer contract, fixture selection, verification levels and recovery
+rules. Verified 32 cached PDFs and rechecked the pages above. For the
+wire vectors also checked Table 10-1 and Figures 10-4, 10-5 and 10-11
+in DS00001909A (pp. 103, 107–108, 113), Table 9-1 and Figures 9-6,
+9-7 and 9-13 in DS00003421B (pp. 142–143, 151–153, 161) and
+DS00003422B (pp. 163–164, 172–174, 182).
+
+Confirmed and corrected these issues in the [runner](../../examples/common/FixtureCases.h),
+[usage notes](../../examples/common/README.md), [tests](../../tests/test_fixture_cases.cpp)
+and [inventory](../reference/chip-inventory.json).
+
+- Reproduced a reset between case entry and cold discovery, a clock
+  regression before CS and stale restoration verdicts at final publication.
+  The controller now shares the entry observation and the runner checks
+  its final observation against the controller's last sample. A change of
+  generation or invalid time stops traffic and invalidates restoration.
+- A slow original read left 16 µs for four remaining RAM operations.
+  Check the full wire budget and recheck before writing. The runner now
+  stops after the four original exchanges in that scenario. A pattern
+  mismatch stops after 12. A failed CS release during cancellation retains
+  the original, cleanup error and outstanding command and write flags.
+  Also checked negative time, deadline overflow and silent refusal of a
+  port too narrow for FASTREAD.
+- Preserve the indirect target and last reliable CMD separately from the
+  host failure offset. Dropped DATA after confirmed command completion in
+  startup, link, diagnostics, AL Control and scratch on each chip.
+- Port 2 counters at 0304h, 030Ah and 0312h already participate in
+  three-port diagnostics. Linked all three rows. Checked the descriptor
+  and counters in DS00001909A pp. 229, 254–255, 257, DS00003421B
+  pp. 299, 325–326, 328 and DS00003422B pp. 320, 347–348, 350.
+  With CHIP_MODE 10 binary at 40 MHz, the model used 126 exchanges on
+  LAN9252 and 130 on LAN9253/54. A low first READY sample brought cold
+  startup to 53 and 57 respectively and digital reset to seven on each.
+
+### Phase c checks
+
+- Both GCC 15.1 strict C++17 Debug configurations with trapping UBSan
+  and libstdc++ assertions passed 40/40 suites. Optimized NDEBUG replays
+  with extracted headers passed in both settings. A temporary sweep per
+  setting injected 1,180 resets or clock regressions across startup and
+  scratch observations, 60 scratch cancellations and 360 transfer faults.
+  No further exchange followed an observed reset or clock regression.
+- Compared all 309 original rows and test links. 56 now link to cases
+  and 253 give reasons. The self-test passed with 132 selectors and 15
+  rejections. In a disposable copy, removing the public `readFreeRun`
+  declaration, implementation, case ID, registration and dispatch together
+  changed a passing inventory check to a missing `free-run` at system 009Ch.
+- Matched all 62 package inputs in each phase b extraction, comparing
+  the ESP-IDF manifest as YAML. Reran both PlatformIO native clients and
+  both CMake consumer modes. Verified unchanged application inputs and
+  all three ESP32-S3 builds with 31 component objects, ELF and binary
+  each. No application rebuild. Recompiled the updated runner separately
+  with the ESP-IDF 6.1.1 Xtensa GCC 15.2 toolchain and extracted headers.
+  Record and runner still fit 256 and 512 bytes respectively.
+
+Phase d requires the wrapper's clean acceptance receipt after the review
+checkpoint. Hosted CI deferred. Clang and ASan unrun. No hardware access,
+target execution, measurements, interoperability or conformance evidence.

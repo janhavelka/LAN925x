@@ -14,6 +14,8 @@ using Frames = std::vector<Bytes>;
 using E = Effect;
 using O = Outcome;
 
+static_assert(sizeof(Record) <= 256 && sizeof(FixtureCases) <= 512);
+
 unsigned failures{};
 void check(bool valid, const char* message) {
     if (!valid && ++failures <= 15) std::fprintf(stderr, "FAIL: %s\n", message);
@@ -32,7 +34,7 @@ struct Part {
 constexpr Part parts[]{{Device::Lan9252,fixture::compat52}, {Device::Lan9253,fixture::compat53},
                        {Device::Lan9254,fixture::compat54}};
 
-// Independent commands in wire order for a cold, two-port board.
+// Independent commands in wire order for a cold board.
 struct Wire {
     bool first, fast;
     Bytes read(Byte hi, Byte lo) const {
@@ -51,7 +53,7 @@ struct Wire {
         core(f,4,1); core(f,5,1); core(f,6,1); core(f,0xE00,2); core(f,0xE04,2);
         return f;
     }
-    Frames diagnostics() const {
+    Frames diagnostics(bool third = false) const {
         Frames f{read(0,80),read(0,88)};
         core(f,0x140,1); core(f,0x110,2); core(f,0,1); core(f,1,1); core(f,2,2);
         core(f,4,1); core(f,5,1); core(f,6,1); core(f,7,1); core(f,8,2);
@@ -60,7 +62,9 @@ struct Wire {
         core(f,0x204,4); core(f,0x220,4); core(f,0x30C,1); core(f,0x30D,1);
         if (!first) core(f,0x30E,1);
         core(f,0x300,2); core(f,0x308,1); core(f,0x310,1);
-        core(f,0x302,2); core(f,0x309,1); core(f,0x311,1); core(f,0x110,2);
+        core(f,0x302,2); core(f,0x309,1); core(f,0x311,1);
+        if (third) { core(f,0x304,2); core(f,0x30A,1); core(f,0x312,1); }
+        core(f,0x110,2);
         return f;
     }
     Frames scratch() const {
@@ -81,13 +85,25 @@ bool clear(const OpenConditions& o) {
            !o.miiClaimUnresolved && !o.miiCommandOutstanding;
 }
 
-void baseline(Part p, unsigned hz) {
+// Simulate the owner's reservation and initialization in this generation.
+Range initializeScratch(IrqModel& m) {
+    m.core[0xFFC] = 0xA5; m.core[0xFFD] = 0x12; m.core[0xFFE] = 0x34; m.core[0xFFF] = 0x56;
+    return {0xFFC,4};
+}
+
+void baseline(Part p, unsigned hz, bool third = false) {
     IrqModel m(p.map);
+    auto setup = p.setup(hz);
+    if (third) {
+        setup.board.chipMode = 2;
+        m.setStrapInputs(p.first() ? 2 : 0xC2);
+        m.readyLowReads = 1;
+    }
     m.reset();
     CaseBus bus;
     unsigned observations{};
     m.hooks.observing = [&] { ++observations; };
-    FixtureCases runner(bus,Source::Model,m.port(),p.setup(hz));
+    FixtureCases runner(bus,Source::Model,m.port(),setup);
     const Wire w{p.first(), hz > 30'000'000};
     for (const auto& c : cases)
         check(findCase(c.name) == &c && !c.expected.empty() && c.pdi == SpiPdi::Compatibility,
@@ -115,7 +131,9 @@ void baseline(Part p, unsigned hz) {
         }
         return r;
     };
-    run("startup",E::Passive,w.startup());
+    auto startup = w.startup();
+    if (third) startup.insert(startup.begin()+3,w.read(0,116));
+    run("startup",E::Passive,startup);
     m.advanceTimers(177);
     check(run("free-run",E::Passive,{w.read(0,156)}).value == 177, "free counter");
     check(run("timer",E::Passive,{w.read(0,140),w.read(0,144),w.read(0,88)}).value == 65535,
@@ -126,13 +144,14 @@ void baseline(Part p, unsigned hz) {
     check(run("link",E::Passive,link).value == 1, "loaded link status");
     check(m.requestAl(0x13), "peer AL request");
     m.pdiError(0x28);
-    check(run("diagnostics",E::Passive,w.diagnostics()).value == 1, "pending AL request");
+    const auto snapshot = w.diagnostics(third);
+    check(run("diagnostics",E::Passive,snapshot).value == 1, "pending AL request");
     if (p.first()) {
         const auto prior = observations;
         const auto skipped = runner.run("pdi-error",E::Passive);
         check(skipped.outcome == O::Skipped && skipped.reason == Reason::Unsupported &&
               prior == observations && !skipped.calls, "030E reserved on LAN9252");
-    } else check(run("pdi-error",E::Passive,w.diagnostics()).value == 0x28, "53/54 error detail");
+    } else check(run("pdi-error",E::Passive,snapshot).value == 0x28, "53/54 error detail");
     check(m.core[0x220] == 1, "no passive event loss");
     Frames consume;
     w.core(consume,0x120,2);
@@ -142,21 +161,123 @@ void baseline(Part p, unsigned hz) {
     const auto idle = run("consume-al",E::Consuming,consume);
     check(idle.value == 0x13 && idle.controlRead == CoreEffect::Completed &&
           m.log.size() == 4 && !m.log[2].acknowledged, "read completes even without a request");
-    m.core[0xFFC] = 0xA5; m.core[0xFFD] = 0x12; m.core[0xFFE] = 0x34; m.core[0xFFF] = 0x56;
+    const auto reserved = initializeScratch(m);
     const auto before = m.core;
-    const auto ram = run("scratch",E::Reversible,w.scratch(),{0xFFC,4});
+    const auto ram = run("scratch",E::Reversible,w.scratch(),reserved);
     check(ram.value == 0xA9CBED5A && ram.original == 0x563412A5 &&
           ram.restore == Restore::Verified && m.core == before, "restore including adjacent bytes");
-    const auto reset = run("digital-reset",E::Disruptive,
-        {w.read(0,100),w.read(0,116),{2,1,248,1,0,0,0},w.read(0,100),w.read(0,100),w.read(0,116)});
+    Frames resetWire{w.read(0,100),w.read(0,116),{2,1,248,1,0,0,0},w.read(0,100),w.read(0,100),w.read(0,116)};
+    if (third) {
+        m.fault(6).corruptReply = 0; // READY still low on the first recovery poll.
+        resetWire.push_back(w.read(0,116));
+    }
+    const auto reset = run("digital-reset",E::Disruptive,resetWire);
     check(reset.advanceGeneration && !m.freeRun && m.core[0x140] == 0x80, "digital reset reload");
     ++m.generation;
     m.log.clear();
+    if (third) m.fault(6) = {};
     check(runner.run("link",E::Passive).reason == Reason::NotReady && m.log.empty(), "reset closes");
     check(runner.run("startup",E::Passive).outcome == O::Simulated, "owner advances then validates");
     m.log.clear();
     check(runner.run("scratch",E::Reversible).reason == Reason::Range && m.log.empty(),
           "startup cannot reassign scratch after reset");
+}
+
+void boundaries(Part p) {
+    for (const auto time : {std::int64_t{-1}, (std::numeric_limits<std::int64_t>::max)() - 1999}) {
+        IrqModel m(p.map);
+        m.bus.nowUs = time;
+        CaseBus bus;
+        FixtureCases runner(bus,Source::Model,m.port(),p.setup());
+        const auto r = runner.run("startup",E::Passive);
+        check(r.outcome == O::Blocked && r.reason == Reason::Clock && !r.calls &&
+              m.log.empty() && bus.stopped && !bus.active, "invalid clock or deadline overflow");
+    }
+    for (unsigned fault = 0; fault < 7; ++fault) {
+        IrqModel m(p.map);
+        CaseBus bus;
+        FixtureCases runner(bus,Source::Model,m.port(),p.setup());
+        unsigned observations{};
+        if (!fault) {
+            m.hooks.observing = [&] { if (++observations == 2) m.reset(); };
+            const auto r = runner.run("startup",E::Passive);
+            check(r.outcome == O::Failed && r.reason == Reason::Generation && bus.stopped &&
+                  !r.calls && m.log.empty(), "reset before first admission");
+            continue;
+        }
+        check(runner.run("startup",E::Passive).outcome == O::Simulated, "boundary setup");
+        m.log.clear();
+        const auto reserved = initializeScratch(m);
+        const auto original = m.core;
+        if (fault == 1) {
+            m.bus.advance(10);
+            m.hooks.observing = [&] { if (++observations == 2) m.bus.advance(-1); };
+        } else if (fault <= 3) {
+            m.hooks.observing = [&] {
+                // Last DATA completion, driver publication, then case publication.
+                if (m.log.size() == 20 && ++observations == 3) {
+                    if (fault == 2) m.reset();
+                    else m.bus.advance(-1);
+                }
+            };
+        } else if (fault == 4) {
+            m.hooks.selected = [&] { if (m.log.size() == 8) runner.cancel(); };
+            m.fault(11).releaseAfter = 1;
+        } else if (fault == 5) m.elapsed = 496; // Only 16 us left for four more operations.
+        else m.fault(12).corruptReply = 42;
+        const auto r = runner.run("scratch",E::Reversible,reserved);
+        check(r.outcome == O::Failed && !r.value && bus.stopped && !bus.active, "stop at boundary");
+        if (fault == 1) check(r.reason == Reason::Clock && m.log.empty(), "clock rollback before CS");
+        else if (fault <= 3)
+            check(r.calls == 20 && r.detail.code == OperationCode::Success &&
+                  r.reason == (fault == 2 ? Reason::Generation : Reason::Clock) &&
+                  r.restore == Restore::Unverified && r.original == 0x563412A5, "stale restoration verdict");
+        else if (fault == 4)
+            check(r.calls == 11 && r.original && r.restore == Restore::Unverified &&
+                  r.detail.open.writePossiblyCommitted && r.detail.open.csrCommandOutstanding &&
+                  r.detail.open.busNotReleased && r.detail.cleanupError == -6, "cleanup beats cancellation");
+        else if (fault == 5)
+            check(r.reason == Reason::Clock && r.calls == 4 && r.original &&
+                  r.restore == Restore::None && m.core == original,
+                  "insufficient time for cleanup, never start pattern write");
+        else check(r.reason == Reason::Mismatch && r.calls == 12 && r.restore == Restore::Unverified &&
+                   m.core != original, "unexpected pattern stops without a second write");
+    }
+}
+
+void lostData(Part p) {
+    // Drop DATA after the command has completed. Preserve both the physical
+    // failure location and the independent core target, even on a lost AL word.
+    struct Point {
+        const char* name;
+        Effect effect;
+        unsigned call;
+        std::uint32_t command;
+    };
+    constexpr Point points[]{
+        {"startup",E::Passive,8,0x40010140},
+        {"link",E::Passive,8,0x40020010},
+        {"diagnostics",E::Passive,6,0x40010140},
+        {"consume-al",E::Consuming,4,0x40020120},
+        {"scratch",E::Reversible,4,0x40040FFC}
+    };
+    for (const auto& point : points) {
+        IrqModel m(p.map);
+        m.reset();
+        CaseBus bus;
+        FixtureCases runner(bus,Source::Model,m.port(),p.setup());
+        if (std::string_view(point.name) != "startup")
+            check(runner.run("startup",E::Passive).outcome == O::Simulated, "lost data setup");
+        m.log.clear();
+        m.fault(point.call).loseAfter = 0;
+        const auto range = point.effect == E::Reversible ? initializeScratch(m) : Range{};
+        const auto r = runner.run(point.name,point.effect,range);
+        check(r.outcome == O::Failed && r.reason == Reason::Operation && bus.stopped &&
+              !r.value && !r.original && r.calls == point.call && m.log.size() == point.call &&
+              r.detail.phase == OperationPhase::CsrData && r.detail.offset == 0x300 &&
+              r.lastCommand == point.command && r.escAddress == (point.command & 0xFFFFu) &&
+              clear(r.detail.open), point.name);
+    }
 }
 
 void refusals(Part p) {
@@ -166,6 +287,9 @@ void refusals(Part p) {
     m.hooks.observing = [&] { ++samples; };
     FixtureCases invalid(bus,static_cast<Source>(42),m.port(),p.setup());
     check(invalid.run("startup",E::Passive).reason == Reason::Declaration, "unknown evidence source");
+    FixtureCases narrow(bus,Source::Model,m.port(p.first() ? 7 : 8),p.setup());
+    check(narrow.run("startup",E::Passive).reason == Reason::Declaration && !bus.stopped,
+          "port cannot carry FASTREAD");
     const auto refuse = [&](Setup s, Reason reason) {
         FixtureCases runner(bus,Source::Model,m.port(),s);
         const auto r = runner.run("startup",E::Passive);
@@ -204,8 +328,9 @@ void faults(Part p) {
                   runner.run("irq",E::Passive).reason == Reason::Busy, "one active case");
             if (fault == 0 && m.log.size() == 8) runner.cancel();
         };
-        const auto original = m.core;
         const bool al = fault >= 7;
+        const auto range = al ? Range{} : initializeScratch(m);
+        const auto original = m.core;
         if (al) check(m.requestAl(0x12), "seed consuming case");
         switch (fault) {
         case 0: break;
@@ -220,7 +345,7 @@ void faults(Part p) {
         case 9: m.fault(3).releaseAfter = 1; break;
         }
         const auto r = al ? runner.run("consume-al",E::Consuming) :
-                            runner.run("scratch",E::Reversible,{0xFFC,4});
+                            runner.run("scratch",E::Reversible,range);
         constexpr unsigned counts[]{16,1,7,8,15,20,9,4,2,3};
         check(r.calls == counts[fault] && m.log.size() == r.calls && !bus.active, "stop at fault");
         if (!fault) {
@@ -281,7 +406,8 @@ void interruptions(Part p) {
             case 4: f.resetAfter = 2; break;
             case 5: f.releaseAfter = 2; break;
             }
-            const auto r = runner.run(c.name,c.effect,{0xFFC,4});
+            const auto range = c.id == CaseId::Scratch ? initializeScratch(m) : Range{};
+            const auto r = runner.run(c.name,c.effect,range);
             check(r.outcome == O::Failed && !r.value && r.calls == at && m.log.size() == at &&
                   m.bus.sessions == (fault ? at : 0u) && bus.stopped == (fault != 0), c.name.data());
             if (fault == 0) check(!r.advanceGeneration && clear(r.detail.open), "attempt refused");
@@ -300,6 +426,9 @@ int main() {
     for (auto part : parts) {
         baseline(part,20'000'000);
         baseline(part,40'000'000);
+        baseline(part,40'000'000,true);
+        boundaries(part);
+        lostData(part);
         refusals(part);
         faults(part);
         interruptions(part);
