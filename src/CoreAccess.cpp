@@ -10,6 +10,7 @@ using detail::CoreReply;
 using detail::CoreRequest;
 
 constexpr std::uint32_t busy = 0x80000000u;
+constexpr std::uint32_t commandFields = 0x4007FFFFu; // Direction, size and address.
 
 CoreReply reject(CoreRequest field, Code code) noexcept {
     CoreReply reply{};
@@ -83,7 +84,8 @@ void Controller::Session::beginGroup(WireBudget* budget) noexcept {
 }
 
 CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t polls,
-                                           unsigned laterReads, unsigned laterWrites) noexcept {
+                                           unsigned laterReads, unsigned laterWrites,
+                                           std::optional<std::uint32_t> expectedIdle) noexcept {
     if (step_ == Step::Pending) return checkCore();
     // Minimum per later command includes idle, launch, one poll and DATA.
     system_.reserve(static_cast<std::uint16_t>(3 * laterReads + 2 * laterWrites),
@@ -91,10 +93,10 @@ CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t pol
     if (field.address != field_.address || field.width != field_.width) command_.reset();
     field_ = field;
     left_ = polls;
-    return launchCore();
+    return launchCore(expectedIdle);
 }
 
-CoreReply Controller::Session::launchCore() noexcept {
+CoreReply Controller::Session::launchCore(std::optional<std::uint32_t> expectedIdle) noexcept {
     const bool write = field_.data.has_value();
     const std::uint16_t reads = key_ == Key::Final ? 0 : write ? 1 : 2;
     auto idle = system_.read(Reg::CsrCmd, 0, reads, write ? 2 : 1);
@@ -105,6 +107,12 @@ CoreReply Controller::Session::launchCore() noexcept {
     if (*command_ & busy) {
         idle.detail.code = Code::Busy;
         return publishCore(idle, Phase::CsrIdle, true);
+    }
+    // Only BUSY self-clears. A changed idle echo between halves reveals
+    // intervening access even when the foreign command has already ended.
+    if (expectedIdle && ((*command_ ^ *expectedIdle) & commandFields)) {
+        idle.detail.code = Code::Invalidated;
+        return publishCore(idle, Phase::CsrIdle, false);
     }
     if (write) {
         const auto stage = system_.write(Reg::CsrData, *field_.data, 0, reads, 1);
@@ -129,7 +137,7 @@ CoreReply Controller::Session::checkCore() noexcept {
     command_ = poll.value;
     // Only BUSY self-clears. A conflicting direction, size or address on
     // any poll breaks ownership, even if a later sample would match.
-    if ((*command_ & 0x4007FFFFu) != (commandWord(field_) & ~busy)) {
+    if ((*command_ & commandFields) != (commandWord(field_) & ~busy)) {
         poll.detail.code = Code::Invalidated;
         return publishCore(poll, Phase::CsrWait, true);
     }

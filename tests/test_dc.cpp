@@ -212,6 +212,7 @@ void buffers(Part p) {
     check(m.activateManager(0,1), "disable both");
     inject(0,50);
     check(timeIs<Local32>(rig.run(S::PdiBufferStart),41) &&
+          timeIs<Local32>(rig.run(S::PdiBufferChange),42) &&
           timeIs<Local32>(rig.run(S::EcatBufferChange),40), "disabled routes retain history");
 }
 
@@ -309,32 +310,58 @@ void limits(Part p) {
     check(end.detail.code == C::NotReady && end.detail.attempts == 5 && flags(end.detail.open,true) &&
           end.snapshotRead == Effect::Possible && !end.sample, "frozen clock");
 
-    for (unsigned fault = 0; fault < 4; ++fault) {
+    enum class Gap { Expiry, Reset, ReportedRelatch, BadPoll, ByteRelatch };
+    for (auto fault : {Gap::Expiry, Gap::Reset, Gap::ReportedRelatch, Gap::BadPoll, Gap::ByteRelatch}) {
         Rig lost(p);
         auto& chip = lost.chip;
         auto& work = lost.work;
         check(work.start(S::System,deadline,1).detail.code == C::Pending &&
               work.check().detail.code == C::Pending, "reach pair gap");
-        if (!fault) chip.bus.nowUs = deadline;
-        if (fault == 1) chip.reset();
-        if (fault == 2) {
-            // Simulate an external owner violating exclusivity, then reporting
-            // the loss. Even an identical CMD echo can hide a new shadow.
+        if (fault == Gap::Expiry) chip.bus.nowUs = deadline;
+        if (fault == Gap::Reset) chip.reset();
+        if (fault == Gap::ReportedRelatch || fault == Gap::ByteRelatch) {
+            // An identical CMD needs explicit notification. A byte read
+            // also replaces the shadow but leaves a different idle echo.
             chip.systemNs = 0x100000001ULL;
             const auto port = chip.port();
-            const Byte launch[]{2,3,4,0x10,9,4,0xC0};
+            const Byte width = fault == Gap::ReportedRelatch ? 4 : 1;
+            const Byte launch[]{2,3,4,0x10,9,width,0xC0};
             Byte rx[7]{};
             const auto tx = port.exchange(port.context,launch,rx,7,deadline);
             Session completion{};
             chip.advanceCsr(completion);
             check(tx.sent == 7 && completion.coreRead && chip.systemLatches == 2, "foreign relatch");
-            ++chip.generation;
+            if (fault == Gap::ReportedRelatch) ++chip.generation;
         }
-        if (fault == 3) chip.fault(7).corruptReply = 0x40040910;
+        if (fault == Gap::BadPoll) chip.fault(7).corruptReply = 0x40040910;
         auto r = lost.finish(work.check());
-        check(r.detail.code == (fault ? C::Invalidated : C::Deadline) && !r.sample &&
-              r.detail.attempts == (fault == 3 ? 7u : 4u) && flags(r.detail.open,fault == 3),
+        if (fault == Gap::ByteRelatch) {
+            check(r.detail.code == C::Invalidated && !r.sample && r.detail.attempts == 5 &&
+                  r.detail.phase == OperationPhase::CsrIdle && r.lastCommand == 0x40010910 &&
+                  r.address == 0x914 && r.snapshotRead == Effect::Completed && flags(r.detail.open) &&
+                  chip.log.size() == 6 && lost.owner.state() == A::Uncertain,
+                  "reject visible relatch before launching high read");
+            ++chip.generation;
+            check(lost.run(S::System).detail.code == C::NotReady && chip.log.size() == 6 &&
+                  lost.owner.startup(deadline,{1,1,1}).detail.code == C::Success &&
+                  timeIs<System64>(lost.run(S::System),chip.systemNs) && chip.systemLatches == 3,
+                  "revalidate ownership and take a new pair");
+            continue;
+        }
+        check(r.detail.code == (fault == Gap::Expiry ? C::Deadline : C::Invalidated) && !r.sample &&
+              r.detail.attempts == (fault == Gap::BadPoll ? 7u : 4u) && flags(r.detail.open,fault == Gap::BadPoll),
               "discard expired, reset or contested pair");
+    }
+    Rig reserved(p);
+    reserved.chip.fault(5).corruptReply = 0x7FFC0910;
+    check(timeIs<System64>(reserved.run(S::System),0), "ignore reserved idle bits");
+    for (unsigned idle : {5u,9u}) {
+        Rig contested(p);
+        contested.chip.fault(idle).corruptReply = 0x40040910;
+        const auto r = contested.run(S::Processing);
+        check(r.detail.code == C::Invalidated && !r.sample && r.detail.attempts == idle &&
+              r.detail.phase == OperationPhase::CsrIdle && flags(r.detail.open) &&
+              r.snapshotRead == Effect::None, "reject changed command between processing reads");
     }
     Rig changed(p);
     check(changed.work.start(S::Processing,deadline,1).detail.code == C::Pending &&

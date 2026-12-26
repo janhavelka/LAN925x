@@ -83,7 +83,8 @@ DcResult Controller::DcRead::check() noexcept {
     const bool upper = processing ? step_ != 1 : step_ == 1;
     result_.address = static_cast<std::uint16_t>(field_.address + (upper ? 4 : 0));
     const auto width = field_.widthBytes == 2 ? 2u : 4u;
-    const auto reply = session_->advanceGroup({result_.address, width}, polls_, last - step_, 0);
+    const auto reply = session_->advanceGroup({result_.address, width}, polls_, last - step_, 0,
+                                              result_.lastCommand);
     auto& d = result_.detail;
     d = reply.detail;
     d.operation = Operation::DcRead;

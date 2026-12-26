@@ -1,7 +1,7 @@
 # Prompt 25 — Read coherent distributed and buffer event times
 
 Status: PARTIAL
-Revision: d39d0a11d7c6070278bdc2367318d4faa1051518
+Revision: d5ef3c7607d014810a1f15ced2301c51febaae1c
 Output: dc-snapshots
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The dispatch receipt matched main and origin/main at the revision above.
+The phase b dispatch receipt matched main and origin/main at
+`d39d0a11d7c6070278bdc2367318d4faa1051518`.
 Eligibility selected [25](../prompts/25_clock-observations.md) with 24
 complete. Checked the [field-access producer](prompt_12.md), catalog,
 CSR group, tests, recovery rules and package lists. The focused checks
@@ -82,7 +83,7 @@ points on the pages above and against the tested diff.
   The next sample gave `0x0000000800000010`. Covered a second chip,
   competing low read, reported external relatch, command mismatch,
   deadline equality, reset, stale generations and abandonment.
-  An unreported external relatch cannot be detected. The
+  An identical external relatch can go undetected. The
   [owner](../architecture.md#clock-observations) must exclude it.
 - Seven faults at every exchange across eleven sources gave 1,176 cases.
   Pre-CS refusal, short transfer, lost reply, late return, reset, failed
@@ -109,9 +110,65 @@ points on the pages above and against the tested diff.
   ELF and binary per ESP32-S3 consumer, offline bring-up and declared
   compile-only build.
 
+### Phase c independent review and correction
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b receipt on the working changes from `d39d0a11` passed both
+inventory checks, whitespace, native configure and build, all 27 suites,
+eligibility, reports, repository integrity and 13 repository tests.
+That receipt predates the correction below.
+
+Reviewed all 22 changed files since the phase b base. Two fresh parallel
+read-only reviews checked source rights and independent vectors. Both
+identified the missing check for retained PDI buffer change time after
+disabling capture. [dc_snapshots](../../tests/test_dc.cpp) now checks
+all three retained values. Reverified the 32 cached PDFs offline and
+checked the SPI pin and CSR tables, latch points, triggers, time bases,
+widths and polarity against the pages above. The processing register
+still requires exclusion of new captures.
+
+The lead reproduced a relatch between DWORDs on each model. After
+the low read of `0x00000007FFFFFFF0`, a foreign one-byte read at
+`0910` latched the clock 32 ns later. The previous driver published
+`0x00000008FFFFFFF0` in eight exchanges. The new regression failed for
+all three chip models against the phase b library.
+
+- Only BUSY self-clears in the command register (52 p. 218, 53 p. 288,
+  54 p. 309). [DcRead](../../src/DcRead.cpp) now passes the previous
+  completion to the [CSR session](../../src/CoreAccess.cpp). Its existing
+  idle read checks direction, size and address before the next launch.
+  The rollover reproduction now ends at exchange five with `Invalidated`,
+  the conflicting CMD, a completed low latch and no sample. The idle
+  engine leaves no outstanding command. Access becomes uncertain.
+- Registered cases check revalidation and a fresh pair, both processing
+  gaps and reserved bits. The [ownership rule](../architecture.md#clock-observations)
+  still applies when another reader leaves the same command. No extra
+  exchanges or public API changes. Other CSR callers retain their
+  previous idle checks.
+
+### Phase c checks
+
+- Strict GCC C++17 Debug with the phase b UBSan flags passed isolated
+  headers and all 27 suites with `LAN925X_ENABLE_ALL` verified OFF and ON.
+  The inventory self-test passed 309 rows, 132 selectors and 11 refusals.
+- Verified 51 files in each fresh extraction. Both PlatformIO versions
+  and both CMake client modes passed. Core 6.1.19 again reported an
+  unavailable upgrade check.
+- Six optimized NDEBUG UBSan runs across all three extractions and both
+  settings passed the registered clock suite, 453 generation changes
+  and 18 maximum-poll cases each. Each run also flipped every idle CMD
+  bit at the three gaps across all parts and five SPI rates. Of 1,440
+  cases, 900 rejected changed fields, 45 reported BUSY with an outstanding
+  command and 495 ignored reserved bits.
+- ESP-IDF 6.1.1 activation again could not find esp-clangd. Used the
+  side-by-side helper with process-local SDK paths and component discovery
+  disabled. The SDK warned about console encoding. Verified the pinned
+  revision and all 20 extracted objects, ELF and binary for the ESP32-S3
+  consumer, offline bring-up and declared compile-only builds.
+
 ### Remaining work
 
-Check the wrapper checkpoint receipt and independently review the full
-prompt in phase c. Phase d needs clean acceptance. Hosted CI deferred.
+Phase d needs the wrapper checkpoint and clean acceptance receipts for
+the corrected source. Hosted CI deferred.
 No local Clang or ASan, physical, interoperability or conformance evidence.
 Confirm triggers, timing, rollover and polarity on [bench 71](../prompts/71_clock-capture.md).

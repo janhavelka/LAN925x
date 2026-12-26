@@ -64,13 +64,14 @@ private:
     friend class Controller::FifoAbort;
     void beginGroup(WireBudget* budget = nullptr) noexcept;
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
-                                   unsigned laterReads, unsigned laterWrites) noexcept;
+                                   unsigned laterReads, unsigned laterWrites,
+                                   std::optional<std::uint32_t> expectedIdle = {}) noexcept;
     WireBudget* budget_{};
     bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };
     Key key_{};
     enum class Step { Idle, Running, Pending, WriteReady, Ended };
-    detail::CoreReply launchCore() noexcept;
+    detail::CoreReply launchCore(std::optional<std::uint32_t> expectedIdle = {}) noexcept;
     void checkpoint() noexcept;
     void releaseDiscovery(const OperationResult& detail) noexcept;
     void releaseField(const OperationResult& detail) noexcept;

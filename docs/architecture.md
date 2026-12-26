@@ -878,9 +878,14 @@ command deadlines and reactions independently.
 After compatibility startup, keep one PDI owner from the start of
 `Controller::DcRead` through the final check. The workspace holds the
 low word privately. A competing start on the same controller returns
-`Busy`. An outside PDI reader can silently replace the latched value.
-The owner must prevent that access and advance the generation on any
-loss of ownership.
+`Busy`. Between DWORDs of `System` or `Processing`, the idle CSR command
+must still match the previous completion in direction, width and address.
+A mismatch returns `Invalidated` before the next launch. A busy engine
+returns `Busy` with `csrCommandOutstanding`.
+
+An outside PDI reader can replace the system latch with an identical
+command and leave no visible change. Prevent competing access and
+advance the generation on any loss of ownership.
 
 ```cpp
 using namespace lan925x;
