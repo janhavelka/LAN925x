@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::FifoWrite` for credit-limited compatibility bursts
+  with separate host and core progress. Rebuild consumers for the shared
+  stepping implementation of `FifoRead` and `FifoWrite`.
+
 - Added stepped compatibility FIFO reads for scratch RAM, whole mapped
   images and individual spans on LAN9252, LAN9253 and LAN9254.
 - Added private compatibility FIFO control and explicit

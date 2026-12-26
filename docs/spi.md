@@ -168,7 +168,7 @@ minimum time from one access until a dependent register reads correctly.
 | Write GPT_CFG | GPT_CFG / GPT_CNT | 55 / 170 ns |
 
 The [private system executor](../src/SystemAccess.cpp) transfers one
-aligned register DWORD or one read FIFO burst per CS. After the final
+aligned register DWORD or one FIFO burst in either direction per CS. After the final
 DWORD the [compile-time check](../src/SystemTiming.h)
 counts 50 ns with CS inactive and 24 clocks for the next opcode and address.
 Even at 80 MHz this provides 350 ns against a maximum requirement of 180 ns.
@@ -179,8 +179,9 @@ inside a command. The board owner certifies the sampling limit in
 and the instruction ceiling.
 
 The [host probe](host-probe.md) uses only the executor's read path.
-Private writes require a writable system selector and a complete seven-byte
-exchange. The enclosing operation owns field permissions and any engine
+Writes require a writable system selector. A single register write takes
+seven bytes. A FIFO write takes three header bytes plus four bytes per
+granted word sent. The enclosing operation owns field permissions and any engine
 state. A failed write with possible bus activity leaves
 `writePossiblyCommitted` set. Verify device state before any repeat.
 In particular, raising CS during a partial direct-map system write can
@@ -218,6 +219,13 @@ three-byte header). Recheck credits before the second command. Smaller
 counts require shorter bursts. Count address setup, command launch,
 status polls and final completion separately. See the [owner
 contract](architecture.md#driver-contract).
+
+[`Controller::FifoWrite`](architecture.md#compatibility-fifo-control) sends
+each granted burst to fixed address `0x0020` with the WRITE header
+`02 00 20` and zero padding in unused lanes. With only five free slots
+on the second grant, the example above takes 63, 23 and 35 wire bytes
+if the next grant covers eight words.
+Wait for BUSY clear and all 16 slots free before reporting completion.
 
 The offline [`planFifoBurst`](../include/LAN925x/FifoPlan.h) helper takes
 a validated profile, direction, original address and length, completed

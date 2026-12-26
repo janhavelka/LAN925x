@@ -636,7 +636,22 @@ private:
         return Error::None;
     }
 
-    // One system DWORD or a fixed read FIFO burst, reset dummy counts. See DS00001909A
+    // Compatibility commits each complete DWORD independently, including
+    // the prefix of a cut burst. DS00001909A p. 113, DS00003421B p. 160,
+    // DS00003422B p. 181. Keep the FIFO address fixed throughout.
+    Error fifoWrite(std::uint16_t a, Session& s) {
+        std::size_t pos = 3;
+        while (s.clocked - pos >= 4) {
+            Word data{};
+            for (unsigned lane = 0; lane < 4; ++lane)
+                data |= Word{s.requested[pos++]} << (8 * lane);
+            const auto error = access(a, 4, true, data, s);
+            if (error != Error::None) return error;
+        }
+        return pos == s.requested.size() ? Error::None : Error::Short;
+    }
+
+    // One system DWORD or a fixed FIFO burst, reset dummy counts. See DS00001909A
     // figures 10-4/5/11 and DS00003421B / DS00003422B figures 9-6/7/13.
     Error decode(Session& s, const Fault& f) {
         const auto& tx = s.requested;
@@ -679,6 +694,7 @@ private:
         }
         if (n <= start) return Error::Short;
         if (fifo) return fifoRead(a, start, s, f);
+        if (map.pdi == 0x80 && write && a >= 0x20 && a < 0x40) return fifoWrite(a, s);
         const auto width = n - start;
         constexpr std::size_t count = 4;
         Word data{};

@@ -24,11 +24,17 @@ using Frame = std::array<std::uint8_t, 5 + 16 * 4>;
 // DS00001909A figures 10-4/5/11, DS00003421B and DS00003422B figures
 // 9-6/7/13. Fixed address, reset dummy counts and no trailing dummy.
 Frame encode(Device device, std::uint16_t address, std::size_t readSize, std::size_t size,
-             std::optional<std::uint32_t> data) noexcept {
+             std::optional<std::uint32_t> data, const FifoBurst* burst, const std::uint8_t* source) noexcept {
     Frame tx{};
     tx[1] = static_cast<std::uint8_t>(address >> 8);
     tx[2] = static_cast<std::uint8_t>(address);
-    if (data) {
+    if (source) {
+        // The aligned FIFO port takes complete DWORDs. Leave both edge
+        // pads zero and touch only the caller's valid slice.
+        tx[0] = 0x02;
+        for (std::size_t i = 0; i < burst->imageBytes; ++i)
+            tx[3 + burst->firstLane + i] = source[burst->imageOffset + i];
+    } else if (data) {
         tx[0] = 0x02;
         for (unsigned i = 0; i < 4; ++i)
             tx[3 + i] = static_cast<std::uint8_t>(*data >> (8 * i));
@@ -94,7 +100,8 @@ void SpiSystem::publish(OperationResult& d) noexcept {
 SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
                                 std::optional<std::uint32_t> data,
                                 std::uint16_t followingReads, std::uint16_t followingWrites,
-                                const FifoBurst* burst, std::uint8_t* destination) noexcept {
+                                const FifoBurst* burst, std::uint8_t* destination,
+                                const std::uint8_t* source) noexcept {
     auto& d = progress_;
     if (failed_) return {d};
     const auto fail = [&](OperationCode code) {
@@ -106,20 +113,22 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     d.space = RegisterPath::Invalid;
     d.offset = 0;
     const auto readSize = hostReadBytes(profile_);
+    const bool write = data || source;
     const auto info = registerInfo(profile_.device, profile_.pdi, reg, index);
     if (!readSize || (sample_ && profile_.device == Device::Lan9252) ||
         !info || info->path != RegisterPath::System || info->widthBytes != 4 ||
         info->address > 0x3FFC || (info->address & 3) ||
-        (data ? info->writeEffect == WriteEffect::Unavailable
+        (write ? info->writeEffect == WriteEffect::Unavailable
               : info->readEffect == ReadEffect::Unavailable))
         return fail(OperationCode::InvalidRequest);
     if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
     constexpr std::size_t writeSize = 7;
-    if (burst && (!destination || profile_.pdi != SpiPdi::Compatibility ||
-                  !burst->words || burst->words > 16 || burst->wireBytes != readSize - 4 + 4 * burst->words ||
+    const auto header = write ? 3 : readSize - 4;
+    if (burst && ((!destination && !source) || profile_.pdi != SpiPdi::Compatibility ||
+                  !burst->words || burst->words > 16 || burst->wireBytes != header + 4 * burst->words ||
                   burst->firstLane > 3 || burst->imageBytes > 4 * burst->words - burst->firstLane))
         return fail(OperationCode::InvalidRequest);
-    const std::size_t size = burst ? burst->wireBytes : data ? writeSize : readSize;
+    const std::size_t size = burst ? burst->wireBytes : write ? writeSize : readSize;
     if (size > port_.maxBytes || (followingReads && readSize > port_.maxBytes))
         return fail(OperationCode::FrameTooLarge);
 
@@ -152,7 +161,7 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         return fail(OperationCode::Deadline);
 
     const auto admittedUs = previous_.nowUs;
-    const auto tx = encode(profile_.device, info->address, readSize, size, data);
+    const auto tx = encode(profile_.device, info->address, readSize, size, data, burst, source);
     Frame rx{};
     ++d.attempts;
     const auto op = port_.exchange(port_.context, tx.data(), rx.data(), size, deadline_);
@@ -163,17 +172,17 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     else if (op.cleanupError) d.code = OperationCode::CleanupError;
     else d.code = completion;
     if (d.code != OperationCode::Success) {
-        d.open.writePossiblyCommitted = data && d.attempt.deviceEffectPossible;
+        d.open.writePossiblyCommitted = write && d.attempt.deviceEffectPossible;
         return fail(d.code);
     }
 
     SystemReply reply{d};
     reply.admittedUs = admittedUs;
-    if (burst) {
+    if (destination) {
         const auto start = readSize - 4 + burst->firstLane;
         for (std::size_t i = 0; i < burst->imageBytes; ++i)
             destination[burst->imageOffset + i] = rx[start + i];
-    } else if (!data) reply.value = payload(rx.data() + size - 4);
+    } else if (!write) reply.value = payload(rx.data() + size - 4);
     if (sample_) {
         // Section 9.2.7. These observations precede the register payload.
         reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));

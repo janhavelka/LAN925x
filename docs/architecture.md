@@ -7,7 +7,7 @@ responsibilities below can coexist in one firmware build.
 | Owner | Responsibility | Example |
 | --- | --- | --- |
 | ESC silicon | Forwards frames in hardware, maps data and protects memory, runs its distributed clock. | Inserts the most recently published input image as the frame passes. |
-| LAN925x | Identifies the SPI host, validates compatibility startup, resolves registers and reads process RAM. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
+| LAN925x | Identifies the SPI host, validates compatibility startup, resolves registers and transfers process RAM. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 
@@ -125,8 +125,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   snapshots, activation acknowledgement, PDI control and mapping tokens.
 - [Process RAM windows](#process-ram-windows) check spans against a
   mapped image or a caller-declared scratch region without traffic.
-- [Controller::FifoRead](#compatibility-fifo-control) transfers a complete
-  image, one span or scratch bytes into caller storage after startup.
+- [Controller::FifoRead and Controller::FifoWrite](#compatibility-fifo-control)
+  transfer a complete image, one span or scratch bytes after startup.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -535,6 +535,32 @@ FifoResult readScratch(Controller& controller, std::uint8_t (&bytes)[257],
 }
 ```
 
+Use `Controller::FifoWrite` with the same three start calls for
+`SmDirection::PdiWrite`. Supply a null destination and an immutable
+source for the span. Keep it alive, stable and separate from driver
+and port storage through the last check. For a 112-byte input mapped
+by the stack, the caller can use this blocking wrapper.
+
+```cpp
+using namespace lan925x;
+FifoResult writeInput(Controller& controller, ImageWindow window,
+                      const std::uint8_t (&bytes)[112], std::int64_t deadlineUs) {
+    Controller::FifoWrite work(controller);
+    auto result = work.startImage(window, {nullptr, bytes, sizeof bytes}, deadlineUs, 3);
+    while (result.detail.code == OperationCode::Pending)
+        result = work.check();
+    return result;
+}
+```
+
+Check `detail.code` for `Success`. The read predicates `spanValid()` and
+`imageValid()` stay false on writes. A successful write confirms engine
+completion for this span. The stack still has to establish manager
+ownership and peer receipt. The last push can leave data queued. Even
+an error with zero reported bytes can mean the ESC saw the last byte.
+Stop, retain the result and reconcile possible effects before deciding
+on any further transfer. Never continue from a failed span.
+
 For a live session begin with a fresh `ImageWindow` at the manager
 base. Continue only with the latest successful `FifoResult::next`.
 The driver checks the declared cursor and mapping. It cannot distinguish
@@ -545,15 +571,15 @@ ownership, permission, notifications and freshness before using the data.
 The [private engine](../src/PramEngine.cpp) checks the window and storage,
 then takes up to three exchanges to check idle, stage the byte count and
 address and launch once. It uses the [compatibility command fields](reference/registers.md#indirect-fifo-transfers).
-Each check reads one fresh status and takes at most one [read burst](spi.md#indirect-access-on-0x80)
-or one private write DWORD. With B bursts and N polls per wait the bound
+Each check reads one fresh status and takes at most one [FIFO burst](spi.md#indirect-access-on-0x80)
+in the selected direction. With B bursts and N polls per wait the bound
 is `3 + B + (B + 1) * N` exchanges including the final BUSY check.
 At worst B is the number of DWORDs including edge lanes. Admission
 reserves minimum remaining traffic, including any extra commands a
 small grant requires, even with a frozen clock. Reset or mapping
 revocation stops the operation.
 
-Only `Success` publishes bytes. Complete bursts may already have changed
+On reads, only `Success` validates the destination. Complete bursts may already have changed
 storage during `Pending`. A failure or abandonment invalidates the
 entire destination even with `hostBytes == length`. Use `hostWords` and
 `hostBytes` for confirmed bursts, `coreBytes` and `possibleBytes` for the
@@ -568,9 +594,12 @@ launch reply is lost. At `0x1001` the first 16 words hold 63 valid bytes.
 Treat both opening and notification loss as possible even with no payload
 returned. The [manager status](reference/process-data.md#open-and-close-a-buffer-exactly-once)
 can change on first-byte access. Reaching the final byte can release
-the buffer before the host drains it. A write push can reach the core
-before the next status sample. Only verified completion makes the span
-usable. Discard the whole destination on error.
+the buffer before the host drains it. For writes, multiply `hostWords`
+by four for confirmed FIFO bytes including zero padding. `hostBytes`
+excludes padding. A failed burst adds no confirmed words. Any or all
+of its valid bytes can still reach the core if clocks were possible.
+`writePossiblyCommitted` also covers uncertain setup register writes.
+Check `possibleBytes` for the upper bound on payload effects.
 
 For explicit [recovery](#recovery), construct `Controller::FifoAbort` with
 the same controller. It can abort only a command this binding may have

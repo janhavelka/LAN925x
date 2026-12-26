@@ -9,7 +9,7 @@ using PramReply = FifoResult;
 } // namespace detail
 
 // Only named transfers and the private test seam can drive this engine.
-// One read burst or write DWORD per grant. Keep the borrowed storage alive
+// One burst per grant. Keep the borrowed storage alive
 // through the last check and discard the whole destination on failure.
 class Controller::PramEngine final {
 public:

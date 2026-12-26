@@ -478,6 +478,23 @@ void processRam(Map map) {
           "reset discards both commands");
 }
 
+void writeBurst(Map map) {
+    const Bytes burst{2,0,32,0,0,0,91,92,93,94,95,96,0,0,0};
+    for (std::size_t cut = 0; cut <= burst.size(); ++cut) {
+        ChipModel chip(map);
+        send(chip,{2,3,16,3,16,6,0});
+        send(chip,{2,3,20,0,0,0,128});
+        chip.fault(3).stopAfter = cut;
+        const auto s = send(chip,burst,cut == 15 ? Error::None : Error::Short,cut);
+        const auto valid = cut < 7 ? 0u : cut < 11 ? 1u : cut < 15 ? 5u : 6u;
+        check(s.coreBytesWritten == valid && chip.writer.coreBytes == valid &&
+              chip.writer.busy == (cut < 15) && s.completed == (cut == 15),
+              "only whole FIFO words take effect");
+        for (unsigned i = 2; i < 10; ++i)
+            check(chip.ram[i] == (i >= 3 && i < 3+valid ? 88+i : 4), "unaligned burst guards");
+    }
+}
+
 void extensions() {
     ChipModel chip(compat52);
     unsigned reads{};
@@ -511,6 +528,7 @@ int main() {
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
         processRam(map);
+        writeBurst(map);
         resetControl(map);
         systemReset(map);
         pollFaults(map);

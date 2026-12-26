@@ -242,6 +242,7 @@ public:
     class Reset;
     class FifoAbort;
     class FifoRead;
+    class FifoWrite;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -313,6 +314,7 @@ private:
     friend struct ControllerTest;
     class Session;
     class PramEngine;
+    class FifoTransfer;
 
     SpiPort port_;
     SpiProfile profile_;
@@ -349,19 +351,11 @@ private:
     FifoAbortResult publish() noexcept;
 };
 
-/// One compatibility FIFO read. Keep destination exclusive until termination.
-/// Discard all bytes on error or abandonment. A launch alone may acknowledge
-/// a manager notification (opened != None), even without a single host byte.
-/// For live continuation use only the last successful read's next window.
-/// Offline projections cannot establish that an earlier access occurred.
-/// Start takes up to three exchanges, check up to two. With W padded DWORDs
-/// and N polls per wait the total is at most 3 + W + (W + 1) * N.
-class Controller::FifoRead final {
+// Shared stepping and storage. Only the two named operations select direction.
+class Controller::FifoTransfer {
 public:
-    explicit FifoRead(Controller& owner) noexcept : owner_(owner) {}
-    ~FifoRead();
-    FifoRead(const FifoRead&) = delete;
-    FifoRead& operator=(const FifoRead&) = delete;
+    FifoTransfer(const FifoTransfer&) = delete;
+    FifoTransfer& operator=(const FifoTransfer&) = delete;
     [[nodiscard]] FifoResult startScratch(ScratchWindow window, RamSpan span,
                                            std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     [[nodiscard]] FifoResult startSpan(ImageWindow window, RamSpan span,
@@ -370,14 +364,44 @@ public:
                                          std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     [[nodiscard]] FifoResult check() noexcept;
 
+protected:
+    ~FifoTransfer();
+
 private:
+    friend class FifoRead;
+    friend class FifoWrite;
+    FifoTransfer(Controller& owner, Operation operation) noexcept
+        : owner_(owner), operation_(operation) {}
     Controller& owner_;
+    Operation operation_;
     alignas(std::max_align_t) std::byte storage_[1024];
     PramEngine* engine_{};
     bool running_{};
     FifoResult start(std::variant<ScratchWindow, ImageWindow> window, RamSpan span,
                      std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     FifoResult publish(FifoResult result) noexcept;
+};
+
+/// One compatibility FIFO read. Keep destination exclusive until termination.
+/// Discard all bytes on error or abandonment. A launch alone may acknowledge
+/// a manager notification (opened != None), even without a single host byte.
+/// For live continuation use only the last successful read's next window.
+/// Offline projections cannot establish that an earlier access occurred.
+/// Start takes up to three exchanges, check up to two. With W padded DWORDs
+/// and N polls per wait the total is at most 3 + W + (W + 1) * N.
+class Controller::FifoRead final : public FifoTransfer {
+public:
+    explicit FifoRead(Controller& owner) noexcept : FifoTransfer(owner, Operation::PramRead) {}
+};
+
+/// One compatibility FIFO write. Keep the source alive and immutable through
+/// the last check. Use only a successful result's next window to continue.
+/// Even a lost burst can reach the ESC. Never replay on failure or abandonment.
+/// Start takes up to three exchanges, check up to two. With W padded DWORDs
+/// and N polls per wait the total is at most 3 + W + (W + 1) * N.
+class Controller::FifoWrite final : public FifoTransfer {
+public:
+    explicit FifoWrite(Controller& owner) noexcept : FifoTransfer(owner, Operation::PramWrite) {}
 };
 
 /// Keep the controller and bus exclusive across Pending. A start or check

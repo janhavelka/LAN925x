@@ -1,42 +1,11 @@
-#include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/FifoRig.h"
 
-#include <cstdio>
 #include <limits>
 
 namespace {
-using namespace fixture;
-using namespace lan925x;
+using namespace fifo_test;
 using Read = Controller::FifoRead;
-using C = OperationCode;
-using P = OperationPhase;
-using E = CoreEffect;
 constexpr auto input = SmDirection::PdiRead;
-constexpr std::int64_t deadline = 100000;
-constexpr Byte guard = 0xA7;
-unsigned failures{};
-void check(bool pass, const char* message) {
-    if (!pass && ++failures <= 15) std::fprintf(stderr, "FAIL: %s\n", message);
-}
-
-struct Part {
-    Device device;
-    Map map;
-    bool modern() const { return map.part != 0x9252; }
-};
-
-struct Rig {
-    ChipModel chip;
-    Controller owner;
-    explicit Rig(Part p, Word hz, std::size_t cap = 64) : chip(p.map),
-        owner(chip.port(cap), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true},
-              p.modern() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1}) {
-        chip.elapsed = 0;
-        check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
-        chip.log.clear();
-        chip.bus.sessions = 0;
-    }
-};
 
 // Fixed address, zero dummy on READ, one on FASTREAD. No production helpers.
 Bytes frame(Part p, Word hz, bool status, std::size_t bytes) {
@@ -47,12 +16,6 @@ Bytes frame(Part p, Word hz, bool status, std::size_t bytes) {
     tx.resize(tx.size() + bytes);
     if (!fast && p.modern()) tx.back() = 255;
     return tx;
-}
-
-bool flags(const OpenConditions& o, bool engine, bool buffer, bool write = false, bool bus = false) {
-    return o.fifoEngineActive == engine && o.bufferPossiblyOpened == buffer &&
-           o.writePossiblyCommitted == write && o.busNotReleased == bus &&
-           !o.csrCommandOutstanding && !o.transferNotRetired;
 }
 
 void scratch(Part p, Word hz, std::size_t address, std::size_t length, std::size_t cap = 64,

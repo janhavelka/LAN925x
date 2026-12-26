@@ -99,7 +99,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "fifo_write"
       ],
       "variants": {
         "LAN9252": {

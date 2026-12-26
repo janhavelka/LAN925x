@@ -56,6 +56,9 @@ public:
     [[nodiscard]] OperationResult readFifo(const FifoBurst& burst, std::uint8_t* destination) noexcept {
         return exchange(SystemRegister::PramReadData, 0, std::nullopt, 0, 0, &burst, destination).detail;
     }
+    [[nodiscard]] OperationResult writeFifo(const FifoBurst& burst, const std::uint8_t* source) noexcept {
+        return exchange(SystemRegister::PramWriteData, 0, std::nullopt, 0, 0, &burst, nullptr, source).detail;
+    }
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
     // After an enforced wait, keep its cost in the full operation budget
     // but no longer charge it against the time remaining at each read.
@@ -83,7 +86,8 @@ private:
     }
     SystemReply exchange(SystemRegister reg, std::size_t index, std::optional<std::uint32_t> data,
                          std::uint16_t followingReads, std::uint16_t followingWrites,
-                         const FifoBurst* burst, std::uint8_t* destination) noexcept;
+                         const FifoBurst* burst, std::uint8_t* destination,
+                         const std::uint8_t* source = nullptr) noexcept;
 
     SpiProfile profile_;
     SpiPort port_;
