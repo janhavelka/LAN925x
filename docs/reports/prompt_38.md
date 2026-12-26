@@ -1,7 +1,7 @@
 # Prompt 38 — Automate chip tests from one host script
 
 Status: PARTIAL
-Revision: 7278f6ffa82439062d9bb8fb1f6c2fcda7eb1fc9
+Revision: 5ec7ca98c1e3b90ba8ba2fe09360709e6daf7510
 Output: fixture-runner
 Checks: PASS
 
@@ -98,7 +98,8 @@ these checks into the runner tests.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`7278f6ffa82439062d9bb8fb1f6c2fcda7eb1fc9`.
 The native receipt on `8f2ee79` covered the phase b edits. Both inventory
 checks, whitespace, Release build, 43/43 tests, eligibility, reports,
 repository checks and 13 repository tests passed. Reviewed all eight
@@ -161,7 +162,74 @@ on top of `7278f6f`.
   sources, SDK and target metadata, 31 component objects, ELF and
   binary for each previous ESP32-S3 build. No target rebuild.
 
-Phase c review is complete. Wrapper checks for these edits and phase d
-acceptance on the clean revision remain pending. Keep fixture admission closed.
+### Phase d correction
+
+The wrapper verified main equal to origin/main at
+`5ec7ca98c1e3b90ba8ba2fe09360709e6daf7510`.
+The edit receipt on `7278f6f` passed both inventory checks and all native
+and repository checks. Clean acceptance on `5ec7ca9` passed whitespace,
+strict C++17 Release configure and build with both switches off, 43/43
+tests, the offline budget example, eligibility, reports, repository
+checks and 13 repository tests. The LAN9253 example used 592 and 640
+bytes with four SyncManagers. This receipt predates the corrections below.
+
+Reviewed the eight paths from `8f2ee79`, the qualification record,
+worksheet page 1, offline example boundary and console contract.
+Two fresh parallel read-only reviews covered sources and rights and
+independent vectors. Reproduced 13 false successes on the accepted
+source. A timer reply passed for IRQ. A different manager, PHY or
+EEPROM word could pass for index zero. An AL Control read could pass
+with the SM0 target or a single exchange. Matching inflated limits
+in help and operation output could also pass.
+
+- The [console](../../examples/common/Lan925xCli.h) now appends the
+  executed case and index to progress and advertises them in help.
+  The [runner](../../tools/lan925x_hil.py) refuses an older console
+  before startup. See the [rebuild note](../../examples/01_bringup_cli/README.md#replies-and-integration).
+  No new command, chip operation, public API or package input.
+- Check the selected case's exact limits, host phase and offset,
+  completed CSR direction, width and address, exchange counts and
+  full-duplex totals. The last public call in scratch is a four-exchange
+  readback within the 20-exchange case. Managed reads include at least
+  two status polls and end with release verification.
+- Verified 32 cached PDFs and rechecked the SPI figures, CSR flows
+  and relevant register pages above. Additional references follow.
+  The [CSR reader](../../src/CoreAccess.cpp) ignores reserved CMD bits
+  29–19. The runner checks BUSY clear and the same defined fields.
+
+| Evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| CSR DATA, CMD, size and alignment | 217–218 table 12-14 | 287–288 table 11-17 | 308–309 table 11-17 |
+| INT_STS, FREE_RUN, Product ID straps | 59, 300, 292 note 40 | 66, 374, 363 note 44 | 66, 396, 385 note 44 |
+| AL request, EEPROM and MI access state | 252, 261, 267 | 323, 331, 338 | 345, 353, 360 |
+
+### Checks on the correction
+
+- Updated [console](../../tests/test_console.py) and [runner](../../tests/test_hil.py)
+  regressions. Corrected the new field-index assertion to follow the
+  existing SM3 request on 52 and SM7 on 53/54. Rebuilt strict GCC 15.1
+  Debug with trapping UBSan. Both switches off and both on each passed
+  four focused suites and 43/43 full tests. Optimized NDEBUG consoles
+  against extracted headers passed six console and 17 runner groups
+  with each opposite combination of library features and maintenance.
+  For a confirmed scratch request, the old executable received only
+  version and help. The rebuilt model executed scratch once.
+- A temporary model harness replayed 224 successful cases on the three
+  parts at 20 and 40 MHz with two and three ports. These included 24
+  final-poll reads at 284 exchanges for PHY and 1,108 or 1,112 for EEPROM.
+- Checked 94 successful plans and observations against their original
+  commands, boot and firmware. Rejected 8,946 individual line omissions,
+  stale request numbers and changed boots. Substituted another case's
+  genuine reply with matching IDs in 894 runs. All failed. Stopping at
+  72 different reply prefixes after AL consumption, scratch or digital
+  reset left exactly one dispatch and no selected observation.
+- Matched 62 inputs in each of the three extractions and reran both
+  PlatformIO native and CMake consumer modes. Verified previous ESP-IDF
+  6.1.1 application artifacts for ESP32-S3. Compiled the updated console
+  separately with Xtensa GCC 15.2 and extracted headers in both
+  maintenance settings. No application rebuild or target execution.
+
+Phase d remains open for wrapper checks and a fresh clean acceptance
+receipt on the corrected source. Keep fixture admission closed.
 Hosted CI deferred. Clang and ASan unrun. No port access, hardware,
 measurements, interoperability or conformance evidence.

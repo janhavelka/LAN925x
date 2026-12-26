@@ -115,6 +115,13 @@ there use -1. Effect codes 0, 1 and 2 mean none, possible and completed.
 Scratch restoration uses none, unverified and verified. Follow the
 [recovery table](../../docs/architecture.md#recovery) on failure.
 
+Rebuild the console when updating the runner. The first line of `help`
+now ends with `progress=case,index`. Each `progress` line appends the
+executed case and zero-based index, for example `case=field index=3`
+for `field 3`. Aliases report the underlying case. Cached results have
+no operation or progress line. The runner stops at `help` if the console
+does not advertise these fields.
+
 Feed bytes to [Lan925xCli](../common/Lan925xCli.h) from the serialized
 owner. Pass the same generation variable read by the port, a fresh boot
 ID and an explicit firmware ID. Keep the runner and port alive. Use a
@@ -147,10 +154,13 @@ maintenance build. The owner still checks equipment, assignments, pins
 and scratch at dispatch.
 
 The runner checks version, effects and case limits before issuing any case,
-then checks version again after each success. It checks the sample width,
-operation counts and reported effects before recording an observation.
-For example, scratch must report the inverse of the saved DWORD and a
-verified restore. A clock sample needs a completed latch.
+then checks version again after each success. For a live result it checks
+the case and index, sample width, terminal register, exchange count,
+wire totals and reported effects. For indirect reads it also checks the
+last ESC target and completed command. For example, `consume-al` needs
+four exchanges and a two-byte read at `0120h`. Scratch must report the
+inverse of the saved DWORD and a verified restore. A clock sample needs a
+completed latch.
 
 Each request has a single `--timeout-ms` budget (default 3000, range
 1 to 60000) across send and all reply lines. The console's SPI deadlines

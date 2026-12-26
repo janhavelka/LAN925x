@@ -132,12 +132,13 @@ private:
                  unsigned(o.miiClaimUnresolved), unsigned(o.miiCommandOutstanding),
                  static_cast<unsigned long>(r.generation), static_cast<unsigned long>(r.maxCalls));
             emit("progress esc=%ld cmd=%lld al=%u claim=%u address=%u command=%u release=%u "
-                 "selectorsRestored=%u restore=%u original=%lld advance=%u\n",
+                 "selectorsRestored=%u restore=%u original=%lld advance=%u case=%s index=%lu\n",
                  r.escAddress ? long(*r.escAddress) : -1L,
                  r.lastCommand ? static_cast<long long>(*r.lastCommand) : -1LL,
                  unsigned(r.controlRead), unsigned(r.claim), unsigned(r.addressWrite), unsigned(r.command),
                  unsigned(r.release), unsigned(r.selectorsRestored), unsigned(r.restore),
-                 r.original ? static_cast<long long>(*r.original) : -1LL, unsigned(r.advanceGeneration));
+                 r.original ? static_cast<long long>(*r.original) : -1LL, unsigned(r.advanceGeneration),
+                 r.test->name.data(), static_cast<unsigned long>(r.index));
         }
         if (r.reason != Reason::None) {
             constexpr const char* reasons[]{"none","unknown","unsupported","busy","stopped","declaration",
@@ -179,7 +180,8 @@ private:
         const auto cmd = tokens[1];
         if (n == 2 && cmd == "help") {
             emit("commands help version selftest probe validate field INDEX diagnostics phy INDEX "
-                 "events clock eeprom WORD consume-al watch N stress N case NAME [CONFIRM] N=1..%u\n",
+                 "events clock eeprom WORD consume-al watch N stress N case NAME [CONFIRM] N=1..%u "
+                 "progress=case,index\n",
                  unsigned(Samples{}.size()));
             for (const auto& c : cases)
                 emit("case %s effect=%u max=%u us=%lld\n", c.name.data(), unsigned(c.effect),

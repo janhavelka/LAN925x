@@ -100,6 +100,10 @@ class Console(unittest.TestCase):
             self.assertIn(f"source=model part={part} design=4660 silicon=22136 pdi=128", replies[1])
             self.assertIn(f"maintenance={MAINTENANCE}", replies[1])
             self.assertEqual("".join(replies).count("firmware="), 1)
+            self.assertTrue(replies[0].splitlines()[0].endswith(" progress=case,index"))
+            for i, case, index in [(3, "startup", 0), (4, "field", 3 if first else 7), (6, "phy", 1),
+                                   (9, "eeprom", 60), (10, "free-run", 0), (11, "field", 0)]:
+                self.assertIn(f" case={case} index={index}\n", replies[i])
             self.assertEqual(replies[10].count("sample "), 8)
             self.assertEqual(replies[11].count("sample "), 8)
             self.assertIn("maxCalls=8\n", replies[10])

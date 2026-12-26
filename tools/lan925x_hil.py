@@ -159,7 +159,7 @@ def fields(line, prefix, keys):
     for key, token in zip(keys.split(), tokens):
         label, sep, value = token.partition("=")
         require(label == key and sep and value, f"missing {prefix} {key}")
-        if key in ("source", "library", "open"):
+        if key in ("source", "library", "open", "case"):
             result[key] = value
         else:
             require(re.fullmatch(r"-?[0-9]+", value), f"invalid {key}")
@@ -233,6 +233,7 @@ class Run:
     async def limits(self):
         body = await self.local("help")
         require(body and body[0].startswith("commands "), "missing commands")
+        require(body[0].endswith(" progress=case,index"), "console lacks case identity")
         limits = {}
         for line in body[1:]:
             match = re.fullmatch(r"case ([a-z0-9-]+) effect=([0-5]) max=([0-9]+) us=([0-9]+)", line)
@@ -241,43 +242,94 @@ class Run:
         require(sorted(limits) == names(), "console and inventory disagree")
         for name in self.config["cases"]:
             item = limits[name]
-            # Check budgets before startup. The remaining passive cases fit
-            # within 20 calls and 2 ms, with 130 calls and 4 ms for snapshots.
-            snapshot = name in ("diagnostics", "pdi-error")
-            effect, maximum, budget = {
-                "resources": (0, 0, 0), "startup": (1, 57, 2000),
-                "consume-al": (2, 4, 2000), "scratch": (3, 20, 2000),
-                "digital-reset": (4, 7, 4000), "phy": (5, 284, 4000),
-                "eeprom": (5, 1112, 4000),
-            }.get(name, (1, 130, 4000) if snapshot else (1, None, 2000))
+            # Independent bounds for the selected operation, never a source
+            # of names for discovery. An unknown budget cannot authorize startup.
+            maximum = {"resources": 0, "probe": 5, "startup": 57, "irq": 3, "timer": 3,
+                       "free-run": 1, "field": 4, "link": 20, "events": 8, "clock": 8,
+                       "diagnostics": 130, "pdi-error": 130, "consume-al": 4, "scratch": 20,
+                       "digital-reset": 7, "phy": 284, "eeprom": 1112}.get(name)
+            effect = {"resources": 0, "consume-al": 2, "scratch": 3, "digital-reset": 4,
+                      "phy": 5, "eeprom": 5}.get(name, 1)
+            long_case = name in ("diagnostics", "pdi-error", "digital-reset", "phy", "eeprom")
+            budget = 0 if name == "resources" else 4000 if long_case else 2000
             require(item["effect"] == effect, "wrong case effect")
-            valid_calls = 0 < item["max_calls"] <= 20 if maximum is None else item["max_calls"] == maximum
-            require(item["budget_us"] == budget and valid_calls, "invalid limits")
+            require(item["budget_us"] == budget and item["max_calls"] == maximum, "invalid limits")
             if name in MAINTENANCE:
                 require(self.identity["maintenance"], "maintenance disabled")
             self.record("limits", case=name, **item)
         return limits
 
+    def check_transfer(self, name, calls, operation, progress):
+        first = self.identity["part"] == 9252
+        startup_fields = 12 if first else 13
+        # One CSR poll per command. Only discovery, reset and the two
+        # management status loops vary the work for a given profile.
+        if name == "startup":
+            valid = 3 <= calls - 4 * startup_fields <= 5
+        elif name == "probe":
+            valid = 3 <= calls <= 5
+        elif name == "digital-reset":
+            valid = 5 <= calls <= 7
+        elif name in ("diagnostics", "pdi-error"):
+            extra_port = self.identity["chipMode"] >= 2
+            valid = calls == (114 if first else 118) + (12 if extra_port else 0)
+        elif name in ("phy", "eeprom"):
+            # One BUSY observation and one idle observation at minimum.
+            fixed, polls = (39, 32) if name == "phy" else (21 if first else 22, 256)
+            valid = calls % 4 == 0 and 2 <= calls // 4 - fixed <= polls
+        else:
+            valid = calls == operation["maxCalls"]
+        require(valid, f"invalid {name} exchange count")
+
+        # The operation describes the final public call. Scratch ends with
+        # one four-exchange readback. Each CSR access writes CMD, and each
+        # indirect write also stages DATA. Direct host reads need neither.
+        frames = 4 if name == "scratch" else calls
+        direct = {"probe": (3, 0x50), "digital-reset": (2, 0x74),
+                  "irq": (8, 0x58), "timer": (8, 0x58), "free-run": (8, 0x9C)}
+        if name in direct:
+            phase, offset = direct[name]
+            require(progress["esc"] == progress["cmd"] == -1, "unexpected indirect access")
+            writes = int(name == "digital-reset")
+        else:
+            phase, offset = 7, 0x300  # CsrData
+            # Final read target and width, including release verification.
+            address, width = {
+                "startup": (0xE04, 2), "field": (0x805, 1), "consume-al": (0x120, 2),
+                "scratch": (0xFFC, 4), "events": (0x220, 4), "clock": (0x914, 4),
+                "link": (0x110, 2), "diagnostics": (0x110, 2), "pdi-error": (0x110, 2),
+                "phy": (0x517, 1), "eeprom": (0x501, 1),
+            }[name]
+            # Same defined bits as CoreAccess, with BUSY clear.
+            cmd = progress["cmd"]
+            expected = 0x40000000 | (width << 16) | address
+            require(progress["esc"] == address and 0 <= cmd <= UINT32 and (cmd & 0xC007FFFF) == expected,
+                    "wrong CSR target or command")
+            # Diagnostics also has two direct reads before its CSR commands.
+            commands = startup_fields if name == "startup" else frames // 4
+            writes = commands + {"phy": 8, "eeprom": 4}.get(name, 0)
+        require((operation["phase"], operation["offset"]) == (phase, offset), "wrong terminal register")
+        read_bytes = 7 if self.identity["hz"] <= 30000000 else 8 if first else 9
+        require(operation["tx"] == operation["rx"] == 7 * writes + read_bytes * (frames - writes),
+                "inconsistent wire totals")
+
     def check_operation(self, name, body, calls, limit, value):
         operation = fields(body[0], "operation", "code phase offset tx rx native cleanup late effect "
                            "open startGeneration maxCalls")
         progress = fields(body[1], "progress", "esc cmd al claim address command release "
-                          "selectorsRestored restore original advance")
-        # The operation reports the last call's wire totals. Scratch ends
-        # with a four-exchange readback after four earlier RAM operations.
-        frames = 4 if name == "scratch" else calls
+                          "selectorsRestored restore original advance case index")
+        require(progress["case"] == name and progress["index"] == 0, "wrong case or index")
         require(operation["code"] == operation["effect"] == 1 and operation["open"] == "0000000000"
                 and operation["native"] == operation["cleanup"] == operation["late"] == 0
-                and 7 * frames <= operation["tx"] == operation["rx"] <= 9 * frames
                 and operation["startGeneration"] == self.generation
                 and 0 < calls <= operation["maxCalls"] == limit["max_calls"],
                 "failed operation, open condition or limit mismatch")
+        self.check_transfer(name, calls, operation, progress)
         # A successful reply must account for every reported effect, including
         # the clock latch. A possible effect (1) is not completion (2).
         effects = dict(al=0, claim=0, address=0, command=0, release=0, selectorsRestored=0,
                        restore=0, original=-1, advance=0)
         if name == "scratch":
-            require(calls == 20, "incomplete scratch sequence")
             effects.update(restore=2, original=UINT32 ^ value)
         elif name == "consume-al":
             effects.update(al=2)

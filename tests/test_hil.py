@@ -217,12 +217,20 @@ class Runner(unittest.TestCase):
             ("phy", b"value=7 ", b"value=65536 "),
             ("clock", b"command=2", b"command=1"),
             ("clock", b"al=0", b"al=2"),
+            ("consume-al", b"esc=288 cmd=1073873184", b"esc=2053 cmd=1073809413"),
+            ("consume-al", b"cmd=1073873184", b"cmd=3221356832"),  # BUSY still set
+            ("consume-al", b"tx=31 rx=31", b"tx=28 rx=28"),  # READ totals on a FASTREAD profile
+            ("field", b"esc=2053", b"esc=2061"),
+            ("events", b"phase=7 offset=768", b"phase=6 offset=772"),
+            ("eeprom", b"esc=1281", b"esc=1280"),
+            ("phy", b"cmd=1073808663", b"cmd=-1"),
         ]
         if MAINTENANCE:
             corruptions.extend([
                 ("scratch", b"original=165", b"original=-1"),
                 ("scratch", b"value=4294967130", b"value=165"),
                 ("scratch", b"restore=2", b"restore=1"),
+                ("scratch", b"esc=4092", b"esc=4096"),
                 ("digital-reset", b"value=134217732", b"value=0"),
             ])
         for name, old, new in corruptions:
@@ -240,6 +248,40 @@ class Runner(unittest.TestCase):
                 self.assertEqual(sent[-1], prefix.decode() + cmd)
                 self.assertFalse(any(r["event"] == "observation" and r["case"] == name for r in rows))
 
+    def test_substituted_case(self):
+        prefix = ["version", "help", "case startup", "version"]
+        for requested, returned in (("irq", "case timer"), ("field", "field 1"),
+                                    ("phy", "phy 1"), ("eeprom", "eeprom 60")):
+            with self.subTest(case=requested):
+                lines = transcript(prefix + [returned, "version"])
+                sent, rows = self.replay(lines, "--case", requested)
+                self.assertEqual(sent[-1], "5 case " + requested)
+                self.assertIn("case or index", rows[-1]["detail"])
+                self.assertEqual([r["case"] for r in rows if r["event"] == "observation"], ["startup"])
+
+    def test_short_consume(self):
+        lines = transcript(["version", "help", "case startup", "version", "consume-al", "version"])
+        lines[-6] = lines[-6].replace(b"tx=31 rx=31", b"tx=9 rx=9")
+        lines[-3] = lines[-3].replace(b"calls=4", b"calls=1")
+        sent, rows = self.replay(lines, "--case", "consume-al")
+        self.assertEqual(sent[-1], "5 consume-al")
+        self.assertIn("exchange", rows[-1]["detail"])
+
+    def test_profile_counts(self):
+        # A three-port LAN9253 at 20 MHz uses seven bytes in both directions
+        # for every exchange. Include the last allowed status poll in each loop.
+        runner = hil.Run(dict(boot=1, generation=5, first=1), None, None)
+        runner.identity = dict(hil.model_profile(9253), chipMode=2, hz=20000000)
+        for name, calls, command in (("diagnostics", 130, 0x40020110), ("phy", 284, 0x40010517),
+                                     ("eeprom", 1112, 0x40010501), ("startup", 57, 0x40020E04)):
+            with self.subTest(case=name):
+                progress = dict(esc=command & 0xFFFF, cmd=command)
+                op = dict(phase=7, offset=0x300, tx=calls * 7, rx=calls * 7)
+                runner.check_transfer(name, calls, op, progress)
+                op.update(tx=(calls + 1) * 7, rx=(calls + 1) * 7)
+                with self.assertRaisesRegex(ValueError, "exchange"):
+                    runner.check_transfer(name, calls + 1, op, progress)
+
     def test_invalid_limits_before_startup(self):
         lines = transcript(["version", "help", "case startup", "version", "consume-al", "version"])
         for old, new in [(b"startup effect=1 max=57 us=2000", b"startup effect=1 max=57 us=20000000"),
@@ -247,6 +289,15 @@ class Runner(unittest.TestCase):
             with self.subTest(limit=new):
                 sent, _ = self.replay([line.replace(old, new) for line in lines], "--case", "consume-al")
                 self.assertEqual(sent, ["1 version", "2 help"])
+        lines = transcript(["version", "help", "case startup", "version", "case events", "version"])
+        bad = [line.replace(b"events effect=1 max=8 ", b"events effect=1 max=20 ")
+               .replace(b"maxCalls=8", b"maxCalls=20") for line in lines]
+        sent, _ = self.replay(bad, "--case", "events")
+        self.assertEqual(sent, ["1 version", "2 help"])
+        old_console = [line.replace(b" progress=case,index", b"") for line in lines]
+        sent, rows = self.replay(old_console, "--case", "events")
+        self.assertEqual(sent, ["1 version", "2 help"])
+        self.assertIn("case identity", rows[-1]["detail"])
 
     def test_console_failures(self):
         for scenario, detail in [("release", "cleanup=-6"), ("late", "open=0010010000"),
