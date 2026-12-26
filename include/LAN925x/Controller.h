@@ -61,6 +61,37 @@ struct LinkSnapshot {
 /// Completed denotes a matching completion, not readback or a pending event.
 enum class CoreEffect : std::uint8_t { None, Possible, Completed };
 
+/// Sequential PDI observations. Diagnostic reads can themselves reload the PDI timer.
+struct WatchdogSnapshot {
+    std::uint16_t dlStatus{}, divider{}, pdiTicks{}, processTicks{};
+    std::uint8_t processExpiries{}, pdiExpiries{}; ///< 255 is a lower bound.
+
+    [[nodiscard]] constexpr bool pdiReloaded() const noexcept { return (dlStatus & 2) != 0; }
+    [[nodiscard]] constexpr std::uint32_t tickNs() const noexcept {
+        return (std::uint32_t{divider} + 2) * 40;
+    }
+    [[nodiscard]] constexpr std::optional<std::uint64_t> pdiIntervalNs() const noexcept {
+        if (!pdiTicks) return std::nullopt;
+        return std::uint64_t{pdiTicks} * tickNs();
+    }
+    /// The process disable note names the PDI count in all three editions.
+    [[nodiscard]] constexpr std::optional<std::uint64_t> processIntervalNs() const noexcept {
+        if (!pdiTicks || !processTicks) return std::nullopt;
+        return std::uint64_t{processTicks} * tickNs();
+    }
+};
+
+enum class ProcessWatchdogState : std::uint8_t { Expired, ActiveOrDisabled };
+
+struct WatchdogResult {
+    OperationResult detail{};
+    EscRegister target{};
+    std::optional<std::uint32_t> lastCommand{};
+    std::optional<WatchdogSnapshot> snapshot{};
+    std::optional<ProcessWatchdogState> processStatus{};
+    CoreEffect statusRead{}; ///< Possible acknowledgement even without usable status.
+};
+
 enum class SmDirection : std::uint8_t { PdiWrite, PdiRead, Reserved };
 enum class SmMode : std::uint8_t { Buffered, Mailbox, Reserved };
 enum class SmAction : std::uint8_t { Deactivate, Reactivate, AcknowledgeLow, AcknowledgeHigh };
@@ -311,6 +342,7 @@ public:
     class BufferTransfer;
     class EventRegisters;
     class EventPass;
+    class Watchdogs;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -587,6 +619,32 @@ private:
     AlDlResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
                      std::uint32_t value = 0, std::uint32_t code = 0, WireBudget* budget = nullptr) noexcept;
     void observe(std::uint32_t value) noexcept;
+};
+
+/// One deadline, at most two exchanges per call. Check only while Pending.
+class Controller::Watchdogs final {
+public:
+    explicit Watchdogs(Controller& owner) noexcept : owner_(owner) {}
+    ~Watchdogs();
+    Watchdogs(const Watchdogs&) = delete;
+    Watchdogs& operator=(const Watchdogs&) = delete;
+    /// Leaves AL event bit 6 alone. At most 6 * (polls + 3) exchanges.
+    [[nodiscard]] WatchdogResult startSnapshot(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// Read 0440 once, acknowledging AL bit 6. At most polls + 3 exchanges.
+    [[nodiscard]] WatchdogResult startConsumeProcessStatus(std::int64_t deadlineUs,
+                                                          std::uint16_t polls) noexcept;
+    [[nodiscard]] WatchdogResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    WatchdogResult result_{};
+    WatchdogSnapshot sample_{};
+    std::uint16_t polls_{};
+    unsigned index_{};
+    bool running_{};
+    WatchdogResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls) noexcept;
 };
 
 /// Two commands under one deadline. Maximum 2 * (polls + 3) exchanges,

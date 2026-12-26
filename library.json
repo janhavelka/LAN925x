@@ -77,7 +77,8 @@
       "src/SystemAccess.cpp",
       "src/SystemAccess.h",
       "src/SystemTiming.h",
-      "src/UpperFifoWindow.cpp"
+      "src/UpperFifoWindow.cpp",
+      "src/Watchdogs.cpp"
     ]
   }
 }

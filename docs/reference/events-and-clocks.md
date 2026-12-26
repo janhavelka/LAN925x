@@ -52,7 +52,7 @@ operations for the declared PDI. The host interrupt controller has its own map.
 | 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Read the matching status at `0x098E` or `0x098F`. In acknowledge mode this also releases the signal. |
 | 4 | One or more SyncManager activations changed | Read +6 through [consumeActivation](../architecture.md#syncmanagers-and-fmmus) for a known manager or use [the explicit sweep](../architecture.md#one-pass). Pass captured values and any uncertainty to the stack. |
 | 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. It is masked by default, so an emulated boot must poll it. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
-| 6 | Process data watchdog expired | Read `0x0440` once for status and preserve it with the event. |
+| 6 | Process data watchdog expired | Use [startConsumeProcessStatus](../architecture.md#watchdog-diagnostics) to read `0x0440` once and preserve the result with the event. |
 | 8 + n | SyncManager n interrupt | Inspect the corresponding status at +5 and perform the agreed buffer transfer. Managers 0–3 exist on 52 and 0–7 on 53/54. |
 
 The [data sheets](README.md) on pp. 253, 324 and 346 refer to ESC
@@ -101,6 +101,13 @@ describes the timers individually. Confirm zero semantics for the exact
 silicon before depending on them. On an isolated fixture vary one timer
 at a time and independently stop master writes and local accesses.
 Observing a stopped PDI via that same PDI can restart its timer.
+
+The [ordinary snapshot](../architecture.md#watchdog-diagnostics) reads
+DL first and skips the acknowledging register. Both the snapshot and
+the separate status read can restart the PDI timer. The catalog describes
+the full 16-bit process status register. The consume reads only its low
+byte. Confirm the acknowledgement granularity and the order of DL
+sampling and reload in [prompt 70](../prompts/70_interrupt-capture.md).
 
 Keep a local monotonic expiry for commands. Valid repeated bus writes can
 keep the hardware watchdog alive while a command or measurement ages.

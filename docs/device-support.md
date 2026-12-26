@@ -12,6 +12,7 @@ and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),
 [FIFO reads, writes and explicit recovery](architecture.md#compatibility-fifo-control),
 [mailbox and process buffer handoff](architecture.md#buffer-handoff),
 [host interrupt controls](architecture.md#host-interrupts),
+[watchdog diagnostics](architecture.md#watchdog-diagnostics),
 [User RAM](architecture.md#user-ram) and
 [stepped resets](architecture.md#resets) on that same binding.
 GPIO register values alone cannot verify pin routing. A product still needs

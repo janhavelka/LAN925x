@@ -192,6 +192,34 @@ public:
         return (core[0x220] & core[0x204] & 0x7F) || (core[0x221] & core[0x205] & managers);
     }
 
+    // Independent stimulus in 25 MHz clocks. Opt in with advanceWatchdogs(0)
+    // before the first trigger. For zero counts inject status directly.
+    // DS00001909A pp. 257-259, DS00003421B pp. 329-330, DS00003422B pp. 351-352.
+    void advanceWatchdogs(Word clocks) {
+        simulateWatchdogs = true;
+        const auto expires = [clocks](Word& left, Byte& count) {
+            if (!left) return false;
+            if (left > clocks) {
+                left -= clocks;
+                return false;
+            }
+            left = 0;
+            if (count < 255) ++count;
+            return true;
+        };
+        if (expires(pdiLeft, core[0x443])) core[0x110] &= 0xFD;
+        if (expires(processLeft, core[0x442])) {
+            core[0x440] &= 0xFE;
+            core[0x220] |= 0x40;
+        }
+    }
+
+    bool networkClearWatchdogs(unsigned address) {
+        if (address != 0x442 && address != 0x443) return false;
+        core[0x442] = core[0x443] = 0;
+        return true;
+    }
+
     // DS00001909A pp. 210-213, DS00003421B pp. 279-281,
     // DS00003422B pp. 300-302. Advance by valid bytes, including
     // partial first and last words. The SPI report cannot undo this.
@@ -300,12 +328,29 @@ public:
         if (!accessCore(s.csrAddress, s.csrWidth, write, value, s))
             s.error = Error::Rights;
         else if (s.reset) return; // Host interface vanished before CMD completion.
-        else if (!write) result = value;
+        else {
+            if (!write) result = value;
+            // Sample DL before reloading in this model. Hardware ordering
+            // relative to the access remains a bench question.
+            reloadPdi();
+        }
         command &= 0x7FFFFFFFu;
         s.completed = true;
     }
 
 private:
+    bool simulateWatchdogs{};
+    Word pdiLeft{}, processLeft{};
+    Word period(unsigned count) const {
+        const auto word = [&](unsigned a) { return core[a] + Word{256} * core[a+1]; };
+        return (word(0x400) + 2) * word(count);
+    }
+    void reloadPdi() {
+        if (!simulateWatchdogs) return;
+        pdiLeft = period(0x410);
+        if (pdiLeft) core[0x110] |= 2;
+    }
+
     void clearAlEvent(unsigned bank, Byte mask) {
         const bool pending = alInterrupt();
         core[0x220 + bank] &= static_cast<Byte>(~mask);
@@ -344,6 +389,10 @@ private:
                 ++sm.denied;
                 return false;
             }
+            if (simulateWatchdogs && write && (core[reg+4] & 64)) {
+                processLeft = period(0x420);
+                if (processLeft) core[0x440] |= 1;
+            }
             if (!offset) {
                 if (!sm.mailbox && !(status & open)) {
                     if (write) {
@@ -372,6 +421,7 @@ private:
             else clearAlEvent(1, mask);
             break;
         }
+        if (!network) reloadPdi();
         auto& byte = ram.at(physical-0x1000);
         if (write) byte = data;
         else data = byte;
@@ -462,6 +512,12 @@ private:
         // AL Event Mask reset value 00FFFF0Fh (52/53/54 pp. 250/321/343).
         core[0x204] = 0x0F;
         core[0x205] = core[0x206] = 0xFF;
+        simulateWatchdogs = false;
+        pdiLeft = processLeft = 0;
+        core[0x400] = 0xC2;
+        core[0x401] = 9;
+        core[0x410] = core[0x420] = 0xE8;
+        core[0x411] = core[0x421] = 3;
         core[0x502] = first ? 0 : 0x40;
         // Product ID notes 40 (52) and 44 (53/54). Different silicon and
         // design revisions. Two ports, E2PSIZE low, EE_EMUL = 110 on 53/54.
@@ -536,7 +592,9 @@ private:
             {0x141, 1, false, 0}, {0x150, 1, false, 0}, {0xE00, 8, false, 0},
             // Event masks and requests, pp. 250-253, 321-324, 343-346.
             {0x200, 2, false, 0}, {0x204, 4, true, 0}, {0x210, 2, false, 0},
-            {0x220, 4, false, 0}, {0x440, 2, false, 0x40}, {0x502, 2, false, 0},
+            {0x220, 4, false, 0}, {0x400, 2, false, 0}, {0x410, 2, false, 0},
+            {0x420, 2, false, 0}, {0x440, 2, false, 0x40}, {0x442, 1, false, 0},
+            {0x443, 1, false, 0}, {0x502, 2, false, 0},
             {0xF80, 128, true, 0}
         };
         for (auto f : fields) {

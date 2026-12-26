@@ -99,6 +99,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_event_tests tests/test_al_events.cpp)
     target_link_libraries(lan925x_event_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME al_events COMMAND lan925x_event_tests)
+    add_executable(lan925x_watchdog_tests tests/test_watchdogs.cpp)
+    target_link_libraries(lan925x_watchdog_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME watchdogs COMMAND lan925x_watchdog_tests)
     add_executable(lan925x_mappings_tests tests/test_mappings.cpp)
     target_link_libraries(lan925x_mappings_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME mappings COMMAND lan925x_mappings_tests)
@@ -141,7 +144,7 @@ if(LAN925X_BUILD_TESTS)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog field_access spi_host_probe
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window pram_engine fifo_read fifo_write
-                         buffer_handoff host_irq al_events PROPERTIES TIMEOUT 15)
+                         buffer_handoff host_irq al_events watchdogs PROPERTIES TIMEOUT 15)
 endif()
 
 if(LAN925X_BUILD_EXAMPLES)

@@ -23,6 +23,7 @@
 | Compatibility resets | [Host simulation](../tests/test_reset.cpp) covers reset scopes, command interruption, host reboot and bounded recovery on all three parts. |
 | Host IRQ on compatibility SPI | [Model tests](../tests/test_host_irq.cpp) cover pin settings, simultaneous and masked events, selective acknowledgement, early SPI samples, reset retention and optional clock output. |
 | AL event service | [Event tests](../tests/test_al_events.cpp) exercise mask readback, missed edges, consuming reads, lost replies and one bounded recheck on all three parts. Physical IRQ timing remains open for [prompt 70](prompts/70_interrupt-capture.md). |
+| Watchdog diagnostics | [Model tests](../tests/test_watchdogs.cpp) cover independent expiry, saturated counters, peer clears and lost acknowledgements on all three parts. Zero-count behavior and reload timing await [prompt 70](prompts/70_interrupt-capture.md). |
 | Physical reset, live FIFO, direct core access, IRQ timing and distributed clock services | Planned in the [ordered prompts](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |

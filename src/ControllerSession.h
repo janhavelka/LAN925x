@@ -58,6 +58,7 @@ private:
     friend class Controller::AlDl;
     friend class Controller::Mappings;
     friend class Controller::EventRegisters;
+    friend class Controller::Watchdogs;
     friend class Controller::PramEngine;
     friend class Controller::FifoAbort;
     void beginGroup(WireBudget* budget = nullptr) noexcept;

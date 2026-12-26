@@ -174,6 +174,11 @@ void refusals(Part p) {
         check(access.startCore({a,width,1},1,detail::csrMask(width)).detail.code == C::InvalidRequest,
               "no generic DL, station, AL or network event writes");
     }
+    for (Word a : {0x400u,0x410u,0x420u,0x440u,0x442u,0x443u}) {
+        const Word width = a >= 0x442 ? 1 : 2;
+        check(access.startCore({a,width,0},1,detail::csrMask(width)).detail.code == C::InvalidRequest,
+              "no generic watchdog programming, acknowledgement or counter clear");
+    }
     for (Word a : {0x120u,0x140u,0x220u,0x304u,0x440u,0x502u,0x600u,0x60Cu,
                    0x804u,0x806u,0x807u,0xF10u,0xF7Fu,0x1000u}) {
         check(access.startCore({a,1,1},1,1).detail.code == C::InvalidRequest, "no generic merge");

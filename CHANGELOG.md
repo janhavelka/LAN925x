@@ -11,6 +11,8 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::Watchdogs` for timer settings, DL state, expiry
+  counters and an explicit process watchdog status acknowledgement.
 - Added `Controller::EventRegisters` and `Controller::EventPass` for AL
   mask readback, polling, explicit consumption and one bounded recheck.
   Rebuild consumers for the controller and mapping workspace layout changes.

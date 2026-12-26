@@ -6359,7 +6359,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "watchdogs",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -6439,7 +6441,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "watchdogs",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -6519,7 +6523,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "watchdogs",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -6597,12 +6603,14 @@
       "space": "core",
       "address": "0x0440",
       "name": "WATCHDOG STATUS PROCESS DATA REGISTER",
-      "effect": "Reading acknowledges watchdog event; status bit reports process-data watchdog.",
+      "effect": "Explicit read of the low byte acknowledges AL event bit 6 and samples process watchdog status.",
       "owner_prompt": 24,
       "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "reason": "Only the named consume may acknowledge the event. The PDI cannot write status.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "watchdogs",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -6625,7 +6633,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "evidence_gap": "Confirm low-byte acknowledgement of AL bit 6 in bench 70. The note describes the register as a whole."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -6647,7 +6656,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "evidence_gap": "Confirm low-byte acknowledgement of AL bit 6 in bench 70. The note describes the register as a whole."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -6669,7 +6679,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "evidence_gap": "Confirm low-byte acknowledgement of AL bit 6 in bench 70. The note describes the register as a whole."
         }
       },
       "selectors": [
@@ -6685,7 +6696,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "watchdogs",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -6765,7 +6778,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "watchdogs",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {

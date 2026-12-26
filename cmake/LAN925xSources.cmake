@@ -30,7 +30,8 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Reset.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/StartupRecipe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../src/UpperFifoWindow.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/../src/UpperFifoWindow.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/Watchdogs.cpp")
 set(LAN925X_PRIVATE_HEADERS
     "${CMAKE_CURRENT_LIST_DIR}/../src/ControllerSession.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.h"

@@ -131,6 +131,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   or transfers one complete buffered image under caller control.
 - [AL event service](#al-event-service) reads masks and requests, records
   explicit acknowledgements and rechecks once even without another IRQ.
+- [Watchdog diagnostics](#watchdog-diagnostics) sample timer settings and
+  counters separately from process status acknowledgement.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -825,6 +827,50 @@ and schedule another pass even if IRQ stays asserted. An absent
 `residual()` means the current request is unknown. A successful recheck
 cannot prove a previously lost image was valid.
 
+## Watchdog diagnostics
+
+After compatibility startup construct `Controller::Watchdogs work(controller)`.
+Choose one operation, keep exclusive ownership and call `work.check()`
+while the result is `Pending`. Use one absolute deadline and a nonzero
+poll limit N per command. Each start or check uses at most two exchanges.
+
+| Start call | Success value | Maximum exchanges |
+| --- | --- | --- |
+| `work.startSnapshot(deadlineUs, N)` | `snapshot` with DL Status, divider, PDI and process counts, then process and PDI expiry counters | `6 * (N + 3)` |
+| `work.startConsumeProcessStatus(deadlineUs, N)` | `processStatus` from the low byte at 0440, acknowledging AL event bit 6 | `N + 3` |
+
+The snapshot leaves AL bit 6 pending. It samples DL first, under the
+same mask as [readLink](#link-and-al-registers). A clear operational
+bit stops the operation and requires fresh startup. `pdiReloaded()`
+reports DL bit 1, where zero indicates expiry and one indicates reload.
+The six observations are sequential. A peer can change the configuration
+or clear both saturating counters by writing either one between reads.
+255 means at least 255 expiries since the last clear.
+
+`tickNs()` returns the shared tick. With divider 2498 and counts 1000,
+`pdiIntervalNs()` and `processIntervalNs()` each return 100,000,000 ns.
+These are nominal intervals derived from the raw settings. A zero PDI
+count leaves both absent. A zero process count alone leaves only the
+process interval absent. The [disable note](reference/events-and-clocks.md#two-hardware-watchdogs-and-a-separate-application-deadline)
+names the PDI timer in both sections. Keep zero-count behavior open
+until measured on the selected revision.
+
+Only the separate consume reads process status. Save the original event
+and check `statusRead` even on failure. `Completed` describes the CSR
+read. Its reply can still be lost. Bit 0 gives `Expired` or
+`ActiveOrDisabled`. It can already reflect a later manager write.
+Recheck AL events separately. A new expiry can race the acknowledgement.
+
+**Both calls can restart the PDI watchdog.** Assume the same for
+startup, passive core reads, link and event polls, and buffer accesses.
+Even a failed reply can follow an effective access. Avoid host traffic
+while measuring PDI expiry. The exact reload point relative to sampling
+DL and the byte acknowledgement need [bench verification](prompts/70_interrupt-capture.md).
+Writes to any trigger-enabled SyncManager restart one shared process
+timer. Repeated identical data can keep it running. The network owner
+chooses settings and clears counters. The application tracks sample age,
+command deadlines and reactions independently.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -1033,6 +1079,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
+| Possible or completed process watchdog status read without a usable reply | Resolve any outstanding command and revalidate startup. Preserve the earlier event. Read AL events and the ordinary watchdog snapshot, then reconcile counters and peer activity. Never replay 0440 to check delivery. | Reset externally if engine ownership cannot be recovered. Reset cannot restore the lost event or status. |
 | Invalidated or uncertain without open flags | Discard stale work. Report the event, restore known board and port settings and use a fresh bounded startup. A probe alone cannot restore access. | Require an external reset if power, framing or reset state remains unknown. |
 
 The synchronous port returns only retired transfers. It cannot raise
