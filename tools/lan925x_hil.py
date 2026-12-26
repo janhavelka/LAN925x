@@ -46,7 +46,13 @@ def model_profile(part):
 def fixture_profile(args, count):
     require(args.port and args.case and args.profile and args.part is None,
             "serial needs --port, --case and --profile with the part declared inside")
-    target = json.loads(args.profile.read_text(encoding="utf-8"))
+
+    def unique_fields(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), "duplicate fixture profile field")
+        return obj
+
+    target = json.loads(args.profile.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     require(isinstance(target, dict) and set(target) == {"fixture", "version", "boot", "first", "generation"},
             "expected fixture reference, version, boot, first and generation")
     require(isinstance(target["fixture"], str) and target["fixture"].strip(), "missing fixture reference")
@@ -58,7 +64,7 @@ def fixture_profile(args, count):
             and all(type(x) is int for k, x in v.items() if k not in ("library", "source"))
             and v["source"] == "fixture" and isinstance(v["library"], str) and v["library"]
             and 0 < v["firmware"] <= UINT32 and v["part"] in (9252, 9253, 9254)
-            and 0 <= v["design"] <= 65535 and 0 <= v["silicon"] <= 65535
+            and 0 <= v["design"] < 0xFFFF and 0 <= v["silicon"] <= 0xFFFF
             and v["maintenance"] in (0, 1), "incomplete fixture identity")
     require(v["pdi"] == 128 and v["mode"] in (0, 3) and 0 < v["hz"] <= v["limit"] <= UINT32
             and v["hz"] <= 80000000 and v["chipMode"] in range(4)
@@ -87,6 +93,8 @@ def plan(args):
                       first=1 + secrets.randbelow(UINT32 - len(commands)), boot=None, generation=5)
     else:
         target = fixture_profile(args, len(commands))
+    require(name != "pdi-error" or target["version"]["part"] != 9252,
+            "pdi-error skipped: reserved on LAN9252")
     return dict(**target, timeout_ms=args.timeout_ms, cases=cases, commands=commands)
 
 
@@ -233,40 +241,76 @@ class Run:
         require(sorted(limits) == names(), "console and inventory disagree")
         for name in self.config["cases"]:
             item = limits[name]
-            expected = {"resources": 0, "consume-al": 2, "scratch": 3, "digital-reset": 4,
-                        "phy": 5, "eeprom": 5}.get(name, 1)
-            require(item["effect"] == expected, "wrong case effect")
+            # Check budgets before startup. The remaining passive cases fit
+            # within 20 calls and 2 ms, with 130 calls and 4 ms for snapshots.
+            snapshot = name in ("diagnostics", "pdi-error")
+            effect, maximum, budget = {
+                "resources": (0, 0, 0), "startup": (1, 57, 2000),
+                "consume-al": (2, 4, 2000), "scratch": (3, 20, 2000),
+                "digital-reset": (4, 7, 4000), "phy": (5, 284, 4000),
+                "eeprom": (5, 1112, 4000),
+            }.get(name, (1, 130, 4000) if snapshot else (1, None, 2000))
+            require(item["effect"] == effect, "wrong case effect")
+            valid_calls = 0 < item["max_calls"] <= 20 if maximum is None else item["max_calls"] == maximum
+            require(item["budget_us"] == budget and valid_calls, "invalid limits")
             if name in MAINTENANCE:
                 require(self.identity["maintenance"], "maintenance disabled")
-            if name == "resources":
-                require(item["max_calls"] == item["budget_us"] == 0, "unexpected live lookup")
-            else:
-                require(0 < item["max_calls"] <= UINT32 and 0 < item["budget_us"] <= UINT32,
-                        "invalid limits")
             self.record("limits", case=name, **item)
         return limits
 
-    def check_operation(self, name, body, calls, limit):
+    def check_operation(self, name, body, calls, limit, value):
         operation = fields(body[0], "operation", "code phase offset tx rx native cleanup late effect "
                            "open startGeneration maxCalls")
         progress = fields(body[1], "progress", "esc cmd al claim address command release "
                           "selectorsRestored restore original advance")
-        require(operation["code"] == 1 and operation["open"] == "0000000000"
+        # The operation reports the last call's wire totals. Scratch ends
+        # with a four-exchange readback after four earlier RAM operations.
+        frames = 4 if name == "scratch" else calls
+        require(operation["code"] == operation["effect"] == 1 and operation["open"] == "0000000000"
                 and operation["native"] == operation["cleanup"] == operation["late"] == 0
-                and 0 < operation["tx"] == operation["rx"]
+                and 7 * frames <= operation["tx"] == operation["rx"] <= 9 * frames
                 and operation["startGeneration"] == self.generation
                 and 0 < calls <= operation["maxCalls"] == limit["max_calls"],
                 "failed operation, open condition or limit mismatch")
-        require(progress["advance"] == int(name == "digital-reset"), "wrong generation advance")
+        # A successful reply must account for every reported effect, including
+        # the clock latch. A possible effect (1) is not completion (2).
+        effects = dict(al=0, claim=0, address=0, command=0, release=0, selectorsRestored=0,
+                       restore=0, original=-1, advance=0)
         if name == "scratch":
-            require(progress["restore"] == 2, "scratch restoration unverified")
-        if name == "consume-al":
-            require(progress["al"] == 2, "incomplete AL Control read")
-        if name in ("phy", "eeprom"):
-            require(progress["claim"] == progress["command"] == progress["release"] == 2
-                    and (progress["address"] == 2 if name == "eeprom" else progress["selectorsRestored"] == 1),
-                    "incomplete managed read or cleanup")
+            require(calls == 20, "incomplete scratch sequence")
+            effects.update(restore=2, original=UINT32 ^ value)
+        elif name == "consume-al":
+            effects.update(al=2)
+        elif name == "clock":
+            effects.update(command=2)
+        elif name in ("phy", "eeprom"):
+            effects.update(claim=2, command=2, release=2,
+                           address=2 if name == "eeprom" else 0, selectorsRestored=int(name == "phy"))
+        elif name == "digital-reset":
+            effects.update(advance=1)
+        require(all(progress[k] == v for k, v in effects.items()), f"incomplete or inconsistent {name} progress")
         self.generation = (self.generation + progress["advance"]) & UINT32
+
+    def check_sample(self, name, line):
+        sample = fields(line, "sample 0", "value windowBytes")
+        value = sample["value"]
+        part = self.identity["part"]
+        window = {"clock": 8, "eeprom": 4 if part == 9252 else 8}.get(name, 0)
+        width = {"field": 1, "pdi-error": 1, "timer": 2, "link": 2, "startup": 2,
+                 "consume-al": 2, "phy": 2}.get(name, window or 4)
+        require(sample["windowBytes"] == window and 0 <= value < 1 << (8 * width), "invalid sample")
+        if name == "resources":
+            require(value == (4096 if part == 9252 else 8192), "wrong RAM capacity")
+        elif name == "probe":
+            chip = int(str(part), 16)
+            require(value == (chip << 16 | self.identity["design"]), "wrong ID_REV")
+        elif name == "startup":
+            # Match StartupRecipe's EEPROM status check, including the address strap.
+            expected = 0x80 if self.identity["addressBytes"] == 2 else 0
+            require(value & 0x98A0 == expected, "inconsistent EEPROM status")
+        elif name == "digital-reset":
+            require(value != UINT32 and value & (1 << 27), "missing READY after reset")
+        return sample
 
     async def execute(self):
         await self.version()
@@ -278,18 +322,12 @@ class Run:
             cached = name == "resources"
             require(status == ("cached" if cached else expected), f"{name} returned {status}")
             require(len(body) == (1 if cached else 3), "missing or extra case output")
+            sample = self.check_sample(name, body[-1])
             if cached:
                 require(calls == 0, "live access for cached case")
             else:
-                self.check_operation(name, body, calls, limits[name])
+                self.check_operation(name, body, calls, limits[name], sample["value"])
             require(generation == self.generation, "unexpected generation")
-            sample = fields(body[-1], "sample 0", "value windowBytes")
-            width = {"clock": 8, "eeprom": 4 if self.identity["part"] == 9252 else 8}.get(name, 0)
-            require(sample["windowBytes"] == width and 0 <= sample["value"] < 1 << (8 * (width or 4)),
-                    "invalid sample")
-            if name == "probe":
-                chip = int(str(self.identity["part"]), 16)
-                require(sample["value"] == (chip << 16 | self.identity["design"]), "wrong ID_REV")
             await self.version()
             self.record("observation", case=name, request=number, boot=self.boot,
                         firmware=self.identity["firmware"], generation=generation,

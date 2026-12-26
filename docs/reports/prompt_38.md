@@ -1,7 +1,7 @@
 # Prompt 38 — Automate chip tests from one host script
 
 Status: PARTIAL
-Revision: 8f2ee7952dfbd5804b52384bb7743bad3259dd12
+Revision: 7278f6ffa82439062d9bb8fb1f6c2fcda7eb1fc9
 Output: fixture-runner
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`8f2ee7952dfbd5804b52384bb7743bad3259dd12`.
 Eligibility selected [38](../prompts/38_fixture-runner.md) with 37 complete.
 Checked the [console report](prompt_37.md), [wire format](../../examples/common/Lan925xCli.h),
 [model binding](../../examples/01_bringup_cli/main.cpp) and
@@ -95,7 +96,72 @@ these checks into the runner tests.
   built for ESP32-S3 in the packaged consumer, offline and compile-only
   declared examples. Each produced 31 component objects, ELF and binary.
 
-Phase c independent review and phase d clean acceptance remain open.
-Wrapper Release and repository checks are pending for this checkpoint.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+The native receipt on `8f2ee79` covered the phase b edits. Both inventory
+checks, whitespace, Release build, 43/43 tests, eligibility, reports,
+repository checks and 13 repository tests passed. Reviewed all eight
+paths against [prompt 38](../prompts/38_fixture-runner.md), the console
+and case contracts, qualification procedure, worksheet page 1 and
+example boundary. Two fresh parallel read-only reviews covered sources
+and rights, and independent transcript vectors.
+
+Verified the local PDF cache and revisited the three editions cited above.
+Additional page references for the checks follow.
+
+| Evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| Pin mux and READ, FASTREAD, WRITE figures | 12–16, figs. 10-4/5/11 | 13–14, figs. 9-6/7/13 | 13–15, figs. 9-6/7/13 |
+| CSR flows, alignment note 4 and User RAM | 209–210, 218, 293 | 277–278, 288, 364 | 298–299, 309, 386 |
+| RAM size, DL status, AL Control note 8, PDI error code | 228, 238–239, 256 | 298, 307–308, 327 | 319, 328–329, 349 |
+| EEPROM status and algorithm, SM Status, System Time latch | 261–262, 274, 278 | 332, 345, 349 | 354, 367, 371 |
+| PHY ID MSB, timer count, HW_CFG READY bit 27 | 148, 299, 304 | 210, 373, 377 | 231, 395, 399 |
+
+Reproduced false successes with the original request, boot and firmware
+IDs intact. Updated the [script](../../tools/lan925x_hil.py),
+[tests](../../tests/test_hil.py) and [usage](../../examples/01_bringup_cli/README.md#run-a-named-case)
+on top of `7278f6f`.
+
+- A diagnostics reply could stand in for the skipped LAN9252 PDI error
+  case. Refuse that selection before connection because 030Eh is
+  reserved on this part. Also reject an actual skip on a supported name.
+  Bind cached RAM capacity to the part. Reject duplicate profile fields
+  and design revision FFFFh before opening a port.
+- Check time and exchange budgets before startup. Check wire totals
+  against the exchanges of the last operation and require consistent
+  progress for every effect. Scratch needs 20 calls, verified restoration
+  and the inverse of the saved DWORD. Clock requires a completed latch.
+- Reject samples wider than the returned field. Check startup against
+  the [EEPROM status mask](../../src/StartupRecipe.cpp) and reset against
+  the [READY check](../../src/HostProbe.cpp). No new chip access, change
+  of rights or change to the console, library or package inputs.
+
+### Phase c checks
+
+- Reused the strict C++17 Debug UBSan model builds. Checked cache
+  switches and compiler definitions. Features and maintenance both off,
+  then both on, each passed the four focused console and fixture suites
+  and 43/43 CTest suites. Python 3.12.10 ran 14 runner test groups.
+- An independent replay used 44 successful model runs with maintenance
+  off and 50 with it on, across the three profiles above. Removed each
+  line in turn, changed its request number or changed its boot. All
+  8,946 variants failed without publishing the selected observation.
+  Checked dispatch order and the request, boot, firmware and outcome
+  of each successful observation against the original plan and replies.
+- In 36 additional byte-stream simulations, reserved the last six
+  request IDs of a boot. Checked the flushed record before each write.
+  Injected short writes, interruptions, timeouts and wrong final firmware
+  for AL consumption, scratch and digital reset on each part. Each run
+  stopped after one dispatch of the selected command. No selected
+  observation, retry or completed run.
+- Matched 62 inputs in each of the three phase b extractions, with
+  YAML comparison for the component manifest. Both PlatformIO native
+  clients and both CMake client modes passed again. Verified example
+  sources, SDK and target metadata, 31 component objects, ELF and
+  binary for each previous ESP32-S3 build. No target rebuild.
+
+Phase c review is complete. Wrapper checks for these edits and phase d
+acceptance on the clean revision remain pending. Keep fixture admission closed.
 Hosted CI deferred. Clang and ASan unrun. No port access, hardware,
 measurements, interoperability or conformance evidence.

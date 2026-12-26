@@ -101,6 +101,10 @@ class Runner(unittest.TestCase):
                     extra = ["--confirm", "CONFIRM"] if maintenance else []
                     rows = self.invoke("--exe", EXE, "--part", str(part), "--case", name, *extra,
                                        success=not (disabled or skipped))
+                    if skipped:
+                        self.assertIn("skipped", rows[-1]["detail"])
+                        self.assertFalse(any(r["event"] == "request" for r in rows))
+                        continue
                     plan = rows[1]
                     requests = [r for r in rows if r["event"] == "request"]
                     self.assertEqual([r["wire"] for r in requests],
@@ -116,8 +120,6 @@ class Runner(unittest.TestCase):
                     if disabled:
                         self.assertEqual(len(requests), 2)
                         self.assertIn("disabled", rows[-1]["detail"])
-                    elif skipped:
-                        self.assertIn("skipped", rows[-1]["detail"])
                     else:
                         self.assertEqual(len(requests), len(plan["commands"]))
                         self.assertEqual(rows[-1]["outcome"], "cached" if name == "resources" else "simulated")
@@ -189,6 +191,63 @@ class Runner(unittest.TestCase):
             self.assertEqual(sent[-1], "5 " + cmd)
             self.assertIn("incomplete", rows[-1]["detail"])
 
+    def test_skipped_case(self):
+        # Diagnostics has the same advertised limits as pdi-error, reserved on 52.
+        commands = ["version", "help", "case startup", "version"]
+        lines = transcript(commands + ["case diagnostics", "version"])
+        sent, rows = self.replay(lines, "--case", "pdi-error")
+        self.assertEqual(sent, [])
+        self.assertIn("skipped", rows[-1]["detail"])
+        # Even a supported name must fail if the console returns a skip.
+        lines = transcript(commands + ["case pdi-error"])
+        sent, rows = self.replay(lines, "--case", "diagnostics")
+        self.assertEqual(sent[-1], "5 case diagnostics")
+        self.assertIn("returned skipped", rows[-1]["detail"])
+
+    def test_case_contract(self):
+        corruptions = [
+            ("resources", b"value=4096", b"value=8192"),
+            ("startup", b"value=0 ", b"value=32768 "),
+            ("startup", b"value=0 ", b"value=128 "),
+            ("startup", b"late=0 effect=1", b"late=0 effect=0"),
+            ("startup", b"calls=52", b"calls=1"),
+            ("timer", b"value=65535 ", b"value=65536 "),
+            ("consume-al", b"value=1 ", b"value=65536 "),
+            ("field", b"value=48 ", b"value=256 "),
+            ("phy", b"value=7 ", b"value=65536 "),
+            ("clock", b"command=2", b"command=1"),
+            ("clock", b"al=0", b"al=2"),
+        ]
+        if MAINTENANCE:
+            corruptions.extend([
+                ("scratch", b"original=165", b"original=-1"),
+                ("scratch", b"value=4294967130", b"value=165"),
+                ("scratch", b"restore=2", b"restore=1"),
+                ("digital-reset", b"value=134217732", b"value=0"),
+            ])
+        for name, old, new in corruptions:
+            with self.subTest(case=name, field=old):
+                commands = ["version", "help"]
+                if name not in ("resources", "startup"):
+                    commands += ["case startup", "version"]
+                extra = ["--confirm", "CONFIRM"] if name in ("scratch", "digital-reset") else []
+                cmd = name if name == "consume-al" else f"case {name}" + (" CONFIRM" if extra else "")
+                lines = transcript(commands + [cmd, "version"])
+                prefix = f"{len(commands) + 1} ".encode()
+                bad = [line.replace(old, new) if line.startswith(prefix) else line for line in lines]
+                self.assertNotEqual(bad, lines)
+                sent, rows = self.replay(bad, "--case", name, *extra)
+                self.assertEqual(sent[-1], prefix.decode() + cmd)
+                self.assertFalse(any(r["event"] == "observation" and r["case"] == name for r in rows))
+
+    def test_invalid_limits_before_startup(self):
+        lines = transcript(["version", "help", "case startup", "version", "consume-al", "version"])
+        for old, new in [(b"startup effect=1 max=57 us=2000", b"startup effect=1 max=57 us=20000000"),
+                         (b"consume-al effect=2 max=4", b"consume-al effect=2 max=40")]:
+            with self.subTest(limit=new):
+                sent, _ = self.replay([line.replace(old, new) for line in lines], "--case", "consume-al")
+                self.assertEqual(sent, ["1 version", "2 help"])
+
     def test_console_failures(self):
         for scenario, detail in [("release", "cleanup=-6"), ("late", "open=0010010000"),
                                  ("busy", "reason busy"), ("unwired", "reason pins")]:
@@ -218,6 +277,31 @@ class Runner(unittest.TestCase):
                     self.assertEqual(rows[-2]["wire"], f"5 {cmd}")
                     self.assertEqual(rows[-1]["kind"], {"interrupt": "KeyboardInterrupt",
                                      "timeout": "TimeoutError", "eof": "ValueError"}[fault])
+            if MAINTENANCE or not maintenance:
+                # The effect completed, but the firmware check after it did not.
+                full = transcript(commands + ["version"])
+                full[-2] = full[-2].replace(b"firmware=1 ", b"firmware=2 ")
+                sent, rows = self.replay(full, "--case", name, *extra)
+                self.assertEqual(sent, [f"{n} {cmd}" for n, cmd in enumerate(commands + ["version"], 1)])
+                self.assertIn("wrong firmware", rows[-1]["detail"])
+                self.assertEqual([r["case"] for r in rows if r["event"] == "observation"], ["startup"])
+
+    def test_serial_profile_refusals(self):
+        version = dict(hil.model_profile(9252), source="fixture", maintenance=0, firmware=32)
+        profile = dict(boot=1, version=version, generation=5, first=1, fixture="test")
+        path = self.work / "profile.json"
+        args = ["--port", "stub", "--profile", str(path), "--case", "consume-al"]
+        with patch.object(hil, "connect", side_effect=AssertionError):
+            for change in (dict(design=65535), dict(source="model"), dict(pdi=130), dict(chipMode=1),
+                           dict(words=2048), dict(hz=40000001), dict(external=0)):
+                with self.subTest(change=change):
+                    target = dict(profile, version=dict(version, **change))
+                    path.write_text(json.dumps(target), encoding="utf-8")
+                    self.assertEqual([r["event"] for r in self.invoke(*args)], ["start", "error"])
+            for bad in (json.dumps(dict(profile, first=2**32-5)),
+                        json.dumps(profile).replace('"firmware":', '"firmware": 9, "firmware":')):
+                path.write_text(bad, encoding="utf-8")
+                self.assertEqual([r["event"] for r in self.invoke(*args)], ["start", "error"])
 
     def test_serial_is_explicit(self):
         lines = transcript(["version", "help", "case startup", "version"])

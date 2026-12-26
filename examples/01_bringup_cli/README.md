@@ -139,18 +139,25 @@ Dry run prints the plan. Neither opens a port or starts a process.
 The [script](../../tools/lan925x_hil.py) defaults to a new LAN9252 model
 process in `build/lan925x_cli` and the startup case. Use `--exe PATH` for
 another build location. Select one name per run. Indexed cases use
-index zero. Except for resources, probe and startup, the runner first
-executes startup. Select `consume-al` explicitly. Scratch and digital
-reset also need `--confirm CONFIRM` and a maintenance build. The owner
-still checks equipment, assignments, pins and scratch at dispatch.
+index zero. LAN9252 reserves the PDI error code, so `pdi-error` exits
+nonzero before opening either backend on that part. Except for resources,
+probe and startup, the runner first executes startup. Select `consume-al`
+explicitly. Scratch and digital reset also need `--confirm CONFIRM` and a
+maintenance build. The owner still checks equipment, assignments, pins
+and scratch at dispatch.
 
-The runner checks version and case limits before issuing any case, then
-checks version again after each success. Each request has a single
-`--timeout-ms` budget (default 3000, range 1 to 60000) across send and
-all reply lines. The console's SPI deadlines and exchange counts remain
-separate. A stale ID, reboot, wrong profile, unexpected generation,
-missing line or failed operation ends the run. There is no retry or
-resume. A started digital reset changes generation even under one boot.
+The runner checks version, effects and case limits before issuing any case,
+then checks version again after each success. It checks the sample width,
+operation counts and reported effects before recording an observation.
+For example, scratch must report the inverse of the saved DWORD and a
+verified restore. A clock sample needs a completed latch.
+
+Each request has a single `--timeout-ms` budget (default 3000, range
+1 to 60000) across send and all reply lines. The console's SPI deadlines
+and exchange counts remain separate. A stale ID, reboot, wrong profile,
+unexpected generation, missing line or failed operation ends the run.
+There is no retry or resume. A started digital reset changes generation
+even under one boot.
 
 Keep the JSON Lines record private. The default destination is a new
 file in `bench-local/`. An existing output is never overwritten. The
@@ -173,7 +180,9 @@ and no pending input, echo or unrelated logging.
 
 The optional pySerial backend needs `--port DEVICE --profile FILE --case NAME`
 and uses 115200 baud, 8N1. No discovery, fallback or automatic reset.
-Prepare the private JSON file from independent declarations.
+Prepare the private JSON file from independent declarations. Supply each
+field once. The [host profile](../../docs/host-probe.md) excludes design
+revision `FFFF` even for cached lookups through this runner.
 
 - `fixture` identifies the admission record with board, wiring, image,
   firmware build, equipment, safe limits and recovery.
