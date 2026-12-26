@@ -1,7 +1,7 @@
 # Prompt 26 — Observe, acknowledge and configure SYNC0 and SYNC1
 
-Status: PARTIAL
-Revision: 9f126fe3d27185770fae348333c39681456cd2a5
+Status: COMPLETE
+Revision: f66a667165ce984dcb854a7bd2708bb5cd0dda2d
 Output: sync-pulses
 Checks: PASS
 
@@ -121,8 +121,9 @@ of the low read.
 
 The wrapper passed both inventory checks, whitespace, native configure
 and build, 28 CTest suites, eligibility, reports and both repository
-checks on the phase b changes. The dispatch receipt matched main and
-origin/main at the revision above. Reviewed the full change from
+checks on the phase b changes. The phase c dispatch receipt matched main
+and origin/main at `9f126fe3d27185770fae348333c39681456cd2a5`.
+Reviewed the full change from
 `d49ab30` through that revision, including the two producer contracts,
 CSR group, exports and recovery flags. Two fresh parallel read-only
 reviews covered source rights and independent test vectors. Verified
@@ -178,9 +179,47 @@ external EEPROM profiles as phase b, the following checks passed.
   objects, ELF and binary per ESP32-S3 consumer, offline bring-up and
   declared compile-only build.
 
-### Remaining work
+### Phase d acceptance
 
-Await the wrapper checkpoint and phase d acceptance on the clean revision.
+The wrapper passed both inventory checks and the native checkpoint on
+the phase c changes. It verified main equal to origin/main at the clean
+revision above. Acceptance on that commit passed whitespace, strict
+C++17 Release configure and build, all 28 CTest suites, eligibility,
+reports, repository integrity and all 13 repository tests. The offline
+LAN9253 example used four SyncManagers and 592 B or 640 B for 96 B or
+112 B of input respectively.
+
+Two fresh parallel read-only reviews covered source rights and
+independent vectors from `d49ab30` through the corrections. Neither
+found an acceptance blocker. Verified all 32 cached PDFs offline and
+rechecked the cyclic register tables and notes, package pins, PME,
+clock disable, AL mapping and acknowledgement restrictions above.
+The inventory self-test passed 309 rows, 132 selectors and 11 rejections.
+
+- Both Debug UBSan settings passed all 28 suites again. The duration
+  sweep passed all 196,608 part and length combinations. The registered
+  test detected each of the three separately swapped SYNC pin pairs.
+- The vector review identified a limit of the numeric drive assertions.
+  A temporary check compared the named `SyncDrive` values against 52
+  p. 247, 53 p. 317 and 54 p. 338 for both channels and every routing
+  byte. All 1,536 matched. Swapping `OpenDrainLow` and `PushPullHigh`
+  in a temporary header passed the numeric assertions and failed 768
+  named comparisons. The accepted header has the correct order.
+- All 52 files in each phase c extraction matched the accepted inputs.
+  Reran both PlatformIO clients and both CMake client modes. Reverified
+  the pinned SDK and 21 component objects, ELF and binary per existing
+  ESP32-S3 build.
+- Six optimized NDEBUG UBSan runs on those extractions repeated the
+  phase c sweeps. Each also passed 240 wire deadline boundaries and
+  1,920 combinations of READY, ECAT_DIS, PME enable and selection.
+  Across all three parts and five SPI rates, flipping every idle CMD
+  bit between successive CSRs rejected 5,100 field changes, reported
+  255 busy engines and ignored 2,805 reserved-bit changes. No rejected
+  sequence reached a status read or control write.
+
+Closure changes only the ledger, index and report. Eligibility selects
+[27](../prompts/27_edge-capture.md) next. Start time writes remain with
+prompt 44. Physical routing, signal timing, timed AL clearing and lost
+events remain open for [bench 71](../prompts/71_clock-capture.md).
 Hosted CI is deferred. No local Clang or ASan run, hardware access,
-interoperability or conformance evidence. Physical signal timing,
-routing and behavior after a lost event remain open for bench 71.
+interoperability or conformance evidence.

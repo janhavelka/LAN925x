@@ -30,7 +30,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [23](23_al-events.md) | Service one bounded pass of pending AL events | COMPLETE [report](../reports/prompt_23.md) |
 | [24](24_watchdogs.md) | Distinguish PDI and process data watchdogs | COMPLETE [report](../reports/prompt_24.md) |
 | [25](25_clock-observations.md) | Read coherent distributed and buffer event times | COMPLETE [report](../reports/prompt_25.md) |
-| [26](26_sync-pulses.md) | Observe, acknowledge and configure SYNC0 and SYNC1 | PARTIAL [report](../reports/prompt_26.md) |
+| [26](26_sync-pulses.md) | Observe, acknowledge and configure SYNC0 and SYNC1 | COMPLETE [report](../reports/prompt_26.md) |
 | [27](27_edge-capture.md) | Configure and consume hardware LATCH captures | NOT_STARTED |
 | [28](28_eeprom-read.md) | Claim and read an external EEPROM window | NOT_STARTED |
 | [29](29_mii-management.md) | Serialize management access to the PHYs | NOT_STARTED |
