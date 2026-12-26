@@ -1,7 +1,7 @@
 # Prompt 41 — Run the console on Arduino-hosted ESP32-S3
 
-Status: PARTIAL
-Revision: 93b54b601d7c06ea32da05d8d93d53e09c63dff2
+Status: COMPLETE
+Revision: ae5e65a98ca8d365b4d55fa07e903b93b0d16fc7
 Output: arduino-console
 Checks: PASS
 
@@ -112,7 +112,8 @@ failure path only.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase c base
+`93b54b601d7c06ea32da05d8d93d53e09c63dff2`.
 Its phase b edit receipt on `d8fc4e1` passed both inventory checks,
 whitespace, strict Release configure and build, 45/45 native suites,
 eligibility, reports, repository integrity and 17 repository tests.
@@ -178,7 +179,49 @@ configuration fields on pp. 315 and 336 respectively, including note 15.
 | Default offline | 22,008 | 270,901 |
 | Synthetic LAN9253 at 40 MHz | 22,568 | 338,653 |
 
-Phase c changes await the wrapper edit receipt and clean phase d acceptance.
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the revision
+above. The phase c edit receipt on `93b54b6` passed both inventory checks,
+45 native suites and repository checks. Clean acceptance on `ae5e65a`
+passed whitespace, strict C++17 Release with options and maintenance off,
+45/45 suites, the budget example, eligibility, reports, repository
+integrity and 17 repository tests. The LAN9253 layouts used 592 and
+640 bytes with four SyncManagers.
+
+Two fresh parallel read-only reviews covered sources and rights and
+independent vectors. Reviewed all 17 prompt paths against the S3
+constraints, example conventions and package inputs. Verified the 32
+cached PDFs and rechecked the timing, SPI configuration, divider and
+ROM delay sources above. No blocking findings. The workflow adds only
+the Arduino build job. The portable core and manifests remain independent
+of Arduino.
+
+- All seven focused trapping UBSan suites passed with options and
+  maintenance off and again with both on. Rebuilt the startup sweep.
+  All 1,610 fault cases passed, including 76 lost replies after CSR launch.
+- Rebuilt the temporary setup and loop harness. All 69 trials passed.
+  The vector review identified that the registered Arduino test checks
+  the cached label and call count while [fixture_cases](../../tests/test_fixture_cases.cpp)
+  checks the underlying capacity. The harness also compared the complete
+  cached reply at both speeds. LAN9252 returned 4,096 bytes and LAN9253/54
+  returned 8,192. No extra SPI exchange occurred and the next request
+  stayed queued until the next loop.
+- Fresh 62-file PlatformIO and ESP-IDF extractions passed ten standalone
+  header checks each, both CMake consumer modes, archive and isolation
+  checks and external clients. The native PlatformIO image ran the
+  112-byte measurement example.
+- Both S3 images built outside the checkout through the repository
+  wrapper from a fresh PlatformIO extraction. Sizes matched phase c.
+  Verified all seven copied inputs, GNU C++17 and disabled RTTI on
+  32 objects per image, and 92 dependency files per image free of
+  checkout paths. Offline setup returns immediately and loop calls
+  only `delay(1)`. Only the declared image links the SPI begin and
+  transfer routines and driver symbols. Its application object has
+  four ROM delay calls.
+
+Only the ledger, index and this report changed at closure. Arduino
+results are console evidence only. Bench qualification uses the ESP-IDF port.
 Hosted CI deferred, including Linux PlatformIO 6.1.19, Clang and ASan.
 No target execution, hardware access, timing measurements, fixture
 qualification, interoperability or conformance evidence.
