@@ -1,7 +1,7 @@
 # Prompt 20 — Write process RAM with explicit commitment uncertainty
 
-Status: PARTIAL
-Revision: b029687672f10b52b38a1780d47a125b2b48137f
+Status: COMPLETE
+Revision: 179ed9641ef73f3f1e28b19defd13d0d41941cb9
 Output: fifo-write
 Checks: PASS
 
@@ -149,15 +149,16 @@ example and deadline sweep above. No packaged files changed in the correction.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`b029687672f10b52b38a1780d47a125b2b48137f`.
 Its phase b working-tree receipt passed both inventory checks, whitespace,
 strict Release configuration and build, all 22 suites, eligibility, reports
 and both repository checks. Reviewed the full change from the phase b
 base against prompt 20 and the window, engine, read and recovery contracts.
 Two fresh parallel read-only reviews covered sources and access rights
 and independently derived lane and fault vectors. Neither found a blocker.
-This checkpoint updates only the report and index. The ledger stays
-PARTIAL with 19 complete and prompt 20 still selected.
+The review checkpoint updated only the report and index and left
+prompt 20 open for clean acceptance.
 
 Verified all 32 cached PDFs offline and checked the pages above, including
 the WRITE figures, dummy defaults, lane tables and final DWORD notes.
@@ -201,7 +202,44 @@ Independent enumeration reproduced the 960 guarded cases, 2,280 bursts,
   the applicable progress and open conditions, withheld the successor
   and refused a new write before CS.
 
-Phase d clean acceptance remains open.
+### Phase d acceptance
+
+The wrapper passed the phase c documentation checkpoint. Clean acceptance
+passed on the revision above with main equal to origin/main.
+Acceptance covered whitespace, strict C++17 Release configuration and
+build, all 22 suites, the offline budget example, eligibility, reports,
+repository integrity and all 13 repository tests. The LAN9253 example
+used 592 B and 640 B with four SyncManagers in each case.
+
+Two fresh parallel read-only reviews checked the full prompt diff for
+source and access rights and independently derived lane and failure
+vectors. Neither found a blocker. Verified all 32 cached PDFs offline.
+Rechecked the wire capacity example, manager boundaries, full DWORD
+requirement, live credits and BUSY completion. The inventory self-test
+passed 309 rows and 132 selectors and rejected all 11 mutations.
+
+- Both strict UBSan builds passed all 22 suites again. The upper option
+  was enabled in zero of 47 units by default and all 47 with all features on. Matched
+  all 46 files per extraction and reran both PlatformIO native clients
+  and both CMake consumer modes. Verified the pinned SDK and all 15
+  component objects, ELF and binary in each existing ESP32-S3 build.
+  All six package runs passed the write suite, guide example, deadline
+  and changing-credit sweeps again. All 1,200 interruptions passed.
+- A temporary UBSan test wrote the first 111 bytes of the worked SM3
+  image and then its last byte at `0x119F`. It also wrote six-byte
+  mailbox prefixes and isolated tails in each lane at `0x1FFC–0x1FFF`
+  and, when enabled on 53/54, `0x2FFC–0x2FFF`. Mailbox lengths were
+  255, 256, 257 and 400. Across all three parts and five rates, the
+  default build passed 255 lost-reply pairs and 255 success controls.
+  The enabled build passed 415 pairs and 415 controls.
+  Six wire bytes left the tail unchanged and seven committed it.
+  Both lost replies reported zero confirmed bytes for the tail, one
+  possible byte and possible closure. Abort preserved RAM and the
+  buffer and write obligations. Only successful idle confirmation
+  returned a closed window. Guards and gaps stayed intact.
+
+Closure changes only the ledger, index and this report. Eligibility
+selects [prompt 21](../prompts/21_buffer-handoff.md) with 20 complete.
 Hosted CI is deferred. No Clang, ASan, hardware, timing measurement,
 interoperability or conformance run. LAN9253/54 procedure notes limit
 the FIFO to `0x1FFF` while the address registers allow `0x2FFF`.
