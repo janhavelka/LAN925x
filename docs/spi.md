@@ -229,6 +229,11 @@ the caller. Keep the start and length unchanged across bursts. The
 [regression tests](../tests/test_fifo_plan.cpp) exercise all four lanes
 and offsets beyond 255. No FIFO engine is started.
 
+`planFifoBurst` always uses the lower 4 KiB. For a declared
+[process RAM window](architecture.md#process-ram-windows), pass the
+same `FifoWindow` immediately after the profile to `planWindowBurst`.
+Both helpers size a burst without checking manager ownership.
+
 ### What a complete exchange costs
 
 Take the [four-block memory map](reference/process-data.md#place-a-concrete-image)

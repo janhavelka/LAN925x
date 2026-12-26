@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/LAN925xSources.cmake")
 
 # Declare individual LAN925X_ENABLE_<NAME> options here, before collecting them.
+option(LAN925X_ENABLE_UPPER_FIFO_WINDOW "Allow explicit bench-unverified 8 KiB FIFO windows on LAN9253/54" OFF)
 option(LAN925X_ENABLE_ALL "Enable every optional LAN925x library feature" OFF)
 set(lan925x_features "")
 # Include ordinary variables too. A parent's setting can suppress creation
@@ -94,6 +95,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_mappings_tests tests/test_mappings.cpp)
     target_link_libraries(lan925x_mappings_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME mappings COMMAND lan925x_mappings_tests)
+    add_executable(lan925x_image_tests tests/test_image_window.cpp)
+    target_link_libraries(lan925x_image_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME image_window COMMAND lan925x_image_tests)
     add_executable(lan925x_compatibility_tests tests/test_compatibility.cpp)
     target_link_libraries(lan925x_compatibility_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME compatibility_startup COMMAND lan925x_compatibility_tests)
@@ -116,7 +120,7 @@ if(LAN925X_BUILD_TESTS)
     add_test(NAME fifo_burst_sizes COMMAND lan925x_fifo_plan_tests)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog field_access spi_host_probe
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
-                         system_frames chip_model probe_compatibility fifo_burst_sizes mappings
+                         system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window
                          PROPERTIES TIMEOUT 15)
 endif()
 

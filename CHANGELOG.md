@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added offline compatibility FIFO window checks for scratch RAM and
+  mapped images, including partial mailbox spans. The optional upper
+  window on LAN9253/54 remains bench-unverified. The original burst
+  planner stays in the lower 4 KiB.
 - Added SyncManager and FMMU snapshots, explicit activation consumption,
   PDI control actions and revocable mapping tokens for compatibility SPI.
   Rebuild callers for the controller layout and new operation values.

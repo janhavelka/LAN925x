@@ -8,6 +8,7 @@ for implemented combinations. [Compatibility startup](architecture.md#compatibil
 checks external EEPROM and SPI `0x80` observations on all three parts.
 It opens [passive field reads](reference/register-catalog.md#passive-reads)
 and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),
+[process RAM window planning](architecture.md#process-ram-windows),
 [User RAM](architecture.md#user-ram) and
 [stepped resets](architecture.md#resets) on that same binding.
 GPIO register values alone cannot verify pin routing. A product still needs

@@ -13067,7 +13067,9 @@
       "owner_prompt": 17,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "test_names": [],
+      "test_names": [
+        "image_window"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -20119,7 +20121,9 @@
       "owner_prompt": 17,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "test_names": [
+        "image_window"
+      ],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",

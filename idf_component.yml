@@ -39,6 +39,7 @@ files:
     - "src/FieldAccess.cpp"
     - "src/FieldAccess.h"
     - "src/HostProbe.cpp"
+    - "src/ImageWindow.cpp"
     - "src/Mappings.cpp"
     - "src/RamBudget.cpp"
     - "src/Reset.cpp"
@@ -46,3 +47,4 @@ files:
     - "src/SystemAccess.cpp"
     - "src/SystemAccess.h"
     - "src/SystemTiming.h"
+    - "src/UpperFifoWindow.cpp"

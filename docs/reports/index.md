@@ -21,6 +21,7 @@ Keep untouched prompts in the [ledger](../prompts/PROGRESS.md) only.
 | 14 | [report](prompt_14.md) | 34a2ef0efcdc71b02a1148baee72f7f2340218a0 | COMPLETE |
 | 15 | [report](prompt_15.md) | 8a6a693ec0bc0eedc84b69190463351908d71054 | COMPLETE |
 | 16 | [report](prompt_16.md) | aab6f1ae93d11f5cccdb39882fba9cf549ca1add | COMPLETE |
+| 17 | [report](prompt_17.md) | a97079489cff1a736feb171791df5adce5508a07 | PARTIAL |
 
 ## Checkpoint format
 

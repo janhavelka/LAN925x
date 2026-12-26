@@ -30,7 +30,11 @@ host any of them. A third copper port needs an external PHY. The common
 register interface still requires model-specific SPI handling.
 The 8 KiB figure describes capacity. LAN9253/54 data sheets give
 [conflicting limits for compatibility FIFO access](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/registers.md#process-ram-limits)
-above `0x1FFF`.
+above `0x1FFF`. [Image window planning](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#process-ram-windows)
+checks one image, mailbox spans or unassigned scratch RAM after startup
+without issuing any transfers. Upper addresses require both
+`LAN925X_ENABLE_UPPER_FIFO_WINDOW` and an explicit
+`FifoWindow::ExtendedUnverified` declaration on LAN9253/54.
 See the [one-page selection sheet](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/LAN925x-selection.pdf).
 
 ## Size a measurement node

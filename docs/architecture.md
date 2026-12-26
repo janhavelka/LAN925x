@@ -123,6 +123,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   a consuming request read and explicit alias and status writes.
 - [SyncManagers and FMMUs](#syncmanagers-and-fmmus) expose passive
   snapshots, activation acknowledgement, PDI control and mapping tokens.
+- [Process RAM windows](#process-ram-windows) check spans against a
+  mapped image or a caller-declared scratch region without traffic.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -442,6 +444,64 @@ old tokens. A revocation during the observation fails the call.
 Discard tokens before destroying the controller or reusing an epoch.
 The driver cannot detect an unreported remap. A snapshot alone cannot
 validate or refresh a binding.
+
+## Process RAM windows
+
+After [startup](#compatibility-startup), use `ImageWindow` with a
+[mapping token](#mapping-lifetime) and the expected manager index,
+direction, mode, base and single length. For example, suppose the stack
+has checked a 128-byte outgoing mailbox at `0x1080`. This plans its
+first-byte acknowledgement followed by the next complete write.
+
+```cpp
+using namespace lan925x;
+bool planMailbox(Controller& controller, const std::uint8_t (&bytes)[128]) {
+    ManagerSpan image{1, SmDirection::PdiWrite, SmMode::Mailbox, 0x1080, 128};
+    auto token = controller.bindMapping(image);
+    if (!token) return false;
+    ImageWindow window{*token, image};
+    auto ack = controller.planSpan(window, {0x1080, 1, {nullptr, bytes, 1}});
+    if (!ack) return false;
+    auto next = controller.planImage(*ack, {nullptr, bytes, 128});
+    return next && next->closed() == CoreEffect::Completed;
+}
+```
+
+Supply a source for a PDI write or a writable destination for a PDI read
+and the available byte count for this span. The planner retains no storage pointers.
+It checks the entire image and the requested span against the FIFO range,
+then verifies the mapping, storage and space for at least one complete
+DWORD with its header. A buffered reservation holds three copies. Only
+the first window is addressable as an image.
+
+Use the returned value for the next step. An empty result rejects the
+span. The first span must start at the configured base. Later spans
+can skip bytes but cannot overlap or go backwards. Touching the last
+byte closes the session. Starting again at the base opens a fresh
+session even after only the first byte. `planImage` covers the entire
+window in one span. The [mailbox examples](../tests/test_image_window.cpp)
+also exercise a header, payload and final byte separated by a gap.
+
+The optional last argument projects a `CoreEffect`. With `Completed`
+(default), `opened()` and `closed()` record the first and last byte
+accesses in the session. `None` leaves the previous session unchanged.
+`Possible` marks any affected boundary as possible and sets
+`uncertain()`, which blocks further spans. These are hypothetical
+outcomes. Never use a saved projection to recover a hardware transfer.
+
+For unassigned process RAM, `controller.planScratch(window, span)`
+checks a `ScratchWindow` and an independent `RamSpan`. A one-byte
+region is legal. The caller must exclude every manager reservation,
+including backing copies, and recheck placement after any remap.
+Each controller planning call takes at most one time and generation
+sample and zero exchanges. Revocation during that sample fails the call.
+
+All three parts default to `0x1000–0x1FFF`. On LAN9253/54 only, build
+with `LAN925X_ENABLE_UPPER_FIFO_WINDOW=ON` (compiler definition `=1`
+for source builds) and select `FifoWindow::ExtendedUnverified` in the
+declaration to include addresses through `0x2FFF`. An unsupported
+selection fails even for lower addresses. See the [conflicting limits](reference/registers.md#process-ram-limits).
+The upper range remains bench-unverified pending [guarded tests](prompts/68_ram-capture.md).
 
 ## User RAM
 

@@ -2,6 +2,7 @@
 /// One caller-serialized SPI controller and its access state.
 #pragma once
 
+#include "LAN925x/FifoPlan.h"
 #include "LAN925x/StartupRecipe.h"
 
 #include <cstddef>
@@ -124,6 +125,48 @@ private:
     ManagerSpan span_{};
 };
 
+/// Storage for this span only. Supply exactly one pointer. Planning never dereferences it.
+struct RamBuffer {
+    std::uint8_t* destination{};   ///< PDI read.
+    const std::uint8_t* source{}; ///< PDI write.
+    std::size_t capacity{};
+};
+
+struct RamSpan {
+    std::size_t address{}, length{}; ///< Absolute ESC byte address and byte count.
+    RamBuffer storage{};
+};
+
+/// The caller verifies that the entire region is free of manager reservations.
+struct ScratchWindow {
+    std::size_t start{}, length{};
+    SmDirection direction{SmDirection::Reserved};
+    FifoWindow range{FifoWindow::Lower};
+};
+
+/// Offline session for a single declared image. Retain the successor after each span.
+class ImageWindow {
+public:
+    ImageWindow(MappingToken token, ManagerSpan expected,
+                FifoWindow range = FifoWindow::Lower) noexcept
+        : token_(token), image_(expected), range_(range) {}
+
+    /// Projected first and last byte effects for the current session.
+    [[nodiscard]] CoreEffect opened() const noexcept { return opened_; }
+    [[nodiscard]] CoreEffect closed() const noexcept { return closed_; }
+    /// An ambiguous span ends planning, even if neither boundary was touched.
+    [[nodiscard]] bool uncertain() const noexcept { return uncertain_; }
+
+private:
+    friend class Controller;
+    MappingToken token_;
+    ManagerSpan image_;
+    FifoWindow range_;
+    std::size_t next_{};
+    CoreEffect opened_{}, closed_{};
+    bool uncertain_{};
+};
+
 struct AlDlResult {
     OperationResult detail{};
     EscRegister target{}; ///< Current or last attempted core field.
@@ -217,6 +260,15 @@ public:
     [[nodiscard]] bool mappingValid(const MappingToken& token, ManagerSpan expected) noexcept;
     /// Revoke all copies on activation change, AL transition, remap or reset.
     void revokeMappings() noexcept { ++mappingEpoch_; }
+
+    /// Zero exchanges and at most one observation. Project a core outcome, never perform it.
+    /// A first-byte span starts afresh. Otherwise advance without overlap, allowing gaps.
+    [[nodiscard]] std::optional<ImageWindow> planSpan(ImageWindow window, RamSpan span,
+        CoreEffect outcome = CoreEffect::Completed) noexcept;
+    [[nodiscard]] std::optional<ImageWindow> planImage(ImageWindow window, RamBuffer storage,
+        CoreEffect outcome = CoreEffect::Completed) noexcept;
+    /// Independent scratch spans have no first or last byte handshake.
+    [[nodiscard]] bool planScratch(ScratchWindow window, RamSpan span) noexcept;
 
     class UserRam;
     /// One naturally aligned 1, 2 or 4 byte access at byte index 0..127 after startup.
