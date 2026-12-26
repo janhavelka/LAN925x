@@ -38,7 +38,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [31](31_host-timers.md) | Operate the host timer and observe the free-running counter | COMPLETE [report](../reports/prompt_31.md) |
 | [32](32_pin-functions.md) | Operate GPIO and LED functions per package | COMPLETE [report](../reports/prompt_32.md) |
 | [33](33_diagnostics.md) | Provide a bounded passive chip snapshot | COMPLETE [report](../reports/prompt_33.md) |
-| [34](34_stack-access.md) | Prove that a slave stack can sit on the public API | NOT_STARTED |
+| [34](34_stack-access.md) | Prove that a slave stack can sit on the public API | PARTIAL [report](../reports/prompt_34.md) |
 | [35](35_portable-consumer.md) | Exercise the public chip API from a standalone client | NOT_STARTED |
 | [36](36_fixture-cases.md) | Build named chip test cases with explicit effects | NOT_STARTED |
 | [37](37_console.md) | Add one bounded test console shared by all examples | NOT_STARTED |

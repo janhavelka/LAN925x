@@ -127,6 +127,7 @@ struct Discovery {
                     std::uint16_t pollsPerPhase) noexcept;
 };
 
+std::uint16_t chipId(Device device) noexcept;
 // Compare one complete word without polling or advancing discovery.
 OperationCode checkHostSample(const SpiProfile& profile, SystemRegister reg,
                               std::uint32_t word) noexcept;

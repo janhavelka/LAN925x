@@ -22,6 +22,7 @@ and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),
 [MII management](architecture.md#mii-management),
 [PHY observations](architecture.md#phy-observations),
 [passive diagnostics](architecture.md#passive-diagnostics),
+[checked stack accesses](architecture.md#stack-access),
 [User RAM](architecture.md#user-ram) and
 [stepped resets](architecture.md#resets) on that same binding.
 GPIO register values alone cannot verify pin routing. A product still needs

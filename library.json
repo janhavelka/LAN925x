@@ -83,6 +83,7 @@
       "src/PramEngine.h",
       "src/RamBudget.cpp",
       "src/Reset.cpp",
+      "src/SpanAccess.cpp",
       "src/StartupRecipe.cpp",
       "src/SyncPulses.cpp",
       "src/SystemAccess.cpp",

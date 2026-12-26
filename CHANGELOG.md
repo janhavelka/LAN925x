@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::readSpan`, `writeSpan` and stepped `SpanAccess` for
+  checked ESC fields and mapped process RAM. Consuming accesses require
+  explicit effect bits. Failed reads must be discarded.
+
 - Added `Controller::Diagnostics` for ordered passive observations after
   compatibility startup and `decodePdiError` for offline interpretation
   of LAN9253/54 error codes by loaded interface.

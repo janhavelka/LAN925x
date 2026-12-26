@@ -18,6 +18,7 @@
 | Compatibility FIFO reads | [Public read tests](../tests/test_fifo_read.cpp) compare wire bytes, guarded spans, manager boundaries and failed pops on all three simulated parts. |
 | Compatibility FIFO writes | [Public write tests](../tests/test_fifo_write.cpp) check exact lanes, changing grants, completion and ambiguous last-byte delivery on all three simulated parts. |
 | SyncManager handoff | [Buffer tests](../tests/test_buffer_handoff.cpp) compare mailbox and triple-buffer traffic with a simulated network producer and reader on all three parts. Physical release at launch remains open for [prompt 69](prompts/69_manager-capture.md). |
+| Stack access by address | [Public API replay](../tests/test_stack_access.cpp) checks classified spans, event consumption, failed progress, cyclic and mailbox exchanges on all three models. No third-party stack is linked. |
 | Compatibility FIFO sizing | [Guarded image tests](../tests/test_fifo_plan.cpp) exercise both directions and unaligned edges. All calculations run in memory. |
 | Compatibility User RAM | [Model tests](../tests/test_csr_write.cpp) cover exact indirect frames, masked updates, bounds, faults and ambiguous write completion on all three parts. |
 | Compatibility resets | [Host simulation](../tests/test_reset.cpp) covers reset scopes, command interruption, host reboot and bounded recovery on all three parts. |

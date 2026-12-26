@@ -671,6 +671,30 @@ struct FifoResult {
     }
 };
 
+/// Explicit opt-ins for a stack access. A mask never grants field ownership.
+namespace spanEffect {
+inline constexpr std::uint32_t alControl = 1, activation = 2, watchdog = 4,
+    snapshot = 8, sync0 = 16, sync1 = 32, latch = 64, managerControl = 128,
+    bufferStart = 256, bufferEnd = 512;
+}
+
+struct SpanOptions {
+    std::uint32_t effects{};
+    /// Use a token at the base, then the last successful fifo.next for continuation.
+    std::variant<std::monostate, MappingToken, ImageWindow> window{};
+    GpioRouting gpio{}; ///< Required for a whole GPO write.
+    LatchInput latch{}; ///< Required for LATCH accesses.
+};
+
+struct SpanResult {
+    OperationResult detail{};
+    std::size_t completed{}; ///< Returned read bytes or confirmed target writes. Discard failed reads.
+    std::size_t possible{}; ///< Upper bound on bytes accessed at the target.
+    std::uint32_t possibleEffects{}, completedEffects{}; ///< Cumulative, including lost DATA.
+    std::optional<std::uint32_t> lastCommand{};
+    FifoResult fifo{}; ///< Full handoff and recovery detail for process RAM only.
+};
+
 /// Bind one physical chip. Copies the declarations and port without calling it.
 /// The caller owns serialization and keeps the context and callbacks alive.
 /// Advance the generation on reset or loss of ownership. Never reuse a generation
@@ -710,6 +734,12 @@ public:
     class Mii;
     class PhyPorts;
     class Diagnostics;
+    class SpanAccess;
+    /// Blocking forms. Supply destination for read or immutable source for write.
+    [[nodiscard]] SpanResult readSpan(RamSpan span, std::int64_t deadlineUs, std::uint16_t polls,
+                                      SpanOptions options = {}) noexcept;
+    [[nodiscard]] SpanResult writeSpan(RamSpan span, std::int64_t deadlineUs, std::uint16_t polls,
+                                       SpanOptions options = {}) noexcept;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -1513,6 +1543,45 @@ private:
     alignas(std::max_align_t) std::byte storage_[512];
     Session* session_{};
     bool running_{};
+};
+
+/// Stepped address access. Keep storage exclusive and the request immutable through Pending.
+/// Up to three exchanges per call. See the architecture guide for complete bounds.
+class Controller::SpanAccess final {
+public:
+    explicit SpanAccess(Controller& owner) noexcept : owner_(owner) {}
+    ~SpanAccess();
+    SpanAccess(const SpanAccess&) = delete;
+    SpanAccess& operator=(const SpanAccess&) = delete;
+    [[nodiscard]] SpanResult startRead(RamSpan span, std::int64_t deadlineUs, std::uint16_t polls,
+                                       SpanOptions options = {}) noexcept;
+    [[nodiscard]] SpanResult startWrite(RamSpan span, std::int64_t deadlineUs, std::uint16_t polls,
+                                        SpanOptions options = {}) noexcept;
+    [[nodiscard]] SpanResult check() noexcept;
+
+private:
+    struct Group { alignas(std::max_align_t) std::byte storage[512]; };
+    Controller& owner_;
+    std::variant<std::monostate, Group, FifoRead, FifoWrite, EventRegisters, SyncPulses,
+                 PinFunctions, LatchCapture, DcRead> work_{};
+    Session* session_{};
+    RamSpan span_{};
+    SpanResult result_{};
+    std::uint16_t polls_{};
+    unsigned remaining_{};
+    bool running_{};
+    bool upper_{};
+    std::optional<EscRegister> guard_{};
+    SpanResult start(bool write, RamSpan span, std::int64_t deadlineUs,
+                     std::uint16_t polls, const SpanOptions& options) noexcept;
+    void advanceCore() noexcept;
+    void accept(const FifoResult&) noexcept;
+    void accept(const EventRegisterResult&) noexcept;
+    void accept(const SyncResult&) noexcept;
+    void accept(const PinResult&) noexcept;
+    void accept(const LatchResult&) noexcept;
+    void accept(const DcResult&) noexcept;
+    SpanResult publish() noexcept;
 };
 
 } // namespace lan925x

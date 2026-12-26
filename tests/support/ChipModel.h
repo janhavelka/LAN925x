@@ -73,6 +73,7 @@ struct Session {
     bool wake{}, staged{}, launched{}, completed{}, coreRead{}, coreWrite{}, reset{}, released{};
     bool systemWriteUncertain{}; // Partial direct-map DWORD at risk on this or a later CS rise.
     Byte acknowledged{};
+    Byte activationCleared{}; // Individual change, even while AL bit 4 remains set.
     lan925x::SpiTransfer reported{};
 
     void recordCore(bool write, std::size_t width) {
@@ -1007,7 +1008,9 @@ private:
                 if (value & 1) resetBuffer((a - 0x800u)/8);
             } else {
                 if (sm && a % 8 == 6) {
-                    changedManagers &= static_cast<Byte>(~(1u << ((a - 0x800) / 8)));
+                    const auto bit = 1u << ((a - 0x800) / 8);
+                    s.activationCleared |= Byte(changedManagers & bit);
+                    changedManagers &= static_cast<Byte>(~bit);
                     if (!changedManagers) {
                         s.acknowledged |= static_cast<Byte>(core[0x220] & 0x10);
                         clearAlEvent(0, 0x10);

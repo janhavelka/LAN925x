@@ -53,13 +53,16 @@ bool allowed(Field f, const detail::FieldRule& rule) noexcept {
     return rule.permits(Owner::Passive, detail::Direction::Read, info.path, f.width, rule.passiveMask);
 }
 
-bool validStatus(std::uint32_t value) noexcept {
+} // namespace
+
+bool detail::validAlStatus(std::uint32_t value) noexcept {
     switch (value & ~std::uint32_t{0x10}) {
     case 1: case 2: case 3: case 4: case 8: return true;
     default: return false;
     }
 }
 
+namespace {
 AlDlResult refused(Op op, Code code) noexcept {
     AlDlResult result{};
     result.detail.operation = op;
@@ -99,7 +102,7 @@ AlDlResult Controller::AlDl::start(Op op, std::int64_t deadlineUs, std::uint16_t
                                   std::uint32_t value, std::uint32_t code, WireBudget* budget) noexcept {
     if (session_ || owner_.busy_) return refused(op, Code::Busy);
     if (!polls || value > 0xFFFF || code > 0xFFFF ||
-        (op == Op::AlStatusWrite && !validStatus(value))) return refused(op, Code::InvalidRequest);
+        (op == Op::AlStatusWrite && !detail::validAlStatus(value))) return refused(op, Code::InvalidRequest);
     const auto& p = owner_.profile_;
     const auto sequence = plan(op);
     for (unsigned i = 0; i < sequence.count; ++i) {

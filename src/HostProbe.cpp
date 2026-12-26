@@ -3,10 +3,9 @@
 #include "SystemAccess.h"
 
 namespace lan925x {
-namespace {
 
 // Host ID_REV, DS00001909A p. 302, DS00003421B p. 376, DS00003422B p. 398.
-std::uint16_t chipId(Device device) noexcept {
+std::uint16_t detail::chipId(Device device) noexcept {
     switch (device) {
     case Device::Lan9252: return 0x9252;
     case Device::Lan9253: return 0x9253;
@@ -14,8 +13,6 @@ std::uint16_t chipId(Device device) noexcept {
     default: return 0;
     }
 }
-
-} // namespace
 
 OperationCode detail::checkHostSample(const SpiProfile& profile, SystemRegister reg,
                                       std::uint32_t word) noexcept {

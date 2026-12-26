@@ -129,6 +129,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   transfer a complete image, one span or scratch bytes after startup.
 - [Controller::BufferTransfer](#buffer-handoff) retains a mailbox cursor
   or transfers one complete buffered image under caller control.
+- [Stack access](#stack-access) accepts an ESC byte address and length
+  for classified fields or a mapped buffer.
 - [Host timers](#host-timers) capture a wrapping counter and control
   the general purpose timer independently of the caller's deadlines.
 - [AL event service](#al-event-service) reads masks and requests, records
@@ -688,6 +690,111 @@ Retain the original result. A failed operation that entered the transport
 stops this workspace. A silent refusal leaves the cursor unchanged.
 After interruption, abandonment or remap follow [recovery](#recovery)
 before creating a new session. Never substitute an offline projection.
+
+## Stack access
+
+After compatibility startup, an adapter can use `readSpan` and `writeSpan`
+without a register table. Pass one absolute ESC byte address, a nonzero
+length and a `RamBuffer` with that much storage. Supply just the destination
+for a read or just the immutable source for a write. Keep storage separate
+from the controller and workspace. Bytes are in ESC order, least significant
+first. The caller serializes access, including between steps.
+
+```cpp
+lan925x::SpanResult readManagerBlock(lan925x::Controller& controller,
+                                    std::uint8_t (&block)[8], std::int64_t deadlineUs) {
+    return controller.readSpan({0x0800, 8, {block, nullptr, sizeof block}},
+                               deadlineUs, 3, {lan925x::spanEffect::activation});
+}
+```
+
+The call above makes six CSR reads in order, two words and four bytes.
+Reading +6 can acknowledge the activation change before +7 is available.
+Use the block only on success. A changed mapping still requires the
+stack to revoke old tokens, validate the new layout and bind it.
+
+### Effects and limits
+
+`SpanOptions::effects` defaults to zero. Combine the following
+`spanEffect` bits for accesses the stack expects. A constant mask is
+possible. It cannot grant access to undocumented or network-owned fields.
+
+| Bit | What the access can do |
+| --- | --- |
+| `alControl` | Release the state request at 0120. |
+| `activation` | Acknowledge each addressed manager at +6. |
+| `managerControl` | Replace both writable bits at +7, including Repeat Ack. The stack supplies the captured level and desired disable bit. |
+| `watchdog` | Clear the process watchdog event at 0440. |
+| `snapshot` | Latch time at 0910, 09F0, 09F8 or 09FC. |
+| `sync0`, `sync1` | Release the selected SYNC indication in acknowledge mode. |
+| `latch` | Change capture modes and potentially clear an event. Reading an edge timestamp requires both `latch` and `snapshot`. |
+| `bufferStart`, `bufferEnd` | Touch the first or final byte of a mapped buffer. Whole images require both. |
+
+Core requests must cover whole classified fields. The controller checks
+the entire span and write values before CS. It splits ordinary adjacent
+fields in ascending order. It also accepts the low word of AL Event
+Request, low byte of watchdog status and low DWORD of System Time.
+The documented 16-bit watchdog access reads the register once. Ignore
+reserved bits within a register. The upper Vendor ID DWORD, gaps, unavailable
+ports and incomplete manager words are refused. User RAM may begin at any
+byte and uses the largest aligned 1, 2 or 4 byte transfer that fits.
+
+Writes cover station alias, AL Status and Status Code, AL event mask,
+manager PDI control, PDI-owned SYNC activation and cycles, LATCH control,
+GPO and User RAM. Check Device Emulation before AL Status. Status Code is
+independently writable. If updating both, use code first, then status,
+or the paired [AL operation](#link-and-al-registers). No pair is atomic.
+The event mask requires readback. For GPO declare `options.gpio` with
+all 16 outputs connected and verified, or use the named masked operation
+for a subset. Exclude competing writers. SYNC activation can emit a pulse.
+
+Use separate calls for each guarded SYNC status or next pulse, processing
+time, LATCH field, GPO write and event mask write. These retain the named
+operations' live checks, including high-low-high sampling for unlatched
+64-bit times. Supply the selected `options.latch` routing and assignment.
+Use the dedicated operations for reset, EEPROM, management, port status
+and LED overrides. A rejected request never falls back to a raw transfer.
+
+For process RAM, first check manager state and authorize the transfer
+in the stack. Pass the validated `MappingToken` as `options.window` at
+the base. For a continuation pass `*result.fifo.next` from the last
+success for that manager. Keep that window even for an explicit restart
+at the base after a one-byte mailbox acknowledgement. An upper FIFO
+window still requires the [separate opt-in](#process-ram-windows) and
+an explicit `ImageWindow`. Buffered transfers cover the whole single
+image. Mailboxes allow forward gaps and close on the last byte.
+Skip zero-length payload calls and keep any required final byte access.
+
+### Scheduling and failure
+
+`Controller::SpanAccess` exposes `startRead`, `startWrite` and `check`.
+Check only while pending. Each step takes at most three exchanges.
+The blocking forms use the same absolute deadline and poll limit N.
+Allow N + 3 exchanges per CSR, including a live guard before AL Status
+or SYNC writes. A mask update uses two CSRs, GPO three. Processing and
+next-pulse reads use three each. SYNC acknowledgement uses three and
+LATCH uses up to six, with one extra power read on LAN9253/54 for
+acknowledgement and LATCH. Mapped transfers use the
+[FIFO bound](#compatibility-fifo-control) of 3 + W + (W + 1) × N
+for W padded DWORDs. Budget any extra stack event refresh separately.
+
+Inspect `detail` for the first failure, physical progress and open
+conditions. `completed` counts the returned prefix or confirmed target
+writes. Named coherent reads publish together. `possible` bounds the
+furthest target byte reached, even if DATA was lost. The two effect
+masks record possible and confirmed accesses, regardless of whether an
+event was pending. For a repeated category use the prefix and command
+position to locate the interruption. The nested `fifo` distinguishes
+host bytes, core progress, opening and closure.
+
+For a void HAL, keep a per-controller error slot. Latch the first failed
+result with the address, length and direction. Suppress further calls
+until the owner has handled it. Read into private storage and publish
+only on success. Override any unconditional unpack or command path so
+it checks the slot before using bytes. Keeping an older buffer alone
+cannot prevent stale commands. Stop the pass, follow [recovery](#recovery)
+for every flag and affected field, then clear the slot explicitly.
+Never retry a consuming access to find out what happened.
 
 ## Host interrupts
 

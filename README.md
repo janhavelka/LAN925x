@@ -151,7 +151,9 @@ full package version. See [LICENSE](LICENSE) for the current distribution status
 ## Integrating an EtherCAT device
 
 An application can attach a selected slave stack directly to its local
-driver adapter. The product owns its object dictionary, scaling, device
+driver adapter. Use [checked spans](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#stack-access)
+for core addresses and mapped buffers. Keep failed reads out of the stack.
+The product owns its object dictionary, scaling, device
 identity, process data and output policy. This repository keeps hardware
 access independent of those choices. See the [stack and library examples](https://github.com/janhavelka/LAN925x/blob/main/docs/ecosystem.md).
 

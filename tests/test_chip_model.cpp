@@ -587,6 +587,19 @@ void clockLatches(Map map) {
           "ownership, reserved bits and read-only fields");
 }
 
+void activationEvents(Map map) {
+    ChipModel chip(map);
+    check(chip.activateManager(0,1) && chip.activateManager(2,1),"two activation changes");
+    const Bytes poll{3,3,4,0,0,0,Byte(map.part == 0x9252 ? 0 : 255)};
+    for (Byte low : Bytes{6,6,22}) {
+        const auto before = chip.changedManagers;
+        send(chip,{2,3,4,low,8,1,192});
+        const auto& s = send(chip,poll);
+        check(s.activationCleared == (before == 5 ? 1 : low == 6 ? 0 : 4) &&
+              s.acknowledged == (low == 6 ? 0 : 16),"last changed manager clears shared event");
+    }
+}
+
 void diagnosticRights(Map map) {
     ChipModel chip(map);
     const bool first = map.part == 0x9252;
@@ -709,6 +722,7 @@ int main() {
     framing();
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
+        activationEvents(map);
         diagnosticRights(map);
         eepromRights(map);
         miRights(map);

@@ -4,6 +4,8 @@
 
 namespace lan925x::detail {
 
+[[nodiscard]] bool validAlStatus(std::uint32_t value) noexcept;
+
 // An owner identifies the operation responsible for a field. Assignment
 // alone never enables that operation, especially on mixed write registers.
 enum class FieldOwner {
