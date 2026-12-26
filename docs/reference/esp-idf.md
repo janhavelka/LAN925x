@@ -4,7 +4,8 @@ Scope is ESP-IDF **v6.1.1** on ESP32-S3, source
 [051e4c4e](https://github.com/espressif/esp-idf/tree/051e4c4eb20346e043cdd47bc388fde75ff8af63).
 The [component example](../../examples/esp_idf/main/main.cpp) runs the
 portable calculation offline. The separate [bring-up app](../../examples/esp_idf_bringup/README.md)
-binds the read-only probe to SPI2 only on explicit request.
+binds either the read-only probe or the fixture exerciser to SPI2
+only on explicit request.
 
 ## First high-speed trial
 
@@ -93,7 +94,7 @@ The [S3 implementation](../../examples/esp_idf_bringup/main/main.cpp)
 uses one device with explicit acquisition. In the minimal build the
 [console](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_stdio/stdio_syscalls_simple.c#L20-L62)
 reads up to the requested byte count and returns an error on empty input.
-The app clears the stream error and requests a one-tick delay each time.
+The one-shot probe clears the stream error and requests a one-tick delay each time.
 The request loop has no overall limit. Neither that loop, SDK resource
 allocation nor console output runs inside the probe budget. The
 [ROM character calls](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_rom/include/esp_rom_serial_output.h#L30-L57)
@@ -117,6 +118,27 @@ late start. A finite end timeout would leave a live borrow. Unexpected
 failure of this indefinite non-DMA end enters the fatal path without
 returning a transfer. The independent watchdog or reset must cover stuck
 calls and isolate the device. A supervisor timeout never proves retirement.
+
+## Exerciser waits
+
+The [exerciser](../../examples/esp_idf_bringup/README.md#fixture-exerciser)
+uses raw ROM RX to preserve CR until LF. The minimal stdin above turns
+each CR into LF. Empty input costs a one-tick delay request. Input,
+boot identification and synchronous printing run outside chip operations.
+The [random sampler](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hw_support/hw_random.c#L53-L102)
+waits on the CPU cycle counter. Supervise these calls too.
+
+The [GPIO service](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_gpio/src/gpio.c#L517-L606)
+allocates handlers at registration. Use ordinary edge interrupts on the
+owner core. Flash activity can delay service. Inside a critical section
+the ISR samples the same SYSTIMER as the owner. Its snapshot loop has
+no timeout. An independent supervisor must cover the ISR and task,
+including spin locks. The ISR sends a task notification after releasing
+the lock. A pending notification can cause an extra poll. One batch
+preserves the first timestamp per source, with no promise of capturing
+every edge. The finite tick wait covers only the interval between
+reporting and the next poll. Leave the owner alive on failure if a
+handler may still hold its task handle.
 
 ## Other designs
 

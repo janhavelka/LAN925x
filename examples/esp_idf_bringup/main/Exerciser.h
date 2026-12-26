@@ -1,0 +1,213 @@
+#pragma once
+
+#include "Lan925xCli.h"
+#include "Port.h"
+
+namespace bringup {
+
+struct Input {
+    int pin;
+    bool activeHigh;
+};
+
+struct Fixture {
+    Board board;
+    lan925x::StartupBoard startup;
+    std::uint32_t firmware, words;
+    Input irq, sync;
+    bool verified, isolatedPeer, resetIsolated, miiAssigned, eepromAssigned, clearTimer;
+
+    // A board must opt into changing the ESC's IRQ output separately.
+    lan925x::IrqPin drive{lan925x::IrqPin::Disabled};
+    std::uint8_t interval10Us{};
+
+    lan925x::examples::Setup setup() const {
+        return {board.profile, startup, verified, false, isolatedPeer, resetIsolated,
+                miiAssigned, eepromAssigned, words};
+    }
+};
+
+// No callbacks. Reject a partial declaration before even preloading CS.
+inline bool admitted(const Fixture* f) {
+    if (!f || !f->verified || !f->firmware || !valid(f->board)) return false;
+    const auto& b = f->board;
+    for (int pin : {f->irq.pin, f->sync.pin}) {
+        if (!validPin(pin) ||
+            pin == b.sck || pin == b.mosi || pin == b.miso || pin == b.cs) return false;
+    }
+    const auto width = f->startup.addressBytes;
+    return f->irq.pin != f->sync.pin &&
+           ((width == 1 && f->words >= 64 && f->words <= 1024) ||
+            (width == 2 && f->words >= 2048 && f->words <= 262144)) &&
+           lan925x::StartupRecipe(b.profile, f->startup, 1).next().has_value();
+}
+
+inline bool canArm(const Fixture& f) {
+    using Pin = lan925x::IrqPin;
+    return f.irq.activeHigh ? f.drive == Pin::PushPullHigh :
+           (f.drive == Pin::OpenDrainLow || f.drive == Pin::PushPullLow);
+}
+
+enum class Mode {
+    Offline, Console, Monitor, Arm,
+#if LAN925X_BENCH_FRAME
+    Bench,
+#endif
+};
+
+inline Mode selectMode(const Fixture* f, std::string_view line) {
+    if (!admitted(f)) return Mode::Offline;
+    if (line == "console") return Mode::Console;
+    if (line == "monitor") return Mode::Monitor;
+    if (line == "monitor ARM" && canArm(*f)) return Mode::Arm;
+#if LAN925X_BENCH_FRAME
+    if (line == "bench CONFIRM") return Mode::Bench;
+#endif
+    return Mode::Offline;
+}
+
+// The critical section protects this batch independently of the notification.
+// Keep the first time for each input through coalescing.
+struct Edges {
+    std::int64_t irqUs{-1}, syncUs{-1};
+    std::uint32_t count{};
+
+    void signal(bool sync, std::int64_t now) {
+        auto& first = sync ? syncUs : irqUs;
+        if (first < 0) first = now;
+        if (count < UINT32_MAX) ++count;
+    }
+
+    Edges take() {
+        const auto batch = *this;
+        *this = {};
+        return batch;
+    }
+};
+
+inline std::int64_t deadline(std::int64_t now, int us) {
+    return now >= 0 && now <= INT64_MAX - us ? now + us : 0;
+}
+
+struct Dispatch {
+    Edges edges;
+    std::int64_t ownerUs{}, firstCsUs{-1};
+    unsigned passes{}, calls{};
+    std::uint32_t initialIrq{}, residualIrq{}, initialAl{}, residualAl{};
+    bool irqLevel{}, syncLevel{}, exhausted{}, timerCleared{};
+    lan925x::OperationResult last{};
+};
+
+// One binding for the selected mode. Never share controller state with a
+// console or allow a raw transfer between steps of a controller operation.
+template<class Backend>
+class Monitor {
+public:
+    Monitor(Port<Backend>& port, const Fixture& f)
+        : owner(port), chip(port.port(), f.board.profile, f.startup), clearTimer(f.clearTimer),
+          drive(canArm(f) ? f.drive : lan925x::IrqPin::Disabled), interval(f.interval10Us) {}
+
+    lan925x::OperationResult startup() {
+        const auto spi = owner.port();
+        return chip.startup(deadline(spi.observe(spi.context).nowUs, 2000), {2,1,1}).detail;
+    }
+
+    // Only the explicit ARM mode on an isolated, declared IRQ net.
+    // Replace ordinary sources before enabling the output, preserving SW_INT_EN.
+    lan925x::OperationResult arm() {
+        using namespace lan925x;
+        if (drive == IrqPin::Disabled) return {};
+        const auto spi = owner.port();
+        const auto until = deadline(spi.observe(spi.context).nowUs, 2000);
+        const auto sources = chip.setIrqSources(irq::etherCat | irq::timer, until);
+        if (sources.code != OperationCode::Success) return sources;
+        return chip.configureIrq(drive, true, interval, false, until);
+    }
+
+    template<class Levels>
+    Dispatch service(Edges batch, std::int64_t now, Levels levels) {
+        using namespace lan925x;
+        Dispatch d{batch, now};
+        owner.beginTiming();
+        const auto until = deadline(now, 4000);
+        const auto record = [&](OperationResult result) {
+            d.last = result;
+            d.calls += result.attempts;
+            d.firstCsUs = owner.firstCsUs();
+            return result.code == OperationCode::Success;
+        };
+        // One absolute budget, two passes, at most 23 exchanges each.
+        // Leave AL causes to their owners. Poll even if neither input rose.
+        for (unsigned i = 0; i < 2; ++i) {
+            ++d.passes;
+            const auto before = chip.readIrq(until);
+            if (!record(before.detail)) return d;
+            if (!i) d.initialIrq = before.snapshot->status;
+            if (clearTimer && (before.snapshot->pending() & irq::timer)) {
+                if (!record(chip.clearIrq(irq::timer, until))) return d;
+                d.timerCleared = true;
+            }
+            Controller::EventPass pass(chip);
+            auto step = pass.poll(until, 1);
+            while (step.code == OperationCode::Pending) step = pass.check();
+            if (!record(step)) return d;
+            if (!i) d.initialAl = pass.initial()->request;
+            step = pass.recheck();
+            while (step.code == OperationCode::Pending) step = pass.check();
+            if (!record(step)) return d;
+            d.residualAl = pass.residual()->request;
+            const auto after = chip.readIrq(until);
+            if (!record(after.detail)) return d;
+            d.residualIrq = after.snapshot->status;
+            levels(d.irqLevel, d.syncLevel);
+            if (!after.snapshot->pending() && !pass.residual()->causes &&
+                !d.irqLevel && !d.syncLevel) return d;
+        }
+        d.exhausted = true;
+        return d;
+    }
+
+#if LAN925X_BENCH_FRAME
+    struct Measurement {
+        lan925x::SpiTransfer wire{0,0,Port<Backend>::refused,0,lan925x::ClockActivity::NotStarted};
+        std::uint8_t rx[capacity]{};
+        bool attempted{}, complete{};
+        lan925x::OperationResult validation{};
+    };
+
+    // The private declaration supplies the entire command, including all
+    // dummy clocks. Only use frames for which startup is safe on completion.
+    template<std::size_t N>
+    Measurement benchFrame(const std::uint8_t (&tx)[N]) {
+        static_assert(N > 0 && N <= capacity);
+        Measurement m;
+        if (spent || chip.state() != lan925x::AccessState::Closed) return m;
+        spent = true;
+        const auto spi = owner.port();
+        const auto start = spi.observe(spi.context);
+        const auto until = deadline(start.nowUs, 2000);
+        if (!until) return m;
+        m.attempted = true;
+        m.wire = spi.exchange(spi.context, tx, m.rx, N, until);
+        const auto end = spi.observe(spi.context);
+        const auto& w = m.wire;
+        m.complete = w.clocks != lan925x::ClockActivity::NotStarted &&
+                     !w.nativeError && !w.cleanupError && w.sent == N && w.received == N &&
+                     end.generation == start.generation && end.nowUs >= start.nowUs && end.nowUs < until;
+        if (m.complete) m.validation = startup();
+        return m;
+    }
+#endif
+
+private:
+    Port<Backend>& owner;
+    lan925x::Controller chip;
+    bool clearTimer;
+    lan925x::IrqPin drive;
+    std::uint8_t interval;
+#if LAN925X_BENCH_FRAME
+    bool spent{};
+#endif
+};
+
+} // namespace bringup

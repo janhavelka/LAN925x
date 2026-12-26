@@ -2,6 +2,11 @@
 
 #ifdef LAN925X_BOARD_DECLARED
 #include "Port.h"
+#ifdef LAN925X_EXERCISER
+#include "Exerciser.h"
+#include "esp_random.h"
+#include "esp_rom_serial_output.h"
+#endif
 // Use the header selected by CMake even if main/ contains a private copy.
 #include <BoardConfig.h>
 
@@ -21,7 +26,7 @@ struct S3 {
     gpio_num_t cs{};
     spi_device_handle_t device{};
     spi_transaction_t transaction{};
-    std::uint32_t generation{}; // Single owner, no reset source in this app.
+    std::uint32_t generation{}; // Changed by the serialized owner only.
 
     lan925x::SpiObservation observe() const { return {esp_timer_get_time(), generation}; }
     void delayUs(unsigned us) const { esp_rom_delay_us(us); }
@@ -80,6 +85,187 @@ struct S3 {
     }
 };
 
+#ifdef LAN925X_EXERCISER
+static_assert(CONFIG_ESP_MAIN_TASK_STACK_SIZE >= 24576, "Use the exerciser stack defaults");
+#ifdef CONFIG_LIBC_NEWLIB_NANO_FORMAT
+#error The fixture wire format requires 64-bit decimal conversion
+#endif
+
+using namespace bringup;
+using namespace lan925x::examples;
+
+std::uint8_t inputByte() {
+    // The minimal SDK stdin converts CR into LF. Preserve raw bytes for
+    // the shared parser so a bare CR can never dispatch a command.
+    std::uint8_t c{};
+    while (esp_rom_output_rx_one_char(&c)) vTaskDelay(1);
+    return c;
+}
+
+Mode request() {
+    char text[16];
+    std::size_t n{};
+    for (;;) {
+        const auto c = inputByte();
+        if (c == '\n') {
+            if (n && text[n-1] == '\r') --n;
+            return selectMode(&fixtureConfig, {text,n});
+        }
+        if (n == sizeof text) return Mode::Offline;
+        text[n++] = static_cast<char>(c);
+    }
+}
+
+void console(S3& sdk, Port<S3>& owner) {
+    std::uint64_t boot{};
+    esp_fill_random(&boot, sizeof boot);
+    if (!boot) return;
+    CaseBus bus;
+    FixtureCases cases(bus, Source::Fixture, owner.port(), fixtureConfig.setup());
+    Lan925xCli cli(cases, sdk.generation, boot, fixtureConfig.firmware,
+        [](void* context, std::string_view line) {
+            if (std::fwrite(line.data(), 1, line.size(), stdout) != line.size() || std::fflush(stdout))
+                static_cast<CaseBus*>(context)->stopped = true;
+        }, &bus);
+    while (!bus.stopped) {
+        const auto c = inputByte();
+        const auto prior = sdk.generation;
+        Range scratch{};
+#if LAN925X_CLI_MAINTENANCE
+        if (!prior && c == '\n') scratch = reservedScratch();
+#endif
+        cli.feed(static_cast<char>(c), scratch);
+        if (!bus.stopped && sdk.generation != prior && !owner.afterReset(sdk.generation)) return;
+    }
+}
+
+struct Signals {
+    portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+    TaskHandle_t task{};
+    Edges pending{};
+};
+
+Signals signals;
+
+void edge(void* sync) {
+    BaseType_t higher = pdFALSE;
+    portENTER_CRITICAL_ISR(&signals.lock);
+    signals.pending.signal(sync != nullptr, esp_timer_get_time());
+    portEXIT_CRITICAL_ISR(&signals.lock);
+    vTaskNotifyGiveFromISR(signals.task, &higher);
+    if (higher) portYIELD_FROM_ISR();
+}
+
+int listen(Input input, bool sync) {
+    gpio_config_t config{};
+    config.pin_bit_mask = std::uint64_t{1} << input.pin;
+    config.mode = GPIO_MODE_INPUT;
+    config.intr_type = input.activeHigh ? GPIO_INTR_POSEDGE : GPIO_INTR_NEGEDGE;
+    if (const int error = gpio_config(&config)) return error;
+    return gpio_isr_handler_add(static_cast<gpio_num_t>(input.pin), edge, sync ? &signals : nullptr);
+}
+
+bool asserted(Input input) {
+    return bool(gpio_get_level(static_cast<gpio_num_t>(input.pin))) == input.activeHigh;
+}
+
+void report(const lan925x::OperationResult& r) {
+    const auto& o = r.open;
+    std::printf("op=%u phase=%u code=%u offset=%lu tx=%lu rx=%lu native=%ld cleanup=%ld late=%u effect=%u "
+                "open=%u%u%u%u%u%u%u%u%u%u\n",
+                unsigned(r.operation), unsigned(r.phase), unsigned(r.code),
+                static_cast<unsigned long>(r.offset), static_cast<unsigned long>(r.sent),
+                static_cast<unsigned long>(r.received),
+                static_cast<long>(r.nativeError), static_cast<long>(r.cleanupError),
+                unsigned(r.attempt.lateReturn()), unsigned(r.deviceEffectPossible),
+                unsigned(o.transferNotRetired), unsigned(o.busNotReleased), unsigned(o.csrCommandOutstanding),
+                unsigned(o.fifoEngineActive), unsigned(o.bufferPossiblyOpened), unsigned(o.writePossiblyCommitted),
+                unsigned(o.eepromClaimUnresolved), unsigned(o.eepromCommandOutstanding),
+                unsigned(o.miiClaimUnresolved), unsigned(o.miiCommandOutstanding));
+}
+
+void watch(Monitor<S3>& monitor, bool arm) {
+    signals.task = xTaskGetCurrentTaskHandle();
+    int error = gpio_install_isr_service(0);
+    if (!error) error = listen(fixtureConfig.irq, false);
+    if (!error) error = listen(fixtureConfig.sync, true);
+    if (error) {
+        std::printf("input init=%d\n", error);
+        return;
+    }
+    if (arm) {
+        const auto armed = monitor.arm();
+        report(armed);
+        if (armed.code != lan925x::OperationCode::Success) return;
+    }
+    for (;;) {
+        // Immediate first poll for levels asserted before registration.
+        portENTER_CRITICAL(&signals.lock);
+        const auto now = esp_timer_get_time();
+        const auto batch = signals.pending.take();
+        portEXIT_CRITICAL(&signals.lock);
+        const auto d = monitor.service(batch, now, [](bool& irq, bool& sync) {
+            irq = asserted(fixtureConfig.irq);
+            sync = asserted(fixtureConfig.sync);
+        });
+        std::printf("irqISR=%lld syncISR=%lld edges=%lu owner=%lld firstCS=%lld passes=%u calls=%u "
+                    "cleared=%u complete=%u\n",
+                    static_cast<long long>(batch.irqUs), static_cast<long long>(batch.syncUs),
+                    static_cast<unsigned long>(batch.count), static_cast<long long>(d.ownerUs),
+                    static_cast<long long>(d.firstCsUs), d.passes, d.calls,
+                    unsigned(d.timerCleared), unsigned(d.last.code == lan925x::OperationCode::Success));
+        if (d.last.code != lan925x::OperationCode::Success) {
+            report(d.last);
+            return;
+        }
+        std::printf("irq=%lx/%lx al=%lx/%lx levels=%u%u exhausted=%u\n",
+                    static_cast<unsigned long>(d.initialIrq), static_cast<unsigned long>(d.residualIrq),
+                    static_cast<unsigned long>(d.initialAl), static_cast<unsigned long>(d.residualAl),
+                    unsigned(d.irqLevel), unsigned(d.syncLevel), unsigned(d.exhausted));
+        if (std::fflush(stdout) || std::ferror(stdout)) return;
+        // Pending edges bypass the wait. Otherwise also revisit residual
+        // work at the next finite timeout, even with no change of level.
+        constexpr auto ticks = pdMS_TO_TICKS(50);
+        ulTaskNotifyTake(pdTRUE, ticks ? ticks : 1);
+    }
+}
+
+void exercise() {
+    if (!admitted(&fixtureConfig)) return;
+    const auto mode = request();
+    if (mode == Mode::Offline) return;
+    static S3 sdk;
+    static Port<S3> owner(sdk);
+    const int error = owner.open(fixtureConfig.board);
+    std::printf("SPI2 init=%d actual=%d kHz\n", error, owner.actualKHz());
+    if (error) return;
+    if (mode == Mode::Console) return console(sdk, owner);
+
+    Monitor<S3> monitor(owner, fixtureConfig);
+#if LAN925X_BENCH_FRAME
+    if (mode == Mode::Bench) {
+        const auto m = monitor.benchFrame(measurementFrame);
+        std::printf("bench attempted=%u complete=%u clocks=%u tx=%u rx=%u native=%ld cleanup=%ld\n",
+                    unsigned(m.attempted), unsigned(m.complete), unsigned(m.wire.clocks),
+                    unsigned(m.wire.sent), unsigned(m.wire.received),
+                    static_cast<long>(m.wire.nativeError), static_cast<long>(m.wire.cleanupError));
+        if (m.complete) {
+            for (std::size_t i = 0; i < m.wire.received; ++i) std::printf("%02x", unsigned(m.rx[i]));
+            std::puts("");
+            report(m.validation);
+        }
+        return;
+    }
+#endif
+    const auto startup = monitor.startup();
+    report(startup);
+    if (startup.code != lan925x::OperationCode::Success) return;
+    watch(monitor, mode == Mode::Arm);
+    // A handler may still refer to the owner, including after partial
+    // registration. Park this task until independent recovery.
+    for (;;) vTaskDelay(portMAX_DELAY);
+}
+#else
 bool requested() {
     std::puts("Enter probe for one read-only host identification.");
     constexpr char command[] = "probe";
@@ -99,11 +285,14 @@ bool requested() {
     }
 }
 
+#endif
 } // namespace
 #endif
 
 extern "C" void app_main() {
-#ifdef LAN925X_BOARD_DECLARED
+#ifdef LAN925X_EXERCISER
+    return exercise();
+#elif defined(LAN925X_BOARD_DECLARED)
     if (bringup::valid(board) && requested()) {
         static S3 sdk;
         static bringup::Port<S3> owner(sdk);

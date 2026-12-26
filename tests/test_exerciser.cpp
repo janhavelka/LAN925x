@@ -1,0 +1,307 @@
+#include "Exerciser.h"
+#include "IrqModel.h"
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace lan925x;
+using namespace lan925x::examples;
+using namespace bringup;
+using fixture::Byte;
+using fixture::Bytes;
+
+unsigned failures{};
+void check(bool good, const char* what) {
+    if (!good && ++failures < 20) std::fprintf(stderr, "FAIL: %s\n", what);
+}
+
+struct Part { Device device; fixture::Map map; };
+constexpr Part parts[]{{Device::Lan9252,fixture::compat52}, {Device::Lan9253,fixture::compat53},
+                       {Device::Lan9254,fixture::compat54}};
+
+Fixture declaration(Part p, bool fast) {
+    return {{{p.device,SpiPdi::Compatibility,0x1234,0,fast ? 40'000'000u : 20'000'000u,
+              40'000'000,true},12,11,13,10},
+            p.device == Device::Lan9252 ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0},
+            17,64,{8,false},{9,true},true,true,true,false,false,true,IrqPin::OpenDrainLow,3};
+}
+
+struct Backend {
+    fixture::IrqModel model;
+    int khz{};
+    unsigned selects{}, releases{}, acquisitions{}, deny{};
+    std::int64_t first{-1}, until{100000};
+    SpiTransfer transfer{};
+
+    explicit Backend(Part p) : model(p.map) {}
+    int begin(const Board& b) { khz = static_cast<int>(b.profile.clockHz / 1000); return 0; }
+    int frequencyKHz(int& actual) const { actual = khz; return 0; }
+    SpiObservation observe() const { return {model.bus.nowUs,model.generation}; }
+    int acquire() {
+        model.bus.advance(1);
+        return ++acquisitions == deny ? -71 : 0;
+    }
+    int select(bool low) {
+        if (low && !selects++) first = model.bus.nowUs;
+        if (!low) ++releases;
+        return 0;
+    }
+    void delayUs(unsigned us) { model.bus.advance(us); }
+    int start(const Byte* tx, Byte* rx, std::size_t n) {
+        const auto spi = model.port();
+        transfer = spi.exchange(spi.context,tx,rx,n,until);
+        return 0;
+    }
+    SpiTransfer finish() const { return transfer; }
+    int release() const { return 0; }
+};
+
+struct Rig {
+    Fixture config;
+    Backend sdk;
+    Port<Backend> owner{sdk};
+    Monitor<Backend> monitor;
+    fixture::IrqModel& m{sdk.model};
+    Rig(Part part, bool fast, bool start = true)
+        : config(declaration(part,fast)), sdk(part), monitor(owner,config) {
+        check(admitted(&config) && !owner.open(config.board), "declared");
+        if (start) {
+            check(monitor.startup().code == OperationCode::Success, "startup");
+            sdk.selects = sdk.releases = sdk.acquisitions = 0;
+            m.log.clear();
+        }
+    }
+    Dispatch poll(Edges batch = {}) {
+        sdk.until = m.bus.nowUs + 4000;
+        return monitor.service(batch, m.bus.nowUs, [&](bool& irq, bool& sync) {
+            irq = m.asserted();
+            sync = false;
+        });
+    }
+    void raise() {
+        m.enabled = irq::timer;
+        m.config = 256;
+        m.latched |= irq::timer;
+    }
+};
+
+void admission() {
+    check(selectMode(nullptr,"console") == Mode::Offline, "no board");
+    for (unsigned i = 0; i < 11; ++i) {
+        auto f = declaration(parts[1],true);
+        switch (i) {
+        case 0: f.board.sck = f.board.mosi; break;
+        case 1: f.sync.pin = f.board.miso; break;
+        case 2: f.irq.pin = 22; break;
+        case 3: f.irq.pin = f.sync.pin; break;
+        case 4: f.sync.pin = -1; break;
+        case 5: f.board.profile.clockHz = 30'000'000; break;
+        case 6: f.board.profile.externalEepromDefaults = false; break;
+        case 7: f.startup.siliconRevision.reset(); break;
+        case 8: f.verified = false; break;
+        case 9: f.words = 0; break;
+        case 10: f.board.profile.pdi = SpiPdi::Direct; break;
+        }
+        for (auto line : {"console","monitor","bench CONFIRM"})
+            check(selectMode(&f,line) == Mode::Offline, "reject before open");
+    }
+    auto f = declaration(parts[2],true);
+    check(selectMode(&f,"monitor ARM") == Mode::Arm, "explicit arm");
+    f.irq.activeHigh = true;
+    check(selectMode(&f,"monitor ARM") == Mode::Offline, "inconsistent polarity");
+    f.drive = IrqPin::Disabled;
+    check(selectMode(&f,"monitor ARM") == Mode::Offline, "unverified drive");
+    for (auto line : {"","1 validate","bench","bench confirm","console ","monitor!"})
+        check(selectMode(&f,line) == Mode::Offline, "exact request required");
+    check(selectMode(&f,"monitor") == Mode::Monitor && selectMode(&f,"console") == Mode::Console &&
+          selectMode(&f,"bench CONFIRM") == Mode::Bench, "explicit modes");
+}
+
+void arming(Part part, bool fast) {
+    Rig r(part,fast);
+    auto& m = r.m;
+    m.latched |= irq::timer;
+    check(!r.poll().timerCleared && !m.config && !m.enabled && !m.asserted(),
+          "monitor alone leaves the gate and masked timer untouched");
+    m.log.clear();
+    const auto result = r.monitor.arm();
+    check(result.code == OperationCode::Success && m.asserted() && m.log.size() == 3 &&
+          m.log[1].requested == Bytes{2,0,92,1,0,8,0} &&
+          m.log[2].requested == Bytes{2,0,84,0,1,0,3} && r.poll().timerCleared,
+          "arm from cold configuration then service");
+    for (unsigned index : {2u,3u}) {
+        Rig lost(part,fast);
+        lost.m.fault(index).loseAfter = 0;
+        const auto d = lost.monitor.arm();
+        check(d.code != OperationCode::Success && d.open.writePossiblyCommitted &&
+              lost.m.log.size() == index && bool(lost.m.config) == (index == 3),
+              "lost setup reply stops at the uncertain write");
+    }
+}
+
+void notifications(Part part, bool fast) {
+    Rig r(part,fast);
+    auto& m = r.m;
+    r.raise();
+    check(m.asserted(), "already asserted");
+    const auto d = r.poll();
+    check(d.last.code == OperationCode::Success && d.passes == 1 && d.timerCleared &&
+          !d.edges.count && d.calls == 23 && d.initialIrq == 0x40080000 &&
+          d.residualIrq == 0x40000000 && !m.asserted(), "initial level serviced without edge");
+    check(d.firstCsUs == r.sdk.first && d.firstCsUs > d.ownerUs && !d.exhausted, "first CS sample");
+    const bool first = part.device == Device::Lan9252;
+    const auto read = [&](Byte hi, Byte lo) -> Bytes {
+        if (!fast) return {3,hi,lo,0,0,0,Byte(first ? 0 : 255)};
+        if (first) return {11,hi,lo,0,0,0,0,0};
+        return {11,hi,lo,4,0,0,0,0,0};
+    };
+    std::vector<Bytes> frames{read(0,84), read(0,92), read(0,88), {2,0,88,0,0,8,0}};
+    for (Byte low : {Byte{4},Byte{32},Byte{4},Byte{32}})
+        frames.insert(frames.end(), {read(3,4), {2,3,4,low,2,4,192}, read(3,4), read(3,0)});
+    frames.insert(frames.end(), {read(0,84), read(0,92), read(0,88)});
+    check(m.log.size() == frames.size() && r.sdk.selects == frames.size() &&
+          r.sdk.selects == r.sdk.releases, "CS per frame");
+    for (std::size_t i = 0; i < m.log.size() && i < frames.size(); ++i)
+        check(m.log[i].requested == frames[i] && m.log[i].miso.size() == frames[i].size() &&
+              m.log[i].released && !m.log[i].coreWrite, "exact service frames");
+
+    Edges pending;
+    const auto time = m.bus.nowUs;
+    pending.signal(false,time);
+    pending.signal(true,time+1);
+    pending.signal(false,time+2);
+    m.bus.advance(5);
+    const auto batch = pending.take();
+    m.hooks.selected = [&] { if (!pending.count) pending.signal(true,m.bus.nowUs); };
+    const auto wake = r.poll(batch);
+    check(wake.edges.count == 3 && wake.edges.irqUs == time && wake.edges.syncUs == time+1 &&
+          wake.ownerUs == time+5 && wake.firstCsUs == time+6 && wake.calls == 22 &&
+          pending.take().count == 1 && !pending.count, "coalescing and edge during service");
+    m.hooks.selected = {};
+    r.raise();
+    m.config = 0; // No physical edge. Fallback must poll the chip anyway.
+    m.bus.advance(50000);
+    check(r.poll().timerCleared && m.latched == irq::ready, "lost edge");
+    // A second wrap between acknowledgement and recheck must be
+    // observed even with a disconnected pin and a single wakeup.
+    r.raise();
+    m.log.clear();
+    m.hooks.selected = [&] { if (m.log.size() == 5) m.latched |= irq::timer; };
+    const auto again = r.poll();
+    check(again.passes == 2 && !again.exhausted && again.calls == 46 &&
+          m.log.size() == 46 && m.log[3].requested == frames[3] && m.log[26].requested == frames[3] &&
+          m.latched == irq::ready, "repeat only on newly observed timer cause");
+    m.hooks.selected = {};
+    m.core[0x220] = 4;
+    m.core[0x204] = 0;
+    const auto residual = r.poll();
+    check(residual.passes == 2 && residual.calls == 44 && residual.exhausted &&
+          residual.initialAl == 4 && residual.residualAl == 4 && m.core[0x220] == 4,
+          "masked SYNC retained through pass exhaustion");
+    m.core[0x220] = 0;
+    check(!r.poll().exhausted, "later poll after residual work");
+}
+
+void interrupted(Part part, bool fast) {
+    for (int fault = 0; fault < 6; ++fault) {
+        Rig r(part,fast);
+        r.raise();
+        auto& f = r.m.fault(4);
+        switch (fault) {
+        case 0: r.sdk.deny = 4; break;
+        case 1: f.stopAfter = 4; break;
+        case 2: f.loseAfter = 3; break;
+        case 3: f.lateAfter = 7; break;
+        case 4: f.resetAfter = 7; break;
+        case 5: f.releaseAfter = 7; break;
+        }
+        const auto d = r.poll();
+        const auto& result = d.last;
+        check(result.code != OperationCode::Success && result.operation == Operation::IrqClear &&
+              !d.timerCleared && d.calls == 4 && d.passes == 1 &&
+              r.sdk.selects == (fault ? 4u : 3u) && r.sdk.selects == r.sdk.releases,
+              "no replay after interrupted W1C");
+        check(!result.open.csrCommandOutstanding && !result.open.fifoEngineActive &&
+              !result.open.bufferPossiblyOpened && !result.open.eepromClaimUnresolved &&
+              !result.open.eepromCommandOutstanding && !result.open.miiClaimUnresolved &&
+              !result.open.miiCommandOutstanding, "no indirect obligations on host clear");
+        check(result.open.busNotReleased == (fault == 5) && !result.open.transferNotRetired &&
+              result.open.writePossiblyCommitted == (fault != 0) &&
+              result.attempt.lateReturn() == (fault == 3) &&
+              result.attempt.generationChanged == (fault == 4), "recovery flags");
+        if (fault == 2) check(!(r.m.latched & irq::timer) && result.received == 3, "lost after clear");
+    }
+}
+
+void bench() {
+    constexpr Byte frame[]{3,0,100,0,0,0,0};
+    Rig open(parts[0],false);
+    check(!open.monitor.benchFrame(frame).attempted && open.m.log.empty(), "open refusal");
+    Rig other(parts[0],false,false);
+    other.m.fault(2).releaseAfter = 7;
+    const auto failed = other.monitor.benchFrame(frame);
+    check(failed.complete && failed.validation.open.busNotReleased && other.m.log.size() == 2 &&
+          !other.monitor.benchFrame(frame).attempted && open.m.log.empty(),
+          "startup failure kept separately, no repeat or cross-controller effect");
+    for (unsigned failure = 0; failure < 7; ++failure) {
+        Rig r(parts[0],false,false);
+        auto& f = r.m.fault(1);
+        switch (failure) {
+        case 1: r.sdk.deny = 1; break;
+        case 2: f.stopAfter = 1; break;
+        case 3: f.loseAfter = 6; break;
+        case 4: f.releaseAfter = 7; break;
+        case 5: f.lateAfter = 7; break;
+        case 6: f.resetAfter = 7; break;
+        }
+        const auto result = r.monitor.benchFrame(frame);
+        if (!failure) {
+            check(result.complete && result.validation.code == OperationCode::Success &&
+                  r.m.log.size() == 52 && r.m.log.front().requested == Bytes{3,0,100,0,0,0,0} &&
+                  result.wire.received == 7 && result.rx[3] == 0x21, "one frame then full startup");
+        } else {
+            check(!result.complete && result.validation.operation == Operation::None &&
+                  r.sdk.selects == (failure == 1 ? 0u : 1u), "isolate on raw failure");
+        }
+        const auto n = r.sdk.acquisitions;
+        check(!r.monitor.benchFrame(frame).attempted && r.sdk.acquisitions == n, "one-shot");
+    }
+}
+
+void console(Part part, bool fast) {
+    Rig r(part,fast,false);
+    std::string text;
+    CaseBus bus;
+    FixtureCases cases(bus,Source::Model,r.owner.port(),r.config.setup());
+    Lan925xCli cli(cases,r.m.generation,77,17,[](void* p, std::string_view line) {
+        static_cast<std::string*>(p)->append(line);
+    }, &text);
+    const auto send = [&](std::string_view commands) {
+        for (auto c : commands) cli.feed(c);
+    };
+    send("1 version\n2 selftest\n3 case resources\n4 validate\r");
+    check(r.m.log.empty(), "no CS on metadata or bare CR");
+    send("\n5 case irq\n");
+    check(text.find("5 77 end simulated generation=4 calls=3") != std::string::npos, "shared console");
+    if (Lan925xCli::maintenance) {
+        send("6 case digital-reset CONFIRM\n");
+        check(r.m.generation == 5 && r.owner.afterReset(r.m.generation), "reset advances port generation");
+        send("7 validate\n8 case irq\n");
+        check(text.find("8 77 end simulated generation=5 calls=3") != std::string::npos, "restart");
+    }
+}
+} // namespace
+
+int main() {
+    admission();
+    bench();
+    for (auto part : parts) for (bool fast : {false,true}) {
+        arming(part,fast);
+        notifications(part,fast);
+        interrupted(part,fast);
+        console(part,fast);
+    }
+    return failures ? 1 : 0;
+}

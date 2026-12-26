@@ -16,12 +16,16 @@ struct Board {
         : profile(settings), sck(clock), mosi(out), miso(in), cs(select) {}
 };
 
+// ESP32-S3 SOC_GPIO_VALID_GPIO_MASK and SOC_GPIO_VALID_OUTPUT_GPIO_MASK.
+inline constexpr bool validPin(int pin) {
+    return pin >= 0 && pin <= 48 && (pin < 22 || pin > 25);
+}
+
 inline bool valid(const Board& board) {
     const auto& p = board.profile;
     const int pins[]{board.sck, board.mosi, board.miso, board.cs};
     for (unsigned i = 0; i < 4; ++i) {
-        // ESP32-S3 SOC_GPIO_VALID_GPIO_MASK and SOC_GPIO_VALID_OUTPUT_GPIO_MASK.
-        if (pins[i] < 0 || pins[i] > 48 || (pins[i] >= 22 && pins[i] <= 25)) return false;
+        if (!validPin(pins[i])) return false;
         for (unsigned j = 0; j < i; ++j)
             if (pins[i] == pins[j]) return false;
     }
@@ -55,6 +59,19 @@ public:
 
     int actualKHz() const { return actual; }
 
+    // Same owner, only after a completed commanded reset. Never reopen
+    // a failed port or hide an unexpected change during an exchange.
+    bool afterReset(std::uint32_t next) {
+        if (!ready || next != generation + 1u || sdk.observe().generation != next) return false;
+        generation = next;
+        return true;
+    }
+
+    // Last admission sample before the first successful select. A scope
+    // must establish physical CS timing and any scheduling gap.
+    void beginTiming() { firstCs = -1; }
+    std::int64_t firstCsUs() const { return firstCs; }
+
     lan925x::SpiPort port() {
         return {this, capacity, [](void* p) { return static_cast<Port*>(p)->sdk.observe(); },
                 [](void* p, const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
@@ -69,6 +86,7 @@ private:
     Backend& sdk;
     bool opened{}, ready{};
     int actual{};
+    std::int64_t firstCs{-1};
     std::uint32_t hz{}, generation{};
     alignas(4) std::uint8_t outgoing[capacity]{};
     alignas(4) std::uint8_t incoming[capacity]{};
@@ -80,8 +98,10 @@ private:
         if (!ready || !tx || !rx || !n || n > capacity) return result;
         ready = false;
         const auto wire = (static_cast<std::int64_t>(n) * 8'000'000 + hz - 1) / hz;
+        std::int64_t admission{};
         const auto fits = [&](int delays) {
             const auto sample = sdk.observe();
+            admission = sample.nowUs;
             return sample.generation == generation && sample.nowUs >= 0 &&
                    sample.nowUs < deadline && deadline - sample.nowUs > wire + delays;
         };
@@ -94,6 +114,7 @@ private:
         if (fits(3)) {
             result.clocks = ClockActivity::Possible; // Even a CS edge may wake the ESC.
             result.nativeError = sdk.select(true);
+            if (!result.nativeError && firstCs < 0) firstCs = admission;
             if (!result.nativeError) {
                 sdk.delayUs(1);
                 if (fits(2)) {

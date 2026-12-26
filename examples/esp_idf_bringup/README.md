@@ -1,4 +1,4 @@
-# One read-only ESP32-S3 probe
+# ESP32-S3 probe and fixture exerciser
 
 This checkout-only example uses the [host probe](../../docs/host-probe.md)
 with ESP-IDF v6.1.1. The default image prints an offline message and
@@ -43,6 +43,113 @@ It prints the initialization error and reported kHz, then the numeric
 [probe status](../../include/LAN925x/HostProbe.h), attempt count and errors
 if the probe ran. A match confirms host identity only.
 
+## Fixture exerciser
+
+Use a fresh build directory. This example does not select a board.
+The [build matrix](../../scripts/build_idf_examples.py) uses synthetic
+compiler inputs only. Never flash them. All live use needs separate
+[fixture admission](../../docs/prompts/65_fixture-admission.md).
+
+~~~sh
+idf.py -C examples/esp_idf_bringup -B build/exercise -D IDF_TARGET=esp32s3 -D LAN925X_EXERCISER=ON -D LAN925X_BOARD=/absolute/path/to/fixture.h build
+idf.py -C examples/esp_idf_bringup -B build/absent -D IDF_TARGET=esp32s3 -D LAN925X_NO_DRIVER=ON build
+~~~
+
+With the exerciser selected, the private header defines one
+`constexpr bringup::Fixture fixtureConfig`. See the [20 MHz READ](../../tests/boards/read20.h)
+and [40 MHz FASTREAD](../../tests/boards/exerciser.h) declarations and
+[admission checks](main/Exerciser.h). Supply the four-wire mode 0 board
+above with compatibility PDI 80h, [startup expectations](../../docs/architecture.md#compatibility-startup),
+a nonzero firmware ID unique to the build, external EEPROM capacity in
+words and two distinct inputs. Each input names a GPIO and whether high
+means asserted. Wire IRQ and one selected SYNC channel. Check the
+[pin conflicts](../../docs/hardware.md), mux, pull resistors, polarity and
+level shifting independently. No internal pulls are requested.
+
+Set `verified` only for confirmed, uncontested wiring. Declare peer and
+reset isolation, MI and EEPROM assignments separately as required by the
+[case owner](../common/README.md). Set `clearTimer` only to allow servicing
+an enabled GP timer interrupt. Leave `drive` disabled unless the ESC IRQ
+output is independently approved on an isolated net.
+
+An absent board stays offline. A valid declaration waits for one exact
+first line (LF or CRLF). A bad request cancels this boot. Only a selected
+mode opens SPI2. Check the initialization result and divider before use.
+The three sessions are mutually exclusive. Keep reset and power stable
+throughout. The owner has no external reset detector.
+
+### Console
+
+Select `console`. After initialization, use the [shared commands](../01_bringup_cli/README.md#requests)
+at 115200 baud. Send `1 version` to identify the boot. Match the private
+firmware and board declarations independently. Reserve subsequent request
+numbers under this same boot for the [host runner](../01_bringup_cli/README.md#serial-configuration).
+The initial reset generation is zero. Keep boot output and the initialization
+line out of the runner stream and ensure opening a port cannot reset the board.
+The 64-bit random boot ID is a correlation aid with no uniqueness guarantee.
+Do not reuse a session after a missing reply or a repeated boot ID.
+
+Enable maintenance separately with `-D LAN925X_CLI_MAINTENANCE=ON`.
+Provide a non-I/O `lan925x::examples::Range reservedScratch()` in the
+header. Return an empty range unless the scratch declaration is current
+at LF. A reset retires this declaration and the peer assignments.
+A completed digital reset advances the port generation and requires
+`validate` before further live cases. An uncertain transfer stops the
+session. No monitor runs during a console case.
+
+### IRQ and SYNC
+
+Select `monitor` for one compatibility startup followed by immediate
+and periodic service. This leaves IRQ routing unchanged. At cold reset
+the IRQ output and source enables are off. Polling still works. A peer
+must provide the chosen SYNC routing and pulse stimulus.
+
+Only `monitor ARM` also programs the ESC IRQ output. This requires a
+matching `IrqPin` drive declaration. With both inputs installed, the
+owner selects EtherCAT and GP timer as ordinary sources, preserves
+the software enable and enables the declared output with `interval10Us`.
+This takes up to three exchanges under one 2 ms deadline. It does not
+start a timer. Keep the approved load isolated until independent shutdown
+and restoration, including after any error.
+
+Each edge records a timestamp and wakes the task. The owner polls host
+status, clears only an explicitly allowed pending timer, samples and
+rechecks AL events, then rechecks host status and input levels. AL
+Control, SYNC status, watchdogs and other sources stay with their owners.
+These reads can refresh the PDI watchdog. Each dispatch allows two passes,
+46 exchanges and one 4 ms deadline. Pending work at exhaustion gets another
+dispatch on notification or timeout. The wait requests 50 ms rounded down
+to ticks, at least one tick. This excludes service and printing. A missed
+pulse without retained status cannot be reconstructed.
+
+- `irqISR` and `syncISR` are the first observations of each input in
+  the batch. `edges` counts handlers, saturating at UINT32_MAX.
+- `owner` is the task's batch sample. `firstCS` is the software sample
+  just before the first successful assertion request. All use the same
+  microsecond clock. A missing time is -1. Measure the physical edge and
+  scheduling gap independently.
+- `complete=1` precedes initial/residual raw host and AL words in hex,
+  final asserted levels in IRQ, SYNC order and the exhaustion flag.
+  On failure use the terminal operation and its open flags. A missing
+  recheck leaves residual status unknown. Stop and follow
+  [recovery](../../docs/architecture.md#recovery).
+
+### One bench frame
+
+A separate `-D LAN925X_BENCH_FRAME=ON` image accepts `bench CONFIRM`.
+Declare the exact private `constexpr std::uint8_t measurementFrame[]`
+under that switch. Provide all 1 to 64 bytes, including dummy clocks.
+The console never accepts arbitrary bytes. Review the entire frame,
+possible effects and suitability for immediate startup before building.
+Exclude reset, bus mode changes and effects needing intervening recovery.
+
+One closed controller permits one full-duplex attempt under 2 ms.
+A complete, timely, clean frame leads immediately to fresh startup with
+its own 2 ms budget and 57-exchange ceiling. Keep the wire and startup
+results separate. On uncertainty, isolate the fixture, resolve CS and
+possible effects, and complete a fresh startup after recovery. No
+automatic recovery traffic or second frame. The session ends here.
+
 ## Port contract
 
 - Dedicate SPI2 to this device and this task for the whole boot. Keep the
@@ -58,8 +165,8 @@ if the probe ran. A match confirms host identity only.
 - Errors `-1001` and `-1002` denote local refusal and a divider mismatch.
   SDK failures retain their native codes. The first cleanup error is
   independent of transfer failure. The target unlock API returns void.
-- The owner must advance generation for every observed reset. This one-shot
-  app has no external reset detector or reset command. It assumes stable
+- The owner must advance generation for every observed reset. The one-shot
+  probe has no external reset detector or reset command. It assumes stable
   power and reset throughout. Generation changes are tested on the host.
 - **A deadline cannot stop a stuck SDK call.** The
   [wait audit](../../docs/reference/esp-idf.md#polling-port-waits) identifies
