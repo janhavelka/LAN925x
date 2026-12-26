@@ -37,7 +37,8 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       ManagerRead, ActivationConsume, ManagerControl, FmmuRead,
                                       PramRead, PramWrite, FifoAbort,
                                       IrqRead, IrqConfigure, IrqSources, SoftwareIrq, IrqClear,
-                                      IrqClockStart, IrqClockRestore };
+                                      IrqClockStart, IrqClockRestore,
+                                      AlEventRead, AlEventMaskWrite, EcatEventRead };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,

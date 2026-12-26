@@ -1,0 +1,454 @@
+#include <LAN925x/Controller.h>
+#include "support/IrqModel.h"
+
+#include <cstdio>
+#include <type_traits>
+
+namespace {
+using namespace lan925x;
+using namespace fixture;
+using C = OperationCode;
+using A = AccessState;
+using Op = Operation;
+using Pass = Controller::EventPass;
+using Registers = Controller::EventRegisters;
+using Effect = CoreEffect;
+constexpr std::int64_t deadline = 100000;
+constexpr Word resetMask = 0x00FFFF0F;
+constexpr Word replacement = 0x81324567;
+static_assert(!std::is_move_constructible_v<Pass> && !std::is_copy_constructible_v<Registers>);
+
+unsigned failures{};
+void check(bool ok, const char* message) {
+    if (!ok && ++failures <= 15) std::fprintf(stderr, "FAIL: %s\n", message);
+}
+
+struct Part {
+    Device device;
+    Map map;
+    bool first() const { return map.part == 0x9252; }
+    unsigned count() const { return first() ? 4u : 8u; }
+};
+
+struct Rig {
+    IrqModel chip;
+    Controller owner;
+    Registers regs{owner};
+    Pass pass{owner};
+    explicit Rig(Part p, Word hz = 40000000) : chip(p.map),
+        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true},
+              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
+        chip.elapsed = 0;
+        check(regs.startPoll(deadline,1).detail.code == C::NotReady &&
+              regs.startMask(1,deadline,1).detail.code == C::NotReady && chip.log.empty(), "closed");
+        check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
+        chip.log.clear();
+        chip.bus.sessions = 0;
+    }
+
+    OperationResult finish(OperationResult d) {
+        for (unsigned n = 0; d.code == C::Pending && n < 64; ++n) {
+            const auto prior = chip.log.size();
+            check(owner.state() == A::Validating && owner.readIrq(deadline).detail.code == C::Busy,
+                  "exclusive through Pending");
+            d = pass.check();
+            check(chip.log.size() <= prior + 3, "bounded step");
+        }
+        check(d.code != C::Pending, "bounded pass");
+        return d;
+    }
+
+    EventRegisterResult finish(EventRegisterResult r) {
+        for (unsigned n = 0; r.detail.code == C::Pending && n < 16; ++n) {
+            check(!r.al && !r.network && !r.readback && owner.state() == A::Validating &&
+                  regs.startNetwork(deadline,1).detail.code == C::Busy, "no early sample or overlap");
+            const auto prior = r.detail.attempts;
+            r = regs.check();
+            check(r.detail.attempts - prior <= 3, "bounded register step");
+        }
+        check(r.detail.code != C::Pending, "bounded register pair");
+        return r;
+    }
+
+    EventRegisterResult run(Op op, std::uint16_t limit = 1) {
+        if (op == Op::EcatEventRead) return finish(regs.startNetwork(deadline,limit));
+        if (op == Op::AlEventRead) return finish(regs.startPoll(deadline,limit));
+        return finish(regs.startMask(replacement,deadline,limit));
+    }
+};
+
+bool flags(const OpenConditions& o, bool outstanding = false, bool write = false, bool cs = false) {
+    return !o.transferNotRetired && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
+           o.csrCommandOutstanding == outstanding && o.writePossiblyCommitted == write &&
+           o.busNotReleased == cs;
+}
+
+using Frames = std::vector<Bytes>;
+Frames wire(Part p, Op op, Word hz, unsigned polls) {
+    const auto read = [&](Byte lo) {
+        if (hz <= 30000000) return Bytes{3,3,lo,0,0,0,Byte(p.first() ? 0 : 255)};
+        return p.first() ? Bytes{11,3,lo,0,0,0,0,0} : Bytes{11,3,lo,4,0,0,0,0,0};
+    };
+    Frames out;
+    const auto field = [&](Byte lo, Byte hi, Byte width, bool write = false) {
+        out.push_back(read(4));
+        if (write) out.push_back({2,3,0,0x67,0x45,0x32,0x81});
+        out.push_back({2,3,4,lo,hi,width,Byte(write ? 128 : 192)});
+        for (unsigned i = 0; i < polls; ++i) out.push_back(read(4));
+        if (!write) out.push_back(read(0));
+    };
+    if (op == Op::EcatEventRead) {
+        field(0,2,2);
+        field(16,2,2);
+    } else if (op == Op::ActivationConsume) {
+        for (unsigned i = 0; i < p.count(); ++i) field(Byte(6+8*i),8,1);
+    } else {
+        field(4,2,4,op == Op::AlEventMaskWrite);
+        field(op == Op::AlEventMaskWrite ? 4 : 32,2,4);
+    }
+    return out;
+}
+
+void transcript(const IrqModel& chip, const Frames& expected, const OperationResult& d) {
+    check(d.code == C::Success && d.attempts == expected.size() && flags(d.open) &&
+          chip.bus.sessions == expected.size() && chip.log.size() == expected.size(), "CS count");
+    std::size_t n{}, bytes{};
+    for (const auto& frame : expected) {
+        if (n >= chip.log.size()) break;
+        const auto& s = chip.log[n++];
+        bytes += frame.size();
+        check(s.requested == frame && s.miso.size() == frame.size() && s.clocked == frame.size() &&
+              s.reported.received == frame.size() && s.released && s.deadline == deadline &&
+              s.error == Error::None, "exact frame and RX");
+    }
+    check(d.sent == bytes && d.received == bytes, "aggregate bytes");
+}
+
+void registers(Part p, Op op, Word hz) {
+    Rig rig(p,hz);
+    auto& m = rig.chip;
+    m.core[0x200] = 0x55;
+    m.core[0x201] = 0xAA;
+    m.core[0x210] = 0x81;
+    m.core[0x211] = 7;
+    m.core[0x220] = m.core[0x221] = 0xFF;
+    m.core[0x222] = 0x53;
+    m.core[0x223] = 0x81;
+    auto expected = m.core;
+    m.busyReads = 1;
+    const auto r = rig.run(op,2);
+    transcript(m,wire(p,op,hz,2),r.detail);
+    if (op == Op::AlEventRead)
+        check(r.al && r.al->request == 0x8153FFFF && r.al->mask == resetMask && !r.network &&
+              r.al->causes == (p.first() ? 0xF7Fu : 0xFF7Fu) &&
+              r.al->pending() == (p.first() ? 0xF0Fu : 0xFF0Fu), "raw and implemented");
+    if (op == Op::EcatEventRead)
+        check(!r.al && r.network && r.network->mask == 0xAA55 && r.network->request == 0x781,
+              "separate network pair");
+    if (op == Op::AlEventMaskWrite) {
+        for (unsigned i = 0; i < 4; ++i) expected[0x204+i] = Byte(replacement >> (8*i));
+        check(r.maskWrite == Effect::Completed && r.readback == replacement, "verified replacement");
+    }
+    check(expected == m.core && rig.regs.check().detail.code == C::InvalidRequest, "only mask changed");
+}
+
+void faults(Part p, Op op) {
+    const auto frames = wire(p,op,40000000,1);
+    for (std::size_t n = 1; n <= frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
+        Rig rig(p);
+        auto& m = rig.chip;
+        const bool sweep = op == Op::ActivationConsume;
+        if (sweep) {
+            for (unsigned i = 0; i < p.count(); ++i)
+                check(m.activateManager(i,1), "pending manager");
+            check(rig.finish(rig.pass.poll(deadline,1)).code == C::Success, "initial activation");
+            m.log.clear();
+            m.bus.sessions = 0;
+        }
+        auto& f = m.fault(n);
+        if (!k) f.refuse = true;
+        if (k == 1) f.stopAfter = 3;
+        if (k == 2) f.loseAfter = 0;
+        if (k == 3) f.lateAfter = 1;
+        if (k == 4) f.resetAfter = frames[n-1].size();
+        if (k >= 5) f.releaseAfter = 1;
+        if (k == 6) f.report = SpiTransfer{0,0,-12,-6,ClockActivity::Possible};
+        EventRegisterResult r{};
+        if (sweep) {
+            r.detail = rig.finish(rig.pass.consumeActivations({}));
+            const auto& a = rig.pass.activations();
+            const auto current = 1u << ((n-1)/4);
+            const auto phase = (n-1)%4;
+            const auto uncertain = phase == 2 || (phase == 1 && k);
+            check(a.captured == current-1 && a.changed == current-1 &&
+                  a.consumed == (phase == 3 ? 2*current-1 : current-1) &&
+                  a.possible == (uncertain ? current : 0u) &&
+                  rig.pass.consumeActivations({}).code == C::InvalidRequest, "partial sweep");
+        } else r = rig.run(op);
+        const auto& d = r.detail;
+        constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
+                            C::Invalidated,C::CleanupError,C::TransferError};
+        const bool mask = op == Op::AlEventMaskWrite;
+        const bool writing = mask && n <= 4;
+        const auto step = (n-1)%4;
+        const bool launch = step == (writing ? 2u : 1u);
+        const bool outstanding = step == (writing ? 3u : 2u) || (launch && k);
+        const bool possible = (mask && (n > 3 || (n >= 2 && k))) || (launch && k);
+        check(d.code == codes[k] && d.attempts == n && m.log.size() == n &&
+              m.bus.sessions == n - (k ? 0u : 1u) && !r.network && !r.al && !r.readback &&
+              flags(d.open,outstanding,possible,k >= 5) && d.cleanupError == (k >= 5 ? -6 : 0) &&
+              d.nativeError == (k == 6 ? -12 : k ? 0 : -9), "fault and obligations");
+        const auto effect = !mask || n < 3 || (n == 3 && !k) ? Effect::None :
+                            n <= 4 ? Effect::Possible : Effect::Completed;
+        check(r.maskWrite == effect && rig.regs.check().detail.code == C::InvalidRequest, "write progress");
+        if (n == 1 && !k) {
+            check(rig.owner.state() == A::Ready, "first CS refused");
+            continue;
+        }
+        check(rig.owner.state() == (k == 4 ? A::Closed : A::Uncertain) &&
+              rig.run(Op::AlEventRead).detail.code == C::NotReady && m.log.size() == n, "no replay");
+        if (k >= 5) m.release();
+        if (m.busy()) {
+            Session completion{};
+            m.advanceCsr(completion);
+        }
+        const auto until = m.bus.nowUs + deadline;
+        const auto pending = m.changedManagers;
+        check(rig.owner.startup(until,{2,1,1}).detail.code == C::Success, "revalidate");
+        const auto sample = rig.finish(rig.regs.startPoll(until,1));
+        const bool written = mask && k != 4 && (n > 3 || (n == 3 && k >= 2));
+        check(sample.al && sample.al->mask == (written ? replacement : resetMask), "verify lost write");
+        if (sweep) check(m.changedManagers == pending && sample.al &&
+                         sample.al->causes == (pending ? 16u : 0u), "recovery observes without consuming");
+    }
+}
+
+void routing(Part p) {
+    Rig rig(p);
+    auto& m = rig.chip;
+    auto& w = rig.pass;
+    m.enabled = 1;
+    m.config = 0x02000100;
+    m.core[0x220] = 0x70;
+    check(!m.asserted() && w.poll(deadline,0).code == C::InvalidRequest &&
+          rig.run(Op::AlEventMaskWrite,0).detail.code == C::InvalidRequest &&
+          w.recheck().code == C::InvalidRequest && m.log.empty(), "silent refusals");
+    check(rig.finish(w.poll(deadline,1)).code == C::Success && w.initial() &&
+          w.initial()->causes == 0x70 && !w.initial()->pending(), "periodic poll without an edge");
+    check(w.consumeControl().code == C::InvalidRequest && m.log.size() == 8, "unrequested control");
+    check(rig.finish(rig.regs.startMask(0x70,deadline,1)).readback == 0x70 && m.asserted(),
+          "explicit route");
+    check(rig.finish(w.recheck()).code == C::Success && w.residual() &&
+          w.residual()->pending() == 0x70 && m.core[0x220] == 0x70, "residual unhandled");
+    check(w.recheck().code == C::InvalidRequest && w.poll(deadline,1).code == C::InvalidRequest &&
+          m.log.size() == 24, "no recheck loop");
+    check(rig.finish(rig.regs.startMask(0,deadline,1)).readback == 0 && !m.asserted() &&
+          m.active() && m.core[0x220] == 0x70, "mask falling edge without clear");
+    m.fault(m.log.size()+8).corruptReply = 1;
+    const auto mismatch = rig.run(Op::AlEventMaskWrite);
+    check(mismatch.detail.code == C::ConfigurationMismatch && mismatch.readback == 1 &&
+          mismatch.maskWrite == Effect::Completed && flags(mismatch.detail.open,false,true) &&
+          rig.owner.state() == A::Uncertain, "mismatched mask remains unresolved");
+}
+
+void lostEdge(Part p) {
+    Rig left(p), right(p);
+    auto& m = left.chip;
+    m.enabled = 1;
+    m.config = 256;
+    check(!m.asserted() && m.requestAl(4) && m.asserted(), "rising IRQ");
+    // Drop the wakeup. Another controller can run through startup while
+    // the first chip holds its pin asserted until the next timer tick.
+    right.chip.core[0x220] = 8;
+    check(right.finish(right.pass.poll(deadline,1)).code == C::Success &&
+          right.pass.initial() && right.pass.initial()->pending() == 8 &&
+          m.log.empty() && m.asserted(), "edge missed, no implicit traffic");
+    auto d = left.pass.poll(deadline,1);
+    check(d.code == C::Pending && right.owner.startup(deadline,{1,1,1}).detail.code == C::Success &&
+          right.pass.recheck().code == C::Invalidated, "only restarted pass revoked");
+    check(left.finish(d).code == C::Success && left.pass.initial() &&
+          left.pass.initial()->pending() == 1 && m.asserted(), "timer found routed request");
+    check(left.finish(left.pass.consumeControl()).code == C::Success &&
+          left.pass.control().control == 4 && !m.asserted() && right.chip.core[0x220] == 8,
+          "isolated consumption");
+    check(left.finish(left.pass.recheck()).code == C::Success && left.pass.residual() &&
+          !left.pass.residual()->request && m.log.size() == 20, "timer pass finished");
+}
+
+void activation(Part p, unsigned fault) {
+    Rig rig(p);
+    auto& m = rig.chip;
+    auto& w = rig.pass;
+    const auto last = p.count()-1;
+    const auto all = p.first() ? 15u : 255u;
+    ActivationBytes baseline{};
+    baseline[1] = 0x3C; // Reserved bits cannot establish a change.
+    baseline[last] = 1;
+    m.core[0x806+last*8] = 1;
+    check(m.activateManager(0,0xC1) && m.activateManager(1,1) && m.activateManager(1,0) &&
+          m.activateManager(last,3) &&
+          rig.finish(w.poll(deadline,1)).code == C::Success && w.initial() &&
+          w.initial()->request == 16 && !w.initial()->pending(), "shared cause");
+    m.log.clear();
+    m.bus.sessions = 0;
+    if (fault) m.fault(4*last+fault).loseAfter = 0;
+    else m.hooks.selected = [&] {
+        if (m.log.size() == 4*p.count()) check(m.activateManager(0,0x41), "new activation before DATA");
+    };
+    const auto d = rig.finish(w.consumeActivations(baseline));
+    m.hooks.selected = {};
+    const auto& a = w.activations();
+    check(a.raw[0] == 0xC1 && w.consumeActivations(baseline).code == C::InvalidRequest,
+          "preserve captured levels, no duplicate");
+    if (fault) {
+        const auto missing = 1u << last;
+        check(d.code == C::LengthMismatch && a.changed == 1 && a.captured == all-missing &&
+              a.consumed == (fault == 4 ? all : all-missing) &&
+              a.possible == (fault == 4 ? 0u : missing) && flags(d.open,fault != 4,fault == 2) &&
+              w.recheck().code == C::InvalidRequest && m.log.size() == 4*last+fault,
+              "separate uncertain, consumed and captured managers");
+        return;
+    }
+    transcript(m,wire(p,Op::ActivationConsume,40000000,1),d);
+    check(a.changed == (1u | (1u << last)) && a.consumed == all && a.captured == all &&
+          !a.possible && !a.raw[1] && a.raw[last] == 3 && m.changedManagers == 1,
+          "activation sweep reports net changes only");
+    check(rig.finish(w.recheck()).code == C::Success && w.residual() && w.residual()->causes == 16 &&
+          m.changedManagers == 1 && m.core[0x806] == 0x41, "change during clear retained");
+}
+
+void race(Part p, unsigned mode) {
+    Rig rig(p);
+    auto& m = rig.chip;
+    auto& w = rig.pass;
+    // The IRQ line stays high across both acknowledgements.
+    m.enabled = 1;
+    m.config = 256;
+    check(rig.finish(rig.regs.startMask(0x441,deadline,1)).readback == 0x441,"enable watchdog");
+    constexpr ManagerSpan sm{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,16};
+    Bytes payload(16,0x42), out(16,0xA7);
+    check(m.configureBuffer(2,0x1100,16,false,true) && m.networkAccess(2,true,0,payload) &&
+          m.requestAl(8) && m.asserted(), "simultaneous events");
+    const auto token = rig.owner.bindMapping(sm);
+    const auto before = m.log.size();
+    bool wake{};
+    const auto isr = [&] { wake = true; };
+    isr();
+    check(wake && token && m.log.size() == before, "signal only");
+    if (!token) return;
+    check(rig.finish(w.poll(deadline,1)).code == C::Success && w.initial() &&
+          w.initial()->request == 0x401 && w.initial()->pending() == 0x401, "0401");
+    check(rig.finish(w.consumeControl()).code == C::Success && w.control().control == 8 &&
+          w.control().controlRead == Effect::Completed && m.asserted() &&
+          w.consumeControl().code == C::InvalidRequest, "AL Control once");
+    const auto status = rig.owner.readManager(2,deadline,1);
+    const bool permit = status.manager && status.manager->interruptWrite;
+    const RamBuffer storage{out.data(),nullptr,out.size()};
+    const auto start = m.log.size();
+    check(w.readImage(*token,sm,storage,false).code == C::InvalidRequest &&
+          m.log.size() == start, "no buffer permission");
+    m.hooks.selected = [&] {
+        if (m.log.size() == start+3) {
+            check(m.asserted(), "still asserted at launch");
+            m.core[0x220] |= 64;
+        }
+    };
+    if (mode == 2) m.fault(start+3).loseAfter = 0;
+    if (mode == 3) m.fault(start+4).releaseAfter = 1;
+    auto d = w.readImage(*token,sm,storage,permit);
+    m.hooks.selected = {};
+    check(m.log.size() == start+3 && m.log.back().requested == Bytes{2,3,12,0,0,0,128} &&
+          w.image().handshakePossiblyConsumed && w.image().opened == Effect::Possible &&
+          !w.image().imageValid() && m.asserted() && !m.start && !m.core[0x221], "prefetch at launch");
+    if (mode == 1 || mode == 3) check(w.discardImage(), "withdraw destination after launch");
+    d = rig.finish(d);
+    const auto end = m.log.size();
+    check(w.readImage(*token,sm,storage,true).code == C::InvalidRequest && !w.discardImage() &&
+          w.consumeControl().code == C::InvalidRequest && m.log.size() == end &&
+          m.buffers[2].reads == 1 && w.control().control == 8, "no duplicate acknowledgement");
+    if (mode >= 2) {
+        check(d.code == (mode == 2 ? C::LengthMismatch : C::CleanupError) && !w.image().imageValid() &&
+              w.image().handshakePossiblyConsumed && d.open.fifoEngineActive && d.open.bufferPossiblyOpened &&
+              d.open.busNotReleased == (mode == 3) && d.open.writePossiblyCommitted == (mode == 2) &&
+              !d.open.transferNotRetired && !d.open.csrCommandOutstanding && !w.residual() &&
+              w.recheck().code == C::InvalidRequest && rig.run(Op::AlEventRead).detail.code == C::NotReady &&
+              m.log.size() == end, "stop on bus fault");
+        if (mode == 3) m.release();
+        Controller::FifoAbort abort(rig.owner);
+        check(abort.start(deadline,1).detail.code == C::Pending && abort.check().detail.code == C::Success &&
+              rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success, "recover and revalidate");
+        const auto fresh = rig.run(Op::AlEventRead);
+        check(fresh.al && fresh.al->pending() == 64 && m.buffers[2].reads == 1, "fresh poll after recovery");
+        return;
+    }
+    check(d.code == (mode ? C::Invalidated : C::Success) && flags(d.open) &&
+          w.image().imageValid() == !mode && bool(w.image().next) == !mode &&
+          w.image().handshakePossiblyConsumed && out == payload && end == start+6,
+          "retire once, discard even a complete image on withdrawal");
+    check(rig.finish(w.recheck()).code == C::Success && w.residual() && w.residual()->pending() == 64 &&
+          m.log.size() == end+8 && m.asserted() && m.core[0x220] == 64 && m.buffers[2].reads == 1,
+          "bounded held-level recheck");
+}
+
+void limits(Part p) {
+    {
+        Rig rig(p);
+        check(rig.regs.startMask(0,1,1).detail.code == C::Deadline && rig.chip.log.empty(),
+              "reserve whole write and readback");
+        {
+            Registers abandoned(rig.owner);
+            auto d = abandoned.startMask(0,deadline,1);
+            d = abandoned.check();
+            check(d.detail.code == C::Pending && d.maskWrite == Effect::Completed &&
+                  flags(d.detail.open,false,true) && !d.readback, "between mask and verification");
+        }
+        check(rig.chip.log.size() == 4 && rig.owner.state() == A::Uncertain,
+              "abandoned readback closes access without replay");
+    }
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        Rig rig(p);
+        auto& m = rig.chip;
+        auto& w = rig.pass;
+        check(m.requestAl(2), "control available");
+        m.hooks.observing = [&] {
+            check(w.check().code == C::Busy && w.recheck().code == C::Busy, "callback reentry");
+        };
+        check(rig.finish(w.poll(deadline,2)).code == C::Success, "initial sample");
+        m.hooks.observing = {};
+        if (mode == 0) m.fault(12).loseAfter = 0;
+        const auto d = rig.finish(w.consumeControl());
+        if (!mode) {
+            check(d.code == C::LengthMismatch && w.control().controlRead == Effect::Completed &&
+                  !w.control().control && !m.core[0x220] && w.recheck().code == C::InvalidRequest &&
+                  m.log.size() == 12, "consumed control without reply");
+            continue;
+        }
+        check(d.code == C::Success && m.requestAl(4), "new control arrives");
+        if (mode == 1) m.bus.nowUs = deadline;
+        if (mode == 2) m.stuck = true;
+        if (mode == 3) check(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success,"restart");
+        const auto count = m.log.size();
+        const auto re = rig.finish(w.recheck());
+        check(re.code == (mode == 1 ? C::Deadline : mode == 2 ? C::NotReady : C::Invalidated) &&
+              m.log.size() == count + (mode == 2 ? 4u : 0u) && flags(re.open,mode == 2) &&
+              !w.residual() && w.initial() && w.initial()->request == 1 && w.control().control == 2 &&
+              m.core[0x220] == 1 && w.consumeControl().code != C::Success, "bounded exhaustion");
+    }
+}
+} // namespace
+
+int main() {
+    for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}}) {
+        for (auto op : {Op::AlEventRead,Op::EcatEventRead,Op::AlEventMaskWrite}) {
+            for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) registers(p,op,hz);
+            faults(p,op);
+        }
+        routing(p);
+        lostEdge(p);
+        faults(p,Op::ActivationConsume);
+        for (unsigned fault : {0u,2u,3u,4u}) activation(p,fault);
+        for (unsigned mode = 0; mode < 4; ++mode) race(p,mode);
+        limits(p);
+    }
+    return failures ? 1 : 0;
+}

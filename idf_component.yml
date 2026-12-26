@@ -36,6 +36,7 @@ files:
     - "src/Controller.cpp"
     - "src/ControllerSession.h"
     - "src/CoreAccess.cpp"
+    - "src/Events.cpp"
     - "src/FieldAccess.cpp"
     - "src/FieldAccess.h"
     - "src/HostIrq.cpp"

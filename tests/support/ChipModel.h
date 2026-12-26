@@ -534,6 +534,8 @@ private:
             {0x120, 2, false, 1}, {0x130, 2, !(core[0x141] & 1), 0},
             {0x134, 2, true, 0}, {0x140, 1, false, 0},
             {0x141, 1, false, 0}, {0x150, 1, false, 0}, {0xE00, 8, false, 0},
+            // Event masks and requests, pp. 250-253, 321-324, 343-346.
+            {0x200, 2, false, 0}, {0x204, 4, true, 0}, {0x210, 2, false, 0},
             {0x220, 4, false, 0}, {0x440, 2, false, 0x40}, {0x502, 2, false, 0},
             {0xF80, 128, true, 0}
         };
@@ -541,6 +543,7 @@ private:
             if (a < f.start || a - f.start >= f.size) continue;
             if (a == 0x150 && map.part == 0x9252) return false;
             if (n > f.size - (a - f.start) || (write && !f.writable)) return false;
+            const bool changingRoute = write && f.start == 0x204 && alInterrupt();
             if (write && f.start == 0x130) {
                 if (a == 0x131 ? (value & 255) : (value & (n == 1 ? 0xE0u : 0xFFE0u)))
                     return false;
@@ -551,6 +554,7 @@ private:
                 if (write) core[a + i] = static_cast<Byte>(value >> (8 * i));
                 else value = (value & ~(0xFFu << (8 * i))) | (Word{core[a + i]} << (8 * i));
             }
+            if (changingRoute && !alInterrupt() && hooks.alDeasserted) hooks.alDeasserted();
             if (!write) {
                 // A loading external EEPROM can keep DL bit 0 low until
                 // a later status pair. Count complete status observations.

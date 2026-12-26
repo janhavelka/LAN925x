@@ -119,6 +119,7 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
     else if (validating_) {
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
         if (next == AccessState::Ready) {
+            ++owner_.startupEpoch_;
             owner_.revokeMappings();
             owner_.deviceEmulation_ = recipe_.result().deviceEmulation.value_or(true);
         }

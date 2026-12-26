@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::EventRegisters` and `Controller::EventPass` for AL
+  mask readback, polling, explicit consumption and one bounded recheck.
+  Rebuild consumers for the controller and mapping workspace layout changes.
+
 - Added host IRQ snapshots, pin and source controls, explicit software
   IRQ edges and selective acknowledgements. Crystal clock output requires
   `LAN925X_ENABLE_IRQ_CLOCK_TEST` and an isolated pin.

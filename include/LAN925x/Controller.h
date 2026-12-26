@@ -5,6 +5,7 @@
 #include "LAN925x/FifoPlan.h"
 #include "LAN925x/StartupRecipe.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <variant>
@@ -212,6 +213,33 @@ struct IrqResult {
     std::optional<IrqSnapshot> snapshot{}; ///< Only on success. Registers can change between reads.
 };
 
+struct AlEvents {
+    std::uint32_t mask{}, request{}; ///< Raw 0204 and 0220, sampled in order.
+    std::uint32_t causes{}; ///< Implemented request bits, including masked events.
+    [[nodiscard]] std::uint32_t pending() const noexcept { return causes & mask; }
+};
+
+struct EcatEvents {
+    std::uint16_t mask{}, request{}; ///< Network side only, 0200 and 0210.
+};
+
+struct EventRegisterResult {
+    OperationResult detail{};
+    EscRegister target{};
+    std::optional<std::uint32_t> lastCommand{};
+    std::optional<AlEvents> al{};
+    std::optional<EcatEvents> network{};
+    CoreEffect maskWrite{};
+    std::optional<std::uint32_t> readback{}; ///< Also available on a comparison mismatch.
+};
+
+using ActivationBytes = std::array<std::uint8_t, 8>;
+struct ActivationChanges {
+    ActivationBytes raw{}; ///< Valid only for captured managers.
+    std::uint8_t changed{}; ///< Differences from the supplied baseline in bits 7,6,1,0.
+    std::uint8_t captured{}, consumed{}, possible{}; ///< Manager bitmaps. Possible excludes completed.
+};
+
 enum class OwnerEvent : std::uint8_t { PowerLoss, ExternalReset, BusLoss };
 enum class ResetScope : std::uint8_t { Chip, Digital, EtherCatCore, PhyA, PhyB, Network };
 enum class StrapSampling : std::uint8_t { Unchanged, All, ExceptClock };
@@ -281,6 +309,8 @@ public:
     class FifoRead;
     class FifoWrite;
     class BufferTransfer;
+    class EventRegisters;
+    class EventPass;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -375,6 +405,7 @@ private:
     bool busy_{};
     std::optional<std::uint32_t> revokedGeneration_{};
     std::uint64_t mappingEpoch_{};
+    std::uint64_t startupEpoch_{}; ///< A new startup also ends any paused event pass.
     bool deviceEmulation_{true}; // Valid only in Ready, refreshed by startup.
     std::optional<FifoDirection> abortable_{};
     OpenConditions fifoOpen_{};
@@ -512,8 +543,10 @@ private:
     unsigned step_{};
     SmAction action_{};
     bool running_{};
+    friend class EventPass;
+    unsigned laterManagers_{};
     MappingResult start(Operation op, std::size_t index, std::int64_t deadlineUs,
-                        std::uint16_t polls, SmAction action = {}) noexcept;
+                        std::uint16_t polls, SmAction action = {}, unsigned laterManagers = 0) noexcept;
 };
 
 /// One exclusive operation. Keep ownership across Pending and retain the
@@ -545,6 +578,77 @@ private:
     AlDlResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
                      std::uint32_t value = 0, std::uint32_t code = 0) noexcept;
     void observe(std::uint32_t value) noexcept;
+};
+
+/// Two commands under one deadline. Maximum 2 * (polls + 3) exchanges,
+/// at most three per call. Check only while Pending.
+class Controller::EventRegisters final {
+public:
+    explicit EventRegisters(Controller& owner) noexcept : owner_(owner) {}
+    ~EventRegisters();
+    EventRegisters(const EventRegisters&) = delete;
+    EventRegisters& operator=(const EventRegisters&) = delete;
+    [[nodiscard]] EventRegisterResult startPoll(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] EventRegisterResult startNetwork(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// Full replacement of 0204 followed by readback. No network write form.
+    [[nodiscard]] EventRegisterResult startMask(std::uint32_t mask, std::int64_t deadlineUs,
+                                                std::uint16_t polls) noexcept;
+    [[nodiscard]] EventRegisterResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    EventRegisterResult result_{};
+    std::uint32_t mask_{};
+    std::uint16_t polls_{};
+    bool second_{}, running_{};
+    EventRegisterResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
+                              std::uint32_t mask = 0) noexcept;
+};
+
+/// One caller-driven pass. Start with poll, select each desired action once,
+/// finish with recheck. Keep exclusive ownership. No background dispatch.
+/// Each action returns its own progress. Call check only while Pending.
+class Controller::EventPass final {
+public:
+    explicit EventPass(Controller& owner) noexcept : owner_(owner) {}
+    [[nodiscard]] OperationResult poll(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] OperationResult consumeControl() noexcept;
+    /// Acknowledge +6 once per implemented manager. Supply previous raw levels.
+    [[nodiscard]] OperationResult consumeActivations(ActivationBytes previous) noexcept;
+    /// One explicitly approved buffered PDI read. Check manager status first.
+    [[nodiscard]] OperationResult readImage(MappingToken token, ManagerSpan expected, RamBuffer storage,
+                                            bool permitted, FifoWindow range = FifoWindow::Lower) noexcept;
+    /// Withdraw this image while the read is pending. Still check through retirement.
+    [[nodiscard]] bool discardImage() noexcept;
+    [[nodiscard]] OperationResult recheck() noexcept;
+    [[nodiscard]] OperationResult check() noexcept;
+
+    [[nodiscard]] const std::optional<AlEvents>& initial() const noexcept { return initial_; }
+    [[nodiscard]] const std::optional<AlEvents>& residual() const noexcept { return residual_; }
+    [[nodiscard]] const AlDlResult& control() const noexcept { return control_; }
+    [[nodiscard]] const ActivationChanges& activations() const noexcept { return changes_; }
+    [[nodiscard]] const FifoResult& image() const noexcept { return image_; }
+
+private:
+    Controller& owner_;
+    enum class Stage { Fresh, Poll, Select, Control, Activate, Image, Recheck, Done };
+    Stage stage_{Stage::Fresh};
+    std::variant<std::monostate, EventRegisters, AlDl, Mappings, BufferTransfer> work_{};
+    std::optional<AlEvents> initial_{}, residual_{};
+    AlDlResult control_{};
+    ActivationBytes previous_{};
+    ActivationChanges changes_{};
+    FifoResult image_{};
+    std::int64_t deadline_{};
+    std::uint64_t epoch_{};
+    std::uint16_t polls_{};
+    bool running_{}, discarded_{};
+    OperationCode admit(std::uint32_t cause) const noexcept;
+    OperationResult observe(EventRegisterResult r) noexcept;
+    OperationResult record(MappingResult r) noexcept;
+    OperationResult finish(OperationResult d) noexcept;
 };
 
 #if defined(LAN925X_ENABLE_IRQ_CLOCK_TEST) && LAN925X_ENABLE_IRQ_CLOCK_TEST

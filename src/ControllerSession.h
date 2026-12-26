@@ -57,6 +57,7 @@ private:
     friend class Controller::Reset;
     friend class Controller::AlDl;
     friend class Controller::Mappings;
+    friend class Controller::EventRegisters;
     friend class Controller::PramEngine;
     friend class Controller::FifoAbort;
     void beginGroup() noexcept;

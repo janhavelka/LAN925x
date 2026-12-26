@@ -129,6 +129,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   transfer a complete image, one span or scratch bytes after startup.
 - [Controller::BufferTransfer](#buffer-handoff) retains a mailbox cursor
   or transfers one complete buffered image under caller control.
+- [AL event service](#al-event-service) reads masks and requests, records
+  explicit acknowledgements and rechecks once even without another IRQ.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -401,7 +403,8 @@ mode once written, with values 0 through 2. `mailboxFull` is present
 only for mailbox mode. Reserved encodings stay diagnostic. Enable and
 Repeat Request are unknown in this snapshot.
 
-Only `consumeActivation` reads +6. Hand `activation->raw` and the decoded
+Use `consumeActivation` for one +6 byte or the [event pass](#al-event-service)
+for a sweep. Hand `activation->raw` and the decoded
 enable and repeat levels to the stack. The read acknowledges this
 manager. AL Event bit 4 can stay set until all changed managers have
 been read or become set again before DATA arrives. Recheck pending
@@ -751,6 +754,73 @@ acknowledges causes. Status and the counter restart command are never
 replayed. Verify normal routing before reconnecting. Destruction does
 no I/O. See [recovery](#recovery) on failure.
 
+## AL event service
+
+After compatibility startup the bus owner can poll on a timer or on
+an IRQ wakeup. An ISR only records the wakeup. Keep a periodic poll even
+when the IRQ pin is enabled. A missed edge, the host interval timer or
+an already asserted line can hide new work.
+
+Use `Controller::EventRegisters regs(controller)` for a single pair of
+commands. Call `regs.check()` while `result.detail.code` is `Pending`.
+Each pair uses at most `2 * (N + 3)` exchanges under one exclusive
+absolute deadline in microseconds, with at most three exchanges per call.
+Supply a nonzero CSR poll limit N. Exclude other host writers throughout.
+
+| Start | Result |
+| --- | --- |
+| `regs.startPoll(deadlineUs, N)` | `al` holds the raw 32-bit mask at 0204 and request at 0220, in that order. `causes` keeps implemented request bits including masked events. `pending()` intersects causes with the mask. |
+| `regs.startNetwork(deadlineUs, N)` | `network` holds the two raw network words at 0200 and 0210. Only EtherCAT can write 0200. |
+| `regs.startMask(mask, deadlineUs, N)` | Replace all 32 bits of 0204 once and compare the readback. A mismatch returns `ConfigurationMismatch` with the observed word. Inspect `maskWrite` and the [recovery table](#recovery) on failure. |
+
+These are sequential samples. No request read clears an event. The AL
+mask resets to `0x00FFFF0F`. **Enable or poll bits 4, 5 and 6** for
+activation, EEPROM emulation and process watchdog events. Masking
+disconnects a cause from the IRQ line and leaves the request intact.
+This startup profile uses an external configuration EEPROM.
+
+### One pass
+
+Create a fresh `Controller::EventPass pass(controller)`. Call
+`pass.poll(deadlineUs, N)`, then select individual actions for causes
+in `pass.initial()`. Finish with `pass.recheck()` to resample both words
+into `pass.residual()`. Each action returns an `OperationResult` with its
+own wire progress. Keep the controller, buffers and bus exclusive and
+call `pass.check()` while the code is `Pending`. The workspace reuses
+the initial deadline and N. It permits each action once. A new startup
+invalidates the old pass even in the same reset generation.
+
+| Cause | Explicit operation | Evidence |
+| --- | --- | --- |
+| Bit 0 | `pass.consumeControl()` uses the [AL Control read](#link-and-al-registers) of both bytes at 0120. | `pass.control()` retains the word and read effect separately. A later write belongs to another pass. |
+| Bit 4 | `pass.consumeActivations(previous)` reads +6 once per implemented manager in ascending order through [Mappings](#syncmanagers-and-fmmus). Supply the last known raw bytes in `ActivationBytes`. | `pass.activations()` reports manager bitmaps. `possible` marks uncertain commands, `consumed` marks completed reads and `captured` identifies usable entries in `raw`. `changed` compares captured bits 7, 6, 1 and 0 with the baseline. |
+| Bit 8 + n | After checking manager status, the stack may authorize one buffered PDI read with `pass.readImage(token, expected, storage, permitted)`. | `pass.image()` retains the [buffer result](#buffer-handoff), including possible first-byte consumption at launch. Check `imageValid()` before considering the data. |
+
+Bit 4 has no per-manager history. A level can toggle back before the
+read. Even an empty `changed` bitmap cannot rule out a change. Revoke
+mapping tokens on activation changes and have the stack validate the
+configuration before authorizing more buffer traffic. Other transfers,
+including mailbox spans, stay with their [buffer owner](#buffer-handoff).
+Leave all other [causes](reference/events-and-clocks.md#who-acknowledges-each-al-event)
+pending for their respective owners. The pass never reads watchdog
+status, SYNC status or latch times and never answers an EEPROM command.
+
+If the caller withdraws an image after launch, call `pass.discardImage()`
+while pending. **Keep the destination private and writable** and continue
+checking the same read. A clean drain returns `Invalidated` for that
+image with no successor and permits a recheck. A transport failure
+preserves its own error and stops the pass. Apply [recovery](#recovery)
+before a new poll. Never retry a possible acknowledgement to test it.
+
+The maximum is `(5 + M) * (N + 3)` exchanges for two polls, AL Control
+and M Activate bytes (4 on LAN9252, 8 on LAN9253/54), plus at most
+`3 + W + (W + 1) * N` for one read of W padded FIFO words. Each call
+uses at most three exchanges. Budget separate owner operations such as
+`readManager` under the same deadline. On exhaustion retain the results
+and schedule another pass even if the GPIO stays high. An absent
+`residual()` means the current request is unknown. A successful recheck
+cannot prove a previously lost image was valid.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -955,6 +1025,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |
 | `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |
 | `writePossiblyCommitted` on a host IRQ operation | Keep any test pad isolated. After bus recovery and startup, read back the configuration, enables and causes. Reconcile possibly lost events at their sources. Never repeat an edge, restart or clear to test delivery. The clock workspace retains `previousConfig()` after uncertain writes. Request restoration only after checking the current settings and generation. | If drive or ownership remains unknown, isolate and reset externally. Verify the pin settings again before reconnecting. |
+| `writePossiblyCommitted` on an AL mask update | Resolve any outstanding command first. A failed stage alone affects DATA. After startup use `EventRegisters::startPoll` to verify 0204 and inspect all causes, including masked work. Keep polling until routing is known. Never repeat the write automatically. | Reset externally if engine ownership cannot be recovered. Recheck the reset mask after startup. |
 | `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |

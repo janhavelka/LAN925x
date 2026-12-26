@@ -4709,7 +4709,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "al_events",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -4789,7 +4791,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "al_events",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -4869,7 +4873,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "al_events",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -4983,7 +4989,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "al_events",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {

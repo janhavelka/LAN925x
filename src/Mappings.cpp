@@ -180,11 +180,19 @@ MappingResult Controller::Mappings::startFmmu(std::size_t index, std::int64_t de
 }
 
 MappingResult Controller::Mappings::start(Op op, std::size_t index, std::int64_t deadlineUs,
-                                          std::uint16_t polls, SmAction action) noexcept {
+                                          std::uint16_t polls, SmAction action,
+                                          unsigned laterManagers) noexcept {
     if (session_ || owner_.busy_) return refused(op, index, Code::Busy);
     if (!polls || action > SmAction::AcknowledgeHigh) return refused(op, index, Code::InvalidRequest);
     const auto& p = owner_.profile_;
     const auto sequence = plan(op);
+    // Only EventPass groups multiple Activate reads. Validate every bank
+    // before consuming any byte and keep ownership through the final DATA.
+    if (laterManagers && (op != Op::ActivationConsume || index || laterManagers >= 8))
+        return refused(op, index, Code::InvalidRequest);
+    for (unsigned n = 1; n <= laterManagers; ++n)
+        if (!allowed(activation[0], detail::fieldRule(p.device, p.pdi, E::SmActivate, n)))
+            return refused(op, index, Code::InvalidRequest);
     for (unsigned i = 0; i < sequence.count; ++i) {
         const auto f = sequence.fields[i];
         if (!allowed(f, detail::fieldRule(p.device, p.pdi, f.reg, index)))
@@ -198,6 +206,7 @@ MappingResult Controller::Mappings::start(Op op, std::size_t index, std::int64_t
     result_.index = index;
     result_.detail.operation = op;
     action_ = action;
+    laterManagers_ = laterManagers;
     step_ = 0;
     polls_ = polls;
     return check();
@@ -206,10 +215,17 @@ MappingResult Controller::Mappings::start(Op op, std::size_t index, std::int64_t
 MappingResult Controller::Mappings::check() noexcept {
     auto& d = result_.detail;
     const auto op = d.operation;
-    const auto index = result_.index;
-    if (running_) return refused(op, index, Code::Busy);
-    if (!session_) return refused(op, index, Code::InvalidRequest);
+    if (running_) return refused(op, result_.index, Code::Busy);
+    if (!session_) return refused(op, result_.index, Code::InvalidRequest);
     running_ = true;
+    if (result_.activation) {
+        ++result_.index;
+        --laterManagers_;
+        step_ = 0;
+        result_.activation.reset();
+        result_.activationRead = CoreEffect::None;
+    }
+    const auto index = result_.index;
     const auto sequence = plan(op);
     const auto f = sequence.fields[step_];
     const auto& p = owner_.profile_;
@@ -217,7 +233,7 @@ MappingResult Controller::Mappings::check() noexcept {
     result_.target = f.reg;
     detail::CoreRequest field{rule.field.address, f.width};
     if (f.write) field.data = update(samples_[0], action_);
-    const auto later = sequence.count - step_ - 1;
+    const auto later = sequence.count - step_ - 1 + laterManagers_;
     const bool modifying = op == Op::ManagerControl;
     const auto reply = session_->advanceGroup(field, polls_, modifying ? 0 : later, modifying ? later : 0);
     d = reply.detail;
@@ -239,6 +255,7 @@ MappingResult Controller::Mappings::check() noexcept {
         else if (op == Op::ActivationConsume) {
             const auto raw = static_cast<std::uint8_t>(samples_[0]);
             result_.activation = ManagerActivation{raw, (raw & 1) != 0, (raw & 2) != 0};
+            if (laterManagers_) d.code = Code::Pending;
         }
     }
     if (d.code != Code::Pending) {

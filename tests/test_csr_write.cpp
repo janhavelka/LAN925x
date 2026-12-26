@@ -169,10 +169,10 @@ void refusals(Part p) {
           !ram.permits(O::UserRam,D::Read,RegisterPath::EscCsr,1,1) &&
           !ram.permits(O::UserRam,D::Write,RegisterPath::System,1,255), "wrong direction or route");
     ControllerTest::Access access(c, deadline);
-    for (Word a : {0x10u,0x12u,0x100u,0x110u,0x120u,0x130u,0x134u}) {
-        const Word width = a == 0x100 ? 4 : 2;
+    for (Word a : {0x10u,0x12u,0x100u,0x110u,0x120u,0x130u,0x134u,0x200u,0x204u,0x210u,0x220u}) {
+        const Word width = a == 0x100 || a == 0x204 || a == 0x220 ? 4 : 2;
         check(access.startCore({a,width,1},1,detail::csrMask(width)).detail.code == C::InvalidRequest,
-              "no generic DL, station or AL writes");
+              "no generic DL, station, AL or network event writes");
     }
     for (Word a : {0x120u,0x140u,0x220u,0x304u,0x440u,0x502u,0x600u,0x60Cu,
                    0x804u,0x806u,0x807u,0xF10u,0xF7Fu,0x1000u}) {
