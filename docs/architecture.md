@@ -727,9 +727,14 @@ requesting another edge. PHY A/B and EtherCAT reflect sources cleared
 at the PHY or AL event owner. A zero clear mask, any reflected bit in
 a clear or any reserved selection rejects the entire request before CS.
 For `power`, clear the underlying PHY causes and their enabled PMT_CTRL
-status bits first. An active status and enable pair returns `Busy`
-without writing any part of the mask. A new event can still arrive
-after the guard. Success confirms the transfer. Read the status again.
+status bits first. If the guard reads PMT_CTRL bit 0 low, the device has
+lost readiness. The call returns `NotReady`, closes access and leaves
+the whole mask untouched. Report any observed reset or reload through
+the generation and repeat startup. This live READY bit differs from the
+latched ready event at INT_STS bit 30. While ready, an active status and
+enable pair returns `Busy` without writing any part of the mask. A new
+event can still arrive after the guard. Success confirms the transfer.
+Read the status again.
 
 ### Crystal clock test
 

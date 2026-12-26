@@ -19,10 +19,18 @@ struct IrqModel : ChipModel {
         hooks.reset = [this](bool chip) {
             // IRQ_CFG note 1. Digital reset retains the two NASR fields.
             config &= chip ? 0u : 0x11u;
-            enabled = power = phy = 0;
+            enabled = power = 0;
+            if (chip) phy = 0; // DIGITAL_RST excludes both PHYs.
             latched = 1u << 30;
             start.reset();
         };
+        hooks.moduleReset = [this](Word request) {
+            // The core reload raises READY again without resetting INT_EN
+            // or other system events (52 pp. 42,49 and 53/54 pp. 50,59).
+            if (request == 0x40) latched |= 1u << 30;
+            else setPhy(phy & ~(request == 2 ? 0x04000000u : 0x08000000u));
+        };
+        hooks.alDeasserted = [this] { checkFall(asserted(status() | 1u)); };
     }
 
     bool active() const {
@@ -30,12 +38,22 @@ struct IrqModel : ChipModel {
                static_cast<std::uint64_t>(bus.nowUs) - static_cast<std::uint64_t>(*start) < delay;
     }
     Word status() const {
-        const auto al = (core[0x220] & core[0x204]) | (core[0x221] & core[0x205]);
-        return latched | phy | (al ? 1u : 0u);
+        return latched | phy | (alInterrupt() ? 1u : 0u);
     }
-    bool asserted() const {
-        const Word pending = enabled & status();
+    bool asserted(Word events) const {
+        const Word pending = enabled & events;
         return (config & 256) && !(config & 2) && pending && (!active() || (pending & (1u << 17)));
+    }
+    bool asserted() const { return asserted(status()); }
+    void setPhy(Word levels) {
+        const bool prior = asserted();
+        phy = levels;
+        checkFall(prior);
+    }
+    void checkFall(bool prior) {
+        // 52 p. 54 and 53/54 p. 60 start the interval on any IRQ
+        // deassertion. PME assertion bypasses the running timer.
+        if (prior && !asserted()) restart();
     }
     void restart() {
         delay = (config >> 24) * 10;
@@ -77,7 +95,7 @@ struct IrqModel : ChipModel {
             }
         } else if (a == 0x84 && !write) data = power | 1;
         else return false;
-        if (prior && !asserted() && !active()) restart();
+        checkFall(prior);
         return true;
     }
 };

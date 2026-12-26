@@ -1,7 +1,7 @@
 # Prompt 22 — Configure host IRQ and acknowledge selected causes
 
 Status: PARTIAL
-Revision: ed76043110f4d471e9420bb55c22a76d25d00c8c
+Revision: 2e9dea77afb1de0a5393f2482175836bc26b33b2
 Output: host-irq
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b started on main at `ed76043110f4d471e9420bb55c22a76d25d00c8c`,
+equal to origin/main.
 Eligibility selected [22](../prompts/22_host-irq.md) with 21 complete.
 Reviewed the [checked writes](prompt_13.md), [system framing](prompt_6.md),
 [recovery](prompt_14.md), controller sessions, model, tests and package
@@ -117,10 +118,72 @@ preserves the configuration. The public reset and startup regression passed.
   ELF and binary for the ESP32-S3 consumer, offline bring-up and
   declared compile-only builds.
 
+### Phase c review and corrections
+
+Reviewed the complete phase b change through
+`2e9dea77afb1de0a5393f2482175836bc26b33b2`. The wrapper verified
+main equal to origin/main. Its native receipt for the phase b working
+changes passed inventory, whitespace, Release configure and build,
+24 suites, eligibility, reports and both repository checks. Two fresh
+parallel read-only reviews checked source rights and independent test
+vectors. Both confirmed the bit classification above, including the
+reserved ranges. Verified the 32 cached PDFs offline and checked the
+interrupt chapters, pin tables, SPI timing, effects and reset domains.
+
+- **Lost readiness during PME clear.** PMT_CTRL bit 0 mirrors HW_CFG
+  READY. A low value forbids every write (52 p. 49, 53/54 p. 59).
+  Reproduced on all three parts with a combined PME and ready clear.
+  A guard reply of zero allowed a second CS and cleared the ready
+  event. A reply of `00014000` returned `Busy` and left access open.
+  [clearIrq](../../src/HostIrq.cpp) now stops after the guard, returns
+  `NotReady` and closes access until startup. Both examples retained
+  `40000000` with no open flags. Updated the
+  [caller instructions](../architecture.md#host-interrupts).
+- **Reflected sources and timing.** The model started with an empty AL
+  Event Mask and missed deassertion outside the host IRQ registers.
+  [ChipModel](../../tests/support/ChipModel.h) loads `00FFFF0F` on
+  initialization and reload (pp. 250/321/343). An AL Control request
+  now gives `40000001` with the default mask. Consuming the last event
+  through the controller or releasing the last PHY level starts the
+  interval. The [IRQ model](../../tests/support/IrqModel.h) follows the
+  pin deassertion rule on pp. 54/60/60. PME assertion bypasses the
+  timer. A subsequent pin deassertion starts a fresh interval even
+  during an earlier one. This interpretation needs physical confirmation.
+- **Reset scope.** Table 6-1 and RESET_CTL (pp. 38,42/46,50/46,50)
+  exclude both PHYs from digital reset. Tested retention of live PHY
+  levels across digital and core resets, release of only the selected
+  PHY on individual reset and release of both on chip reset. Clearing
+  READY before reset exposed the missing event on core reload. The
+  model now latches it again as readiness returns (pp. 49/59/59).
+
+### Phase c checks
+
+- The expanded [host_irq suite](../../tests/test_host_irq.cpp) failed
+  against the phase b library on lost readiness. With the corrections,
+  strict C++17 Debug GCC builds with trapping UBSan and libstdc++
+  assertions passed all 24 suites with all options off and on. Checked
+  generation and deadline changes between each guard and write, clock
+  workspace retention across failed restores, and zero versus absent
+  early samples.
+- A temporary optimized UBSan test varied both PMT status and enable
+  pairs, live READY and the 53/54 PME pin enable across all five SPI
+  rates. Of 800 combined clears, 225 wrote exactly `02 00 58 00 00 02 40`,
+  175 returned `Busy` and 400 returned `NotReady`. All results matched
+  the expected CS counts, flags, access state and remaining causes.
+- Verified 48 files in each fresh extraction. Both PlatformIO native
+  clients (6.2.0 and 6.1.19) and both CMake consumer modes passed.
+  The six optimized NDEBUG UBSan runs on the extracted libraries passed
+  the expanded suite and the phase b combination counts in both clock
+  settings. The SDK wrapper could not activate esp-clangd. Used the
+  side-by-side 6.1.1 helper and process-local paths with the SDK version
+  set for Component Manager. Verified the workflow pin, all 17 component
+  objects, ELF and binary for each of the three ESP32-S3 builds.
+
 ### Outstanding
 
-Await the wrapper's Release and repository receipt, fresh phase c review
-and clean phase d acceptance. Hosted CI deferred. No Clang or ASan run,
+Await the wrapper's checks on these corrections and clean phase d acceptance.
+The ledger remains PARTIAL and eligibility selects 22 with 21 complete.
+Hosted CI deferred. No Clang or ASan run,
 physical measurements, interoperability or conformance evidence.
 [Prompt 70](../prompts/70_interrupt-capture.md) covers physical IRQ timing,
 routing and isolated clock output. AL event service remains separate.

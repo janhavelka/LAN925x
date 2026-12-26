@@ -66,9 +66,9 @@ void causes(Part p) {
     }
     check(!observations && chip.log.empty(), "bad masks and wiring entirely silent");
     chip.hooks.observing = {};
-    chip.phy = 0x0C000000;
+    chip.setPhy(0x0C000000);
     chip.latched |= 0xA0000;
-    chip.core[0x204] = chip.core[0x220] = 1;
+    check(chip.requestAl(8), "AL Control under default mask");
     check(c.setIrqSources(irq::etherCat | irq::phyB,deadline).code == C::Success &&
           chip.enabled == 0x08000001 && !chip.config, "two enabled without pin configuration");
     auto r = c.readIrq(deadline);
@@ -76,9 +76,9 @@ void causes(Part p) {
           r.snapshot->internalIrq() && !chip.asserted(), "masked events and disabled pin");
     check(c.clearIrq(irq::ready,deadline).code == C::Success && chip.status() == 0x0C0A0001 &&
           chip.log.back().requested == Bytes{2,0,88,0,0,0,64}, "only READY");
-    chip.phy = 0;
-    chip.core[0x220] = 0;
-    check(chip.status() == 0xA0000, "PHY and AL owners released levels");
+    chip.setPhy(0);
+    check(c.consumeAlControl(deadline,1).control == 8 && chip.status() == 0xA0000,
+          "PHY and AL owners released levels");
 
     for (Word power : {0x14000u,0x28000u,0x3C000u}) {
         chip.power = power;
@@ -136,6 +136,8 @@ void intervals(Part p) {
     m.latched |= 0x20000;
     check(m.asserted(), "PME bypass");
     check(c.clearIrq(irq::power,deadline).code == C::Success && !m.asserted(), "still held");
+    m.bus.advance(69);
+    check(m.active() && !m.asserted(), "PME deassertion started another interval");
     m.bus.advance(1);
     check(m.asserted(), "timer drives after interval");
     check(c.configureIrq(Pin::PushPullLow,true,2,true,deadline).code == C::Success &&
@@ -149,6 +151,31 @@ void intervals(Part p) {
           m.asserted() && !m.active() && m.config == 0x111, "zero releases pending");
     check(c.configureIrq(Pin::PushPullHigh,false,0,false,deadline).code == C::Success &&
           !m.asserted() && m.config == 17, "gate");
+}
+
+void reflectedInterval(Part p) {
+    Rig r(p);
+    auto& m = r.chip;
+    auto& c = r.owner;
+    m.elapsed = 0;
+    m.setPhy(0x04000000);
+    check(c.setIrqSources(irq::etherCat | irq::phyA | irq::timer,deadline).code == C::Success &&
+          c.configureIrq(Pin::OpenDrainLow,true,1,false,deadline).code == C::Success &&
+          m.asserted() && m.requestAl(8), "two reflected sources");
+    m.setPhy(0);
+    check(m.asserted() && !m.active() && c.consumeAlControl(deadline,1).control == 8 &&
+          !m.asserted() && m.active(), "consuming the last AL event starts the interval");
+    m.setPhy(0x04000000);
+    m.bus.advance(10);
+    check(m.asserted(), "reflected PHY at expiry");
+    m.setPhy(0);
+    m.latched |= 0x80000;
+    m.bus.advance(9);
+    const auto sample = c.readIrq(deadline);
+    check(sample.snapshot && sample.snapshot->pending() == 0x80000 &&
+          sample.snapshot->intervalActive() && !m.asserted(), "PHY release delays timer IRQ");
+    m.bus.advance(1);
+    check(m.asserted(), "timer IRQ after PHY interval");
 }
 
 using Frames = std::vector<Bytes>;
@@ -275,10 +302,39 @@ void exchanges(Part p, Word hz, Op op) {
                   "fault location, independent obligations and access state");
             if (write && fault != Reset)
                 check(effect(bad,op) == (!refused && fault != Short), "uncertain outcome versus chip");
+#if defined(LAN925X_ENABLE_IRQ_CLOCK_TEST) && LAN925X_ENABLE_IRQ_CLOCK_TEST
+            if (op == Op::IrqClockStart || op == Op::IrqClockRestore) {
+                const bool saved = op == Op::IrqClockRestore || (write && !refused);
+                check(bad.clock.previousConfig() == (saved ? std::optional<Word>(0x07000110) : std::nullopt),
+                      "preserve settings on uncertain entry and every failed restoration");
+            }
+#endif
             if (held) chip.release();
             if (expected != A::Ready)
                 check(bad.owner.readIrq(deadline).detail.code == C::NotReady && chip.log.size() == i+1,
                       "no automatic replay or access without revalidation");
+        }
+    }
+    if (frames.size() == 2) {
+        for (bool reset : {false,true}) {
+            Rig guard(p,hz);
+            prepare(guard,op);
+            unsigned samples{};
+            guard.chip.hooks.observing = [&] {
+                if (++samples != 4) return; // Write admission, after a good guard read.
+                if (reset) ++guard.chip.generation;
+                else guard.chip.bus.nowUs = deadline;
+            };
+            const auto stopped = run(guard,op);
+            check(stopped.code == (reset ? C::Invalidated : C::Deadline) &&
+                  stopped.phase == OperationPhase::SystemWrite && stopped.offset == frames[1][2] &&
+                  !stopped.attempt.requested && stopped.attempts == 1 && flags(stopped.open) &&
+                  guard.chip.bus.sessions == 1 && guard.chip.log.size() == 1 &&
+                  guard.owner.state() == (reset ? A::Closed : A::Uncertain),
+                  "guard does not authorize a write past reset or deadline");
+#if defined(LAN925X_ENABLE_IRQ_CLOCK_TEST) && LAN925X_ENABLE_IRQ_CLOCK_TEST
+            check(!guard.clock.previousConfig(), "unstarted clock write saves no settings");
+#endif
         }
     }
     Rig late(p,hz);
@@ -296,6 +352,7 @@ void exchanges(Part p, Word hz, Op op) {
 void samples(Part p, Word hz, bool enabled) {
     Rig r(p,hz,enabled);
     auto& m = r.chip;
+    m.core[0x204] = m.core[0x205] = 0; // AL samples present but masked at the host.
     m.hooks.selected = [&] {
         // Only the final command samples these bytes. Neither earlier
         // status indication is present in the subsequent payload.
@@ -311,6 +368,33 @@ void samples(Part p, Word hz, bool enabled) {
           result.snapshot->earlyAlEvents == (address ? std::optional<Word>(0x5953) : std::nullopt) &&
           result.snapshot->earlyStatus == (dummy ? std::optional<Byte>(0x81) : std::nullopt),
           "early SPI samples cannot replace status");
+    m.hooks.selected = {};
+    m.core[0x220] = m.core[0x221] = m.dummyStatus = 0;
+    const auto zero = r.owner.readIrq(deadline);
+    check(zero.snapshot && zero.snapshot->earlyAlEvents == (address ? std::optional<Word>(0) : std::nullopt) &&
+          zero.snapshot->earlyStatus == (dummy ? std::optional<Byte>(0) : std::nullopt),
+          "a sampled zero differs from absent data");
+}
+
+void lostReadiness(Part p, Word hz) {
+    for (Word power : {0u,0x14000u,0x28000u}) {
+        Rig r(p,hz);
+        auto& m = r.chip;
+        m.power = power;
+        m.readyLowReads = 1;
+        const auto d = run(r,Op::IrqClear);
+        const auto guard = wire(p,hz,Op::IrqClear).front();
+        check(d.code == C::NotReady && d.operation == Op::IrqClear &&
+              d.phase == OperationPhase::SystemRead && d.offset == 0x84 &&
+              d.attempts == 1 && d.sent == guard.size() && d.received == guard.size() &&
+              flags(d.open) && m.bus.sessions == 1 && m.log.size() == 1 &&
+              m.log.front().requested == guard && m.log.front().released &&
+              m.status() == (power ? 0x40020000u : 0x40000000u) && r.owner.state() == A::Closed,
+              "PMT READY low takes precedence over sources and suppresses the entire clear");
+        check(r.owner.clearIrq(irq::ready,deadline).code == C::NotReady && m.log.size() == 1 &&
+              r.owner.startup(deadline,{1,1,1}).detail.code == C::Success,
+              "lost readiness requires startup");
+    }
 }
 
 void resetScopes(Part p) {
@@ -318,6 +402,9 @@ void resetScopes(Part p) {
         Rig r(p,40000000,false);
         r.chip.config = 0xFF000113;
         r.chip.enabled = 0x40000000;
+        r.chip.setPhy(0x0C000000);
+        r.chip.core[0x204] = r.chip.core[0x205] = r.chip.core[0x206] = 0;
+        check(r.owner.clearIrq(irq::ready,deadline).code == C::Success, "clear before reset");
         Controller::Reset reset(r.owner);
         auto result = reset.start(scope,deadline,2);
         for (int step = 0; step < 24 && result.detail.code == C::Pending; ++step) {
@@ -333,6 +420,26 @@ void resetScopes(Part p) {
         check(irqState.snapshot && irqState.snapshot->config == expected &&
               irqState.snapshot->enabled == (scope == ResetScope::EtherCatCore ? 0x40000000u : 0u),
               "only polarity and type survive digital reset");
+        check(irqState.snapshot && irqState.snapshot->status ==
+              (scope == ResetScope::Chip ? 0x40000000u : 0x4C000000u),
+              "READY rises after reload and only chip reset clears both PHY sources");
+        check(r.chip.core[0x204] == 15 && r.chip.core[0x205] == 255 && r.chip.core[0x206] == 255 &&
+              !r.chip.core[0x207] && r.chip.requestAl(8) && (r.chip.status() & 1),
+              "reload restores AL mask and reflection");
+    }
+    for (auto scope : {ResetScope::PhyA, ResetScope::PhyB}) {
+        Rig r(p);
+        r.chip.setPhy(0x0C000000);
+        Controller::Reset reset(r.owner);
+        auto result = reset.start(scope,deadline,2);
+        for (int step = 0; step < 4 && result.detail.code == C::Pending; ++step) {
+            r.chip.bus.advance(102);
+            result = reset.check();
+        }
+        const auto after = r.owner.readIrq(deadline);
+        check(result.detail.code == C::Success && after.snapshot &&
+              after.snapshot->status == (scope == ResetScope::PhyA ? 0x48000000u : 0x44000000u),
+              "single PHY reset releases only its own level");
     }
 }
 
@@ -387,9 +494,11 @@ int main() {
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}}) {
         causes(p);
         intervals(p);
+        reflectedInterval(p);
         recovery(p);
         resetScopes(p);
         for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) {
+            lostReadiness(p,hz);
             samples(p,hz,true);
             samples(p,hz,false);
             for (auto op : {Op::IrqRead,Op::IrqConfigure,Op::IrqSources,Op::SoftwareIrq,Op::IrqClear})

@@ -89,6 +89,8 @@ using Access = std::function<bool(std::uint16_t address, std::size_t width, bool
 struct Hooks {
     Access system, core;
     std::function<void(bool chip)> reset; // false for DIGITAL_RST, absent for core-only reset
+    std::function<void(Word)> moduleReset; // Single module selected in RESET_CTL.
+    std::function<void()> alDeasserted;
     std::function<void()> selected, observing;
 };
 
@@ -184,6 +186,11 @@ public:
     }
 
     bool busy() const { return (command & 0x80000000u) != 0; }
+
+    bool alInterrupt() const {
+        const auto managers = map.part == 0x9252 ? 0x0F : 0xFF;
+        return (core[0x220] & core[0x204] & 0x7F) || (core[0x221] & core[0x205] & managers);
+    }
 
     // DS00001909A pp. 210-213, DS00003421B pp. 279-281,
     // DS00003422B pp. 300-302. Advance by valid bytes, including
@@ -299,6 +306,12 @@ public:
     }
 
 private:
+    void clearAlEvent(unsigned bank, Byte mask) {
+        const bool pending = alInterrupt();
+        core[0x220 + bank] &= static_cast<Byte>(~mask);
+        if (pending && !alInterrupt() && hooks.alDeasserted) hooks.alDeasserted();
+    }
+
     // PDI deactivation resets the manager and clears its IRQ, without
     // erasing RAM, historical counters or Repeat Ack. See ESC Technology
     // v2.5 section 8.7 and the PDI Control fields on pp. 276/347/369.
@@ -308,7 +321,7 @@ private:
         sm.producer = sm.consumer = 0;
         sm.latest = 3;
         core[0x805 + index*8] = 0x30;
-        core[0x221] &= Byte(~(1u << index));
+        clearAlEvent(1, Byte(1u << index));
     }
 
     // Beckhoff ESC Technology v2.5 sections 8-8.2, Microchip pp. 274/345/367.
@@ -356,7 +369,7 @@ private:
             }
             const auto mask = Byte(1u << i);
             if ((core[reg+4] & 32) && (status & (sm.networkWrites ? 1 : 2))) core[0x221] |= mask;
-            else core[0x221] &= Byte(~mask);
+            else clearAlEvent(1, mask);
             break;
         }
         auto& byte = ram.at(physical-0x1000);
@@ -442,6 +455,9 @@ private:
         core[0x102] = 7;
         core[0x110] = core[0x120] = core[0x130] = 1;
         core[0x140] = map.pdi;
+        // AL Event Mask reset value 00FFFF0Fh (52/53/54 pp. 250/321/343).
+        core[0x204] = 0x0F;
+        core[0x205] = core[0x206] = 0xFF;
         core[0x502] = first ? 0 : 0x40;
         // Product ID notes 40 (52) and 44 (53/54). Different silicon and
         // design revisions. Two ports, E2PSIZE low, EE_EMUL = 110 on 53/54.
@@ -492,7 +508,7 @@ private:
                     changedManagers &= static_cast<Byte>(~(1u << ((a - 0x800) / 8)));
                     if (!changedManagers) {
                         s.acknowledged |= static_cast<Byte>(core[0x220] & 0x10);
-                        core[0x220] &= 0xEF;
+                        clearAlEvent(0, 0x10);
                     }
                 }
                 for (std::size_t i = 0; i < n; ++i)
@@ -540,7 +556,7 @@ private:
                     --eepromBusyReads;
                 }
                 s.acknowledged |= static_cast<Byte>(core[0x220] & f.ack);
-                core[0x220] &= static_cast<Byte>(~f.ack);
+                if (f.ack) clearAlEvent(0, f.ack);
             }
             s.recordCore(write, n);
             return true;
@@ -596,9 +612,11 @@ private:
             if (!held(phyStart[i], 102)) {
                 phyStart[i] = bus.nowUs;
                 phyNasrModified[i] = false;
+                if (hooks.moduleReset) hooks.moduleReset(data);
             }
         } else if (data == 1 || data == 0x40) {
             reload(false, data == 1);
+            if (data == 0x40 && hooks.moduleReset) hooks.moduleReset(data);
             moduleReset = data;
             s.reset = true;
         } else return Error::Unsupported;
@@ -660,6 +678,13 @@ private:
         else if (!write && a == map.hwCfg) {
             data = readyLowReads ? 0u : 0x08000004u;
             if (readyLowReads) --readyLowReads;
+        } else if (!write && map.pdi == 0x80 && a == 0x84 && hooks.system) {
+            // PMT_CTRL remains readable while READY is low (pp. 49/59/59).
+            if (!hooks.system(a, n, false, data)) return Error::Address;
+            if (readyLowReads) {
+                data &= ~Word{1};
+                --readyLowReads;
+            }
         } else if (readyLowReads) return Error::NotReady;
         else if (a == map.idRev || a == map.byteTest || a == map.hwCfg) {
             if (write) return Error::Rights;

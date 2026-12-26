@@ -111,7 +111,18 @@ OperationResult Controller::clearIrq(std::uint32_t mask, std::int64_t deadlineUs
         // PMT_CTRL status B:A at 17:16, enables at 15:14. A new source
         // can still arrive before W1C. Recheck status after the write.
         const auto pm = s.readIrqWord(Reg::PmtCtrl, 0, 1);
-        if (!pm.value || (*pm.value & (*pm.value >> 2) & 0xC000u))
+        if (!pm.value) return s.finishIrq(op, pm.detail, false);
+        // PMT_CTRL[0] mirrors HW_CFG.READY (52 p. 49, 53/54 p. 59).
+        // No write is legal while low, even if a source also blocks PME.
+        if (!(*pm.value & 1u)) {
+            auto d = s.finishIrq(op, pm.detail, false);
+            if (d.code == Code::Success) {
+                state_ = AccessState::Closed;
+                d.code = Code::NotReady;
+            }
+            return d;
+        }
+        if (*pm.value & (*pm.value >> 2) & 0xC000u)
             return s.finishIrq(op, pm.detail, false, true);
     }
     return s.finishIrq(op, s.system_.write(Reg::IntSts, mask).detail, true);
