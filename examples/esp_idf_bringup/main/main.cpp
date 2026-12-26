@@ -172,16 +172,25 @@ bool asserted(Input input) {
 void report(const lan925x::OperationResult& r) {
     const auto& o = r.open;
     std::printf("op=%u phase=%u code=%u offset=%lu tx=%lu rx=%lu native=%ld cleanup=%ld late=%u effect=%u "
+                "generationChanged=%u invalidTime=%u deadlineReached=%u "
                 "open=%u%u%u%u%u%u%u%u%u%u\n",
                 unsigned(r.operation), unsigned(r.phase), unsigned(r.code),
                 static_cast<unsigned long>(r.offset), static_cast<unsigned long>(r.sent),
                 static_cast<unsigned long>(r.received),
                 static_cast<long>(r.nativeError), static_cast<long>(r.cleanupError),
                 unsigned(r.attempt.lateReturn()), unsigned(r.deviceEffectPossible),
+                unsigned(r.attempt.generationChanged), unsigned(r.attempt.invalidTime),
+                unsigned(r.attempt.deadlineReached),
                 unsigned(o.transferNotRetired), unsigned(o.busNotReleased), unsigned(o.csrCommandOutstanding),
                 unsigned(o.fifoEngineActive), unsigned(o.bufferPossiblyOpened), unsigned(o.writePossiblyCommitted),
                 unsigned(o.eepromClaimUnresolved), unsigned(o.eepromCommandOutstanding),
                 unsigned(o.miiClaimUnresolved), unsigned(o.miiCommandOutstanding));
+}
+
+void report(const Observation& sample) {
+    std::printf("generationChanged=%u invalidTime=%u deadlineReached=%u\n",
+                unsigned(sample.generationChanged), unsigned(sample.invalidTime),
+                unsigned(sample.deadlineReached));
 }
 
 void watch(Monitor<S3>& monitor, bool arm) {
@@ -195,9 +204,12 @@ void watch(Monitor<S3>& monitor, bool arm) {
     }
     if (arm) {
         const auto armed = monitor.arm();
-        report(armed);
-        if (armed.code != lan925x::OperationCode::Success) return;
+        report(armed.sources);
+        if (armed.sources.code != lan925x::OperationCode::Success) return;
+        report(armed.gate);
+        if (armed.gate.code != lan925x::OperationCode::Success) return;
     }
+    WakeBurst burst;
     for (;;) {
         // Immediate first poll for levels asserted before registration.
         portENTER_CRITICAL(&signals.lock);
@@ -213,9 +225,10 @@ void watch(Monitor<S3>& monitor, bool arm) {
                     static_cast<long long>(batch.irqUs), static_cast<long long>(batch.syncUs),
                     static_cast<unsigned long>(batch.count), static_cast<long long>(d.ownerUs),
                     static_cast<long long>(d.firstCsUs), d.passes, d.calls,
-                    unsigned(d.timerCleared), unsigned(d.last.code == lan925x::OperationCode::Success));
-        if (d.last.code != lan925x::OperationCode::Success) {
-            report(d.last);
+                    unsigned(d.timerCleared), unsigned(d.complete()));
+        if (!d.complete()) {
+            if (!d.inputs.valid()) report(d.inputs);
+            else report(d.last);
             return;
         }
         std::printf("irq=%lx/%lx al=%lx/%lx levels=%u%u exhausted=%u\n",
@@ -226,7 +239,7 @@ void watch(Monitor<S3>& monitor, bool arm) {
         // Pending edges bypass the wait. Otherwise also revisit residual
         // work at the next finite timeout, even with no change of level.
         constexpr auto ticks = pdMS_TO_TICKS(50);
-        ulTaskNotifyTake(pdTRUE, ticks ? ticks : 1);
+        if (burst.pause(ulTaskNotifyTake(pdTRUE, ticks ? ticks : 1) != 0)) vTaskDelay(1);
     }
 }
 
@@ -249,6 +262,7 @@ void exercise() {
                     unsigned(m.attempted), unsigned(m.complete), unsigned(m.wire.clocks),
                     unsigned(m.wire.sent), unsigned(m.wire.received),
                     static_cast<long>(m.wire.nativeError), static_cast<long>(m.wire.cleanupError));
+        report(m.timing);
         if (m.complete) {
             for (std::size_t i = 0; i < m.wire.received; ++i) std::printf("%02x", unsigned(m.rx[i]));
             std::puts("");

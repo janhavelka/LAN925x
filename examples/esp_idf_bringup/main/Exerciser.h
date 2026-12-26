@@ -89,6 +89,30 @@ inline std::int64_t deadline(std::int64_t now, int us) {
     return now >= 0 && now <= INT64_MAX - us ? now + us : 0;
 }
 
+// Pending notifications can bypass every timed wait. Give the idle task
+// a chance to run even when edges arrive faster than console output.
+struct WakeBurst {
+    unsigned consecutive{};
+
+    bool pause(bool notified) {
+        if (notified && ++consecutive < 4) return false;
+        consecutive = 0;
+        return notified;
+    }
+};
+
+struct Observation {
+    bool generationChanged{}, invalidTime{}, deadlineReached{};
+
+    void check(lan925x::SpiObservation start, lan925x::SpiObservation end, std::int64_t until) {
+        generationChanged = end.generation != start.generation;
+        invalidTime = start.nowUs < 0 || end.nowUs < start.nowUs;
+        deadlineReached = end.nowUs >= until;
+    }
+
+    bool valid() const { return !generationChanged && !invalidTime && !deadlineReached; }
+};
+
 struct Dispatch {
     Edges edges;
     std::int64_t ownerUs{}, firstCsUs{-1};
@@ -96,6 +120,11 @@ struct Dispatch {
     std::uint32_t initialIrq{}, residualIrq{}, initialAl{}, residualAl{};
     bool irqLevel{}, syncLevel{}, exhausted{}, timerCleared{};
     lan925x::OperationResult last{};
+    Observation inputs{};
+
+    bool complete() const {
+        return last.code == lan925x::OperationCode::Success && inputs.valid();
+    }
 };
 
 // One binding for the selected mode. Never share controller state with a
@@ -114,14 +143,18 @@ public:
 
     // Only the explicit ARM mode on an isolated, declared IRQ net.
     // Replace ordinary sources before enabling the output, preserving SW_INT_EN.
-    lan925x::OperationResult arm() {
+    struct Arming {
+        lan925x::OperationResult sources{}, gate{};
+    };
+
+    Arming arm() {
         using namespace lan925x;
         if (drive == IrqPin::Disabled) return {};
         const auto spi = owner.port();
         const auto until = deadline(spi.observe(spi.context).nowUs, 2000);
         const auto sources = chip.setIrqSources(irq::etherCat | irq::timer, until);
-        if (sources.code != OperationCode::Success) return sources;
-        return chip.configureIrq(drive, true, interval, false, until);
+        if (sources.code != OperationCode::Success) return {sources};
+        return {sources, chip.configureIrq(drive, true, interval, false, until)};
     }
 
     template<class Levels>
@@ -130,6 +163,10 @@ public:
         Dispatch d{batch, now};
         owner.beginTiming();
         const auto until = deadline(now, 4000);
+        const auto spi = owner.port();
+        const auto start = spi.observe(spi.context);
+        d.inputs.check({now, start.generation}, start, until);
+        if (!d.inputs.valid()) return d;
         const auto record = [&](OperationResult result) {
             d.last = result;
             d.calls += result.attempts;
@@ -159,7 +196,12 @@ public:
             const auto after = chip.readIrq(until);
             if (!record(after.detail)) return d;
             d.residualIrq = after.snapshot->status;
+            const auto sample = spi.observe(spi.context);
+            d.inputs.check(start, sample, until);
+            if (!d.inputs.valid()) return d;
             levels(d.irqLevel, d.syncLevel);
+            d.inputs.check(sample, spi.observe(spi.context), until);
+            if (!d.inputs.valid()) return d;
             if (!after.snapshot->pending() && !pass.residual()->causes &&
                 !d.irqLevel && !d.syncLevel) return d;
         }
@@ -172,6 +214,7 @@ public:
         lan925x::SpiTransfer wire{0,0,Port<Backend>::refused,0,lan925x::ClockActivity::NotStarted};
         std::uint8_t rx[capacity]{};
         bool attempted{}, complete{};
+        Observation timing{};
         lan925x::OperationResult validation{};
     };
 
@@ -186,14 +229,18 @@ public:
         const auto spi = owner.port();
         const auto start = spi.observe(spi.context);
         const auto until = deadline(start.nowUs, 2000);
-        if (!until) return m;
+        if (!until) {
+            m.timing.invalidTime = true;
+            return m;
+        }
         m.attempted = true;
         m.wire = spi.exchange(spi.context, tx, m.rx, N, until);
         const auto end = spi.observe(spi.context);
+        m.timing.check(start, end, until);
         const auto& w = m.wire;
         m.complete = w.clocks != lan925x::ClockActivity::NotStarted &&
                      !w.nativeError && !w.cleanupError && w.sent == N && w.received == N &&
-                     end.generation == start.generation && end.nowUs >= start.nowUs && end.nowUs < until;
+                     m.timing.valid();
         if (m.complete) m.validation = startup();
         return m;
     }

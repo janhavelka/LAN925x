@@ -127,17 +127,76 @@ void arming(Part part, bool fast) {
           "monitor alone leaves the gate and masked timer untouched");
     m.log.clear();
     const auto result = r.monitor.arm();
-    check(result.code == OperationCode::Success && m.asserted() && m.log.size() == 3 &&
+    check(result.sources.code == OperationCode::Success && result.gate.code == OperationCode::Success &&
+          m.asserted() && m.log.size() == 3 &&
           m.log[1].requested == Bytes{2,0,92,1,0,8,0} &&
           m.log[2].requested == Bytes{2,0,84,0,1,0,3} && r.poll().timerCleared,
           "arm from cold configuration then service");
     for (unsigned index : {2u,3u}) {
         Rig lost(part,fast);
         lost.m.fault(index).loseAfter = 0;
-        const auto d = lost.monitor.arm();
+        const auto setup = lost.monitor.arm();
+        const auto& d = index == 2 ? setup.sources : setup.gate;
         check(d.code != OperationCode::Success && d.open.writePossiblyCommitted &&
-              lost.m.log.size() == index && bool(lost.m.config) == (index == 3),
+              lost.m.log.size() == index && bool(lost.m.config) == (index == 3) &&
+              (index == 2 ? setup.gate.operation == Operation::None :
+                            setup.sources.code == OperationCode::Success),
               "lost setup reply stops at the uncertain write");
+    }
+    Rig denied(part,fast);
+    denied.sdk.deny = 3;
+    const auto partial = denied.monitor.arm();
+    check(partial.sources.code == OperationCode::Success && partial.sources.attempts == 2 &&
+          partial.sources.sent == (fast ? (part.device == Device::Lan9252 ? 15u : 16u) : 14u) &&
+          partial.gate.code == OperationCode::TransferError && partial.gate.nativeError == -71 &&
+          !partial.gate.deviceEffectPossible && !partial.gate.sent && denied.m.enabled == 0x80001 &&
+          !denied.m.config && denied.m.log.size() == 2, "source update retained on gate refusal");
+}
+
+void continuous() {
+    WakeBurst burst;
+    Edges pending;
+    unsigned pauses{};
+    for (int i = 1; i <= 12; ++i) {
+        pending.signal(true,i*10);
+        const bool pause = burst.pause(true);
+        if (pause) {
+            ++pauses;
+            pending.signal(false,i*10+1);
+        }
+        const auto batch = pending.take();
+        check(pause == (i%4 == 0) && batch.syncUs == i*10 &&
+              batch.irqUs == (pause ? i*10+1 : -1) && batch.count == (pause ? 2u : 1u),
+              "bound wake burst without losing pending inputs");
+    }
+    check(pauses == 3 && !burst.pause(true) && !burst.pause(true) && !burst.pause(false) &&
+          !burst.pause(true) && !burst.pause(true), "timeout breaks burst");
+}
+
+void inputFaults(Part part, bool fast) {
+    Rig expired(part,fast);
+    const auto ownerTime = expired.m.bus.nowUs;
+    expired.m.bus.advance(4000);
+    const auto stale = expired.monitor.service({},ownerTime,[](bool&,bool&) {
+        check(false, "expired dispatch must not sample inputs");
+    });
+    check(!stale.complete() && stale.inputs.deadlineReached && !stale.calls &&
+          stale.firstCsUs == -1 && expired.m.log.empty(), "dispatch expired before first CS");
+    for (int fault : {0,1,2,3}) {
+        Rig r(part,fast);
+        r.raise();
+        const auto now = r.m.bus.nowUs;
+        const auto d = r.monitor.service({},now,[&](bool& irq, bool&) {
+            irq = true;
+            if (fault == 0 || fault == 3) r.m.bus.nowUs = now+4000;
+            if (fault == 1 || fault == 3) ++r.m.generation;
+            if (fault == 2) --r.m.bus.nowUs;
+        });
+        check(!d.complete() && d.last.code == OperationCode::Success && d.timerCleared &&
+              d.inputs.deadlineReached == (fault == 0 || fault == 3) &&
+              d.inputs.generationChanged == (fault == 1 || fault == 3) &&
+              d.inputs.invalidTime == (fault == 2) && d.passes == 1 && d.calls == 23 &&
+              r.m.log.size() == 23, "failed input sample retains clear and stops before next pass");
     }
 }
 
@@ -147,7 +206,7 @@ void notifications(Part part, bool fast) {
     r.raise();
     check(m.asserted(), "already asserted");
     const auto d = r.poll();
-    check(d.last.code == OperationCode::Success && d.passes == 1 && d.timerCleared &&
+    check(d.complete() && d.passes == 1 && d.timerCleared &&
           !d.edges.count && d.calls == 23 && d.initialIrq == 0x40080000 &&
           d.residualIrq == 0x40000000 && !m.asserted(), "initial level serviced without edge");
     check(d.firstCsUs == r.sdk.first && d.firstCsUs > d.ownerUs && !d.exhausted, "first CS sample");
@@ -237,6 +296,11 @@ void interrupted(Part part, bool fast) {
 
 void bench() {
     constexpr Byte frame[]{3,0,100,0,0,0,0};
+    Rig invalid(parts[0],false,false);
+    invalid.m.bus.nowUs = -1;
+    const auto clock = invalid.monitor.benchFrame(frame);
+    check(clock.timing.invalidTime && !clock.attempted && !clock.complete &&
+          invalid.m.log.empty(), "invalid raw clock stops before CS");
     Rig open(parts[0],false);
     check(!open.monitor.benchFrame(frame).attempted && open.m.log.empty(), "open refusal");
     Rig other(parts[0],false,false);
@@ -245,7 +309,7 @@ void bench() {
     check(failed.complete && failed.validation.open.busNotReleased && other.m.log.size() == 2 &&
           !other.monitor.benchFrame(frame).attempted && open.m.log.empty(),
           "startup failure kept separately, no repeat or cross-controller effect");
-    for (unsigned failure = 0; failure < 7; ++failure) {
+    for (unsigned failure = 0; failure < 8; ++failure) {
         Rig r(parts[0],false,false);
         auto& f = r.m.fault(1);
         switch (failure) {
@@ -255,8 +319,13 @@ void bench() {
         case 4: f.releaseAfter = 7; break;
         case 5: f.lateAfter = 7; break;
         case 6: f.resetAfter = 7; break;
+        case 7: f.resetAfter = f.lateAfter = f.releaseAfter = 7; break;
         }
         const auto result = r.monitor.benchFrame(frame);
+        check(result.timing.deadlineReached == (failure == 5 || failure == 7) &&
+              result.timing.generationChanged == (failure == 6 || failure == 7) &&
+              !result.timing.invalidTime && bool(result.wire.cleanupError) == (failure == 4 || failure == 7),
+              "independent raw frame observations");
         if (!failure) {
             check(result.complete && result.validation.code == OperationCode::Success &&
                   r.m.log.size() == 52 && r.m.log.front().requested == Bytes{3,0,100,0,0,0,0} &&
@@ -296,9 +365,11 @@ void console(Part part, bool fast) {
 
 int main() {
     admission();
+    continuous();
     bench();
     for (auto part : parts) for (bool fast : {false,true}) {
         arming(part,fast);
+        inputFaults(part,fast);
         notifications(part,fast);
         interrupted(part,fast);
         console(part,fast);

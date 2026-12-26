@@ -109,8 +109,10 @@ matching `IrqPin` drive declaration. With both inputs installed, the
 owner selects EtherCAT and GP timer as ordinary sources, preserves
 the software enable and enables the declared output with `interval10Us`.
 This takes up to three exchanges under one 2 ms deadline. It does not
-start a timer. Keep the approved load isolated until independent shutdown
-and restoration, including after any error.
+start a timer. The app reports the INT_EN operation and, if attempted,
+the IRQ_CFG operation separately. Even a refusal before the final CS
+can leave the new sources enabled. Keep the approved load isolated until
+independent shutdown and restoration, including after any error.
 
 Each edge records a timestamp and wakes the task. The owner polls host
 status, clears only an explicitly allowed pending timer, samples and
@@ -119,8 +121,11 @@ Control, SYNC status, watchdogs and other sources stay with their owners.
 These reads can refresh the PDI watchdog. Each dispatch allows two passes,
 46 exchanges and one 4 ms deadline. Pending work at exhaustion gets another
 dispatch on notification or timeout. The wait requests 50 ms rounded down
-to ticks, at least one tick. This excludes service and printing. A missed
-pulse without retained status cannot be reconstructed.
+to ticks, at least one tick. After four consecutive notification wakes
+the owner delays one tick so the idle task can run. Edges during that
+pause join the pending batch. Include the pause, service and serial
+printing when budgeting latency. A missed pulse without retained status
+cannot be reconstructed.
 
 - `irqISR` and `syncISR` are the first observations of each input in
   the batch. `edges` counts handlers, saturating at UINT32_MAX.
@@ -130,8 +135,10 @@ pulse without retained status cannot be reconstructed.
   scheduling gap independently.
 - `complete=1` precedes initial/residual raw host and AL words in hex,
   final asserted levels in IRQ, SYNC order and the exhaustion flag.
-  On failure use the terminal operation and its open flags. A missing
-  recheck leaves residual status unknown. Stop and follow
+  A failed operation reports its open flags. A generation change, clock
+  reversal or expired deadline during GPIO sampling also stops service
+  with `complete=0`. Treat residuals as unknown and retain any earlier
+  timer clear. Stop and follow
   [recovery](../../docs/architecture.md#recovery).
 
 ### One bench frame
@@ -146,8 +153,10 @@ Exclude reset, bus mode changes and effects needing intervening recovery.
 One closed controller permits one full-duplex attempt under 2 ms.
 A complete, timely, clean frame leads immediately to fresh startup with
 its own 2 ms budget and 57-exchange ceiling. Keep the wire and startup
-results separate. On uncertainty, isolate the fixture, resolve CS and
-possible effects, and complete a fresh startup after recovery. No
+results separate. Check `generationChanged`, `invalidTime` and
+`deadlineReached` even with full byte counts and zero SDK errors.
+On uncertainty, isolate the fixture, resolve CS and possible effects,
+and complete a fresh startup after recovery. No
 automatic recovery traffic or second frame. The session ends here.
 
 ## Port contract

@@ -1,7 +1,7 @@
 # Prompt 40 — Run the console and cases on ESP32-S3
 
 Status: PARTIAL
-Revision: 5ccd0d49b31e2c1c783fd6f1b35a6a2168ffbf38
+Revision: 62ee0f50f84844edca2390b2aa092e3ebef6dcf5
 Output: idf-exerciser
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase b base
+`5ccd0d49b31e2c1c783fd6f1b35a6a2168ffbf38`.
 Eligibility selected [40](../prompts/40_idf-exerciser.md) with 39 complete.
 Checked the [port](prompt_7.md) and [fixture runner](prompt_38.md) contracts,
 the shared cases and console, SDK wait audit, package inputs and build list.
@@ -114,7 +115,59 @@ nm confirmed the following. No image linked queued SPI submission.
 | 20 MHz READ and 40 MHz FASTREAD | 31 each | Yes | Yes | Yes | No |
 | 40 MHz bench with maintenance | 31 | Yes | Yes | Yes | Yes |
 
-Phase b focused checks passed. Wrapper native and repository receipt,
-fresh phase c review and clean phase d acceptance remain pending.
+### Phase c review and corrections
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b edit receipt on `5ccd0d4` passed inventory, whitespace,
+native configure and build, 44 tests, eligibility, reports and repository
+checks. Two fresh parallel read-only reviews covered sources and rights
+and independent test vectors across the 17 changed paths. Rechecked
+the default offline build, explicit board and mode selection, case
+ownership, ISR separation, recovery and bench exclusion. Verified all
+32 cached PDFs and revisited the data sheet pages above. The SYNC
+acknowledgement notes extend to DS00003421B p. 324 and DS00003422B
+p. 346. The monitor leaves both status reads to their owners.
+
+Reproduced three reporting gaps with the chip model. Verified the
+scheduling finding against the pinned SDK and image configuration.
+The changes on this base affect the [monitor](../../examples/esp_idf_bringup/main/Exerciser.h),
+[application](../../examples/esp_idf_bringup/main/main.cpp),
+[tests](../../tests/test_exerciser.cpp), example guide, SDK audit and
+this report and index. No package or driver change.
+
+- A refused IRQ_CFG write hid the completed INT_EN update on all six
+  part and speed combinations. Keep and report both operation results.
+  The new sources can remain enabled even with zero bytes on the last call.
+- Deadline expiry, clock reversal or a generation change during GPIO
+  reads could leave the dispatch marked complete. Check all three
+  through the last input sample. Preserve a completed timer clear and
+  withhold residuals on failure. A stale dispatch stops before CS.
+- Full-length late and reset bench transfers previously printed identical
+  counts and zero errors. Record the independent observations including
+  simultaneous reset, lateness and failed release. Never replay the frame.
+- Continuous wakes can bypass every timed wait while the main task
+  outranks the watched CPU0 idle task. The image uses 100 Hz ticks and
+  a five-second task watchdog. Request one tick after four consecutive
+  notified waits. Keep pending edges through that pause. See the
+  [SDK audit](../reference/esp-idf.md#exerciser-waits).
+
+### Phase c local checks
+
+- Strict GCC C++17 Debug with trapping UBSan and libstdc++ assertions
+  passed 44/44 with library options and maintenance off and 44/44 with
+  both on. The temporary SDK stub passed 51 application trials, including
+  twelve consecutive wakes per image with three pauses and retained edges,
+  late GPIO sampling, final gate refusal and a late bench frame.
+- Matched 62 inputs per existing extraction. Both CMake consumer modes
+  passed for each. The native PlatformIO executable failed to load with
+  Xtensa runtime DLLs first on PATH. It passed with the native compiler
+  runtime first and in the ordinary host environment, reporting 112 bytes.
+- The SDK wrapper still missed esp-clangd. Used process-local paths to
+  the same installed 6.1.1 toolchain. Incremental builds of all seven
+  images passed. Matched board headers and checked maps, binaries and
+  Xtensa nm symbols against the table above. No trigger or SDK changes.
+
+Phase c review is complete. Keep prompt 40 PARTIAL pending the wrapper
+edit checks and phase d acceptance on the exact clean revision.
 Hosted CI deferred. Clang and ASan unrun. No port access, target execution,
 flashing, measurements, interoperability or conformance evidence.

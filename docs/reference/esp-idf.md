@@ -140,6 +140,17 @@ every edge. The finite tick wait covers only the interval between
 reporting and the next poll. Leave the owner alive on failure if a
 handler may still hold its task handle.
 
+With the default CPU0 affinity the
+[main task](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_system/include/esp_task.h#L54-L57)
+outranks idle. A nonzero
+[notification count](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/freertos/FreeRTOS-Kernel/tasks.c#L5741-L5785)
+skips the blocked state. Under sustained input, even a long UART print
+can leave the task runnable and starve the watched idle task. After
+four consecutive notified waits the owner requests a
+[one-tick delay](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/freertos/FreeRTOS-Kernel/tasks.c#L1579-L1611)
+outside the dispatch. This gives idle a scheduling opportunity. Measure
+actual latency, coalescing and watchdog margin under the declared load.
+
 ## Other designs
 
 A possible application design uses a bounded queue and preallocated
