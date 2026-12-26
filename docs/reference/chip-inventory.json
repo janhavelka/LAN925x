@@ -9703,12 +9703,14 @@
       "space": "core",
       "address": "0x0900",
       "name": "RECEIVE TIME PORT 0 REGISTER",
-      "effect": "Observe port receive time captured by a network write to 0x0900.",
+      "effect": "Local preamble time from a qualifying network write to 0x0900. APWR is listed only on LAN9252. Verify triggers in bench 71.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -9785,12 +9787,14 @@
       "space": "core",
       "address": "0x0904",
       "name": "RECEIVE TIME PORT 1 REGISTER",
-      "effect": "Observe port receive time captured by a network write to 0x0900.",
+      "effect": "Port 1 local preamble time from a qualifying network write to 0x0900.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -9865,12 +9869,14 @@
       "space": "core",
       "address": "0x0908",
       "name": "RECEIVE TIME PORT 2 REGISTER",
-      "effect": "Observe port receive time captured by a network write to 0x0900.",
+      "effect": "Port 2 local preamble time from a qualifying network write to 0x0900. Check port availability separately.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -10016,12 +10022,14 @@
       "space": "core",
       "address": "0x0910",
       "name": "SYSTEM TIME REGISTER",
-      "effect": "Low-byte read latches time; 53/54 PDI write only low 32 bits for LATCH0 comparison.",
+      "effect": "PDI low-byte read latches system time. Prompt 25 reads low or both DWORDs. Prompt 44 owns the 53/54 low comparison write against LATCH0.",
       "owner_prompt": 44,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -10099,12 +10107,14 @@
       "space": "core",
       "address": "0x0918",
       "name": "RECEIVE TIME ECAT PROCESSING UNIT REGISTER",
-      "effect": "Observe processing-unit receive time captured by a network write to 0x0900.",
+      "effect": "Local processing time captured on a qualifying network write to 0x0900. No read latch specified. Exclude recapture and compare upper words. Verify on bench 71.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -10339,12 +10349,14 @@
       "space": "core",
       "address": "0x092C",
       "name": "SYSTEM TIME DIFFERENCE REGISTER",
-      "effect": "Read mean system time difference. Sign encoding depends on the part.",
+      "effect": "Mean system time difference. Bit 31 clear means local copy greater or equal on 52 and smaller on 53/54. Check polarity on bench 71.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -10505,12 +10517,14 @@
       "space": "core",
       "address": "0x0932",
       "name": "SPEED COUNTER DIFF REGISTER",
-      "effect": "Read signed speed counter deviation.",
+      "effect": "Signed two's complement speed counter deviation in counts.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12287,12 +12301,14 @@
       "space": "core",
       "address": "0x09F0",
       "name": "ETHERCAT BUFFER CHANGE EVENT TIME REGISTER",
-      "effect": "Low-byte read latches event timestamp.",
+      "effect": "Local frame start for ECAT buffer change. SM Activate bit 6 defaults off. Low byte latches upper bytes. Verify on bench 71.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12367,12 +12383,14 @@
       "space": "core",
       "address": "0x09F8",
       "name": "PDI BUFFER START TIME EVENT REGISTER",
-      "effect": "Low-byte read latches event timestamp.",
+      "effect": "Local PDI buffer start time. SM Activate bit 7 defaults off. Low byte latches upper bytes. Verify on bench 71.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12447,12 +12465,14 @@
       "space": "core",
       "address": "0x09FC",
       "name": "PDI BUFFER CHANGE EVENT TIME REGISTER",
-      "effect": "Low-byte read latches event timestamp.",
+      "effect": "Local PDI buffer change time. SM Activate bit 7 defaults off. Low byte latches upper bytes. Verify on bench 71.",
       "owner_prompt": 25,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "dc_snapshots",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {

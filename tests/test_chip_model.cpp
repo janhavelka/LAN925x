@@ -495,6 +495,32 @@ void writeBurst(Map map) {
     }
 }
 
+void clockLatches(Map map) {
+    ChipModel chip(map);
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    const auto readByte = [&](Byte lo) {
+        send(chip,{2,3,4,lo,9,1,0xC0});
+        check(send(chip,{3,3,4,0,0,0,end}).coreRead, "clock latch read");
+        return send(chip,{3,3,0,0,0,0,end}).miso[3];
+    };
+    chip.systemNs = 0xAABBCCDD11223344ULL;
+    check(readByte(0x10) == 0x44, "low byte latches time");
+    chip.systemNs = 0;
+    check(readByte(0x17) == 0xAA && readByte(0x11) == 0x33 && chip.systemLatches == 1,
+          "upper bytes hold without relatching");
+    check(chip.activateManager(0,0xC1), "select buffer capture");
+    using Event = ChipModel::BufferEvent;
+    chip.bufferEvent(0,Event::EcatChange,0xAABBCC01);
+    chip.bufferEvent(0,Event::PdiStart,0xDDEEFF02);
+    chip.bufferEvent(0,Event::PdiChange,0x11223303);
+    check(readByte(0xF0) == 1 && readByte(0xF8) == 2 && readByte(0xFC) == 3, "buffer low bytes");
+    chip.bufferEvent(0,Event::EcatChange,0);
+    chip.bufferEvent(0,Event::PdiStart,0);
+    chip.bufferEvent(0,Event::PdiChange,0);
+    check(readByte(0xF3) == 0xAA && readByte(0xFB) == 0xDD && readByte(0xFF) == 0x11,
+          "each buffer retains its own upper bytes");
+}
+
 void extensions() {
     ChipModel chip(compat52);
     unsigned reads{};
@@ -505,7 +531,7 @@ void extensions() {
         return true;
     };
     chip.hooks.core = [](std::uint16_t address, std::size_t width, bool write, Word& word) {
-        if (address != 0x900 || width != 4 || write) return false;
+        if (address != 0x920 || width != 4 || write) return false;
         word = 0x11223344;
         return true;
     };
@@ -513,7 +539,7 @@ void extensions() {
     chip.fault(1).stopAfter = 4;
     check(send(chip, {3, 0, 0x5C, 0, 0, 0, 0}, Error::Short, 4).miso.back() == 0xDD && reads == 1,
           "system hook consumes once when output starts");
-    send(chip, {2, 3, 4, 0, 9, 4, 0xC0});
+    send(chip, {2, 3, 4, 0x20, 9, 4, 0xC0});
     check(send(chip, {3, 3, 4, 0, 0, 0, 0}).coreRead &&
           send(chip, {3, 3, 0, 0, 0, 0, 0}).miso ==
           Bytes{0xDE, 0xDE, 0xDE, 0x44, 0x33, 0x22, 0x11}, "core hook via CSR");
@@ -527,6 +553,7 @@ int main() {
     framing();
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
+        clockLatches(map);
         processRam(map);
         writeBurst(map);
         resetControl(map);

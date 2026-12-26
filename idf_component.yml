@@ -36,6 +36,7 @@ files:
     - "src/Controller.cpp"
     - "src/ControllerSession.h"
     - "src/CoreAccess.cpp"
+    - "src/DcRead.cpp"
     - "src/Events.cpp"
     - "src/FieldAccess.cpp"
     - "src/FieldAccess.h"

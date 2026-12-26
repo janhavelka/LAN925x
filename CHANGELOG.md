@@ -11,6 +11,8 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::DcRead` for system time, local receive and buffer
+  timestamps, system time difference and speed counter deviation.
 - Added `Controller::Watchdogs` for timer settings, DL state, expiry
   counters and an explicit process watchdog status acknowledgement.
 - Added `Controller::EventRegisters` and `Controller::EventPass` for AL

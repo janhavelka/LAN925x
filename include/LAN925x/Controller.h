@@ -61,6 +61,47 @@ struct LinkSnapshot {
 /// Completed denotes a matching completion, not readback or a pending event.
 enum class CoreEffect : std::uint8_t { None, Possible, Completed };
 
+enum class DcSource : std::uint8_t {
+    System, SystemLow, Receive0, Receive1, Receive2, Processing,
+    EcatBufferChange, PdiBufferStart, PdiBufferChange, TimeDifference, SpeedDifference
+};
+
+/// Nanoseconds modulo the width of the selected register. No implicit
+/// conversion between local time and the ESC's copy of system time.
+template<class UInt> struct LocalTime { UInt ns{}; };
+template<class UInt> struct SystemTime { UInt ns{}; };
+
+struct SystemTimeDifference {
+    std::uint32_t raw{};
+    bool localCopySmaller{}; ///< Relative to received system time, even at zero magnitude.
+    [[nodiscard]] constexpr std::uint32_t magnitudeNs() const noexcept { return raw & 0x7FFFFFFFu; }
+};
+
+struct SpeedDifference {
+    std::uint16_t raw{};
+    [[nodiscard]] constexpr std::int32_t counts() const noexcept {
+        return static_cast<std::int32_t>(raw) - ((raw & 0x8000) ? 65536 : 0);
+    }
+};
+
+/// The generation dates the read. A capture may be old or uninitialized.
+/// A successful read establishes neither freshness nor synchronization.
+struct DcSample {
+    DcSource source{};
+    std::uint32_t generation{};
+    std::variant<SystemTime<std::uint64_t>, SystemTime<std::uint32_t>,
+                 LocalTime<std::uint64_t>, LocalTime<std::uint32_t>,
+                 SystemTimeDifference, SpeedDifference> value{};
+};
+
+struct DcResult {
+    OperationResult detail{};
+    std::uint16_t address{}; ///< Current indirect target, including the selected half.
+    std::optional<std::uint32_t> lastCommand{};
+    CoreEffect snapshotRead{}; ///< Low-byte latch at 0910 or a buffer timestamp.
+    std::optional<DcSample> sample{}; ///< Only on complete success.
+};
+
 /// Sequential PDI observations. Diagnostic reads can themselves reload the PDI timer.
 struct WatchdogSnapshot {
     std::uint16_t dlStatus{}, divider{}, pdiTicks{}, processTicks{};
@@ -117,6 +158,8 @@ struct ManagerSnapshot {
 struct ManagerActivation {
     std::uint8_t raw{};
     bool enabled{}, repeatRequest{};
+    [[nodiscard]] constexpr bool latchEcat() const noexcept { return (raw & 0x40) != 0; }
+    [[nodiscard]] constexpr bool latchPdi() const noexcept { return (raw & 0x80) != 0; }
 };
 
 /// Absolute bit numbers, inclusive. Physical addresses may include registers.
@@ -343,6 +386,7 @@ public:
     class EventRegisters;
     class EventPass;
     class Watchdogs;
+    class DcRead;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -619,6 +663,33 @@ private:
     AlDlResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
                      std::uint32_t value = 0, std::uint32_t code = 0, WireBudget* budget = nullptr) noexcept;
     void observe(std::uint32_t value) noexcept;
+};
+
+/// Hold exclusive PDI ownership through the final check. For Processing,
+/// exclude new receive captures. One deadline, two exchanges per call at
+/// most. System takes two commands, Processing three, all others one.
+/// Each command takes at most polls + 3 exchanges.
+class Controller::DcRead final {
+public:
+    explicit DcRead(Controller& owner) noexcept : owner_(owner) {}
+    ~DcRead();
+    DcRead(const DcRead&) = delete;
+    DcRead& operator=(const DcRead&) = delete;
+    [[nodiscard]] DcResult start(DcSource source, std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] DcResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    DcResult result_{};
+    RegisterInfo field_{};
+    DcSource source_{};
+    std::uint16_t polls_{};
+    unsigned step_{};
+    std::uint32_t low_{}, high_{};
+    bool running_{};
+    void observe(std::uint32_t word) noexcept;
 };
 
 /// One deadline, at most two exchanges per call. Check only while Pending.

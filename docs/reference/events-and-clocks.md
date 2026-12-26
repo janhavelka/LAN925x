@@ -123,8 +123,11 @@ subtract one from the other.
 
 | Observation | Core address | Interpretation |
 | --- | --- | --- |
+| Port receive times | `0x0900`, `0x0904`, `0x0908` | Local 32-bit times at preamble start. Initial values are undefined. A qualifying network write to `0x0900` captures the times. Read in a later frame. |
 | System time | `0x0910–0x0917` | PDI read latches the local copy on access to `0x0910`. Network reads have a frame-related reference instant. |
+| Processing unit receive time | `0x0918–0x091F` | Local 64-bit capture from the same trigger. Reflects port 0 when open. No PDI read latch is specified. |
 | System time difference | `0x092C–0x092F` | Bits 30–0 are the magnitude. Bit 31 **set** means local time is smaller on 52. On 53/54 bit 31 **clear** means that. Keep the raw word. A write to `0x0930` or `0x0934` clears it. |
+| Speed counter difference | `0x0932–0x0933` | Signed 16-bit two's complement counts. The valid magnitude depends on Speed Counter Start. |
 | Cyclic unit control | `0x0980` | Read-only for the PDI. Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Bit 4 is always 1 when the PDI controls system time. |
 | Activation, start and cycle times | `0x0981`, `0x0990`, `0x09A0/4` | The PDI may write Activation and cycle times when `0x0980[0]` is 1. The start time is writable only when it is 0. |
 | Pulse length | `0x0982–0x0983` | Nonzero values use 10 ns units. Zero selects acknowledge mode. Separate the two one-byte status reads. |
@@ -132,6 +135,17 @@ subtract one from the other.
 | Latch 0 rising / falling | `0x09B0` / `0x09B8` | Each time is 64 bits. Reading a time may clear its event according to ownership. |
 | Latch 1 rising / falling | `0x09C0` / `0x09C8` | Same read rule. Continuous capture can overwrite a previous edge. |
 | Buffer event times | `0x09F0`, `0x09F8`, `0x09FC` | 32-bit ECAT frame start for a buffer event, PDI buffer start and PDI buffer change respectively. Several managers can contribute. |
+
+The port tables list BWR and addressed FPWR on all three parts. Only
+LAN9252 lists APWR. Use the offset and low-byte trigger `0x0900` on
+LAN9253/54 despite the extra zero in the upper-field description.
+Exclude new triggers during a [processing read](../architecture.md#clock-observations).
+
+The network enables ECAT buffer capture with SyncManager Activate bit 6
+and both PDI captures with bit 7. Both default to zero. Reading that byte
+can acknowledge an activation change. Each buffer timestamp has its own
+low-byte latch, independent for the PDI and ECAT readers. A read neither
+identifies the originating manager nor proves a new event occurred.
 
 For system time through `0x80`, read the low DWORD at `0x0910` then the
 high DWORD at `0x0914` under one owner. Decode little-endian bytes and

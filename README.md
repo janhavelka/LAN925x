@@ -16,8 +16,9 @@ also verifies the loaded configuration on all three parts. FIFO transfers and
 SyncManager handoff are model-tested. [Host IRQ operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-interrupts)
 support polling and selective acknowledgement. A [bounded AL event pass](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#al-event-service)
 can run on a wakeup or a caller's timer. [Watchdog diagnostics](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#watchdog-diagnostics)
-keep process event acknowledgement separate from ordinary sampling. Distributed clock operations
-remain open. No board or cycle rate is qualified.
+keep process event acknowledgement separate from ordinary sampling.
+[Clock observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-observations)
+distinguish system time from local capture times. No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
 

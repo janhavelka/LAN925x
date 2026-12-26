@@ -192,6 +192,31 @@ public:
         return (core[0x220] & core[0x204] & 0x7F) || (core[0x221] & core[0x205] & managers);
     }
 
+    // Independent DC stimulus, unrelated to the host deadline clock.
+    // A qualifying network write to 0900 records preamble times at each
+    // receiver. Supply the processing time separately (port 0 may be closed).
+    std::uint64_t systemNs{};
+    unsigned systemLatches{};
+    void captureReceive(std::array<Word, 3> ports, std::uint64_t processing) {
+        for (unsigned i = 0; i < ports.size(); ++i) storeTime(0x900 + i*4, ports[i], 4);
+        storeTime(0x918, processing, 8);
+    }
+
+    // Inject an already qualified manager event. ECAT supplies frame start.
+    // Activate +6, pp. 275/346/368. Only the network sets the latch bits.
+    enum class BufferEvent { EcatChange, PdiStart, PdiChange };
+    void bufferEvent(unsigned index, BufferEvent event, Word localNs) {
+        if (index >= (map.part == 0x9252 ? 4u : 8u)) return;
+        const auto reg = 0x806 + index*8;
+        const auto activation = core[reg];
+        if (!(activation & 1) || (core[reg+1] & 1)) return;
+        if (event == BufferEvent::EcatChange) {
+            if (activation & 64) storeTime(0x9F0, localNs, 4);
+        } else if (activation & 128) {
+            storeTime(event == BufferEvent::PdiStart ? 0x9F8 : 0x9FC, localNs, 4);
+        }
+    }
+
     // Independent stimulus in 25 MHz clocks. Opt in with advanceWatchdogs(0)
     // before the first trigger. For zero counts inject status directly.
     // DS00001909A pp. 257-259, DS00003421B pp. 329-330, DS00003422B pp. 351-352.
@@ -339,6 +364,12 @@ public:
     }
 
 private:
+    std::array<std::array<Byte,4>,3> bufferLatch{};
+
+    void storeTime(unsigned address, std::uint64_t value, unsigned bytes) {
+        for (unsigned i = 0; i < bytes; ++i) core[address+i] = Byte(value >> (8*i));
+    }
+
     bool simulateWatchdogs{};
     Word pdiLeft{}, processLeft{};
     Word period(unsigned count) const {
@@ -490,6 +521,8 @@ private:
         // Synthetic loaded external EEPROM, one address byte, no emulation.
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
+        systemNs = systemLatches = 0;
+        bufferLatch = {};
         reader = writer = {};
         buffers = {};
         ram.fill(static_cast<Byte>(ramEpoch));
@@ -577,6 +610,24 @@ private:
             s.recordCore(write, n);
             return true;
         }
+        // DS00001909A pp. 278, 291, DS00003421B pp. 349, 362,
+        // DS00003422B pp. 371, 384. Only the low byte refreshes the
+        // system shadow. Buffer timestamps have independent PDI latches.
+        if (a == 0x910 && !write) {
+            storeTime(a, systemNs, 8);
+            ++systemLatches;
+        }
+        if (a >= 0x9F0 && a < 0xA00) {
+            const auto offset = a % 4u;
+            const auto base = a - offset;
+            if (write || base == 0x9F4 || n > 4 - offset) return false;
+            auto& latch = bufferLatch[base == 0x9F0 ? 0 : base == 0x9F8 ? 1 : 2];
+            if (!offset) std::copy_n(core.data()+base, 4, latch.data());
+            for (std::size_t i = 0; i < n; ++i)
+                value = (value & ~(0xFFu << (8*i))) | (Word{latch[offset+i]} << (8*i));
+            s.recordCore(false, n);
+            return true;
+        }
         struct Field { unsigned start, size; bool writable; Byte ack; };
         // AL Control note 8 and watchdog status, pp. 239/259, 308/330, 329/352.
         const Field fields[]{
@@ -595,6 +646,9 @@ private:
             {0x220, 4, false, 0}, {0x400, 2, false, 0}, {0x410, 2, false, 0},
             {0x420, 2, false, 0}, {0x440, 2, false, 0x40}, {0x442, 1, false, 0},
             {0x443, 1, false, 0}, {0x502, 2, false, 0},
+            {0x900, 4, false, 0}, {0x904, 4, false, 0}, {0x908, 4, false, 0},
+            {0x910, 8, false, 0}, {0x918, 8, false, 0}, {0x92C, 4, false, 0},
+            {0x932, 2, false, 0},
             {0xF80, 128, true, 0}
         };
         for (auto f : fields) {

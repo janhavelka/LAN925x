@@ -133,6 +133,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   explicit acknowledgements and rechecks once even without another IRQ.
 - [Watchdog diagnostics](#watchdog-diagnostics) sample timer settings and
   counters separately from process status acknowledgement.
+- [Clock observations](#clock-observations) return one timestamp or
+  deviation with its source and reset generation.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -871,6 +873,62 @@ timer. Repeated identical data can keep it running. The network owner
 chooses settings and clears counters. The application tracks sample age,
 command deadlines and reactions independently.
 
+## Clock observations
+
+After compatibility startup, keep one PDI owner from the start of
+`Controller::DcRead` through the final check. The workspace holds the
+low word privately. A competing start on the same controller returns
+`Busy`. An outside PDI reader can silently replace the latched value.
+The owner must prevent that access and advance the generation on any
+loss of ownership.
+
+```cpp
+using namespace lan925x;
+Controller::DcRead read(controller);
+auto result = read.start(DcSource::System, deadlineUs, 3);
+while (result.detail.code == OperationCode::Pending) {
+    result = read.check();
+}
+if (result.sample) {
+    const auto time = std::get<SystemTime<std::uint64_t>>(result.sample->value);
+    // Keep time.ns with result.sample->source and result.sample->generation.
+}
+```
+
+`System` reads the low DWORD first to latch all 64 bits. `SystemLow`
+refreshes the same latch and returns only `SystemTime<std::uint32_t>`.
+The 32-bit value wraps every 4.294967296 seconds. A coherent sample
+does not establish synchronization with a reference clock.
+
+`Receive0`, `Receive1` and `Receive2` return 32-bit `LocalTime` values
+for the last qualifying frame. Check port availability and capture
+history separately. `Processing` returns the corresponding 64-bit local
+time at the processing unit. Arrange a quiet interval with the peer
+for this read. The driver reads high, low, then high again, rejecting
+different upper words with `Invalidated`. Matching words cannot exclude
+another capture within the same high word or a change and return.
+
+`EcatBufferChange`, `PdiBufferStart` and `PdiBufferChange` each read one
+32-bit local timestamp. Several managers can feed a single register.
+Use `ManagerActivation::latchEcat()` and `latchPdi()` on an activation
+already collected by its owner. Clock reads never acknowledge a manager
+change. Disabled capture can leave an old timestamp in place.
+
+All timestamp types expose `ns` in their native width. `TimeDifference`
+gives `SystemTimeDifference` with the raw word, `magnitudeNs()` and the
+part-specific comparison `localCopySmaller`. `SpeedDifference` gives the
+raw 16 bits and signed `counts()`. The driver never adjusts the clock.
+Keep the [time bases](reference/events-and-clocks.md#read-the-right-clock)
+separate. The generation identifies the read. It supplies no capture
+sequence or proof of freshness.
+
+One deadline covers at most two exchanges per call and `N + 3` exchanges
+per command for a nonzero poll limit N. Allow two commands for `System`,
+three for `Processing` and one for any other source. On failure retain
+`address`, `lastCommand`, `snapshotRead` and the [open conditions](#recovery).
+A possible latch can outlive a lost reply. Even `Completed` covers only
+the low command for a system pair. Discard both halves on failure.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -1080,6 +1138,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
 | Possible or completed process watchdog status read without a usable reply | Resolve any outstanding command and revalidate startup. Preserve the earlier event. Read AL events and the ordinary watchdog snapshot, then reconcile counters and peer activity. Never replay 0440 to check delivery. | Reset externally if engine ownership cannot be recovered. Reset cannot restore the lost event or status. |
+| Possible or completed timestamp latch without a usable sample | Discard partial data. Resolve the CSR and bus obligations and revalidate startup. Never resume with the upper word. A later caller request starts a new observation. | Reset externally if ownership or framing cannot be recovered. A reset discards capture history. |
 | Invalidated or uncertain without open flags | Discard stale work. Report the event, restore known board and port settings and use a fresh bounded startup. A probe alone cannot restore access. | Require an external reset if power, framing or reset state remains unknown. |
 
 The synchronous port returns only retired transfers. It cannot raise
