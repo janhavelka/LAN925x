@@ -1,7 +1,7 @@
 # Prompt 20 — Write process RAM with explicit commitment uncertainty
 
 Status: PARTIAL
-Revision: a0c1b05f84a5730f24498aa7f16946d064a7d273
+Revision: b029687672f10b52b38a1780d47a125b2b48137f
 Output: fifo-write
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`a0c1b05f84a5730f24498aa7f16946d064a7d273`.
 Eligibility selected 20 with 19 complete. Checked the [engine](prompt_18.md),
 [window](prompt_17.md), [read path](prompt_19.md) and
 [recovery rules](../architecture.md#recovery) against the current sources
@@ -146,8 +147,61 @@ artifacts, reran both PlatformIO and CMake clients and rebuilt all six
 optimized package tests. Each run passed the revised write suite, guide
 example and deadline sweep above. No packaged files changed in the correction.
 
-Phase c independent review and phase d clean acceptance remain open.
-Wrapper Release and repository receipts for this diff are pending.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b working-tree receipt passed both inventory checks, whitespace,
+strict Release configuration and build, all 22 suites, eligibility, reports
+and both repository checks. Reviewed the full change from the phase b
+base against prompt 20 and the window, engine, read and recovery contracts.
+Two fresh parallel read-only reviews covered sources and access rights
+and independently derived lane and fault vectors. Neither found a blocker.
+This checkpoint updates only the report and index. The ledger stays
+PARTIAL with 19 complete and prompt 20 still selected.
+
+Verified all 32 cached PDFs offline and checked the pages above, including
+the WRITE figures, dummy defaults, lane tables and final DWORD notes.
+The command fields on pp. 222, 292 and 313 count a slot as free again
+when the core takes the word. A drain can therefore advance `coreBytes`
+while BUSY remains set. Only confirmed idle followed by a successful
+time, generation and mapping check can return the next window.
+Independent enumeration reproduced the 960 guarded cases, 2,280 bursts,
+8,400 exchanges and 147,240 wire bytes. Of 2,208 last-burst cutoffs,
+72 delivered the final word.
+
+### Phase c focused checks
+
+- Both existing strict GCC UBSan builds passed all 22 suites again.
+  Verified the upper-window definition on zero and 47 of 47 compilation
+  units respectively. Inventory checks passed 309 rows and 132 selectors
+  and rejected all 11 mutations.
+- Matched 46 files per existing extraction, comparing the component
+  manifest as YAML. Reran both PlatformIO native clients and both CMake
+  consumer tests. All passed. Rechecked the SDK pin, 15 component source
+  paths and objects, ELF and binary for each of the three ESP32-S3 builds.
+- Built a temporary optimized NDEBUG UBSan test against each extraction
+  with the upper option off and on. It wrote a 400-byte mailbox at
+  every alignment and five rates on all three models. After the first
+  15 words it filled the last slot, then waited at zero credits before
+  freeing successively larger groups. Cut each data frame at every
+  byte boundary with a lost reply and separately refused it before CS.
+  Compared exact MOSI, wire totals, guarded RAM after draining, host
+  and core bounds, boundary effects, inhibited reuse and explicit abort.
+  The controls held BUSY after draining and succeeded on the final poll.
+
+| Per extraction | Controls | Lost replies | Pre-CS refusals | Faults after 255 confirmed bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Lower window | 60 | 27,540 | 840 | 8,280 |
+| Upper option on, including crossings of `0x1FFF` on 53/54 | 100 | 45,900 | 1,400 | 13,800 |
+
+- A separate temporary UBSan test passed 1,200 interruptions of the
+  lower-window write. Injected deadline expiry, clock rollback, generation
+  change or remap before the last push, at its return or publication,
+  and at the final idle return or publication. All cases preserved
+  the applicable progress and open conditions, withheld the successor
+  and refused a new write before CS.
+
+Phase d clean acceptance remains open.
 Hosted CI is deferred. No Clang, ASan, hardware, timing measurement,
 interoperability or conformance run. LAN9253/54 procedure notes limit
 the FIFO to `0x1FFF` while the address registers allow `0x2FFF`.
