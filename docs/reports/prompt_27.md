@@ -1,7 +1,7 @@
 # Prompt 27 — Configure and consume hardware LATCH captures
 
-Status: PARTIAL
-Revision: e67cd7e0136c55e228630d659e249a2d36cae0cf
+Status: COMPLETE
+Revision: fc4935c23fac1ecd3a78bb84bf7397cc63f89f33
 Output: latch-capture
 Checks: PASS
 
@@ -118,8 +118,9 @@ completed low-read evidence and mask 2 without a sample.
 
 ### Phase c independent review and regression test
 
-The wrapper verified main equal to origin/main at the revision above.
-Its phase b receipt on the changes from `4bf4aeca` passed both inventory
+Phase c started with main equal to origin/main at
+`e67cd7e0136c55e228630d659e249a2d36cae0cf`.
+The phase b receipt on the changes from `4bf4aeca` passed both inventory
 checks, whitespace, native configure and build, 29 CTest suites,
 eligibility, reports, repository integrity and all 13 repository tests.
 That receipt predates the new regression test.
@@ -168,10 +169,41 @@ failed all 12 new part, channel and edge combinations.
   after status and a replacement followed the low read. Revalidation
   and status preserved the replacement for a fresh caller request.
 
-### Remaining work
+### Phase d acceptance
 
-Phase d needs the wrapper checkpoint and clean acceptance receipt for
-the updated test. Partial-read clearing and mode changes with pending
-flags remain for bench 71. Hosted CI is deferred. No local Clang or
-ASan run, hardware access, physical timing, interoperability or
-conformance evidence.
+The wrapper rebuilt the updated LATCH test and passed both inventory
+checks and the native checkpoint before `f17a518`. The next commit
+changed only AGENTS.md. At the clean revision above, main matched
+origin/main with zero commits ahead or behind. The acceptance receipt
+passed whitespace, strict C++17 Release configure and build, all 29
+CTest suites, eligibility, reports, repository integrity and all 13
+repository tests. The offline LAN9253 example used four SyncManagers
+and 592 B or 640 B for 96 B or 112 B of input respectively.
+
+Two fresh parallel read-only reviews checked register rights and
+independent test vectors across the full change from `4bf4aeca`.
+Neither found a blocker. Verified all 32 cached PDFs and rechecked
+the four address pairs, event masks and ownership against the three
+primary tables above. The inventory self-test passed 309 rows, 132
+selectors and 11 rejections.
+
+- Reran `latch_capture`, `chip_model`, `csr_write`, `dc_snapshots`
+  and `sync_pulses` in both phase c Debug UBSan builds. All passed.
+- A temporary model test passed 4,608 cases per feature setting.
+  It selected continuous or single-event mode independently for
+  each edge on each channel, varied both pin levels and assigned
+  the other channel to either PDI or ECAT on all three parts.
+  Successful reads and seven-byte FASTREAD replies at either DATA
+  word preserved the other channel's flags and unrelated AL and ECAT
+  events. Short replies yielded no partial timestamp. Startup and
+  status checks left the selected low read count at one.
+- Reverified 53 files per extraction and reran both PlatformIO
+  clients and both CMake client modes. Rechecked the SDK pin and
+  22 component objects, ELF and binary per existing ESP32-S3 build.
+
+Closure changes only the ledger, index and this report. Eligibility
+selects [28](../prompts/28_eeprom-read.md) next. Exact clearing on
+partial reads and the effect of mode changes on pending flags remain
+for [bench 71](../prompts/71_clock-capture.md). Hosted CI is deferred.
+No local Clang or ASan run, hardware access, physical timing,
+interoperability or conformance evidence.
