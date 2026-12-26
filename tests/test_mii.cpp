@@ -241,13 +241,15 @@ void consumingReads(Part p) {
     for (bool up : {false,true}) {
         Rig link(p);
         link.m.phys[0][1] = 0x1B; // Remote fault, jabber, latched down.
-        link.m.primaryInterrupts[0] = link.m.phys[0][29] = 0x236;
         link.m.setPhyLink(0,up);
+        link.m.phys[0][30] = link.m.phys[0][29] = 0x236;
+        const unsigned linkSignal = up ? 0x200u : 0u;
+        link.m.primaryInterrupts[0] = std::uint16_t(linkSignal | 0x36u);
         auto consume = [&](Word n) { return link.finish(link.work.startConsume(P::A,n,deadline,2,1)); };
-        check(consume(1).data == 0x1B && link.m.primaryInterrupts[0] == 0x206 &&
+        check(consume(1).data == 0x1B && link.m.primaryInterrupts[0] == (linkSignal | 6u) &&
               consume(1).data == (up ? 0xD : 9),"latches versus current link and interrupt signals");
         link.m.phys[0][6] = 0x73;
-        check(consume(6).data == 0x73 && link.m.primaryInterrupts[0] == 0x200 &&
+        check(consume(6).data == 0x73 && link.m.primaryInterrupts[0] == linkSignal &&
               consume(6).data == 0x61 && consume(29).data == 0x236 && !link.m.primaryInterrupts[0],
               "expansion interrupts deassert independently of source flags");
     }

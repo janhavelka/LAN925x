@@ -1,7 +1,7 @@
 # Prompt 30 — Observe PHY identity, link and error evidence
 
 Status: PARTIAL
-Revision: 34477a5f441a601d653cfb22b4e1a6b33dc06816
+Revision: 4b43c301f189eb4c3f3e09bdb8ec1bb25fb117c9
 Output: phy-observations
 Checks: PASS
 
@@ -144,8 +144,8 @@ independent vectors. Rechecked the findings against the diff and PDFs.
 
 ### Phase c independent review and corrections
 
-The dispatch receipt verified clean main equal to origin/main at the
-revision above. Reviewed the full change since the phase b base. The
+Phase c started on clean main at `34477a5f441a601d653cfb22b4e1a6b33dc06816`,
+matching origin/main. Reviewed the full change since the phase b base. The
 wrapper's native receipt covers the phase b working changes on that
 base. It passed both inventory checks, whitespace, strict Release
 configure and build, all 32 suites, eligibility, reports, repository
@@ -214,10 +214,54 @@ The single-port guard and bank-wide race described above still apply.
   compile-only declared builds, board selection, 27 component
   objects, ELF and binary per build.
 
+### Phase d acceptance review and test correction
+
+The wrapper passed the phase c edit checks including both inventory
+checks. It verified main equal to origin/main at the revision above.
+Clean acceptance there passed whitespace, strict C++17 Release
+configure and build, all 32 suites, the offline LAN9253 budget example
+(592 B and 640 B used), eligibility, reports, repository integrity and
+13 repository tests. That receipt predates the following test correction.
+
+Two fresh parallel read-only reviews covered source rights and
+independent vectors. The rights review confirmed the integrated ID
+write scope, MI claim and bank guard, and the nine ALTINT conditions.
+Rechecked the diff, strap routes, register effects, all 32 cached PDFs
+and inventory self-test. The vector review found that the flap test
+expected two negotiation signals to survive link loss. Verified the
+release conditions in DS00001909A table 11-2 p. 129, DS00003421B
+table 10-2 p. 188 and DS00003422B table 10-2 p. 209.
+
+The revised [flap test](../../tests/test_phy.cpp) failed on all three
+parts with the old model. [ChipModel](../../tests/support/ChipModel.h)
+now releases primary signals 9, 2 and 1 on link loss while preserving
+register 29 flags. Enabled link up follows rising LINKSTAT and link
+down follows falling register 1 bit 2. In the corrected case the
+primary signals go from 0206h after the first read to 0010h at the
+drop, 0210h at recovery and 0200h after the next read. Register 29
+retains 0236h. New negotiation events exercise register 6 separately.
+The [MII tests](../../tests/test_mii.cpp) distinguish live up and down
+when seeding signals. Added masked edges, repeated drops, alternate
+mode and external PHY isolation checks.
+
+Both strict Debug UBSan builds passed all 32 suites after the fix.
+Rebuilt and passed eight optimized PHY runs across the same three
+extractions and feature settings as phase c. Rebuilt the additional
+checks for 180 snapshot and clear deadlines, nine all-ones refusals,
+440 identity deadlines and 660 delayed operations. Another 108 cases
+tested each alternate source active and inactive on both PHYs.
+All 1,776 combinations of latch subsets and single-port or bank
+requests passed across the valid modes.
+
+Production and build inputs are unchanged. Reverified 58 files per
+extraction, reran both native clients and both CMake consumer modes
+and checked the pinned SDK, application inputs, board selection,
+27 component objects, ELF and binary per existing ESP32-S3 build.
+
 ### Remaining work
 
-Phase c review is complete. Wrapper checks on these edits and phase d
-acceptance on the resulting clean revision remain pending.
+Keep phase d open for wrapper checks on the model and tests and a
+fresh acceptance receipt on the resulting clean revision.
 [Bench 72](../prompts/72_services-capture.md) must
 confirm actual routing, MI BUSY and ownership, competing scans,
 clear scope, identifier retention and alternate acknowledgement.

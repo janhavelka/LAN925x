@@ -229,6 +229,34 @@ void conflicts(Part p) {
     check(pending.detail.code == C::Invalidated && !pending.snapshot,"generation between steps");
 }
 
+void linkEdges(Part p) {
+    for (bool alternate : {false,true}) {
+        Rig rig(p,2,2);
+        auto& m = rig.m;
+        auto& phy = m.phys[1];
+        phy[17] = alternate ? 0x40 : 0;
+        phy[30] = 0;
+        m.setPhyLink(1,true);
+        auto link = [&] { return rig.finish(rig.work.startConsumeLink(P::B,deadline,2,1)).data; };
+        check(link() == 0x7809 && !phy[29] && !m.primaryInterrupts[1],"masked rising edge");
+        m.setPhyLink(1,false);
+        check(!phy[29] && !m.primaryInterrupts[1],"masked falling edge");
+        check(rig.finish(rig.work.startInterruptMask(P::B,0x210,0x210,deadline,2,1)).data == 0x210,
+              "enable both link edges");
+        m.setPhyLink(1,true);
+        m.setPhyLink(1,false);
+        check(phy[29] == 0x200 && !m.primaryInterrupts[1],"no falling edge on already low register 1.2");
+        m.setPhyLink(1,true);
+        check(link() == 0x7809 && link() == 0x780D,"observe recovery before next drop");
+        m.setPhyLink(1,false);
+        check(phy[29] == 0x210 && m.primaryInterrupts[1] == (alternate ? 0 : 16) &&
+              link() == 0x7809 && phy[29] == 0x210 && !m.primaryInterrupts[1],"separate flags and signals");
+        m.phys[2][30] = 0x210;
+        m.setPhyLink(2,true);
+        check(!m.phys[2][29] && !m.primaryInterrupts[2],"external PHY has no integrated interrupt logic");
+    }
+}
+
 void evidence(Part p) {
     Rig rig(p,3);
     auto& m = rig.m;
@@ -268,25 +296,34 @@ void evidence(Part p) {
     auto link = [&] { return rig.finish(w.startConsumeLink(P::A,deadline,2,1)).data.value_or(0); };
     m.setPhyLink(2,true);
     m.phys[2][1] = 0x781F;
-    m.primaryInterrupts[2] = m.phys[2][29] = 0x236;
+    m.phys[2][30] = 0x2B6;
+    m.primaryInterrupts[2] = m.phys[2][29] = 0x226;
     const auto first = link();
+    check(m.primaryInterrupts[2] == 0x206 && m.phys[2][29] == 0x226,
+          "basic read releases remote fault without consuming flags");
     m.setPhyLink(2,false);
+    check(m.primaryInterrupts[2] == 0x10 && m.phys[2][29] == 0x236,
+          "drop releases link up and negotiation signals but retains their flags");
     m.setPhyLink(2,true);
+    check(m.primaryInterrupts[2] == 0x210,"live recovery leaves link down pending");
     const PhyLinkEvidence pair{first,link()};
     check(pair.firstUp() && !pair.currentUp() && pair.remoteFault() && pair.jabber() &&
-          (link() & 4) && m.primaryInterrupts[2] == 0x206 && m.phys[2][29] == 0x236,"flap between reads");
+          m.primaryInterrupts[2] == 0x200 && (link() & 4) && m.phys[2][29] == 0x236,"flap between reads");
     m.setPhyLink(2,false);
     m.setPhyLink(2,true);
     m.scanLink(2);
-    check((link() & 4) && !(m.core[0x51A] & 1),"core poll can hide a flap");
+    check(m.primaryInterrupts[2] == 0x200 && (link() & 4) && !(m.core[0x51A] & 1),
+          "core poll can hide a flap and release link down");
     m.phys[2][6] = 0x12;
+    m.primaryInterrupts[2] |= 6; // New page and parallel detection events after recovery.
     check(rig.finish(w.startConsumeExpansion(P::A,deadline,2,1)).data == 0x12 &&
-          !m.phys[2][6] && m.primaryInterrupts[2] == 0x200,"negotiation latches");
+          !m.phys[2][6] && m.primaryInterrupts[2] == 0x200 && m.phys[2][29] == 0x236,
+          "expansion read releases the new signals and preserves flags");
     m.log.clear();
     m.bus.sessions = 0;
     auto mask = rig.finish(w.startInterruptMask(P::A,0x280,0x200,deadline,2,1));
-    exact(rig,mask.detail,wire(p,40000000,2,30,0x202,1));
-    check(m.phys[2][30] == 0x202 && m.phys[1][30] == 0x82,"interrupt enables");
+    exact(rig,mask.detail,wire(p,40000000,2,30,0x236,1));
+    check(m.phys[2][30] == 0x236 && m.phys[1][30] == 0x82,"interrupt enables");
     m.log.clear();
     m.fault(92).loseAfter = 0;
     const auto reads = m.miReads;
@@ -519,6 +556,7 @@ int main() {
             for (unsigned i = 0; i < (mode < 2 ? 2u : 3u); ++i) clearPort(p,mode,i);
         }
         conflicts(p);
+        linkEdges(p);
         evidence(p);
         faults(p,Path::Snapshot);
         faults(p,Path::Clear);

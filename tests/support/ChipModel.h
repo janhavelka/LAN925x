@@ -140,7 +140,8 @@ public:
     // MDIO address, then register number. External PHY presence is
     // independent of the host's declaration (a back-to-back link has none).
     std::array<std::array<std::uint16_t,32>,3> phys{};
-    // Seed asserted primary interrupts separately from register 29's latched evidence.
+    // Link edges drive INT9 and INT4. Seed other primary signals
+    // separately from register 29's latched evidence.
     std::array<std::uint16_t,3> primaryInterrupts{};
     std::array<bool,3> wakeInterrupt{}; // WOL_INT input from the wake logic.
     std::optional<Byte> externalPhy{};
@@ -204,8 +205,25 @@ public:
     // Register 1 bit 2 is latched low (p.7 and pp.147/209/230).
     // A rising edge cannot erase a drop between management commands.
     void setPhyLink(unsigned address, bool up) {
+        const bool changed = linkUp.at(address) != up;
+        auto& phy = phys[address];
+        const bool reportedUp = (phy[1] & 4) != 0;
         linkUp.at(address) = up;
-        if (!up) phys[address][1] &= 0xFFFBu;
+        if (!up) phy[1] &= 0xFFFBu;
+        if (!changed || (address != phyA() && address != 1)) return;
+
+        // Tables 11-2/3 and 10-2/3, pp.129-130/188-189/209-210.
+        // INT9 tracks rising LINKSTAT, INT4 a falling register 1.2.
+        const unsigned edge = up ? 0x200u : reportedUp ? 0x10u : 0u;
+        const auto enabled = std::uint16_t(phy[30] & edge);
+        phy[29] |= enabled;
+        if (!(phy[17] & 64)) {
+            auto& signals = primaryInterrupts[address];
+            // Link loss releases link up, parallel detection fault and
+            // page received. Their source flags survive until read.
+            if (!up) signals &= 0xFDF9u;
+            signals |= enabled;
+        }
     }
 
     // Qualified ESC events. Supply only open Auto/Auto-Close losses.
