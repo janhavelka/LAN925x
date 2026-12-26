@@ -177,6 +177,18 @@ public:
         return true;
     }
 
+    // A changed Activate byte contributes one pending cause per manager.
+    bool activateManager(unsigned index, Byte value) {
+        if (index >= (map.part == 0x9252 ? 4u : 8u) || (value & 0x3C)) return false;
+        auto& current = core[0x806 + index * 8];
+        if (current != value) {
+            current = value;
+            changedManagers |= static_cast<Byte>(1u << index);
+            core[0x220] |= 0x10;
+        }
+        return true;
+    }
+
     // One deterministic engine step. Tests can finish a command even if
     // the host never polls again after a lost reply.
     void advanceCsr(Session& s) {
@@ -258,6 +270,8 @@ private:
             core[i] = static_cast<Byte>(i ^ ramEpoch);
         changedManagers = 0;
         const bool first = map.part == 0x9252;
+        for (unsigned i = 0; i < (first ? 4u : 8u); ++i)
+            core[0x805 + i * 8] = 0x30; // No buffer written.
         core[0] = 0xC0;
         core[1] = first ? 2 : 3;
         core[4] = first ? 3 : 8;
@@ -299,18 +313,29 @@ private:
                 return true;
             }
         }
-        // Tables 12-16/17 and 11-19/20. Reading +5 must never consume +6.
-        if (!write && a >= 0x800 && a < (first ? 0x820 : 0x840) &&
-            (a % 8 == 5 || a % 8 == 6) && n == 1) {
-            if (a % 8 == 6) {
-                changedManagers &= static_cast<Byte>(~(1u << ((a - 0x800) / 8)));
-                if (!changedManagers) {
-                    s.acknowledged |= static_cast<Byte>(core[0x220] & 0x10);
-                    core[0x220] &= 0xEF;
+        // Tables 12-16/17 and 11-19/20. Demand the documented field
+        // width. Only Activate acknowledges, only PDI Control is writable.
+        const bool sm = a >= 0x800 && a < (first ? 0x820 : 0x840);
+        const bool fmmu = a >= 0x600 && a < (first ? 0x630 : 0x680);
+        if (sm || fmmu) {
+            constexpr Byte manager[]{2,0,2,0,1,1,1,1};
+            constexpr Byte mapping[]{4,0,0,0,2,0,1,1,2,0,1,1,1,0,0,0};
+            if (n != (sm ? manager[a % 8] : mapping[a % 16])) return false;
+            if (write) {
+                if (!sm || a % 8 != 7 || (value & 0xFC)) return false;
+                core[a] = static_cast<Byte>(value);
+            } else {
+                if (sm && a % 8 == 6) {
+                    changedManagers &= static_cast<Byte>(~(1u << ((a - 0x800) / 8)));
+                    if (!changedManagers) {
+                        s.acknowledged |= static_cast<Byte>(core[0x220] & 0x10);
+                        core[0x220] &= 0xEF;
+                    }
                 }
+                for (std::size_t i = 0; i < n; ++i)
+                    value = (value & ~(0xFFu << (8 * i))) | (Word{core[a + i]} << (8 * i));
             }
-            value = (value & 0xFFFFFF00u) | core[a];
-            s.recordCore(false, 1);
+            s.recordCore(write, n);
             return true;
         }
         struct Field { unsigned start, size; bool writable; Byte ack; };
@@ -329,12 +354,6 @@ private:
             {0x220, 4, false, 0}, {0x440, 2, false, 0x40}, {0x502, 2, false, 0},
             {0xF80, 128, true, 0}
         };
-        if (!write && a >= 0x600 && a < (first ? 0x630 : 0x680) && a % 16 == 0 && n == 4) {
-            value = 0;
-            for (unsigned i = 0; i < 4; ++i) value |= Word{core[a + i]} << (8 * i);
-            s.recordCore(false, n);
-            return true;
-        }
         for (auto f : fields) {
             if (a < f.start || a - f.start >= f.size) continue;
             if (a == 0x150 && map.part == 0x9252) return false;

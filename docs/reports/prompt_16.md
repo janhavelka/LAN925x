@@ -1,0 +1,141 @@
+# Prompt 16 — Observe SyncManagers and FMMUs and perform owned manager actions
+
+Status: PARTIAL
+Revision: 0e97910f5c050a27ff817b1c24c9fab0864dc876
+Output: mappings
+Checks: PASS
+
+## Evidence
+
+### Phase b delivery
+
+The wrapper reported clean main equal to origin/main at the revision
+above. Eligibility selected 16 with 15 complete. Checked the
+[checked-writes prerequisite](prompt_13.md), current [grouped AL/DL
+access](prompt_15.md) and [recovery](prompt_14.md) against the code,
+model, tests and package inputs. Results cover the working changes
+on that base for four-wire SPI `0x80`, an external configuration EEPROM
+and synthetic revisions on LAN9252, LAN9253 and LAN9254.
+
+- Extended the [model](../../tests/support/ChipModel.h) first with
+  independent field widths, rights, reset status and pending activation
+  bits. [Mappings.cpp](../../src/Mappings.cpp) implements the stepped
+  and blocking [controller calls](../architecture.md#syncmanagers-and-fmmus).
+  The source list and both package manifests include it.
+- [CoreAccess](../../src/CoreAccess.cpp) shares grouped command launch,
+  reservation and polling with [AlDl](../../src/AlDl.cpp). Each command
+  uses at most N + 3 exchanges under the original deadline. A step
+  takes at most three. A failed second idle read at +7 retains the
+  previous read completion. No general write or mask grant.
+- [FieldAccess](../../src/FieldAccess.cpp) supplies the [passive
+  masks](../reference/register-catalog.md#passive-reads). A manager
+  snapshot reads two words and two bytes through +5. Enable and Repeat
+  Request remain unknown. Only the named +6 read acknowledges. The
+  caller chooses a +7 action, including the acknowledged repeat level.
+  The write preserves the other defined bit and sends zeros for bits 7 through 2.
+- [Controller.h](../../include/LAN925x/Controller.h) binds a caller-checked
+  single image to this controller, generation, manager, PDI direction,
+  mode, span and mapping epoch. Revocation invalidates all copies on
+  this binding. Startup also revokes them. The caller reports remaps,
+  AL transitions, activation changes and resets. The driver cannot
+  detect an unreported remap. A span grants no FIFO access.
+  Rebuild consumers for the controller layout and new operation values.
+
+### Source and rights review
+
+Verified all 32 cached PDFs offline and checked these [Microchip
+editions](../reference/README.md).
+
+| Evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| SPI pin mux and PDI | 12-16, 242 | 13-14, 311 | 13-15, 332 |
+| CSR figures and alignment note 4 | 12-10/11 pp. 209-210, 218 | 11-12/13 pp. 277-278, 288 | 11-12/13 pp. 298-299, 309 |
+| Counts and AL Event bit 4 | 228, 252 | 298, 324 | 319, 346 |
+| FMMUs | 268-271 | 339-342 | 361-364 |
+| Managers, control notes and activation | 272-276 notes 35-37 | 343-347 notes 39-41 | 365-369 notes 39-41 |
+| Physical RAM | 294 | 365 | 387 |
+
+Tables 12-16/17 end at FMMU2 and SM3 on 52. On 53/54 the headings
+still say [2:0] and [3:0]. Counts, descriptive text and tables 11-19
+and 11-20 agree on eight of each, ending at bases `0670` and `0838`.
+Startup checks the counts. Physical bounds use 4 KiB or 8 KiB per
+the counts and RAM headers. The newer RAM field text still says
+4 KiB. Preserve [D12](../decisions.md) for compatibility transfers.
+
+All FMMU fields are PDI read-only. Logical length counts bytes.
+The diagnostic range is independent of activation and ECAT direction.
+The [test table](../../tests/test_mappings.cpp) and a separate bit
+enumeration agree on these inclusive absolute bit numbers.
+
+| Logical byte, length, start and stop bits | Logical bits | Physical byte and bit | Physical bits |
+| --- | --- | --- | --- |
+| FFFFFFFF, 1, 7 to 7 | 34359738367 | 1FFF or 2FFF, 7 | 65535 or 98303 |
+| 100, 2, 7 to 0 | 2055-2056 | 805, 3 | 16427-16428 |
+| 80000000, 3, 5 to 1 | 17179869189-17179869201 | 1000, 7 | 32775-32787 |
+| 2, 1, 2 to 5, disabled | 18-21 | 0, 0 | 0-3 |
+
+A reversed single-byte interval, empty entry, logical wrap or physical
+spill yields no range. Byte addresses in the table are hexadecimal.
+An in-range register address says nothing about network write rights.
+Only the network configures FMMUs or manager start, length, control
+and activation. Changing start, length or control requires the network
+to disable that manager. PDI deactivation is a separate request.
+
+### Independent review and correction
+
+Two fresh parallel read-only reviews checked primary source rights and
+independent vectors. Both identified a revocation during the generation
+observation. Reproduced both failures on all three parts. The old check
+returned true for an expired token and binding could attach a stale
+span to the next epoch. Both operations now require the epoch to stay
+unchanged across the callback. Regression tests pass without CS.
+
+### Phase b checks
+
+- Registered `mappings` in CTest, extended `field_access` and `csr_write`,
+  and updated the [inventory](../reference/chip-inventory.json).
+  Checked boundary indices, exact MOSI, CS, RX, counts, effects,
+  both APIs at 20, 40 and 80 MHz, all defined +7 combinations,
+  silent refusals, reentry, abandonment, stopped time, two controllers,
+  generation changes and a remap changed back without reset.
+- Two changes between fields leave both managers pending. Consuming one
+  preserves bit 4 for the other. Another activation between completion
+  and a lost DATA reply survives. At one poll the +6 launch is exchange
+  2 and the +7 write launch is exchange 7. Seven injected faults at
+  every exchange cover 1,260 cases. No automatic replay.
+  Keep `activationRead` and `pdiWrite` with the [recovery
+  flags](../architecture.md#recovery). Restore the bus first on
+  `busNotReleased`, resolve `csrCommandOutstanding`, and verify a
+  possible +7 commit after startup. DATA staging alone cannot write
+  +7. Reconcile a lost activation with the stack. Native and cleanup
+  errors remain distinct. No retained transfer, FIFO or buffer obligations.
+- GCC 15.1 strict C++17 Debug with workflow warnings, trapping UBSan,
+  libstdc++ assertions, no RTTI or exceptions passed isolated headers
+  and all 18 suites with features OFF and ON. Inventory checks passed
+  309 rows, 132 selectors and 11 rejected mutations.
+- Verified 42 files in each corrected extraction, comparing the
+  serialized component manifest as YAML. PlatformIO 6.2.0 and 6.1.19
+  passed native clients with separate cached SCons. Used the writable
+  managed core after the home core could not create its platform lock.
+  The offline upgrade check was unavailable. Both CMake modes passed.
+- Per extraction an optimized NDEBUG UBSan harness ran `mappings`,
+  24,576 independently enumerated bit ranges, 480 ambiguous command
+  prefixes across both APIs and five clocks, and 24 success or
+  exhaustion cases at 65,535 polls. Maximum successful exchanges were
+  65,538 for activation, 131,076 for PDI control, 262,152 for a manager
+  and 524,304 for an FMMU. Work space measured 800 bytes on Windows x86-64.
+- ESP-IDF 6.1.1 at `051e4c4e` with Xtensa GCC 15.2 built the ESP32-S3
+  consumer, offline and declared compile-only configurations. Checked
+  all twelve packaged source paths and objects and each application
+  ELF and binary. Wrapper activation lacked esp-clangd. Used the pinned
+  SDK environment helper, Python and process-local paths with caching off.
+
+The offline link check passed 1,826 links. Whitespace passed and
+eligibility still selects 16 with 15 complete.
+
+Phase c still requires independent review of the complete checkpoint.
+Wrapper native checks and clean phase d acceptance are pending. Hosted CI
+is deferred, including GCC, Clang, sanitizer, package and target jobs.
+No local Clang or ASan run, hardware, timing, master interoperability
+or conformance evidence. Peer measurements remain with
+[prompt 69](../prompts/69_manager-capture.md).

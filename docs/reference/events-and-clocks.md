@@ -49,7 +49,7 @@ operations for the declared PDI. The host interrupt controller has its own map.
 | 0 | AL Control written with Device Emulation off | [Consume both bytes once](../architecture.md#link-and-al-registers) at `0x0120`. Keep both bytes out of generic dumps. |
 | 1 | PDI-controlled DC latch event | Capture the corresponding edge times until the pending flags have cleared. Observe the assigned owner. |
 | 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Read the matching status at `0x098E` or `0x098F`. In acknowledge mode this also releases the signal. |
-| 4 | One or more SyncManager activations changed | Read the Activate byte at offset +6 for every changed manager. Pass the captured values to the stack. |
+| 4 | One or more SyncManager activations changed | Use [consumeActivation](../architecture.md#syncmanagers-and-fmmus) at +6 for every changed manager. Pass the captured values to the stack. |
 | 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. It is masked by default, so an emulated boot must poll it. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
 | 6 | Process data watchdog expired | Read `0x0440` once for status and preserve it with the event. |
 | 8 + n | SyncManager n interrupt | Inspect the corresponding status at +5 and perform the agreed buffer transfer. Managers 0–3 exist on 52 and 0–7 on 53/54. |

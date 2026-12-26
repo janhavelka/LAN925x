@@ -7,12 +7,13 @@
 | Measurement handoff | [Host simulation](../tests/test_handoff.cpp) covers bounded copies, stale and mixed generations, and incomplete reads. |
 | ESP-IDF and PlatformIO packages | [Isolated clients](../examples/README.md) exercise portable code. No peripheral access. |
 | Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 103 ESC and 10 integrated PHY selectors, including per-direction ownership and rejected combinations. |
-| Passive SPI `0x80` reads | [Field tests](../tests/test_field_access.cpp) exercise 26 selectors after startup, exact frames, reserved requests, adjacent effects and interrupted transfers on all three models. |
+| Passive SPI `0x80` reads | [Field tests](../tests/test_field_access.cpp) exercise 43 selectors after startup, exact frames, reserved requests, adjacent effects and interrupted transfers on all three models. |
 | SPI host probe | [Scripted tests](../tests/test_host_probe.cpp) for all five part/PDI combinations, cold start, READ and FASTREAD, timing, reset generation and transfer faults. |
 | Offline SPI `0x80` startup | [Transcript tests](../tests/test_startup_recipe.cpp) cover the three parts, independent revisions, PDI names, EEPROM waits, resource and strap mismatches. |
 | Controller access state | [Host tests](../tests/test_controller.cpp) cover ownership, generation, publication time and shared CS faults. A private test supplies model fields to the recipe. |
 | Compatibility startup | [Model tests](../tests/test_compatibility.cpp) exercise stepped and blocking SPI, ordered wire traces, configuration mismatches, bounded polls and invalidation through the final readiness check. |
 | Private compatibility CSR reads | [Host tests](../tests/test_csr_read.cpp) exercise exact frames, recipe ordering, busy limits, interrupted reads, acknowledgement and fault reporting on all three models. |
+| Compatibility mappings | [Model tests](../tests/test_mappings.cpp) cover SyncManager snapshots, simultaneous activation changes, PDI control, token revocation and FMMU bit ranges on all three parts. |
 | Compatibility FIFO sizing | [Guarded image tests](../tests/test_fifo_plan.cpp) exercise both directions and unaligned edges. All calculations run in memory. |
 | Compatibility User RAM | [Model tests](../tests/test_csr_write.cpp) cover exact indirect frames, masked updates, bounds, faults and ambiguous write completion on all three parts. |
 | Compatibility resets | [Host simulation](../tests/test_reset.cpp) covers reset scopes, command interruption, host reboot and bounded recovery on all three parts. |

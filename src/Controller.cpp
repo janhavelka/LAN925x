@@ -117,8 +117,10 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
                                         d.attempt.deadlineReached)) next = AccessState::Uncertain;
     else if (validating_) {
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
-        if (next == AccessState::Ready)
+        if (next == AccessState::Ready) {
+            owner_.revokeMappings();
             owner_.deviceEmulation_ = recipe_.result().deviceEmulation.value_or(true);
+        }
     } else if (prior_ == AccessState::Ready && discovery_.repolled)
         next = AccessState::Closed;
     owner_.state_ = next;

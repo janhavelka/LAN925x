@@ -50,6 +50,10 @@ public:
 private:
     friend class Controller::Reset;
     friend class Controller::AlDl;
+    friend class Controller::Mappings;
+    void beginGroup() noexcept;
+    detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
+                                   unsigned laterReads, unsigned laterWrites) noexcept;
     bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };
     Key key_{};

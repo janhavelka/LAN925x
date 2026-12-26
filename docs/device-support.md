@@ -7,7 +7,8 @@ extra parallel pins solve a board constraint. See the [host probe matrix](host-p
 for implemented combinations. [Compatibility startup](architecture.md#compatibility-startup)
 checks external EEPROM and SPI `0x80` observations on all three parts.
 It opens [passive field reads](reference/register-catalog.md#passive-reads)
-and enables [User RAM](architecture.md#user-ram) and
+and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),
+[User RAM](architecture.md#user-ram) and
 [stepped resets](architecture.md#resets) on that same binding.
 GPIO register values alone cannot verify pin routing. A product still needs
 an explicit part, revision, board and EEPROM declaration.

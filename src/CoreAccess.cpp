@@ -75,6 +75,23 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     return launchCore();
 }
 
+void Controller::Session::beginGroup() noexcept {
+    system_.resume(owner_.last_);
+    owner_.busy_ = active_ = grouped_ = true;
+}
+
+CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t polls,
+                                           unsigned laterReads, unsigned laterWrites) noexcept {
+    if (step_ == Step::Pending) return checkCore();
+    // Minimum per later command includes idle, launch, one poll and DATA.
+    system_.reserve(static_cast<std::uint16_t>(3 * laterReads + 2 * laterWrites),
+                    static_cast<std::uint16_t>(laterReads + 2 * laterWrites));
+    if (field.address != field_.address || field.width != field_.width) command_.reset();
+    field_ = field;
+    left_ = polls;
+    return launchCore();
+}
+
 CoreReply Controller::Session::launchCore() noexcept {
     const bool write = field_.data.has_value();
     const std::uint16_t reads = key_ == Key::Final ? 0 : write ? 1 : 2;

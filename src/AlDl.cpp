@@ -113,8 +113,7 @@ AlDlResult Controller::AlDl::start(Op op, std::int64_t deadlineUs, std::uint16_t
 
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(AlDl));
     session_ = ::new (storage_) Session(owner_, deadlineUs);
-    session_->system_.resume(owner_.last_);
-    owner_.busy_ = session_->active_ = session_->grouped_ = true;
+    session_->beginGroup();
     result_ = {};
     result_.detail.operation = op;
     link_ = {};
@@ -176,22 +175,12 @@ AlDlResult Controller::AlDl::check() noexcept {
     const auto f = sequence.fields[index_];
     const auto& p = owner_.profile_;
     const auto rule = detail::fieldRule(p.device, p.pdi, f.reg, 0);
-    detail::CoreReply reply{};
-    if (s.step_ == Session::Step::Pending) {
-        reply = s.checkCore();
-    } else {
-        // Later snapshot fields are reads. Later status fields are writes.
-        const auto later = sequence.count - index_ - 1;
-        const bool pair = op == Op::AlStatusWrite;
-        s.system_.reserve(static_cast<std::uint16_t>(later * (pair ? 2u : 3u)),
-                          static_cast<std::uint16_t>(later * (pair ? 2u : 1u)));
-        result_.target = f.reg;
-        s.field_ = {rule.field.address, f.width};
-        if (f.write()) s.field_.data = f.reg == E::AlStatusCode ? code_ : value_;
-        s.left_ = polls_;
-        s.command_.reset();
-        reply = s.launchCore();
-    }
+    const auto later = sequence.count - index_ - 1;
+    const bool pair = op == Op::AlStatusWrite;
+    result_.target = f.reg;
+    detail::CoreRequest field{rule.field.address, f.width};
+    if (f.write()) field.data = f.reg == E::AlStatusCode ? code_ : value_;
+    const auto reply = s.advanceGroup(field, polls_, pair ? 0 : later, pair ? later : 0);
     d = reply.detail;
     d.operation = op;
     result_.lastCommand = reply.lastCommand;

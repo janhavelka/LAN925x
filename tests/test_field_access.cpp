@@ -76,7 +76,18 @@ std::vector<Vector> vectors(Part p) {
         {E::PdiControl,0x140,1,255}, {E::AlEventRequest,0x220,4,p.first() ? 0xF7Fu : 0xFF7Fu},
         {E::ProcessingErrorCount,0x30C,1,255}, {E::PdiErrorCount,0x30D,1,255},
         {E::FmmuLogicalStart,0x600,4,0xFFFFFFFF,p.first() ? 3u : 8u,16},
+        {E::FmmuLength,0x604,2,65535,p.first() ? 3u : 8u,16},
+        {E::FmmuLogicalStartBit,0x606,1,7,p.first() ? 3u : 8u,16},
+        {E::FmmuLogicalStopBit,0x607,1,7,p.first() ? 3u : 8u,16},
+        {E::FmmuPhysicalStart,0x608,2,65535,p.first() ? 3u : 8u,16},
+        {E::FmmuPhysicalStartBit,0x60A,1,7,p.first() ? 3u : 8u,16},
+        {E::FmmuType,0x60B,1,3,p.first() ? 3u : 8u,16},
+        {E::FmmuActivate,0x60C,1,1,p.first() ? 3u : 8u,16},
+        {E::SmPhysicalStart,0x800,2,65535,p.first() ? 4u : 8u,8},
+        {E::SmLength,0x802,2,65535,p.first() ? 4u : 8u,8},
+        {E::SmControl,0x804,1,127,p.first() ? 4u : 8u,8},
         {E::SmStatus,0x805,1,0xFB,p.first() ? 4u : 8u,8},
+        {E::SmPdiControl,0x807,1,3,p.first() ? 4u : 8u,8},
         {E::DigitalOutputData,0xF00,Byte(wide ? 4 : 2),wide ? 0xFFFFFFFFu : 0xFFFFu},
         {E::GeneralPurposeOutput,0xF10,2,65535}, {E::GeneralPurposeInput,0xF18,2,65535}
     };

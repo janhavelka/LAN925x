@@ -121,6 +121,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   succeeds again.
 - [Link and AL registers](#link-and-al-registers) provide passive observations,
   a consuming request read and explicit alias and status writes.
+- [SyncManagers and FMMUs](#syncmanagers-and-fmmus) expose passive
+  snapshots, activation acknowledgement, PDI control and mapping tokens.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -368,6 +370,79 @@ consume with no usable request. Failed DATA staging alone cannot write
 the target. A completed code with unfinished status retains
 `writePossiblyCommitted` even between steps. See [recovery](#recovery).
 
+## SyncManagers and FMMUs
+
+After compatibility startup use one absolute deadline and a nonzero
+poll limit N per command. For stepped operation, construct
+`Controller::Mappings work(controller)`, start with the same arguments
+and call `work.check()` while pending. Keep the port exclusive. Each start or check uses at most
+three exchanges. Indices start at zero and follow the
+[part limits](reference/process-data.md#cross-check-the-silicon).
+
+| Controller call | Work space call | Maximum exchanges |
+| --- | --- | --- |
+| `readManager(index, deadlineUs, N)` | `startManager` | `4 * (N + 3)` |
+| `consumeActivation(index, deadlineUs, N)` | `startActivation` | `N + 3` |
+| `controlManager(index, action, deadlineUs, N)` | `startControl` | `2 * (N + 3)` |
+| `readFmmu(index, deadlineUs, N)` | `startFmmu` | `8 * (N + 3)` |
+
+Only success publishes a snapshot. Fields are sampled in sequence.
+The network can change configuration between any two observations.
+`manager` covers +0 through +5. Its span has the PDI direction, mode,
+first address and single length. Inspect the masked control and status
+bytes and their decoded flags. `lastBuffer` is present for buffered
+mode once written, with values 0 through 2. `mailboxFull` is present
+only for mailbox mode. Reserved encodings stay diagnostic. Enable and
+Repeat Request are unknown in this snapshot.
+
+Only `consumeActivation` reads +6. Hand `activation->raw` and the decoded
+enable and repeat levels to the stack. The read acknowledges this
+manager. AL Event bit 4 can stay set until all changed managers have
+been read or become set again before DATA arrives. Recheck pending
+events separately. `activationRead` reports progress of the read even
+when the reply is lost. It cannot say which changes were pending.
+
+`controlManager` reads and writes +7 alone. Choose `SmAction::Deactivate`
+to request deactivation and lock the region, or `Reactivate` to clear
+that request. The network owns enable. After handling a repeat, choose
+`AcknowledgeLow` or `AcknowledgeHigh` to match the captured request
+level. Each write preserves the other defined bit and clears reserved
+bits. Exclude other PDI writers and verify a settled state before
+requesting another change. `pdiWrite` reports CSR progress. Check the
+actual state separately with
+`readField(EscRegister::SmPdiControl, deadlineUs, N, index)`.
+See [recovery](#recovery).
+
+`fmmu` reports the two starts, logical byte length, bit offsets, both
+ECAT access directions and enable. The optional `bits` gives inclusive
+absolute bit numbers, with bit zero the LSB. A one-byte range may
+cover just one bit. A lower stop bit than start bit works only across
+multiple bytes. Empty, reversed, logically wrapping or physically
+out-of-range entries have no `bits`. Check enable and direction even
+for a valid range. Physical mappings can include registers. A range
+says nothing about field rights or [FIFO reach](reference/registers.md#process-ram-limits).
+
+### Mapping lifetime
+
+After the stack checks a stable configuration, including activation,
+overlap and AL state, pass its `ManagerSpan` to `controller.bindMapping`.
+A valid declaration starts in process RAM, has at least two bytes and
+fits the device with all three buffered copies or one mailbox copy.
+A length of one can trigger the watchdog alone. The returned optional
+`MappingToken` contains the span, controller identity, reset generation
+and mapping epoch. It describes one image and grants no traffic.
+
+Use `controller.mappingValid(token, expectedSpan)` before relying on
+that binding. Creating or checking a token takes at most one time
+and generation observation and zero chip selects. Call
+`controller.revokeMappings()` on an activation change, remap, AL
+transition or reset. This invalidates every copy for this controller,
+including when a mapping changes back. Successful startup also revokes
+old tokens. A revocation during the observation fails the call.
+Discard tokens before destroying the controller or reusing an epoch.
+The driver cannot detect an unreported remap. A snapshot alone cannot
+validate or refresh a binding.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -568,7 +643,8 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
-| `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias or both AL status words through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
+| `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
+| Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
 | Invalidated or uncertain without open flags | Discard stale work. Report the event, restore known board and port settings and use a fresh bounded startup. A probe alone cannot restore access. | Require an external reset if power, framing or reset state remains unknown. |
 

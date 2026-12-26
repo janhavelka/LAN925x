@@ -59,6 +59,71 @@ struct LinkSnapshot {
 /// Completed denotes a matching completion, not readback or a pending event.
 enum class CoreEffect : std::uint8_t { None, Possible, Completed };
 
+enum class SmDirection : std::uint8_t { PdiWrite, PdiRead, Reserved };
+enum class SmMode : std::uint8_t { Buffered, Mailbox, Reserved };
+enum class SmAction : std::uint8_t { Deactivate, Reactivate, AcknowledgeLow, AcknowledgeHigh };
+
+/// One image. Buffered mode reserves three lengths in device RAM.
+struct ManagerSpan {
+    std::size_t manager{};
+    SmDirection direction{SmDirection::Reserved};
+    SmMode mode{SmMode::Reserved};
+    std::uint32_t start{}, length{};
+};
+
+/// Sequential observations only. Enable and Repeat Request are unknown here.
+struct ManagerSnapshot {
+    ManagerSpan span{};
+    std::uint8_t control{}, status{};
+    bool watchdog{}, pdiInterrupt{}, ecatInterrupt{};
+    bool writeOpen{}, readOpen{}, interruptRead{}, interruptWrite{};
+    std::optional<bool> mailboxFull{};
+    std::optional<std::uint8_t> lastBuffer{}; ///< Buffered mode, 0..2 if written.
+};
+
+struct ManagerActivation {
+    std::uint8_t raw{};
+    bool enabled{}, repeatRequest{};
+};
+
+/// Absolute bit numbers, inclusive. Physical addresses may include registers.
+struct MappingBits {
+    std::uint64_t logicalFirst{}, logicalLast{};
+    std::uint32_t physicalFirst{}, physicalLast{};
+};
+
+struct FmmuSnapshot {
+    std::uint32_t logicalStart{};
+    std::uint16_t length{}, physicalStart{};
+    std::uint8_t logicalStartBit{}, logicalStopBit{}, physicalStartBit{};
+    bool ecatRead{}, ecatWrite{}, enabled{};
+    std::optional<MappingBits> bits{}; ///< Absent for empty, reversed or overflowing ranges.
+};
+
+struct MappingResult {
+    OperationResult detail{};
+    std::size_t index{};
+    EscRegister target{};
+    std::optional<std::uint32_t> lastCommand{};
+    std::optional<ManagerSnapshot> manager{};
+    std::optional<ManagerActivation> activation{};
+    std::optional<FmmuSnapshot> fmmu{};
+    CoreEffect activationRead{}, pdiWrite{};
+};
+
+/// Caller-validated description. Copies expire together on revocation.
+/// Discard all copies before destroying the controller.
+class MappingToken {
+public:
+    [[nodiscard]] ManagerSpan span() const noexcept { return span_; }
+private:
+    friend class Controller;
+    const class Controller* owner_{};
+    std::uint64_t epoch_{};
+    std::uint32_t generation_{};
+    ManagerSpan span_{};
+};
+
 struct AlDlResult {
     OperationResult detail{};
     EscRegister target{}; ///< Current or last attempted core field.
@@ -133,6 +198,26 @@ public:
     [[nodiscard]] AlDlResult writeAlStatus(std::uint32_t status, std::uint32_t code,
                                            std::int64_t deadlineUs, std::uint16_t polls) noexcept;
 
+    class Mappings;
+    /// Read +0 through +5 only. Four indirect reads.
+    [[nodiscard]] MappingResult readManager(std::size_t index, std::int64_t deadlineUs,
+                                            std::uint16_t polls) noexcept;
+    /// Read +6 once, acknowledging this manager even if DATA is lost.
+    [[nodiscard]] MappingResult consumeActivation(std::size_t index, std::int64_t deadlineUs,
+                                                  std::uint16_t polls) noexcept;
+    /// Read +7 then write +7 once. Acknowledge the caller's captured repeat level.
+    [[nodiscard]] MappingResult controlManager(std::size_t index, SmAction action,
+                                               std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// Eight passive fields. Check bits separately from enabled and direction.
+    [[nodiscard]] MappingResult readFmmu(std::size_t index, std::int64_t deadlineUs,
+                                         std::uint16_t polls) noexcept;
+
+    /// Call after the stack checks the configuration. No CS or remap detection.
+    [[nodiscard]] std::optional<MappingToken> bindMapping(ManagerSpan span) noexcept;
+    [[nodiscard]] bool mappingValid(const MappingToken& token, ManagerSpan expected) noexcept;
+    /// Revoke all copies on activation change, AL transition, remap or reset.
+    void revokeMappings() noexcept { ++mappingEpoch_; }
+
     class UserRam;
     /// One naturally aligned 1, 2 or 4 byte access at byte index 0..127 after startup.
     /// Initial contents are undefined. At most polls + 3 exchanges per command.
@@ -155,7 +240,41 @@ private:
     AccessState state_{AccessState::Closed};
     bool busy_{};
     std::optional<std::uint32_t> revokedGeneration_{};
+    std::uint64_t mappingEpoch_{};
     bool deviceEmulation_{true}; // Valid only in Ready, refreshed by startup.
+};
+
+/// Keep the controller and bus exclusive across Pending. A start or check
+/// takes at most three exchanges. Abandonment leaves access uncertain.
+class Controller::Mappings final {
+public:
+    explicit Mappings(Controller& owner) noexcept : owner_(owner) {}
+    ~Mappings();
+    Mappings(const Mappings&) = delete;
+    Mappings& operator=(const Mappings&) = delete;
+
+    [[nodiscard]] MappingResult startManager(std::size_t index, std::int64_t deadlineUs,
+                                             std::uint16_t polls) noexcept;
+    [[nodiscard]] MappingResult startActivation(std::size_t index, std::int64_t deadlineUs,
+                                                std::uint16_t polls) noexcept;
+    [[nodiscard]] MappingResult startControl(std::size_t index, SmAction action,
+                                             std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] MappingResult startFmmu(std::size_t index, std::int64_t deadlineUs,
+                                          std::uint16_t polls) noexcept;
+    [[nodiscard]] MappingResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    MappingResult result_{};
+    std::uint32_t samples_[8]{};
+    std::uint16_t polls_{};
+    unsigned step_{};
+    SmAction action_{};
+    bool running_{};
+    MappingResult start(Operation op, std::size_t index, std::int64_t deadlineUs,
+                        std::uint16_t polls, SmAction action = {}) noexcept;
 };
 
 /// One exclusive operation. Keep ownership across Pending and retain the

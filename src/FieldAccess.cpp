@@ -111,18 +111,18 @@ Assignment assign(Device device, E reg) noexcept {
     case E::PhyPortStatus: return {O::PhyStatus};
     case E::SmStatus: return {O::Mapping, 0xFB};
     case E::SmActivate: return {O::SmActivation};
-    case E::SmPdiControl: return {O::SmControl};
+    case E::SmPdiControl: return {O::SmControl, 3};
     case E::FmmuLogicalStart: return {O::Mapping, 0xFFFFFFFFu};
+    case E::SmControl: return {O::Mapping, 0x7F};
     case E::SmPhysicalStart:
     case E::SmLength:
-    case E::SmControl:
     case E::FmmuLength:
+    case E::FmmuPhysicalStart: return {O::Mapping, 0xFFFF};
     case E::FmmuLogicalStartBit:
     case E::FmmuLogicalStopBit:
-    case E::FmmuPhysicalStart:
-    case E::FmmuPhysicalStartBit:
-    case E::FmmuType:
-    case E::FmmuActivate: return {O::Mapping};
+    case E::FmmuPhysicalStartBit: return {O::Mapping, 7};
+    case E::FmmuType: return {O::Mapping, 3};
+    case E::FmmuActivate: return {O::Mapping, 1};
     case E::DcSystemTime:
     case E::DcReceiveTime:
     case E::DcProcessingTime:

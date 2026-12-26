@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added SyncManager and FMMU snapshots, explicit activation consumption,
+  PDI control actions and revocable mapping tokens for compatibility SPI.
+  Rebuild callers for the controller layout and new operation values.
 - Added passive link snapshots, explicit AL Control consumption, station
   alias writes and paired AL Status Code and Status writes for compatibility
   SPI. Rebuild callers for the controller layout and new operation values.

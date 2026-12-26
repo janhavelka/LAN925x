@@ -33,7 +33,8 @@ enum class OperationCode : std::uint8_t {
 
 enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilityStartup, FieldRead,
                                       CoreWrite, UserRamRead, UserRamWrite, Reset,
-                                      LinkRead, AlControlConsume, StationAliasWrite, AlStatusWrite };
+                                      LinkRead, AlControlConsume, StationAliasWrite, AlStatusWrite,
+                                      ManagerRead, ActivationConsume, ManagerControl, FmmuRead };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll

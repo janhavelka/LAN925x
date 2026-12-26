@@ -39,6 +39,7 @@ files:
     - "src/FieldAccess.cpp"
     - "src/FieldAccess.h"
     - "src/HostProbe.cpp"
+    - "src/Mappings.cpp"
     - "src/RamBudget.cpp"
     - "src/Reset.cpp"
     - "src/StartupRecipe.cpp"

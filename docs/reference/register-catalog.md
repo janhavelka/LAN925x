@@ -123,7 +123,10 @@ through the [generation](../architecture.md#controller-lifetime).
 | `DlControl`, `AlStatus` | DL mask `010F3F03` on 52 or `01073F03` on 53/54. AL mask `001F`. |
 | `DlStatus`, `AlEventRequest` | DL mask `3F77`. Event mask `0F7F` on 52 or `FF7F` on 53/54. |
 | `ProcessingErrorCount`, `PdiErrorCount` | One byte each |
-| `FmmuLogicalStart`, `SmStatus` | Full DWORD or status byte masked by `FB`, respectively |
+| `SmPhysicalStart`, `SmLength`, `FmmuLength`, `FmmuPhysicalStart` | Full word |
+| `SmControl`, `SmStatus`, `SmPdiControl` | Masks `7F`, `FB` and `03` respectively. [Only the consuming operation reads +6](../architecture.md#syncmanagers-and-fmmus). |
+| `FmmuLogicalStart`, `FmmuLogicalStartBit`, `FmmuLogicalStopBit`, `FmmuPhysicalStartBit` | Full logical DWORD and low three bits of each bit selector |
+| `FmmuType`, `FmmuActivate` | Masks `03` and `01` respectively |
 | `DigitalOutputData`, `GeneralPurposeOutput`, `GeneralPurposeInput` | Full word except 32-bit digital output on 54 |
 
 DL Control bit 19 describes EBUS low jitter on 52 and is reserved
