@@ -1267,11 +1267,32 @@ interrupts. The ESC can poll the same PHY while MI detection is active.
 One clean result cannot rule out a flap. Check [the interrupt notes](reference/register-catalog.md#side-effects-to-account-for)
 before consuming any evidence.
 
+At power-up, ENERGYON and interrupt flag 29.7 can both be high during
+acquisition. If using ENERGYON interrupts, clear enable 30.7 during
+service with `startInterruptMask(phy, 0x80, 0, deadlineUs, miPolls, csrPolls)`.
+Otherwise cable removal can cause a delayed 256 ms assertion. See
+note 3 on 52 p. 130, 53 p. 189 and 54 p. 210. The caller schedules
+service and decides when to enable the source again.
+
+The separate `LAN925X_ENABLE_PHY_ID_WRITE` option adds
+`startWriteIdentity(phy, number, value, deadlineUs, miPolls, csrPolls)`.
+Only integrated registers 2 and 3 allow this explicit full-word
+replacement (52 pp. 148–149, 53 pp. 210–211, 54 pp. 231–232).
+Save both original words first and coordinate with every reader.
+Two updates can expose a mixed identifier. This operation checks
+the selection, stages the supplied word and issues one WRITE without
+a PHY READ. Allow `(42 + M) * (3 + C)` exchanges. Check the word
+independently after success or recovery. A reset can restore the
+silicon default. Never derive the device or board declaration from
+these words. Ordinary `startWrite` still refuses both registers.
+
 The optional `LAN925X_ENABLE_PHY_ALTINT` build adds integrated
 `startAlternateInterrupts` and `startInterruptRecheck`. The first
 updates 17 bit 6 while preserving bit 13. Remove selected sources before
 requesting a recheck. The second reads 17, requires ALTINT, then selects
 29 and writes the requested ones in bits 9 through 1 without reading 29.
+For example, link-down remains asserted while register 1 bit 2 is
+low, even after physical recovery if the drop is still latched.
 The read effect refers to 17 even after `registerNumber` changes to 29.
 Allow `(50 + 2*M) * (3 + C)` and `(51 + 2*M) * (3 + C)` exchanges
 respectively. The functional description conflicts with the read-only

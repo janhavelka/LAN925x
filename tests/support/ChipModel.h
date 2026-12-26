@@ -116,8 +116,8 @@ struct SyncBuffer {
 class ChipModel {
     Bus privateBus{};
 public:
-    explicit ChipModel(Map wiring) : bus(privateBus), map(wiring) { load(); latchStraps(); }
-    ChipModel(Map wiring, Bus& shared) : bus(shared), map(wiring) { load(); latchStraps(); }
+    explicit ChipModel(Map wiring) : bus(privateBus), map(wiring) { powerUp(); }
+    ChipModel(Map wiring, Bus& shared) : bus(shared), map(wiring) { powerUp(); }
     ChipModel(const ChipModel&) = delete;
     ChipModel& operator=(const ChipModel&) = delete;
 
@@ -142,7 +142,7 @@ public:
     std::array<std::array<std::uint16_t,32>,3> phys{};
     // Seed asserted primary interrupts separately from register 29's latched evidence.
     std::array<std::uint16_t,3> primaryInterrupts{};
-    std::array<std::uint16_t,3> activeAlternate{}; // Independent interrupt inputs.
+    std::array<bool,3> wakeInterrupt{}; // WOL_INT input from the wake logic.
     std::optional<Byte> externalPhy{};
     unsigned miReadDelay{1}, miWriteDelay{1}, miReads{}, miWrites{};
     Byte miReadError{}, miWriteError{};
@@ -252,7 +252,7 @@ public:
                 // Alternate interrupt tables 11-3 / 10-3. Only selected
                 // flags with the deassertion condition met can clear.
                 if (phys[miTarget][17] & 64)
-                    field &= std::uint16_t(~(miValue & ~activeAlternate[miTarget] & 0x3FE));
+                    field &= std::uint16_t(~(miValue & ~activeSources(miTarget) & 0x3FE));
             } else if (write && !external && miRegister == 17) {
                 field = std::uint16_t((field & 2) | (miValue & 0x2040));
             } else if (write) field = miValue;
@@ -636,6 +636,24 @@ private:
 
     unsigned phyA() const { return (core[0xE04] & 3) == 3 ? 2u : 0u; }
 
+    // Tables 11-3 / 10-3. Link up uses live LINKSTAT. Link down
+    // stays asserted until the latched low in register 1 is gone.
+    unsigned activeSources(unsigned address) const {
+        const auto& phy = phys[address];
+        return (linkUp[address] ? 512u : 0u) | (wakeInterrupt[address] ? 256u : 0u) |
+               (phy[17] & 2 ? 128u : 0u) | (phy[1] & 32 ? 64u : 0u) |
+               (phy[1] & 16 ? 32u : 0u) | (phy[1] & 4 ? 0u : 16u) |
+               (phy[5] & 0x4000 ? 8u : 0u) | (phy[6] & 16 ? 4u : 0u) | (phy[6] & 2 ? 2u : 0u);
+    }
+
+    void powerUp() {
+        load();
+        latchStraps();
+        // Acquisition at power-up, pp.130/189/210. INT7 initially
+        // accompanies ENERGYON even before the mask is programmed.
+        phys[phyA()][29] = phys[1][29] = 0x80;
+    }
+
     void consumeBasic(unsigned address) {
         auto& status = phys[address][1];
         status = std::uint16_t((status & 0xFFE9u) | (linkUp[address] ? 4u : 0u));
@@ -651,6 +669,9 @@ private:
         // sampled on consumption, never overwritten by the reset.
         auto& phy = phys[address];
         phy[1] = 0x7809;
+        // Identification pp.148-149/210-211/231-232. Synthetic revision zero.
+        phy[2] = 7;
+        phy[3] = map.part == 0x9252 ? 0xC140 : 0xC170;
         phy[5] = 1;
         phy[6] = 0x64;
         phy[8] = 0;

@@ -89,7 +89,7 @@ struct Rig {
 
 // One independent trace for each path. Verify every 0300/0304 transaction.
 inline std::vector<Bytes> wire(Part p, Word hz, Byte phy, Byte reg, std::optional<Word> merged, unsigned polls,
-                               bool recheck = false) {
+                               bool recheck = false, bool writeOnly = false) {
     std::vector<Bytes> frames;
     auto read = [&](Byte lo) {
         if (hz <= 30000000) return Bytes{3,3,lo,0,0,0,Byte(p.first() ? 0 : 255)};
@@ -109,8 +109,10 @@ inline std::vector<Bytes> wire(Part p, Word hz, Byte phy, Byte reg, std::optiona
     csr(0x10); csr(0x16); csr(0x17); csr(0x17,1);
     guard(); selectors(); csr(0x14);
     guard(); csr(0x12,phy); csr(0x13,reg); selectors();
-    command(0x100);
-    guard(); csr(0x14);
+    if (!writeOnly) {
+        command(0x100);
+        guard(); csr(0x14);
+    }
     if (merged) {
         guard();
         if (recheck) csr(0x13,29);

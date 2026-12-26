@@ -295,7 +295,55 @@ void evidence(Part p) {
           !m.phys[2][29] && !m.primaryInterrupts[2] && m.miReads == reads+1,"lost interrupt not replayed");
 }
 
-enum class Path { Snapshot, Clear, Bank, Mode, Recheck };
+enum class Path { Snapshot, Clear, Bank, Mode, Recheck, Identity };
+
+#if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
+void identity(Part p) {
+    Rig denied(p);
+    denied.m.core[0x516] = 1;
+    const auto busy = denied.finish(denied.work.startWriteIdentity(P::A,2,7,deadline,2,1));
+    check(busy.detail.code == C::Busy && busy.claim == Effect::None &&
+          !denied.m.miWrites && flags(busy.detail.open),"identity requires management assignment");
+    Rig stale(p);
+    stale.m.fault(64).corruptReply = 1; // Selected A reads back as B.
+    const auto wrong = stale.finish(stale.work.startWriteIdentity(P::A,3,7,deadline,2,1));
+    check(wrong.detail.code == C::Invalidated && wrong.write == Effect::None &&
+          !stale.m.miWrites && flags(wrong.detail.open,true),"identity selector mismatch");
+    for (Byte mode : {Byte(2),Byte(3)}) for (auto target : {P::A,P::B}) {
+        const Byte ext = mode == 2 ? 2 : 0;
+        const Byte address = target == P::B ? 1 : mode == 2 ? 0 : 2;
+        Rig rig(p,mode,ext);
+        auto& m = rig.m;
+        auto& w = rig.work;
+        unsigned callbacks{};
+        m.hooks.observing = [&] { ++callbacks; };
+        for (auto n : {1u,4u,18u,0x10002u})
+            check(w.startWriteIdentity(target,n,7,deadline,2,1).detail.code == C::InvalidRequest,
+                  "only identification registers");
+        check(w.startWriteIdentity(P::External,2,7,deadline,2,1).detail.code == C::InvalidRequest &&
+              w.startWriteIdentity(target,3,65536,deadline,2,1).detail.code == C::InvalidRequest &&
+              w.startWriteIdentity(target,2,7,deadline,1,1).detail.code == C::InvalidRequest &&
+              !callbacks && m.log.empty(),"silent identity refusals");
+        auto expectedPhys = m.phys;
+        const auto before = m.core;
+        for (Byte n : {Byte(2),Byte(3)}) {
+            m.log.clear();
+            m.bus.sessions = 0;
+            const std::uint16_t value = n == 2 ? 0xFFFF : 0x1357;
+            expectedPhys[address][n] = value;
+            const auto r = rig.finish(w.startWriteIdentity(target,n,value,deadline,2,1));
+            exact(rig,r.detail,wire(p,40000000,address,n,value,1,false,true));
+            check(r.detail.operation == Operation::PhyIdentityWrite && r.data == value &&
+                  r.registerNumber == n && r.phyAddress == address && r.read == Effect::None &&
+                  r.write == Effect::Completed && r.restored && !m.miReads &&
+                  m.miWrites == unsigned(n-1) && m.phys == expectedPhys && m.core == before,
+                  "one word, no PHY read, independent peer and unchanged startup identity");
+        }
+        check(rig.finish(w.startRead(target,2,deadline,2,1)).data == 0xFFFF &&
+              rig.finish(w.startRead(target,3,deadline,2,1)).data == 0x1357,"identity readback");
+    }
+}
+#endif
 
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
 void alternate(Part p) {
@@ -315,7 +363,6 @@ void alternate(Part p) {
     }
     m.phys[0][17] = 0x2002;
     m.phys[0][29] = 0x230;
-    m.activeAlternate[0] = 0x20;
     auto enable = rig.finish(w.startAlternateInterrupts(P::A,true,deadline,2,1));
     exact(rig,enable.detail,wire(p,40000000,0,17,0x2040,1));
     check(m.phys[0][17] == 0x2042 && m.phys[0][29] == 0x230,"preserve power and energy");
@@ -323,13 +370,47 @@ void alternate(Part p) {
     m.bus.sessions = 0;
     auto recheck = rig.finish(w.startInterruptRecheck(P::A,0x30,deadline,2,1));
     exact(rig,recheck.detail,wire(p,40000000,0,17,0x30,1,true));
-    check(recheck.registerNumber == 29 && recheck.data == 0x30 && m.phys[0][29] == 0x220 &&
-          m.phys[0][17] == 0x2042 && m.miReads == 2 && m.miWrites == 2,"recheck only inactive selected sources");
+    check(recheck.registerNumber == 29 && recheck.data == 0x30 && m.phys[0][29] == 0x210 &&
+          m.phys[0][17] == 0x2042 && m.miReads == 2 && m.miWrites == 2,"link down remains active");
+    m.setPhyLink(0,true);
+    m.phys[0][1] |= 16;
+    m.phys[0][29] |= 32;
+    check(rig.finish(w.startInterruptRecheck(P::A,0x30,deadline,2,1)).data == 0x30 &&
+          m.phys[0][29] == 0x230,"live recovery leaves latched link down and remote fault");
+    check(rig.finish(w.startConsumeLink(P::A,deadline,2,1)).data == 0x7819 &&
+          m.phys[0][29] == 0x230,"status read leaves alternate flags");
+    m.phys[0][1] |= 16;
+    check(rig.finish(w.startInterruptRecheck(P::A,0x30,deadline,2,1)).data == 0x30 &&
+          m.phys[0][29] == 0x220,"link up permits clearing link down alone");
     auto disable = rig.finish(w.startAlternateInterrupts(P::A,false,deadline,2,1));
     auto primary = rig.finish(w.startInterruptRecheck(P::A,0x30,deadline,2,1));
     check(disable.data == 0x2000 && primary.detail.code == C::ConfigurationMismatch &&
-          m.miWrites == 3 && primary.restored && flags(primary.detail.open) &&
-          m.phys[0][29] == 0x220,"never write flags in primary mode");
+          m.miWrites == 5 && primary.restored && flags(primary.detail.open) &&
+          m.phys[0][29] == 0x220 && rig.owner.state() == AccessState::Uncertain,
+          "never write flags in primary mode");
+    check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success,"revalidate after mode mismatch");
+
+    // All nine deassertion conditions, including distinct live and latched links.
+    auto& phy = m.phys[1];
+    phy[17] = 0x42;
+    phy[29] = 0x3FE;
+    phy[1] = 0x7839;
+    phy[5] = 0x4101;
+    phy[6] = 0x12;
+    m.wakeInterrupt[1] = true;
+    m.setPhyLink(1,true);
+    auto all = [&] { return rig.finish(w.startInterruptRecheck(P::B,0x3FE,deadline,2,1)).data; };
+    check(all() == 0x3FE && phy[29] == 0x3FE,"no alternate source released");
+    phy[17] = 0x40;
+    phy[1] = 0x7809;
+    phy[5] = 1;
+    phy[6] = 0;
+    m.wakeInterrupt[1] = false;
+    m.setPhyLink(1,false);
+    check(all() == 0x3FE && phy[29] == 16,"link down alone still active");
+    m.setPhyLink(1,true);
+    check(rig.finish(w.startConsumeLink(P::B,deadline,2,1)).data == 0x7809 &&
+          all() == 0x3FE && !phy[29],"last alternate source released");
 }
 #endif
 
@@ -338,8 +419,10 @@ void faults(Part p, Path path) {
     const bool bank = path == Path::Bank;
     const bool clear = bank || path == Path::Clear;
     const bool recheck = path == Path::Recheck;
-    const bool alt = !sample && !clear;
-    const auto frames = alt ? wire(p,40000000,1,17,recheck ? 0x10 : 64,1,recheck)
+    const bool id = path == Path::Identity;
+    const bool alt = !sample && !clear && !id;
+    const auto frames = id ? wire(p,40000000,1,2,0x1234,1,false,true)
+                      : alt ? wire(p,40000000,1,17,recheck ? 0x10 : 64,1,recheck)
                             : expected(p,3,true,bank ? 0 : clear ? 1 : -1);
     for (std::size_t n = 1; n <= frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
         Rig rig(p,2);
@@ -348,6 +431,10 @@ void faults(Part p, Path path) {
         m.core[0x519] = 0x29;
         m.phys[1][17] = recheck ? 64 : 0;
         m.phys[1][29] = 0x10;
+        if (recheck) {
+            m.setPhyLink(1,true);
+            m.phys[1][1] |= 4; // The source has gone away before acknowledgement.
+        }
         auto& f = m.fault(n);
         if (!k) f.refuse = true;
         if (k == 1) f.stopAfter = frames[n-1].size()-1;
@@ -365,6 +452,9 @@ void faults(Part p, Path path) {
         } else {
             if (bank) r = rig.finish(rig.work.startClearPortBank(deadline,1));
             else if (clear) r = rig.finish(rig.work.startClearPortErrors(1,deadline,1));
+#if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
+            else if (id) r = rig.finish(rig.work.startWriteIdentity(P::B,2,0x1234,deadline,2,1));
+#endif
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
             else if (recheck) r = rig.finish(rig.work.startInterruptRecheck(P::B,16,deadline,2,1));
             else r = rig.finish(rig.work.startAlternateInterrupts(P::B,true,deadline,2,1));
@@ -383,7 +473,8 @@ void faults(Part p, Path path) {
             return i > field || (i == field && (launch || poll)) ? Effect::Possible : Effect::None;
         };
         const auto miRead = alt ? effect(20,22) : Effect::None;
-        const auto miWrite = alt ? effect(recheck ? 38 : 37,recheck ? 40 : 39) : Effect::None;
+        const auto miWrite = id ? effect(27,29) :
+                             alt ? effect(recheck ? 38 : 37,recheck ? 40 : 39) : Effect::None;
         const auto claimField = clear ? 4u : 3u;
         const bool claim = !sample && effect(claimField,claimField) != Effect::None;
         const bool command = miRead == Effect::Possible || miWrite == Effect::Possible;
@@ -408,11 +499,12 @@ void faults(Part p, Path path) {
         m.finishMi();
         if (k == 4) continue;
         auto accepted = [&](std::size_t frame) { return n > frame || (n == frame && k >= 2); };
-        const bool written = alt && accepted(recheck ? 155 : 151);
+        const bool written = id ? accepted(111) : alt && accepted(recheck ? 155 : 151);
         check(m.core[0x517] == unsigned(!sample && accepted(clear ? 19 : 15) && !accepted(frames.size()-5)) &&
               m.core[0x519] == (clear && accepted(59) ? 1 : 0x29) &&
               m.miReads == unsigned(alt && accepted(83)) && m.miWrites == unsigned(written) &&
-              m.phys[1][17] == (recheck || written ? 64 : 0) &&
+              m.phys[1][2] == (id && written ? 0x1234 : 0xB001) &&
+              m.phys[1][17] == (recheck || (alt && written) ? 64 : 0) &&
               m.phys[1][29] == (recheck && written ? 0 : 16),"delayed effects");
     }
 }
@@ -431,6 +523,10 @@ int main() {
         faults(p,Path::Snapshot);
         faults(p,Path::Clear);
         faults(p,Path::Bank);
+#if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
+        identity(p);
+        faults(p,Path::Identity);
+#endif
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
         alternate(p);
         faults(p,Path::Mode);

@@ -15,6 +15,8 @@ EtherCAT cycle has been qualified.
   and status operations. A port clear can affect the entire bank.
   Rebuild consumers for the appended `MiiResult` fields. The optional
   `LAN925X_ENABLE_PHY_ALTINT` recheck is off by default and unverified.
+  `LAN925X_ENABLE_PHY_ID_WRITE` separately enables replacement of one
+  integrated PHY identifier word. It also defaults to off.
 
 - Added `Controller::Mii` for stepped reads, consuming reads and masked
   updates under a verified PDI claim. `ExternalPhy::medium` defaults to

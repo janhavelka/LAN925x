@@ -69,6 +69,11 @@ struct Plan {
         ++i;
         if (i == size()) return i;
         if (clearingPorts(op)) return i + (mode < 2 && clear[i] == Port2 ? 1u : 0u);
+#if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
+        // After selector verification go straight to the guarded DATA stage.
+        if (op == Operation::PhyIdentityWrite && i < std::size(begin) && begin[i-1] == CheckRegister)
+            return std::size(begin);
+#endif
         if (i == std::size(begin) && (op == Operation::MiiRead || op == Operation::MiiConsume))
             return restore;
         return i + (action(i) == Repoint && op != Operation::PhyInterruptRecheck ? 1u : 0u);
@@ -127,6 +132,10 @@ bool allowed(const SpiProfile& p, Action a, unsigned target) noexcept {
 // No MMD or vendor-specific access on an external PHY.
 bool permitted(Operation op, bool external, std::uint32_t number,
                std::uint32_t mask, std::uint32_t value) noexcept {
+#if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
+    if (op == Operation::PhyIdentityWrite)
+        return !external && (number == 2 || number == 3) && value <= 0xFFFFu;
+#endif
     if (op == Operation::MiiWrite) {
         // Integrated interrupt enables (pp.172-173,232-233,253-254)
         // or standard external pause advertisement. Never copy commands.
@@ -269,6 +278,7 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     csrPolls_ = csr;
     mask_ = static_cast<std::uint16_t>(mask);
     value_ = static_cast<std::uint16_t>(value);
+    word_ = value_;
     step_ = 0;
     outcome_ = Code::Success;
     return check();

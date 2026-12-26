@@ -6,6 +6,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/LAN925xSources.cmake")
 option(LAN925X_ENABLE_IRQ_CLOCK_TEST "Allow crystal clock output on an isolated IRQ pad" OFF)
 option(LAN925X_ENABLE_UPPER_FIFO_WINDOW "Allow explicit bench-unverified 8 KiB FIFO windows on LAN9253/54" OFF)
 option(LAN925X_ENABLE_PHY_ALTINT "Allow alternate PHY interrupt mode and disputed flag recheck" OFF)
+option(LAN925X_ENABLE_PHY_ID_WRITE "Allow explicit integrated PHY identifier word replacement" OFF)
 option(LAN925X_ENABLE_ALL "Enable every optional LAN925x library feature" OFF)
 set(lan925x_features "")
 # Include ordinary variables too. A parent's setting can suppress creation

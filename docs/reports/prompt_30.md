@@ -1,7 +1,7 @@
 # Prompt 30 — Observe PHY identity, link and error evidence
 
 Status: PARTIAL
-Revision: 51c7f6ea43e4b4a5d7f4a08bfefdff0bd6714a20
+Revision: 34477a5f441a601d653cfb22b4e1a6b33dc06816
 Output: phy-observations
 Checks: PASS
 
@@ -9,8 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-Started on clean main at the revision above, matching origin/main in
-the dispatch receipt. Eligibility selected [30](../prompts/30_phy-status.md)
+Phase b started on clean main at `51c7f6ea43e4b4a5d7f4a08bfefdff0bd6714a20`,
+matching origin/main. Eligibility selected [30](../prompts/30_phy-status.md)
 with 29 complete. Checked the [MII producer](prompt_29.md), startup
 mode and descriptor checks, register ownership, grouped CSR transfers,
 tests and package inputs. The following focused checks cover the
@@ -142,12 +142,85 @@ independent vectors. Rechecked the findings against the diff and PDFs.
   declared builds, including board selection, 26 component objects,
   ELF and binary per build.
 
+### Phase c independent review and corrections
+
+The dispatch receipt verified clean main equal to origin/main at the
+revision above. Reviewed the full change since the phase b base. The
+wrapper's native receipt covers the phase b working changes on that
+base. It passed both inventory checks, whitespace, strict Release
+configure and build, all 32 suites, eligibility, reports, repository
+integrity and 13 repository tests. It predates the following corrections.
+
+Two fresh parallel read-only reviews covered source rights and
+independent vectors. Verified the 32 cached PDFs offline and checked
+the findings against the three editions above, the MII producer and
+the differential tests. Rechecked the port routes, CSR alignment,
+counter bytes, polling, claim and release. A passive snapshot writes
+only host CSR commands and can reload the watchdog. A consuming read
+can lose evidence even if the MII claim and staging are later restored.
+The single-port guard and bank-wide race described above still apply.
+
+- The vector review found that an independent pending mask could
+  contradict register 1. In alternate mode with 1 = 7809h, a 0030h
+  recheck of 0230h leaves 0210h. Remote fault can clear while link
+  down remains asserted. The [model](../../tests/support/ChipModel.h)
+  now derives all nine conditions from the live link, wake input and
+  PHY fields (tables 11-3 and 10-3). Tests separate live recovery
+  from consumption of a latched drop. An initial nine-source test
+  reused an uncertain controller after a deliberate mode mismatch.
+  It now asserts that state and revalidates startup before reuse.
+- The acquisition notes on pp. 130/189/210 allow INT7 alongside
+  ENERGYON at power-up. Model construction now exercises that case
+  separately from later resets. Documented note 3's mask action
+  during service. The model does not time the delayed reassertion.
+- The rights review found writable integrated identifiers assigned to
+  this prompt (pp. 148–149/210–211/231–232). Under [D19](../decisions.md)
+  added [startWriteIdentity](../../src/PhyIdentity.cpp) behind
+  `LAN925X_ENABLE_PHY_ID_WRITE`, off by default. The shared claim
+  sequence verifies the selected PHY and register, stages one whole
+  word and launches WRITE once. No PHY read or merge occurs. General
+  writes to 2 and 3 remain refused. No external ID or PHY address
+  write is allowed. Updated the public headers, source and export
+  lists, inventory, API and change log. The model uses revision zero
+  for reset defaults and checks both routes and five reset scopes.
+
+### Phase c checks on the corrected tree
+
+- [PHY tests](../../tests/test_phy.cpp) check both words, PHY A and B,
+  exact frames, readback, preserved peers and staging, assignment
+  denial, selector mismatch and silent refusals. Allow
+  `(42 + M) * (3 + C)` exchanges. WRITE launches at 111 of 176 with
+  minimum limits. Seven faults per exchange across three parts add
+  3,696 cases. A lost launch can leave CSR, MI command, claim and
+  possible write obligations together. Follow the [MII recovery row](../architecture.md#recovery)
+  after bus recovery. Verify both words, since a pair is not atomic.
+  Never repeat a write to check delivery.
+- All 32 strict GCC C++17 Debug CTest suites and isolated headers
+  passed with trapping UBSan, libstdc++ assertions, no RTTI or
+  exceptions, all features OFF and ON. Verified the build definitions.
+  Repeated the 180 deadline cases and nine all-ones refusals. Another
+  440 exact identity deadlines and 660 immediate, last-poll and
+  over-limit completions passed at the same five rates across every
+  valid mode. Inventory self-test passed 309 rows, 132 selectors and
+  11 rejections.
+- Verified 58 files in each fresh PlatformIO 6.2.0, 6.1.19 and
+  ESP-IDF extraction. Both native clients and both CMake consumer
+  modes passed. Eight optimized NDEBUG UBSan runs passed the PHY
+  suite with both options off and on for each extraction and each
+  option alone for the component.
+- ESP-IDF 6.1.1 at `051e4c4e` matched the workflow pin. Activation
+  again missed esp-clangd. Used the side-by-side helper, SDK Python
+  and process-local paths. Verified ESP32-S3 consumer, offline and
+  compile-only declared builds, board selection, 27 component
+  objects, ELF and binary per build.
+
 ### Remaining work
 
-Phase c must independently review the entire prompt and corrected
-diff. Wrapper Release and repository checks and phase d acceptance
-remain pending. [Bench 72](../prompts/72_services-capture.md) must
+Phase c review is complete. Wrapper checks on these edits and phase d
+acceptance on the resulting clean revision remain pending.
+[Bench 72](../prompts/72_services-capture.md) must
 confirm actual routing, MI BUSY and ownership, competing scans,
-clear scope and alternate acknowledgement. [Bench 85](../prompts/85_board-options.md)
+clear scope, identifier retention and alternate acknowledgement.
+[Bench 85](../prompts/85_board-options.md)
 covers fitted media and reset wiring. Hosted CI deferred. No local
 Clang or ASan run, hardware access, interoperability or conformance evidence.

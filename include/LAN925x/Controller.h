@@ -976,6 +976,12 @@ public:
                                                  std::uint16_t csrPolls) noexcept;
     /// Explicitly acknowledge all observed ports together through 0518.
     [[nodiscard]] MiiResult startClearPortBank(std::int64_t deadlineUs, std::uint16_t csrPolls) noexcept;
+#if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
+    /// Replace one full integrated PHY identifier word (2 or 3). No pair atomicity.
+    [[nodiscard]] MiiResult startWriteIdentity(MiiPhy phy, std::uint32_t number, std::uint32_t value,
+                                               std::int64_t deadlineUs, std::uint16_t miPolls,
+                                               std::uint16_t csrPolls) noexcept;
+#endif
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
     [[nodiscard]] MiiResult startAlternateInterrupts(MiiPhy phy, bool enable, std::int64_t deadlineUs,
                                                      std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;

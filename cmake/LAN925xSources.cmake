@@ -30,6 +30,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Mappings.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Mii.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyAlternate.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/PhyIdentity.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyPorts.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PramEngine.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp"

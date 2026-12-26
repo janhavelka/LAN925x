@@ -312,6 +312,8 @@ void resetPhyStatus(Part p) {
         m.phys[ext][30] = 0x55;
         for (auto& phy : m.phys) {
             phy[1] = 0x783F; // Completed negotiation, remote fault, link up and jabber.
+            phy[2] = 0xA123;
+            phy[3] = 0x4567;
             phy[5] = 0x4101;
             phy[6] = 0x7F; // Both latched events and partner abilities.
             phy[8] = 0x2345;
@@ -349,6 +351,9 @@ void resetPhyStatus(Part p) {
             check(consume(6) == (cleared ? 0x64 : 0x7F) &&
                   consume(6) == (cleared ? 0x64 : 0x6D),"reset expansion latches");
             const auto& phy = m.phys[target == P::External ? ext : target == P::A ? a : 1];
+            const auto model = p.first() ? 0xC140 : 0xC170;
+            check(phy[2] == (cleared ? 7 : 0xA123) && phy[3] == (cleared ? model : 0x4567),
+                  "identifier reset confined to selected integrated PHYs");
             check(phy[17] == (cleared ? 2 : 0x2042) && phy[27] == (cleared ? 0 : 0x2010),
                   "reset energy, ALTINT, manual crossover and polarity");
             check(phy[5] == (cleared ? 1 : 0x4101) && phy[8] == (cleared ? 0 : 0x2345) &&

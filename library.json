@@ -74,6 +74,7 @@
       "src/Mappings.cpp",
       "src/Mii.cpp",
       "src/PhyAlternate.cpp",
+      "src/PhyIdentity.cpp",
       "src/PhyPorts.cpp",
       "src/PramEngine.cpp",
       "src/PramEngine.h",

@@ -13480,7 +13480,7 @@
       "effect": "Writable PHY identifier field; preserve declared identity.",
       "owner_prompt": 30,
       "disposition": "operation",
-      "reason": "Read identity only. Preserve writable identifiers and never use them to infer the fitted device.",
+      "reason": "Observe by default. LAN925X_ENABLE_PHY_ID_WRITE allows explicit integrated register 2 replacement. Verify on bench 72.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {
@@ -13555,7 +13555,7 @@
       "effect": "Writable model/revision identity fields; preserve declared identity.",
       "owner_prompt": 30,
       "disposition": "operation",
-      "reason": "Read identity only. Preserve writable identifiers and never use them to infer the fitted device.",
+      "reason": "Observe by default. LAN925X_ENABLE_PHY_ID_WRITE allows explicit integrated register 3 replacement. Verify on bench 72.",
       "test_names": ["register_catalog", "phy_observations"],
       "variants": {
         "LAN9252": {

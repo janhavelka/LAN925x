@@ -595,6 +595,9 @@ void eepromRights(Map map) {
 
 void miRights(Map map) {
     ChipModel chip(map);
+    for (unsigned address : {0u,1u})
+        check(chip.phys[address][17] == 2 && chip.phys[address][29] == 0x80 &&
+              !chip.phys[address][30],"power-up ENERGYON and INT7 precede mask programming");
     const Byte end = map.part == 0x9252 ? 0 : 255;
     auto write = [&](Byte low, Byte width, unsigned data, Error expected = Error::Rights) {
         send(chip,{2,3,0,Byte(data),Byte(data>>8),0,0});
