@@ -1,7 +1,7 @@
 # Prompt 33 — Provide a bounded passive chip snapshot
 
-Status: PARTIAL
-Revision: ccdddb70cab9568ed0291e3d3fda7886cf0dc8ac
+Status: COMPLETE
+Revision: 918d8152f95859bc6d7be255fca78abbfc91be68
 Output: diagnostic-view
 Checks: PASS
 
@@ -134,7 +134,7 @@ The wrapper verified main equal to origin/main at `ccdddb70`. Its native
 receipt for the phase b changes on `4c3aef81` passed both inventory checks,
 whitespace, Release configure and build, all 35 suites, eligibility,
 reports and both repository checks. That receipt covers the pre-commit
-tree. Clean acceptance remains open.
+tree. Clean acceptance followed in phase d.
 
 Reviewed the full 24-file change against the six producer contracts and
 the primary pages above. Verified all 32 cached PDFs offline. Two fresh
@@ -175,12 +175,40 @@ consuming reads to their owners. No health decision is made.
   command stopped at 65,539 exchanges on each chip with only
   `csrCommandOutstanding` open.
 
-### Remaining work
+### Phase d acceptance
 
-Phase d needs clean wrapper acceptance after this test, inventory and
-report checkpoint. Eligibility still selects 33 with 32 complete.
-Hosted CI deferred. Clang and ASan unrun. No
-hardware, interoperability or conformance evidence. Verify physical
+The wrapper verified clean main equal to origin/main at the revision
+above. Both inventory checks passed on the phase c changes. Clean
+acceptance passed whitespace, strict C++17 Release configure and build,
+all 35 suites, eligibility, reports, repository integrity and 13 repository
+tests. The LAN9253 budget example used 592 and 640 bytes with four
+SyncManagers.
+
+Two fresh parallel read-only reviews found no blocker. Verified all
+32 cached PDFs and rechecked the three error layouts, LAN9252 exclusion,
+event clearing and watchdog notes against the pages above. The phase c
+diff preserves the driver and strengthens the checks for pending events,
+failed frame progress and a watchdog reload despite a lost reply.
+
+- Both Debug UBSan runs passed all 35 suites. Inventory self-test passed
+  309 rows, 132 selectors and 11 rejection cases.
+- Matched the 61 package inputs in each extraction to the accepted tree.
+  Both native clients, both CMake modes, six optimized diagnostic runs
+  and both phase c poll and deadline sweeps passed again. Verified the SDK
+  pin, example inputs, ESP32-S3 target, 30 component objects, ELF and
+  binary for each unchanged phase b firmware build.
+- An additional temporary optimized UBSan test passed on all 11 chip
+  and strap combinations with features off and on. A network clear after
+  sampling a count of one left that sample intact and yielded a zero code
+  on LAN9253/54. A reset at the same boundary in a second pass stopped
+  traffic before the next CS and marked the count stale. Reusing the
+  workspace after startup captured the new generation and left the saved
+  first snapshot unchanged.
+
+Closure changes only this report, the index and the ledger. Eligibility
+selects [prompt 34](../prompts/34_stack-access.md) with 33 complete.
+Hosted CI deferred. Clang and ASan unrun. No hardware, interoperability
+or conformance evidence. Verify physical
 side effects and recovery under [bench 72](../prompts/72_services-capture.md)
 and [bench 73](../prompts/73_load-recovery.md). Interface-specific
 fault generation remains with the corresponding transport prompts.
