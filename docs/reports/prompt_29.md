@@ -1,7 +1,7 @@
 # Prompt 29 — Serialize management access to the PHYs
 
 Status: PARTIAL
-Revision: 726e74329f514d8363bd0c9f962fcdb4a22e7b93
+Revision: c99ab0397c0ad76b32e6d038f2cdf6b05c1faaf3
 Output: mii-management
 Checks: PASS
 
@@ -134,7 +134,8 @@ independent vectors. Rechecked findings against the pages and code.
 
 ### Phase c independent review and corrections
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c started on main at `726e74329f514d8363bd0c9f962fcdb4a22e7b93`,
+matching origin/main.
 Its phase b working-tree receipt passed both inventory checks, whitespace,
 strict C++17 Release configure and build, all 31 suites, eligibility,
 reports, repository integrity and 13 repository tests. That receipt
@@ -204,6 +205,59 @@ limits, launch indices and post-WRITE timing above.
   builds passed. Checked app inputs, target and board selection, 24
   component objects, ELF and binary for each.
 
-Wrapper checks on the correction and clean phase d acceptance remain
-pending. Hosted CI deferred. No local Clang or ASan run, hardware access,
-physical timing, interoperability or conformance evidence.
+### Phase d review and test correction
+
+The wrapper passed both inventory checks on the phase c changes and
+verified clean main equal to origin/main at the revision above. The
+acceptance receipt for that revision passed whitespace, strict C++17
+Release configure and build, all 31 suites, the LAN9253 budget example
+(592 B and 640 B used), eligibility, reports, repository integrity and
+13 repository tests. This receipt predates the following test correction.
+
+Two fresh parallel read-only reviews checked rights and independent
+vectors. Verified all 32 cached PDFs offline and compared the sampled
+routes, claim and command order with the management tables above.
+Neither review found a production defect. At one CSR poll and two MI
+polls, release launches at exchange 159 of 164 for reads and 211 of
+216 for masked writes. The inventory self-test passed all 309 rows,
+132 selectors and 11 rejection cases.
+
+The vector review found that resetting a PHY in the model retained
+latched status in registers 1 and 6. The new [MII regression](../../tests/test_mii.cpp)
+reproduced stale link and fault indications, partner information and
+symbol counts. [ChipModel](../../tests/support/ChipModel.h) now initializes
+the status words at construction and resets the affected integrated
+PHYs on chip or selected PHY reset. It clears negotiation completion
+without inferring a speed. Core and digital resets preserve PHY state.
+The external PHY remains independent.
+
+| Reset evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| Basic status, partner pages and expansion | 146–147, 152–154, 156 | 208–209, 214–216, 218 | 229–230, 235–237, 239 |
+| Symbol errors and negotiation completion | 166, 174 | 227, 234 | 248, 255 |
+
+Across all three parts, both three-port routes and five reset scopes,
+the regression consumes status twice per PHY after restoring access.
+With a live link, the reset PHY returns `7809` then `780D`. Its expansion
+word stays at `0064`. Other PHYs retain their seeded evidence through
+the reset and release their latches on consumption.
+
+- Rebuilt both strict Debug UBSan configurations after the correction.
+  All 31 suites passed with features OFF and ON.
+- Rechecked 55 inputs per phase c extraction, comparing the component
+  manifest as YAML. Both PlatformIO native clients and both CMake modes
+  passed again. Verified the pinned SDK, app inputs, target and board
+  selection, 24 component objects, ELF and binary per ESP32-S3 build.
+  Production and package inputs are unchanged.
+- Rebuilt the six optimized UBSan runs against those extractions. Each
+  passed the corrected MII suite and phase c vectors. At 65,535 MI polls,
+  the last admitted CSR limits were 7,274 for reads and 3,636 for updates.
+  In 120 boundary cases, each limit succeeded and the next value failed
+  before any observation or CS. Another 240 external WRITE faults per run paired
+  six and seven clocked launch bytes with loss at launch or the following
+  poll, with and without CS release failure. Exactly 120 writes committed.
+  Both outcomes retained the possible effect and neither triggered replay.
+
+The test changes require a fresh wrapper checkpoint and clean acceptance
+before closure. Hosted CI deferred. No local Clang or ASan run, hardware
+access, physical timing, interoperability or conformance evidence.

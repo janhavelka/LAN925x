@@ -116,8 +116,8 @@ struct SyncBuffer {
 class ChipModel {
     Bus privateBus{};
 public:
-    explicit ChipModel(Map wiring) : bus(privateBus), map(wiring) { load(); }
-    ChipModel(Map wiring, Bus& shared) : bus(shared), map(wiring) { load(); }
+    explicit ChipModel(Map wiring) : bus(privateBus), map(wiring) { load(); latchStraps(); }
+    ChipModel(Map wiring, Bus& shared) : bus(shared), map(wiring) { load(); latchStraps(); }
     ChipModel(const ChipModel&) = delete;
     ChipModel& operator=(const ChipModel&) = delete;
 
@@ -597,10 +597,20 @@ private:
 
     // Chip or selected PHY reset, never core or digital reset
     // (pp.135/194/215). The external PHY has its own reset domain.
-    void resetPhyInterrupts(unsigned address) {
+    void resetPhyStatus(unsigned address) {
+        // Basic status and partner pages, pp.146-156/208-218/229-239.
+        // Link starts latched low. The independent linkUp input is
+        // sampled on consumption, never overwritten by the reset.
+        auto& phy = phys[address];
+        phy[1] = 0x7809;
+        phy[5] = 1;
+        phy[6] = 0x64;
+        phy[8] = 0;
+        phy[26] = 0; // Symbol errors clear on reset (pp.166/227/248).
+        phy[31] &= 0xEFFFu; // Autodone clears. Speed is unspecified (pp.174/234/255).
         primaryInterrupts[address] = 0;
-        phys[address][17] &= 0xFFBFu;
-        phys[address][29] = phys[address][30] = 0;
+        phy[17] &= 0xFFBFu;
+        phy[29] = phy[30] = 0;
     }
 
     // Product ID notes 40 (52) and 44 (53/54). The two leading bits
@@ -615,8 +625,8 @@ private:
             setLatchedLow(static_cast<Byte>((strapInputs & 0xFB) | derived));
             core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
         }
-        resetPhyInterrupts(phyA());
-        resetPhyInterrupts(1);
+        resetPhyStatus(phyA());
+        resetPhyStatus(1);
     }
 
     // Table 6-1 and section 6.2.2.2. Only an external event advances the
@@ -1020,7 +1030,7 @@ private:
             if (!held(phyStart[i], 102)) {
                 phyStart[i] = bus.nowUs;
                 phyNasrModified[i] = false;
-                resetPhyInterrupts(i == 0 ? phyA() : 1);
+                resetPhyStatus(i == 0 ? phyA() : 1);
                 if (hooks.moduleReset) hooks.moduleReset(data);
             }
         } else if (data == 1 || data == 0x40) {

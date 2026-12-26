@@ -369,7 +369,7 @@ void externalFiber(Part p) {
     }
 }
 
-void resetMasks(Part p) {
+void resetPhyStatus(Part p) {
     using S = ResetScope;
     for (Byte mode : {Byte(2),Byte(3)}) for (auto scope : {S::Chip,S::PhyA,S::PhyB,S::Digital,S::EtherCatCore}) {
         const Byte ext = mode == 2 ? 2 : 0;
@@ -378,6 +378,15 @@ void resetMasks(Part p) {
         auto& m = rig.m;
         m.externalPhy = ext;
         m.phys[ext][30] = 0x55;
+        for (auto& phy : m.phys) {
+            phy[1] = 0x783F; // Completed negotiation, remote fault, link up and jabber.
+            phy[5] = 0x4101;
+            phy[6] = 0x7F; // Both latched events and partner abilities.
+            phy[8] = 0x2345;
+            phy[26] = 17;
+            phy[31] = 0x1058;
+        }
+        m.linkUp.fill(true);
         check(rig.finish(rig.work.startWrite(P::A,30,4,4,deadline,2,1)).data == 0x86 &&
               rig.run(true).data == 0x202,"both integrated masks programmed");
         Controller::Reset reset(rig.owner);
@@ -391,6 +400,25 @@ void resetMasks(Part p) {
               m.phys[a][30] == (scope == S::Chip || scope == S::PhyA ? 0 : 0x86) &&
               m.phys[1][30] == (scope == S::Chip || scope == S::PhyB ? 0 : 0x202) &&
               m.phys[ext][30] == 0x55,"mask reset follows integrated PHY, independent external part");
+        if (scope != S::PhyA && scope != S::PhyB) {
+            ++m.generation;
+            check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success,"restart before MII");
+        }
+        for (auto target : {P::A,P::B,P::External}) {
+            const bool cleared = target != P::External && (scope == S::Chip ||
+                (target == P::A ? scope == S::PhyA : scope == S::PhyB));
+            auto consume = [&](Word n) {
+                return rig.finish(rig.work.startConsume(target,n,deadline,2,1)).data;
+            };
+            check(consume(1) == (cleared ? 0x7809 : 0x783F) &&
+                  consume(1) == (cleared ? 0x780D : 0x782D),"reset link latch versus current link");
+            check(consume(6) == (cleared ? 0x64 : 0x7F) &&
+                  consume(6) == (cleared ? 0x64 : 0x6D),"reset expansion latches");
+            const auto& phy = m.phys[target == P::External ? ext : target == P::A ? a : 1];
+            check(phy[5] == (cleared ? 1 : 0x4101) && phy[8] == (cleared ? 0 : 0x2345) &&
+                  phy[26] == (cleared ? 0 : 17) && (phy[31] & 0x1000) == (cleared ? 0 : 0x1000),
+                  "reset partner pages, symbol count and negotiation completion");
+        }
     }
 }
 
@@ -527,7 +555,7 @@ int main() {
         lifecycle(p);
         consumingReads(p);
         externalFiber(p);
-        resetMasks(p);
+        resetPhyStatus(p);
         externalWrites(p);
         writePolls(p);
         faults(p,false);
