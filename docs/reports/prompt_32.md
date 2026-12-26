@@ -1,7 +1,7 @@
 # Prompt 32 — Operate GPIO and LED functions per package
 
-Status: PARTIAL
-Revision: 7c13b052315437aa00bbbb8f49a53f4da0ec6239
+Status: COMPLETE
+Revision: dd8baf2738be21b560bdf691ab099a288d6b0317
 Output: pin-functions
 Checks: PASS
 
@@ -102,7 +102,7 @@ before the deadline. The operation stops before CSR idle.
 
 ### Phase c independent review and fixes
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c started at `7c13b052315437aa00bbbb8f49a53f4da0ec6239`.
 Its phase b working-tree receipt passed both inventory checks, whitespace,
 Release configure and build, all 34 suites, eligibility, reports,
 repository integrity and 13 repository tests. That receipt predates
@@ -162,9 +162,43 @@ package, chip mode, GPIO, LED and register pages above.
   including PinFunctions from the new extraction, ELF and binary for
   the consumer, offline and declared compile-only ESP32-S3 builds.
 
-The ledger remains PARTIAL. Eligibility selects 32 with 31 complete.
-Wrapper checks for these edits and phase d clean acceptance remain open.
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the revision
+above. The phase c edits passed both inventory checks. Clean acceptance
+passed whitespace, strict C++17 Release configure and build, all 34
+suites, eligibility, reports, repository integrity and 13 repository
+tests. The LAN9253 budget example used 592 and 640 bytes with four
+SyncManagers.
+
+Two fresh parallel read-only reviews found no blocker. Verified all
+32 cached PDFs. Compared all 64 GPIO positions and the LED pads across
+the four package profiles with the SPI tables. Rechecked GPIO sections
+on pp. 201, 267 and 288, the mode tables, both masters' GPO rights,
+read-only GPI and PDI protection of 0F00. DS00001909A p. 223 reserves
+0139. The corrected override reads, cancellation tests and two-port
+PHY masks agree with the pages above.
+
+- Both Debug UBSan configurations again passed all 34 suites. Inventory
+  checks covered 309 rows, 132 selectors and 11 rejected mutations.
+- Matched all 60 inputs in each phase c extraction to the accepted
+  tree, comparing the component manifest as YAML. Reran both PlatformIO
+  clients, both CMake modes and all six optimized UBSan sweeps above.
+  All passed. Rechecked the SDK pin, application sources, ESP32-S3
+  target, 29 packaged objects, ELF and binary for each unchanged
+  phase c firmware build.
+- An additional temporary test against the extracted component passed
+  with features off and on. Each run toggled every nonzero 16-bit GPO
+  mask on all four profiles (262,140 updates). Removing one selected
+  connection refused all 262,140 requests without traffic. In 28 model
+  races, a network write of 1440h before the latch sample yielded
+  9441h after the merge. Between sample and commit the stale DA8Bh
+  won. After commit the network value remained 1440h.
+
+Closure changes only this report, the index and the ledger. Eligibility
+selects [prompt 33](../prompts/33_diagnostics.md) with 32 complete.
 Hosted CI is deferred. No Clang, ASan, physical, interoperability or
 conformance evidence. [Bench 72](../prompts/72_services-capture.md)
 must verify the listed nets, indicator response, direction, refusal
-and restoration.
+and restoration. Include LAN9254 pins 36, 49, 58 and 62 and pin 9
+on LAN9253/54 in the continuity checks.
