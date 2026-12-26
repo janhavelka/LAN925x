@@ -11,6 +11,8 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added stepped compatibility FIFO reads for scratch RAM, whole mapped
+  images and individual spans on LAN9252, LAN9253 and LAN9254.
 - Added private compatibility FIFO control and explicit
   `Controller::FifoAbort` recovery. Rebuild consumers for the controller
   layout and additional operation and phase values.

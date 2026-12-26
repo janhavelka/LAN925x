@@ -55,12 +55,16 @@ std::size_t validBytes(const PramReply& r, std::size_t words) noexcept {
 }
 } // namespace
 
-// Reserve one status per remaining DWORD, the data itself and final
-// completion. At most 2048 words fit even the extended address window.
+// Minimum remaining clocks. Each burst needs a grant and a header.
+// At most 2048 words fit even the extended window. At one word per
+// command that is at most 18432 FIFO bytes, plus the separate polls.
 void Controller::PramEngine::reserve(std::size_t remaining, bool includePoll) noexcept {
-    const auto reads = remaining + (includePoll ? 1u : 0u) + (write_ ? 0 : remaining);
+    const auto bursts = (remaining + burstLimit_ - 1) / burstLimit_;
+    const auto reads = bursts + (includePoll ? 1u : 0u);
+    const auto dataBytes = write_ ? 0 : 4 * remaining + bursts * (hostReadBytes(session_.owner_.profile_) - 4);
     session_.system_.reserve(static_cast<std::uint16_t>(reads),
-                             static_cast<std::uint16_t>(write_ ? remaining : 0));
+                             static_cast<std::uint16_t>(write_ ? remaining : 0), 0,
+                             static_cast<std::uint16_t>(dataBytes));
 }
 
 PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow> window,
@@ -71,18 +75,24 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
         return refused(Code::InvalidRequest);
     if (owner.state_ != AccessState::Ready) return refused(Code::NotReady);
     if (const auto* image = std::get_if<ImageWindow>(&window)) {
-        if (!owner.planSpan(*image, span)) return refused(Code::InvalidRequest);
-        managed_ = true;
+        successor_ = owner.planSpan(*image, span);
+        if (!successor_) return refused(Code::InvalidRequest);
+        range_ = image->range_;
         // A restart from the first byte can follow an open mailbox span.
         alreadyOpen_ = image->opened() != CoreEffect::None && image->closed() == CoreEffect::None;
         first_ = span.address == image->image_.start;
         last_ = span.address + span.length == image->image_.start + image->image_.length;
-    } else if (!owner.planScratch(std::get<ScratchWindow>(window), span)) {
-        return refused(Code::InvalidRequest);
+    } else {
+        const auto scratch = std::get<ScratchWindow>(window);
+        if (!owner.planScratch(scratch, span)) return refused(Code::InvalidRequest);
+        range_ = scratch.range;
     }
 
     storage_ = span.storage;
     write_ = storage_.source != nullptr;
+    // Planning above already proved space for at least one DWORD.
+    const auto header = hostReadBytes(owner.profile_) - 4;
+    burstLimit_ = write_ ? 1 : (std::min<std::size_t>)(16, (owner.port_.maxBytes - header) / 4);
     result_.address = span.address;
     result_.length = span.length;
     words_ = static_cast<std::uint16_t>(((span.address & 3) + span.length + 3) / 4);
@@ -150,35 +160,42 @@ PramReply Controller::PramEngine::check() noexcept {
         return publish(phase, true);
     }
     left_ = polls_;
-    reserve(remaining - 1, true);
-    moveWord();
+    moveData(remaining, count);
     return publish(Phase::FifoData, true);
 }
 
-void Controller::PramEngine::moveWord() noexcept {
+void Controller::PramEngine::moveData(std::size_t remaining, std::size_t count) noexcept {
     auto& r = result_;
     auto& system = session_.system_;
-    const auto lane = r.hostWords ? 0 : r.address & 3;
-    const auto end = validBytes(r, r.hostWords + 1);
+    std::size_t words = 1;
     if (write_) {
+        reserve(remaining - 1, true);
+        const auto lane = r.hostWords ? 0 : r.address & 3;
+        const auto end = validBytes(r, r.hostWords + 1);
         std::uint32_t word{};
         for (auto i = r.hostBytes; i < end; ++i)
             word |= std::uint32_t{storage_.source[i]} << (8 * (lane + i - r.hostBytes));
         r.detail = system.write(Reg::PramWriteData, word).detail;
     } else {
-        const auto data = system.read(Reg::PramReadData);
-        r.detail = data.detail;
-        if (data.value) {
-            for (auto i = r.hostBytes; i < end; ++i)
-                storage_.destination[i] = static_cast<std::uint8_t>(
-                    *data.value >> (8 * (lane + i - r.hostBytes)));
+        const auto& owner = session_.owner_;
+        const auto cap = owner.port_.maxBytes;
+        const auto burst = range_ == FifoWindow::Lower
+            ? planFifoBurst(owner.profile_, FifoDirection::Read, r.address, r.length, r.hostWords, count, cap)
+            : planWindowBurst(owner.profile_, range_, FifoDirection::Read,
+                              r.address, r.length, r.hostWords, count, cap);
+        if (!burst) {
+            r.detail.code = Code::Invalidated;
+            return;
         }
+        words = burst->words;
+        reserve(remaining - words, true);
+        r.detail = system.readFifo(*burst, storage_.destination);
     }
     if (r.detail.code == Code::Success) {
-        ++r.hostWords;
-        r.hostBytes = end;
+        r.hostWords += words;
+        r.hostBytes = validBytes(r, r.hostWords);
         r.detail.code = Code::Pending;
-    } else dataUncertain_ = r.detail.attempt.deviceEffectPossible;
+    } else if (r.detail.attempt.deviceEffectPossible) uncertainWords_ = words;
 }
 
 PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
@@ -189,10 +206,10 @@ PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
     d.phase = phase;
     session_.system_.publish(d);
     const bool success = d.code == Code::Success;
-    // Even an unreported read launch can fill all 16 words. A short
-    // data exchange can free one more slot or commit one more write.
+    // Even an unreported launch can fill all 16 words. A lost burst
+    // can free every requested slot, independent of reported RX.
     if (launched_) {
-        r.possibleBytes = validBytes(r, r.hostWords + (dataUncertain_ ? 1u : 0u) +
+        r.possibleBytes = validBytes(r, r.hostWords + uncertainWords_ +
                                          (write_ ? 0u : 16u));
         const auto effect = [&](std::size_t n) {
             return r.coreBytes >= n ? CoreEffect::Completed :
@@ -201,7 +218,8 @@ PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
         if (first_) r.opened = effect(1);
         if (last_) r.closed = effect(r.length);
     }
-    d.open.bufferPossiblyOpened = managed_ && (alreadyOpen_ || r.possibleBytes) && !(success && last_);
+    if (success) r.next = successor_;
+    d.open.bufferPossiblyOpened = successor_ && (alreadyOpen_ || r.possibleBytes) && !(success && last_);
     d.open.writePossiblyCommitted |= write_ && r.possibleBytes && !success;
     d.open.fifoEngineActive = active || (launched_ && !success);
     if (d.open.fifoEngineActive) {
@@ -221,6 +239,58 @@ PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
     running_ = false;
     if (d.code == Code::Pending) owner.last_ = session_.system_.last();
     else session_.releaseField(d);
+    return r;
+}
+
+Controller::FifoRead::~FifoRead() {
+    if (engine_) engine_->~PramEngine();
+}
+
+FifoResult Controller::FifoRead::startScratch(ScratchWindow window, RamSpan span,
+                                              std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    return start(window, span, deadlineUs, polls);
+}
+
+FifoResult Controller::FifoRead::startSpan(ImageWindow window, RamSpan span,
+                                           std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    return start(window, span, deadlineUs, polls);
+}
+
+FifoResult Controller::FifoRead::startImage(ImageWindow window, RamBuffer storage,
+                                            std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    return start(window, {window.image_.start, window.image_.length, storage}, deadlineUs, polls);
+}
+
+FifoResult Controller::FifoRead::start(std::variant<ScratchWindow, ImageWindow> window, RamSpan span,
+                                       std::int64_t deadlineUs, std::uint16_t polls) noexcept {
+    if (engine_ || owner_.busy_ || !span.storage.destination || span.storage.source) {
+        auto r = refused(engine_ || owner_.busy_ ? Code::Busy : Code::InvalidRequest);
+        r.detail.operation = Operation::PramRead;
+        return r;
+    }
+    static_assert(sizeof(PramEngine) <= sizeof(storage_) && alignof(PramEngine) <= alignof(FifoRead));
+    running_ = true;
+    engine_ = ::new (storage_) PramEngine(owner_, deadlineUs);
+    return publish(engine_->start(window, span, polls));
+}
+
+FifoResult Controller::FifoRead::check() noexcept {
+    if (!engine_ || running_) {
+        auto r = refused(running_ ? Code::Busy : Code::InvalidRequest);
+        r.detail.operation = Operation::PramRead;
+        return r;
+    }
+    running_ = true;
+    return publish(engine_->check());
+}
+
+FifoResult Controller::FifoRead::publish(FifoResult r) noexcept {
+    r.detail.operation = Operation::PramRead;
+    running_ = false;
+    if (r.detail.code != Code::Pending) {
+        engine_->~PramEngine();
+        engine_ = nullptr;
+    }
     return r;
 }
 

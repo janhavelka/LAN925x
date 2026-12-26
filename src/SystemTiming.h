@@ -51,8 +51,9 @@ constexpr bool intervalFits(std::uint32_t requiredNs, std::uint32_t idleNs,
     return hz && idleNs + std::uint64_t{clocks} * 1'000'000'000 / hz >= requiredNs;
 }
 
-// Tables 10-3 (52) and 9-4 (53/54). One CS per DWORD, 50 ns inactive,
-// then opcode and address. No credit for setup, hold, length or dummy.
+// Tables 10-3 (52) and 9-4 (53/54). After one command (including a
+// FIFO burst), count 50 ns inactive then the next opcode and address.
+// No credit for setup, hold, length or dummy.
 static_assert([] {
     if (!intervalFits(defaultWriteDelayNs, 50, 24, spiLimitHz)) return false;
     for (const auto& rule : readDelays)

@@ -168,7 +168,8 @@ minimum time from one access until a dependent register reads correctly.
 | Write GPT_CFG | GPT_CFG / GPT_CNT | 55 / 170 ns |
 
 The [private system executor](../src/SystemAccess.cpp) transfers one
-aligned DWORD per CS. The [compile-time check](../src/SystemTiming.h)
+aligned register DWORD or one read FIFO burst per CS. After the final
+DWORD the [compile-time check](../src/SystemTiming.h)
 counts 50 ns with CS inactive and 24 clocks for the next opcode and address.
 Even at 80 MHz this provides 350 ns against a maximum requirement of 180 ns.
 SQI needs only about 125 ns, so a four-lane port must check the interval.
@@ -196,7 +197,7 @@ first if `busNotReleased` is also set. A failed exchange ends that operation.
 | 0x0000 / 0x0020 | Read FIFO / write FIFO bases |
 
 The chips allow access to process RAM through CSR DATA and CMD as well as
-the FIFOs (52 p. 209, 53 p. 277, 54 p. 298). The planned driver uses CSR
+the FIFOs (52 p. 209, 53 p. 277, 54 p. 298). The driver uses CSR
 commands for registers below `0x1000` and [FIFO transfers](reference/registers.md#indirect-fifo-transfers)
 for images, reducing repeated setup. Check the [conflicting upper address
 limits](reference/registers.md#process-ram-limits) before sizing a 53/54
@@ -233,6 +234,25 @@ and offsets beyond 255. No FIFO engine is started.
 [process RAM window](architecture.md#process-ram-windows), pass the
 same `FifoWindow` immediately after the profile to `planWindowBurst`.
 Both helpers size a burst without checking manager ownership.
+
+[Controller::FifoRead](architecture.md#compatibility-fifo-control) calls
+the planner after each positive grant. At a 64-byte limit with enough
+credits, 112 aligned bytes take two bursts. Each row gives the header
+for the first command, followed by its data clocks. The second command
+also addresses `0000`. Set the length to the new payload on 53/54 FASTREAD.
+
+| Part and instruction | First MOSI header | Payload bytes per burst | Total wire bytes per burst | SI during data |
+| --- | --- | --- | --- | --- |
+| 52 READ | `03 00 00` | 60, 52 | 63, 55 | All zero |
+| 53/54 READ | `03 00 00` | 60, 52 | 63, 55 | Zero except FF on the final byte of each burst |
+| 52 FASTREAD | `0B 00 00 00` | 60, 52 | 64, 56 | All zero |
+| 53/54 FASTREAD | `0B 00 00 38 00` | 56, 56 | 61, 61 | All zero |
+
+The length counts every clocked payload lane, including discarded lanes.
+Keep the one initial FASTREAD dummy even at a fixed port. See figures
+10-4 and 10-5 on 52 pp. 107–108 and 9-6 and 9-7 on 53 pp. 152–153
+and 54 pp. 173–174. A short frame can consume its last started DWORD.
+Treat the entire attempted burst as possible when progress is uncertain.
 
 ### What a complete exchange costs
 

@@ -12,8 +12,9 @@ look up [registers and access effects](https://github.com/janhavelka/LAN925x/blo
 and budget process RAM and FIFO bursts offline. The first target is LAN9252
 with external serial EEPROM, Microchip SPI `0x80` and **40 MHz FASTREAD**.
 The host probe stops at ID_REV. [Compatibility startup](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-startup)
-also verifies the loaded configuration on all three parts. Process data,
-interrupts and clock services remain open. No board or cycle rate is qualified.
+also verifies the loaded configuration on all three parts. FIFO reads are
+model-tested. Process writes, manager handoff, interrupts and clock services
+remain open. No board or cycle rate is qualified.
 
 [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
 
@@ -86,6 +87,9 @@ at a time. Reads that acknowledge events stay with their owning operations.
 Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
 for a checked byte, word or DWORD read or write. Coordinate with EtherCAT
 writers and initialize assigned bytes before relying on their contents.
+Use [Controller::FifoRead](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-fifo-control)
+for a mapped image, one span or unassigned scratch RAM. Keep the destination
+private until the read succeeds. A failed launch can consume a notification.
 Use [stepped resets](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#resets)
 only after checking the board reset net. A chip reset can also restart
 the host. Keep the port exclusive through the last check.

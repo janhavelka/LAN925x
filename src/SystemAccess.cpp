@@ -19,11 +19,11 @@ std::size_t hostReadBytes(const SpiProfile& p) noexcept {
 namespace detail {
 namespace {
 
-using Frame = std::array<std::uint8_t, 9>;
+using Frame = std::array<std::uint8_t, 5 + 16 * 4>;
 
 // DS00001909A figures 10-4/5/11, DS00003421B and DS00003422B figures
 // 9-6/7/13. Fixed address, reset dummy counts and no trailing dummy.
-Frame encode(Device device, std::uint16_t address, std::size_t size,
+Frame encode(Device device, std::uint16_t address, std::size_t readSize, std::size_t size,
              std::optional<std::uint32_t> data) noexcept {
     Frame tx{};
     tx[1] = static_cast<std::uint8_t>(address >> 8);
@@ -32,12 +32,12 @@ Frame encode(Device device, std::uint16_t address, std::size_t size,
         tx[0] = 0x02;
         for (unsigned i = 0; i < 4; ++i)
             tx[3 + i] = static_cast<std::uint8_t>(*data >> (8 * i));
-    } else if (size == 7) {
+    } else if (readSize == 7) {
         tx[0] = 0x03;
-        if (device != Device::Lan9252) tx[6] = 0xFF; // End READ without prefetch.
+        if (device != Device::Lan9252) tx[size - 1] = 0xFF; // End READ without prefetch.
     } else {
         tx[0] = 0x0B;
-        if (device != Device::Lan9252) tx[3] = 4; // Length precedes the dummy.
+        if (device != Device::Lan9252) tx[3] = static_cast<std::uint8_t>(size - 5);
     }
     return tx;
 }
@@ -91,9 +91,10 @@ void SpiSystem::publish(OperationResult& d) noexcept {
         d.code = final;
 }
 
-SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
+SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
                                 std::optional<std::uint32_t> data,
-                                std::uint16_t followingReads, std::uint16_t followingWrites) noexcept {
+                                std::uint16_t followingReads, std::uint16_t followingWrites,
+                                const FifoBurst* burst, std::uint8_t* destination) noexcept {
     auto& d = progress_;
     if (failed_) return {d};
     const auto fail = [&](OperationCode code) {
@@ -114,7 +115,11 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
         return fail(OperationCode::InvalidRequest);
     if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
     constexpr std::size_t writeSize = 7;
-    const std::size_t size = data ? writeSize : readSize;
+    if (burst && (!destination || profile_.pdi != SpiPdi::Compatibility ||
+                  !burst->words || burst->words > 16 || burst->wireBytes != readSize - 4 + 4 * burst->words ||
+                  burst->firstLane > 3 || burst->imageBytes > 4 * burst->words - burst->firstLane))
+        return fail(OperationCode::InvalidRequest);
+    const std::size_t size = burst ? burst->wireBytes : data ? writeSize : readSize;
     if (size > port_.maxBytes || (followingReads && readSize > port_.maxBytes))
         return fail(OperationCode::FrameTooLarge);
 
@@ -138,7 +143,7 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
         return (bytes * 8'000'000 + profile_.clockHz - 1) / profile_.clockHz;
     };
     // Widen before multiplying even when size_t and int are both 16 bits.
-    const auto pending = static_cast<std::int64_t>(size) +
+    const auto pending = static_cast<std::int64_t>(size) + reservedFifoBytes_ +
                          static_cast<std::int64_t>(readSize) * (std::int64_t{followingReads} + reservedReads_) +
                          static_cast<std::int64_t>(writeSize) * (std::int64_t{followingWrites} + reservedWrites_);
     if (pending > (std::numeric_limits<std::uint32_t>::max)() - d.sent ||
@@ -147,7 +152,7 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
         return fail(OperationCode::Deadline);
 
     const auto admittedUs = previous_.nowUs;
-    const auto tx = encode(profile_.device, info->address, size, data);
+    const auto tx = encode(profile_.device, info->address, readSize, size, data);
     Frame rx{};
     ++d.attempts;
     const auto op = port_.exchange(port_.context, tx.data(), rx.data(), size, deadline_);
@@ -164,7 +169,11 @@ SystemReply SpiSystem::transfer(SystemRegister reg, std::size_t index,
 
     SystemReply reply{d};
     reply.admittedUs = admittedUs;
-    if (!data) reply.value = payload(rx.data() + size - 4);
+    if (burst) {
+        const auto start = readSize - 4 + burst->firstLane;
+        for (std::size_t i = 0; i < burst->imageBytes; ++i)
+            destination[burst->imageOffset + i] = rx[start + i];
+    } else if (!data) reply.value = payload(rx.data() + size - 4);
     if (sample_) {
         // Section 9.2.7. These observations precede the register payload.
         reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));

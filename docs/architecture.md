@@ -7,7 +7,7 @@ responsibilities below can coexist in one firmware build.
 | Owner | Responsibility | Example |
 | --- | --- | --- |
 | ESC silicon | Forwards frames in hardware, maps data and protects memory, runs its distributed clock. | Inserts the most recently published input image as the frame passes. |
-| LAN925x | Identifies the SPI host, validates compatibility startup, resolves registers and sizes bursts. Process transfers are planned. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
+| LAN925x | Identifies the SPI host, validates compatibility startup, resolves registers and reads process RAM. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 
@@ -125,6 +125,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   snapshots, activation acknowledgement, PDI control and mapping tokens.
 - [Process RAM windows](#process-ram-windows) check spans against a
   mapped image or a caller-declared scratch region without traffic.
+- [Controller::FifoRead](#compatibility-fifo-control) transfers a complete
+  image, one span or scratch bytes into caller storage after startup.
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
@@ -505,15 +507,60 @@ The upper range remains bench-unverified pending [guarded tests](prompts/68_ram-
 
 ### Compatibility FIFO control
 
+Use `Controller::FifoRead` with a writable destination, null source and
+capacity in bytes. Pass one absolute deadline and a nonzero poll limit N.
+Keep the bus exclusive across calls. Keep the destination alive, private
+and separate from driver and transport storage until the operation ends.
+
+| Start call | Scope | Validity on return from the last check |
+| --- | --- | --- |
+| `startScratch(region, span, deadlineUs, N)` | An unassigned region declared for PDI read | `spanValid()` covers the requested bytes. |
+| `startImage(window, storage, deadlineUs, N)` | All bytes of one PDI read image | `imageValid()` requires a single successful read from first through last byte. |
+| `startSpan(window, span, deadlineUs, N)` | One span of a mapped image | `spanValid()` covers only this span. A final byte read cannot validate earlier spans or gaps. |
+
+For example, after checking placement and excluding all manager copies,
+read 257 bytes of scratch RAM with the following code.
+
+```cpp
+using namespace lan925x;
+FifoResult readScratch(Controller& controller, std::uint8_t (&bytes)[257],
+                       std::int64_t deadlineUs) {
+    ScratchWindow region{0x1201, 257, SmDirection::PdiRead};
+    RamSpan span{0x1201, 257, {bytes, nullptr, sizeof bytes}};
+    Controller::FifoRead work(controller);
+    auto result = work.startScratch(region, span, deadlineUs, 3);
+    while (result.detail.code == OperationCode::Pending)
+        result = work.check();
+    return result;
+}
+```
+
+For a live session begin with a fresh `ImageWindow` at the manager
+base. Continue only with the latest successful `FifoResult::next`.
+The driver checks the declared cursor and mapping. It cannot distinguish
+an offline projection or older copy from the actual sequence on the bus.
+Retain the previous result on a rejected request. The stack checks
+ownership, permission, notifications and freshness before using the data.
+
 The [private engine](../src/PramEngine.cpp) checks the window and storage,
 then takes up to three exchanges to check idle, stage the byte count and
 address and launch once. It uses the [compatibility command fields](reference/registers.md#indirect-fifo-transfers).
-Each check reads one fresh status and moves at most one complete DWORD.
-With W words including edge lanes and N polls per wait, the bound is
-`3 + W + (W + 1) * N` exchanges, including the final BUSY check. The
-deadline reserves the minimum remaining traffic even with a frozen clock.
-A reset or mapping revocation stops the operation. Public multibyte
-transfer calls remain for the following prompts.
+Each check reads one fresh status and takes at most one [read burst](spi.md#indirect-access-on-0x80)
+or one private write DWORD. With B bursts and N polls per wait the bound
+is `3 + B + (B + 1) * N` exchanges including the final BUSY check.
+At worst B is the number of DWORDs including edge lanes. Admission
+reserves minimum remaining traffic, including any extra commands a
+small grant requires, even with a frozen clock. Reset or mapping
+revocation stops the operation.
+
+Only `Success` publishes bytes. Complete bursts may already have changed
+storage during `Pending`. A failure or abandonment invalidates the
+entire destination even with `hostBytes == length`. Use `hostWords` and
+`hostBytes` for confirmed bursts, `coreBytes` and `possibleBytes` for the
+core progress interval and `detail` for wire counts and recovery. The
+current span's `opened` and `closed` describe first and last byte access.
+Keep the original result through recovery. If `opened` is possible or
+confirmed, the stack must account for a potentially lost notification.
 
 A read launch alone can fetch the first 16 words into the FIFO. For
 example, all 64 bytes at `0x1000` may already have reached it when the
@@ -746,7 +793,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 The synchronous port returns only retired transfers. It cannot raise
 `transferNotRetired`. An adapter unable to retire a transfer must isolate
 the bus and retain its own storage until retirement before it can serve
-this interface. The private RAM engine can report both FIFO and buffer
+this interface. A RAM read can report both FIFO and buffer
 obligations. A failed stage or launch can also set `writePossiblyCommitted`
 for the system register itself, even on a RAM read. Never replay a command
 from the old operation.

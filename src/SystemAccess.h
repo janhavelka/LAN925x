@@ -1,6 +1,6 @@
 #pragma once
 
-#include "LAN925x/HostProbe.h"
+#include "LAN925x/FifoPlan.h"
 
 namespace lan925x::detail {
 
@@ -52,6 +52,10 @@ public:
     void watchMapping(const std::uint64_t& epoch) noexcept { mapping_ = &epoch; epoch_ = epoch; }
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
     void publish(OperationResult& detail) noexcept;
+    // One fixed-address command. Copy valid lanes only on exact success.
+    [[nodiscard]] OperationResult readFifo(const FifoBurst& burst, std::uint8_t* destination) noexcept {
+        return exchange(SystemRegister::PramReadData, 0, std::nullopt, 0, 0, &burst, destination).detail;
+    }
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
     // After an enforced wait, keep its cost in the full operation budget
     // but no longer charge it against the time remaining at each read.
@@ -63,16 +67,23 @@ public:
         return previous_.nowUs >= 0 && deadline_ > previous_.nowUs &&
                deadline_ - previous_.nowUs > us;
     }
-    void reserve(std::uint16_t reads, std::uint16_t writes, std::uint32_t holdUs = 0) noexcept {
+    void reserve(std::uint16_t reads, std::uint16_t writes, std::uint32_t holdUs = 0,
+                 std::uint16_t fifoBytes = 0) noexcept {
         reservedHoldUs_ = holdUs;
         reservedReads_ = reads;
         reservedWrites_ = writes;
+        reservedFifoBytes_ = fifoBytes;
     }
 
 private:
     SystemReply transfer(SystemRegister reg, std::size_t index,
                          std::optional<std::uint32_t> data,
-                         std::uint16_t followingReads, std::uint16_t followingWrites) noexcept override;
+                         std::uint16_t followingReads, std::uint16_t followingWrites) noexcept override {
+        return exchange(reg, index, data, followingReads, followingWrites, nullptr, nullptr);
+    }
+    SystemReply exchange(SystemRegister reg, std::size_t index, std::optional<std::uint32_t> data,
+                         std::uint16_t followingReads, std::uint16_t followingWrites,
+                         const FifoBurst* burst, std::uint8_t* destination) noexcept;
 
     SpiProfile profile_;
     SpiPort port_;
@@ -85,6 +96,7 @@ private:
     bool anchored_{};
     std::uint16_t reservedReads_{};
     std::uint16_t reservedWrites_{};
+    std::uint16_t reservedFifoBytes_{};
     std::uint32_t reservedHoldUs_{};
     std::uint32_t elapsedHoldUs_{};
     const std::uint64_t* mapping_{};

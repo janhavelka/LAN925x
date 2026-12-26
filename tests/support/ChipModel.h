@@ -609,7 +609,33 @@ private:
         return Error::None;
     }
 
-    // One system DWORD, reset dummy counts. See DS00001909A
+    // At byte resolution, the first clocked output byte consumes its
+    // DWORD even when the adapter reports zero RX. DS00001909A p. 106,
+    // DS00003421B pp. 151-153, 166 and DS00003422B pp. 172-174, 187.
+    Error fifoRead(std::uint16_t a, std::size_t start, Session& s, const Fault& f) {
+        const auto& tx = s.requested;
+        const bool modern = map.part != 0x9252;
+        const bool fast = tx[0] == 11;
+        const auto width = s.clocked - start;
+        if (modern && fast && (!tx[3] || tx[3] > 64 || tx[3] % 4)) return Error::Length;
+        Word data{};
+        for (std::size_t i = 0; i < width; ++i) {
+            if (modern && fast && i == tx[3]) return Error::Length;
+            if (i % 4 == 0) {
+                const auto error = process(a, false, data, s);
+                if (error != Error::None) return error;
+                if (f.corruptReply) data = *f.corruptReply;
+            }
+            s.miso[start + i] = static_cast<Byte>(data >> (8 * (i % 4)));
+            if (modern && !fast && tx[start + i] != (start + i + 1 == tx.size() ? 255 : 0))
+                return Error::Si;
+        }
+        if (width % 4 || s.clocked < tx.size()) return Error::Short;
+        if (width > 64 || (modern && fast && width != tx[3])) return Error::Length;
+        return Error::None;
+    }
+
+    // One system DWORD or a fixed read FIFO burst, reset dummy counts. See DS00001909A
     // figures 10-4/5/11 and DS00003421B / DS00003422B figures 9-6/7/13.
     Error decode(Session& s, const Fault& f) {
         const auto& tx = s.requested;
@@ -639,17 +665,19 @@ private:
         if (!direct && (mode || (a & 3))) return Error::Address;
         if (direct && mode > 1) return Error::Address;
         if (direct) return write ? directWrite(a, mode == 1, s) : directRead(a, mode == 1, s);
+        const bool fifo = map.pdi == 0x80 && !write && a < 0x20;
         std::size_t start = 3;
         if (fast) {
             if (modern) {
                 if (n <= start) return Error::Short;
-                if (!tx[start] || tx[start] > 4) return Error::Length;
+                if (!tx[start] || (!fifo && tx[start] > 4)) return Error::Length;
                 ++start;
             }
             if (n <= start) return Error::Short;
             if (tx[start++] != 0) return Error::Dummy;
         }
         if (n <= start) return Error::Short;
+        if (fifo) return fifoRead(a, start, s, f);
         const auto width = n - start;
         constexpr std::size_t count = 4;
         Word data{};

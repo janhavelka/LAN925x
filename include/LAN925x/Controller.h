@@ -144,14 +144,14 @@ struct ScratchWindow {
     FifoWindow range{FifoWindow::Lower};
 };
 
-/// Offline session for a single declared image. Retain the successor after each span.
+/// One declared image. Retain the successor after each span.
 class ImageWindow {
 public:
     ImageWindow(MappingToken token, ManagerSpan expected,
                 FifoWindow range = FifoWindow::Lower) noexcept
         : token_(token), image_(expected), range_(range) {}
 
-    /// Projected first and last byte effects for the current session.
+    /// First and last byte effects for this session. Offline plans are projections.
     [[nodiscard]] CoreEffect opened() const noexcept { return opened_; }
     [[nodiscard]] CoreEffect closed() const noexcept { return closed_; }
     /// An ambiguous span ends planning, even if neither boundary was touched.
@@ -196,6 +196,26 @@ struct FifoAbortResult {
     std::optional<std::uint32_t> lastCommand{};
 };
 
+/// Progress counts are diagnostic even when all requested bytes arrived.
+struct FifoResult {
+    OperationResult detail{};
+    std::size_t address{}, length{}; ///< Original span, never a silicon cursor.
+    std::optional<std::uint32_t> lastCommand{};
+    std::size_t hostWords{}, hostBytes{}; ///< DWORDs and valid bytes in confirmed bursts.
+    std::size_t coreBytes{}, possibleBytes{}; ///< Bounds on core progress in this span.
+    CoreEffect opened{}, closed{}; ///< First and last manager bytes touched by this span.
+    std::optional<ImageWindow> next{}; ///< Only after a successful managed span.
+
+    /// Only a completed read makes the requested destination usable.
+    [[nodiscard]] bool spanValid() const noexcept {
+        return detail.operation == Operation::PramRead && detail.code == OperationCode::Success;
+    }
+    /// A single read covered the entire mapped image, without gaps.
+    [[nodiscard]] bool imageValid() const noexcept {
+        return spanValid() && opened == CoreEffect::Completed && closed == CoreEffect::Completed;
+    }
+};
+
 /// Bind one physical chip. Copies the declarations and port without calling it.
 /// The caller owns serialization and keeps the context and callbacks alive.
 /// Advance the generation on reset or loss of ownership. Never reuse a generation
@@ -221,6 +241,7 @@ public:
     [[nodiscard]] bool notify(OwnerEvent event) noexcept;
     class Reset;
     class FifoAbort;
+    class FifoRead;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -326,6 +347,37 @@ private:
     std::uint16_t left_{};
     bool running_{};
     FifoAbortResult publish() noexcept;
+};
+
+/// One compatibility FIFO read. Keep destination exclusive until termination.
+/// Discard all bytes on error or abandonment. A launch alone may acknowledge
+/// a manager notification (opened != None), even without a single host byte.
+/// For live continuation use only the last successful read's next window.
+/// Offline projections cannot establish that an earlier access occurred.
+/// Start takes up to three exchanges, check up to two. With W padded DWORDs
+/// and N polls per wait the total is at most 3 + W + (W + 1) * N.
+class Controller::FifoRead final {
+public:
+    explicit FifoRead(Controller& owner) noexcept : owner_(owner) {}
+    ~FifoRead();
+    FifoRead(const FifoRead&) = delete;
+    FifoRead& operator=(const FifoRead&) = delete;
+    [[nodiscard]] FifoResult startScratch(ScratchWindow window, RamSpan span,
+                                           std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] FifoResult startSpan(ImageWindow window, RamSpan span,
+                                        std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] FifoResult startImage(ImageWindow window, RamBuffer storage,
+                                         std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] FifoResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[1024];
+    PramEngine* engine_{};
+    bool running_{};
+    FifoResult start(std::variant<ScratchWindow, ImageWindow> window, RamSpan span,
+                     std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    FifoResult publish(FifoResult result) noexcept;
 };
 
 /// Keep the controller and bus exclusive across Pending. A start or check

@@ -41,7 +41,8 @@ struct Rig {
     Controller owner;
     std::array<Byte, 128> bytes{};
     explicit Rig(Part p, Word hz = 20000000) : chip(p.map),
-        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true}, p.board()) {
+        // Force one DWORD per grant at every rate for the engine bounds.
+        owner(chip.port(9), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true}, p.board()) {
         chip.elapsed = 0;
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();

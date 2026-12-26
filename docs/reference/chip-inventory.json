@@ -22,9 +22,10 @@
       "effect": "Read consumes available FIFO data; check credits first.",
       "owner_prompt": 19,
       "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "reason": "Only the read engine consumes FIFO words after a fresh credit check. The host cannot write this port.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "fifo_read"
       ],
       "variants": {
         "LAN9252": {
