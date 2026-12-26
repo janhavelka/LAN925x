@@ -1163,11 +1163,21 @@ Omit the declaration on back-to-back MII links. The driver never scans.
 Confirm the actual [wiring and straps](hardware.md#port-and-strap-review)
 and that no other agent has moved a PHY.
 
+On LAN9252 a third-port 100BASE-FX PHY with compatible registers 0–3
+can use `ExternalPhy{address, false, ExternalPhy::Medium::Fiber}`.
+Read 0, 2 or 3 and consume 1. Fiber has no auto-negotiation. The
+declaration rules out advertisement writes and requires MI link
+detection off for every access through that workspace. Check the
+board's [external reset logic](hardware.md#port-and-strap-review).
+
+For integrated PHYs and an external 100BASE-TX PHY, use these calls.
+
 - Use `startRead` for 0, 2–5, 7 and 8. Integrated PHYs also permit
   18, 26, 30 and 31. Read 18 to inspect the mode and address. Writing
   the address bits would break the ESC's own management path.
-- Use `startConsume` for 1 and 6 or integrated 29. These reads can
-  release latched status or interrupt causes. The ESC can also poll
+- Use `startConsume` for 1 and 6 or integrated 29. Check the
+  [interrupt and latch effects](reference/register-catalog.md#side-effects-to-account-for)
+  even on reply loss. The ESC can also poll
   the PHY when MI link detection is active. Account for the PDI
   watchdog reloads during CSR access.
 - Use `startWrite(phy, number, mask, value, deadlineUs, miPolls, csrPolls)`
@@ -1178,6 +1188,8 @@ and that no other agent has moved a PHY.
   detection must be off. Require selector 1 and bits 14, 12 and 9 clear.
   Supply a nonzero mask with every set value bit inside it. The driver
   reads, merges and writes under the same claim. No restart follows.
+  EtherCAT does not use pause flow control (53 p. 213 and 54 p. 234,
+  note 7).
 
 Start uses at most two exchanges and check at most three. With M status
 polls per MI command (at least two) and C polls per CSR (at least one),

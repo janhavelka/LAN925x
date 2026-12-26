@@ -86,7 +86,7 @@ bool allowed(const SpiProfile& p, Action a) noexcept {
 }
 
 // Tables 11-11 and 10-12. Preserve identity, mode and address (18).
-// No MMD or vendor-specific access on an external 100BASE-TX PHY.
+// No MMD or vendor-specific access on an external PHY.
 bool permitted(Operation op, bool external, std::uint32_t number,
                std::uint32_t mask, std::uint32_t value) noexcept {
     if (op == Operation::MiiWrite) {
@@ -140,11 +140,20 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     const auto mode = owner_.board_.chipMode.value_or(255);
     const bool external = phy == MiiPhy::External;
     const bool writing = op == Operation::MiiWrite;
+    if (external_) {
+        if (mode < 2 || external_->address != (mode == 3 ? 0u : 2u))
+            return refused(op,Code::InvalidRequest);
+        // DS00001909A p.205. No auto-negotiation on a fiber port.
+        if (external_->medium == ExternalPhy::Medium::Fiber) {
+            if (p.device != Device::Lan9252 || external_->pauseAdvertisement ||
+                (external && number > 3)) return refused(op,Code::InvalidRequest);
+        } else if (external_->medium != ExternalPhy::Medium::Copper)
+            return refused(op,Code::InvalidRequest);
+    }
     const auto fields = std::uint32_t{limit} * (writing ? 2u : 1u) +
                         (writing ? end-2 : end-std::size(update)-1);
     if (p.pdi != SpiPdi::Compatibility || !p.externalEepromDefaults ||
         mode > 3 || (p.device == Device::Lan9252 && mode == 1) ||
-        (external_ && (mode < 2 || external_->address != (mode == 3 ? 0u : 2u))) ||
         (phy != MiiPhy::A && phy != MiiPhy::B && !external) ||
         (external && (!external_ || (writing && !external_->pauseAdvertisement))) ||
         !permitted(op,external,number,mask,value) || limit < 2 || !csr ||
@@ -200,9 +209,11 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
             ++count;
             (a == PollRead ? r.readStatus : r.writeStatus) = v;
         }
+        const bool requireDetectionOff = (r.registerNumber == 4 && mask_) ||
+            (external_ && external_->medium == ExternalPhy::Medium::Fiber);
         if (v == 0xFFFF) code = Code::FloatingBus;
         else if ((v & 0xFA) != 2 || ((v ^ *r.initialStatus) & 4) ||
-                 (r.registerNumber == 4 && mask_ && (v & 4))) code = Code::ConfigurationMismatch;
+                 (requireDetectionOff && (v & 4))) code = Code::ConfigurationMismatch;
         else if (a != Initial && !(v & 1)) code = Code::Invalidated;
         else if (!poll) {
             if ((v & 0x8300) || (a == Initial && (v & 1))) code = Code::Busy;

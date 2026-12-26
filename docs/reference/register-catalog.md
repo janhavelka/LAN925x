@@ -175,7 +175,14 @@ restart the PDI watchdog. Reading a PHY can require several ESC writes.
   The SYNC status registers are for acknowledge mode. Edge timestamp
   reads can both latch the upper bytes and clear the corresponding event.
 * **Preserve diagnostics.** `PhyRegister::BasicStatus` includes latched
-  link and fault bits. `InterruptSource` clears on read. Reading
+  link and fault bits. In primary mode, reading integrated register 1
+  can deassert remote fault and link down interrupts. Reading 6 can
+  deassert parallel detection fault and page received interrupts.
+  Reading `InterruptSource` (29) clears the latched flags. Under ALTINT
+  the functional description instead specifies a write to recheck the
+  source, despite the read-only register table. Treat reads as potentially
+  consuming and do not assume acknowledgement. See 52 pp. 129–130, 170,
+  53 pp. 188–189, 230 and 54 pp. 209–210, 251. Reading
   `SymbolErrorCount` preserves its wrapping count. A write to any ESC
   `PhyPortStatus` can clear evidence across the group. The PDI column for
   `AlControl` also specifies write-to-clear behavior. Use the documented

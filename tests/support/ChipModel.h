@@ -141,6 +141,8 @@ public:
     // independent of the host's declaration (a back-to-back link has none).
     std::array<std::array<std::uint16_t,32>,3> phys{};
     std::array<bool,3> linkUp{}; // Current signal, independent of the latched low.
+    // Seed asserted primary interrupts separately from register 29's latched evidence.
+    std::array<std::uint16_t,3> primaryInterrupts{};
     std::optional<Byte> externalPhy{};
     unsigned miReadDelay{1}, miWriteDelay{1}, miReads{}, miWrites{};
     Byte miReadError{}, miWriteError{};
@@ -205,8 +207,7 @@ public:
         if (!miCommand) return;
         const bool write = miCommand == 2;
         const unsigned mode = core[0xE04] & 3u;
-        const unsigned portA = mode == 3 ? 2u : 0u;
-        const bool external = miTarget != portA && miTarget != 1;
+        const bool external = miTarget != phyA() && miTarget != 1;
         core[0x511] = write ? miWriteError : miReadError;
         if (external && (mode < 2 || miTarget > 2 || externalPhy != miTarget))
             core[0x511] = 32;
@@ -219,7 +220,14 @@ public:
                 if (miRegister == 1)
                     field = std::uint16_t((field & 0xFFE9u) | (linkUp[miTarget] ? 4u : 0u));
                 if (miRegister == 6) field &= 0xFFEDu;
-                if (!external && miRegister == 29) field = 0;
+                // Primary interrupt tables pp.129/188/209. ALTINT has a
+                // separate write-to-check protocol outside this model.
+                if (!external && !(phys[miTarget][17] & 0x40)) {
+                    auto& signals = primaryInterrupts[miTarget];
+                    if (miRegister == 1) signals &= 0xFFCFu;
+                    if (miRegister == 6) signals &= 0xFFF9u;
+                    if (miRegister == 29) signals = field = 0;
+                }
             }
         }
         miCommand = 0;
@@ -585,6 +593,16 @@ private:
         core[7] = (low & 2) ? 0x3F : 0x1F;
     }
 
+    unsigned phyA() const { return (core[0xE04] & 3) == 3 ? 2u : 0u; }
+
+    // Chip or selected PHY reset, never core or digital reset
+    // (pp.135/194/215). The external PHY has its own reset domain.
+    void resetPhyInterrupts(unsigned address) {
+        primaryInterrupts[address] = 0;
+        phys[address][17] &= 0xFFBFu;
+        phys[address][29] = phys[address][30] = 0;
+    }
+
     // Product ID notes 40 (52) and 44 (53/54). The two leading bits
     // on 52 are zero. On 53/54 bit 2 is the NAND of EE_EMUL[2:1]
     // and only POR samples the clocks (p. 47).
@@ -592,11 +610,13 @@ private:
         if (map.part == 0x9252) {
             setLatchedLow(static_cast<Byte>(strapInputs & 0x3F));
             core[0xE05] = 0;
-            return;
+        } else {
+            const auto derived = (strapInputs & 0xC0) == 0xC0 ? 0 : 4;
+            setLatchedLow(static_cast<Byte>((strapInputs & 0xFB) | derived));
+            core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
         }
-        const auto derived = (strapInputs & 0xC0) == 0xC0 ? 0 : 4;
-        setLatchedLow(static_cast<Byte>((strapInputs & 0xFB) | derived));
-        core[0xE05] = static_cast<Byte>(((strapInputs >> 8) & 0x1F) | (core[0xE05] & 0x60));
+        resetPhyInterrupts(phyA());
+        resetPhyInterrupts(1);
     }
 
     // Table 6-1 and section 6.2.2.2. Only an external event advances the
@@ -1000,6 +1020,7 @@ private:
             if (!held(phyStart[i], 102)) {
                 phyStart[i] = bus.nowUs;
                 phyNasrModified[i] = false;
+                resetPhyInterrupts(i == 0 ? phyA() : 1);
                 if (hooks.moduleReset) hooks.moduleReset(data);
             }
         } else if (data == 1 || data == 0x40) {

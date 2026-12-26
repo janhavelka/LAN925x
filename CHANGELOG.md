@@ -12,8 +12,9 @@ EtherCAT cycle has been qualified.
 ### Added
 
 - Added `Controller::Mii` for stepped reads, consuming reads and masked
-  updates under a verified PDI claim. Rebuild consumers for the new
-  management flags in `OpenConditions`.
+  updates under a verified PDI claim. `ExternalPhy::medium` defaults to
+  copper. Select fiber explicitly for a LAN9252 external 100BASE-FX PHY.
+  Rebuild consumers for the new declaration and `OpenConditions` flags.
 
 - Added `Controller::EepromRead` for one assigned external EEPROM window.
   Results retain status and track outstanding commands and claims.

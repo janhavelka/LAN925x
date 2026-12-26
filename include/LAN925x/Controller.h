@@ -63,11 +63,13 @@ enum class CoreEffect : std::uint8_t { None, Possible, Completed };
 
 enum class MiiPhy : std::uint8_t { A, B, External };
 
-/// Standard 100BASE-TX registers 0-8. Confirm the fitted device's
-/// register 4 layout and writable pause fields before declaring them.
+/// Standard 100BASE-TX registers 0-8 or LAN9252 external 100BASE-FX
+/// registers 0-3. Confirm TX register 4 and its pause bits before writing.
 struct ExternalPhy {
+    enum class Medium : std::uint8_t { Copper, Fiber };
     std::uint32_t address{0xFFFFFFFFu};
     bool pauseAdvertisement{};
+    Medium medium{Medium::Copper};
 };
 
 struct MiiResult {
@@ -871,7 +873,7 @@ private:
 /// per command. Each start or check uses at most three SPI exchanges.
 class Controller::Mii final {
 public:
-    /// Omit external unless a standard 100BASE-TX PHY is fitted.
+    /// Omit external unless a compatible third-port PHY is fitted.
     explicit Mii(Controller& owner, std::optional<ExternalPhy> external = {}) noexcept
         : owner_(owner), external_(external) {}
     ~Mii();

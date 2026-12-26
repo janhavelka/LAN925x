@@ -20986,7 +20986,7 @@
       "effect": "Access the declared external PHY via MII under assignment. Use address 0 in upstream mode 11 and 2 in downstream mode 10.",
       "owner_prompt": 29,
       "disposition": "operation",
-      "reason": "Declared three-port 100BASE-TX PHY only. Confirm compatible register 4 pause fields separately for a masked write.",
+      "reason": "Declared three-port PHY only. Confirm 100BASE-TX register 4 pause fields separately for a masked write. Limit LAN9252 external 100BASE-FX to compatible registers 0-3 with MI link detection off per DS00001909A p. 205.",
       "test_names": [
         "mii_management"
       ],
@@ -21517,8 +21517,10 @@
       "effect": "Declare fiber straps and signal-detect pins.",
       "owner_prompt": 29,
       "disposition": "board",
-      "reason": "Board straps and signal-detect wiring only. MII cannot select fiber. Verify MI link detection disabled and confirm the fitted pins under bench 72.",
-      "test_names": [],
+      "reason": "Straps select integrated fiber. Check external fiber management with MI link detection off (DS00001909A pp. 162, 205). Verify service access under bench 72 and the wiring, medium and reset logic under bench 85.",
+      "test_names": [
+        "mii_management"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",

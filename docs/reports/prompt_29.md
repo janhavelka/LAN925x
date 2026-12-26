@@ -1,7 +1,7 @@
 # Prompt 29 — Serialize management access to the PHYs
 
 Status: PARTIAL
-Revision: 63895b7f5be00489828d167d7829129fefe1c5dc
+Revision: 726e74329f514d8363bd0c9f962fcdb4a22e7b93
 Output: mii-management
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-Dispatch verified clean main equal to origin/main at the revision above.
+Phase b started on clean main at `63895b7f5be00489828d167d7829129fefe1c5dc`,
+matching origin/main.
 Eligibility selected [29](../prompts/29_mii-management.md) with 28
 complete. Checked the [prompt 13 producer](prompt_13.md), startup
 recipe, field ownership, grouped CSR transfers, model, tests and
@@ -131,6 +132,78 @@ independent vectors. Rechecked findings against the pages and code.
   offline bring-up and compile-only declared ESP32-S3 builds passed.
   Verified all 24 component objects, ELF and binary in each build.
 
-Wrapper checkpoint checks, phase c independent review and clean phase d
-acceptance remain pending. Hosted CI deferred. No local Clang or ASan run,
-hardware access, physical timing, interoperability or conformance evidence.
+### Phase c independent review and corrections
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b working-tree receipt passed both inventory checks, whitespace,
+strict C++17 Release configure and build, all 31 suites, eligibility,
+reports, repository integrity and 13 repository tests. That receipt
+predates these corrections.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. Reviewed the full change from the phase b base against prompt 29
+and the [checked CSR contract](prompt_13.md). Verified all 32 cached PDFs
+offline. Rechecked the pin mux, mode tables and Product ID notes, CSR
+alignment and MII tables above. The startup masks at 0E04 are 07 on 52
+and EB on 53/54. Both include the two route bits. The claim sequence
+leaves 0516 untouched and checks 0517 before staging, command launch,
+restoration and release. Independent counts agreed with the exchange
+limits, launch indices and post-WRITE timing above.
+
+- The rights review found that the external declaration excluded
+  LAN9252 fiber. DS00001909A p. 203 fig. 12-5 and p. 205 §12.9.6 describe
+  external MII wiring and 100BASE-FX. Appended `ExternalPhy::medium`
+  with copper as the default. [Mii.cpp](../../src/Mii.cpp) now permits
+  reads of compatible external fiber registers 0–3 on 52 only. Register 1
+  still requires explicit consumption. Reject negotiation and write
+  requests and require MI link detection off before claiming. Confirm
+  the actual part, reset logic and medium on [bench 85](../prompts/85_board-options.md).
+  Pause advertisement remains specific to declared copper layouts.
+  EtherCAT does not use pause flow control (53 p. 213, 54 p. 234, note 7).
+- The vector review found that the model retained programmed interrupt
+  masks across chip and individual PHY reset. Reproduced the failure
+  before correcting the model. The new tests exercise five reset scopes
+  in modes 10 and 11 on all parts. A chip reset clears both integrated
+  masks. A selected PHY reset clears only its mask. Core and digital
+  reset preserve both. The model leaves external reset to the fixture.
+  See table 6-1, RESET_CTL and PHY reset sections on 52 pp. 38, 42,
+  135, 53 pp. 46, 50, 194 and 54 pp. 46, 50, 215.
+- Both reviews identified interrupt effects needing clarification.
+  The model separates asserted primary interrupt signals from register
+  29 flags. Reads of 1 and 6 can deassert different signals. The
+  [catalog](../reference/register-catalog.md#side-effects-to-account-for)
+  records the ALTINT conflict. The model preserves the flags on an
+  alternate-mode read. No alternate acknowledgement write is issued.
+  See 52 pp. 129–130, 161, 170, 53 pp. 188–189, 223, 230 and 54
+  pp. 209–210, 244, 251. Physical acknowledgement remains unverified.
+
+### Phase c checks
+
+- Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
+  no exceptions or RTTI passed isolated headers and all 31 suites with
+  features OFF and ON. Verified the compiled settings. The inventory
+  checker rejected three extra page entries against its fixed citation
+  count. Kept the supplemental references in the affected reasons and
+  hardware notes. All 309 rows, 132 selectors and 11 rejection cases passed.
+- Repacked with PlatformIO 6.2.0 and 6.1.19 and ESP-IDF after updating
+  the change log. Verified all 55 inputs per extraction, comparing the
+  component manifest as YAML. Both native 1.2.1 consumers and both
+  CMake modes passed.
+  Each of six optimized NDEBUG UBSan runs across those extractions and
+  both feature settings passed the MII suite, six maximum-poll cases,
+  960 uncertain launch prefixes and 840 cleanup failures from phase b.
+  Each also checked 1,440 individual mask bits and 1,640 lost replies
+  across both fiber routes and five clock rates. A lost reply at or
+  after launch 83 could consume status. No failed read published data
+  or replayed a command.
+- ESP-IDF activation could not locate esp-clangd. Used the side-by-side
+  helper with process-local paths, SDK Python and Xtensa GCC 15.2.
+  Git rejected SDK ownership under the sandbox account. Verified the
+  detached SDK HEAD directly against the workflow pin for 6.1.1.
+  Packaged consumer, offline bring-up and declared compile-only ESP32-S3
+  builds passed. Checked app inputs, target and board selection, 24
+  component objects, ELF and binary for each.
+
+Wrapper checks on the correction and clean phase d acceptance remain
+pending. Hosted CI deferred. No local Clang or ASan run, hardware access,
+physical timing, interoperability or conformance evidence.

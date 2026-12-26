@@ -11,6 +11,7 @@ using C = OperationCode;
 using P = MiiPhy;
 using Work = Controller::Mii;
 using Effect = CoreEffect;
+using Medium = ExternalPhy::Medium;
 constexpr std::int64_t deadline = 100000;
 static_assert(!std::is_copy_constructible_v<Work> && !std::is_move_constructible_v<Work>);
 unsigned failures{};
@@ -37,10 +38,12 @@ struct Rig {
     ChipModel m;
     Controller owner;
     Work work;
-    explicit Rig(Part p, Byte mode = 0, std::optional<Word> external = {}, Word hz = 40000000)
+    explicit Rig(Part p, Byte mode = 0, std::optional<Word> external = {}, Word hz = 40000000,
+                 Medium medium = Medium::Copper)
         : m(p.map), owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
               {0x5678,mode,1,p.first() ? std::nullopt : std::optional<Byte>{0}}),
-          work(owner,external ? std::optional<ExternalPhy>{{*external,true}} : std::nullopt) {
+          work(owner,external ? std::optional<ExternalPhy>{{*external,medium == Medium::Copper,medium}}
+                              : std::nullopt) {
         m.elapsed = 0;
         m.setStrapInputs(std::uint16_t((p.first() ? 0 : 0xC0) | mode));
         m.reset();
@@ -115,9 +118,10 @@ std::vector<Bytes> wire(Part p, Word hz, Byte phy, Byte reg, std::optional<Word>
     return frames;
 }
 
-void transcript(Part p, Byte mode, P target, Byte address, Word hz, bool write) {
+void transcript(Part p, Byte mode, P target, Byte address, Word hz, bool write,
+                Medium medium = Medium::Copper) {
     const bool external = target == P::External;
-    Rig rig(p,mode,external ? std::optional<Word>{address} : std::nullopt,hz);
+    Rig rig(p,mode,external ? std::optional<Word>{address} : std::nullopt,hz,medium);
     auto& m = rig.m;
     if (external) m.externalPhy = address;
     m.busyReads = 1;
@@ -305,12 +309,21 @@ void consumingReads(Part p) {
     for (bool up : {false,true}) {
         Rig link(p);
         link.m.phys[0][1] = 0x1B; // Remote fault, jabber, latched down.
+        link.m.primaryInterrupts[0] = link.m.phys[0][29] = 0x236;
         link.m.linkUp[0] = up;
         auto consume = [&](Word n) { return link.finish(link.work.startConsume(P::A,n,deadline,2,1)); };
-        check(consume(1).data == 0x1B && consume(1).data == (up ? 0xD : 9),"latches versus current link");
+        check(consume(1).data == 0x1B && link.m.primaryInterrupts[0] == 0x206 &&
+              consume(1).data == (up ? 0xD : 9),"latches versus current link and interrupt signals");
         link.m.phys[0][6] = 0x73;
-        check(consume(6).data == 0x73 && consume(6).data == 0x61,"expansion latches");
+        check(consume(6).data == 0x73 && link.m.primaryInterrupts[0] == 0x200 &&
+              consume(6).data == 0x61 && consume(29).data == 0x236 && !link.m.primaryInterrupts[0],
+              "expansion interrupts deassert independently of source flags");
     }
+    Rig alternate(p);
+    alternate.m.phys[0][17] = 0x40;
+    alternate.m.phys[0][29] = 0x20;
+    check(alternate.finish(alternate.work.startConsume(P::A,29,deadline,2,1)).data == 0x20 &&
+          alternate.m.phys[0][29] == 0x20,"no assumed primary interrupt clear under ALTINT");
     Rig irq(p);
     irq.m.phys[0][29] = 0x204;
     const auto r = irq.finish(irq.work.startConsume(P::A,29,deadline,2,1));
@@ -322,6 +335,63 @@ void consumingReads(Part p) {
     for (std::size_t i = 0; i < trace.size() && i < irq.m.log.size(); ++i)
         check(irq.m.log[i].requested == trace[i] && irq.m.log[i].reported.received == trace[i].size() &&
           irq.m.log[i].released,"consuming MOSI, CS, RX");
+}
+
+void externalFiber(Part p) {
+    for (Byte mode : {Byte(2),Byte(3)}) {
+        const Byte address = mode == 2 ? 2 : 0;
+        Rig rig(p,mode,address,40000000,Medium::Fiber);
+        auto& m = rig.m;
+        m.externalPhy = address;
+        Work mixed(rig.owner,ExternalPhy{address,true,Medium::Fiber});
+        Work unknown(rig.owner,ExternalPhy{address,false,static_cast<Medium>(255)});
+        check(mixed.startWrite(P::External,4,0x400,0,deadline,2,1).detail.code == C::InvalidRequest &&
+              unknown.startRead(P::External,2,deadline,2,1).detail.code == C::InvalidRequest &&
+              rig.work.startRead(P::External,4,deadline,2,1).detail.code == C::InvalidRequest &&
+              rig.work.startConsume(P::External,6,deadline,2,1).detail.code == C::InvalidRequest &&
+              m.log.empty(),"no unknown medium or fiber negotiation");
+        if (!p.first()) {
+            check(rig.work.startRead(P::External,2,deadline,2,1).detail.code == C::InvalidRequest &&
+                  m.log.empty(),"unsupported fiber board");
+            continue;
+        }
+        for (auto hz : {20000000u,40000000u,80000000u})
+            transcript(p,mode,P::External,address,hz,false,Medium::Fiber);
+        m.phys[address][1] = 0x10;
+        auto r = rig.finish(rig.work.startConsume(P::External,1,deadline,2,1));
+        check(r.data == 0x10 && !m.phys[address][1] && r.restored && flags(r.detail.open),
+              "consume external fiber status");
+        m.core[0x510] |= 4;
+        r = rig.finish(rig.work.startRead(P::External,3,deadline,2,1));
+        check(r.detail.code == C::ConfigurationMismatch && r.initialStatus == 6 &&
+              r.detail.attempts == 4 && r.claim == Effect::None && !r.data &&
+              m.miReads == 1 && !m.miWrites,"fiber requires MI detection disabled before claim");
+    }
+}
+
+void resetMasks(Part p) {
+    using S = ResetScope;
+    for (Byte mode : {Byte(2),Byte(3)}) for (auto scope : {S::Chip,S::PhyA,S::PhyB,S::Digital,S::EtherCatCore}) {
+        const Byte ext = mode == 2 ? 2 : 0;
+        const Byte a = mode == 2 ? 0 : 2;
+        Rig rig(p,mode,ext);
+        auto& m = rig.m;
+        m.externalPhy = ext;
+        m.phys[ext][30] = 0x55;
+        check(rig.finish(rig.work.startWrite(P::A,30,4,4,deadline,2,1)).data == 0x86 &&
+              rig.run(true).data == 0x202,"both integrated masks programmed");
+        Controller::Reset reset(rig.owner);
+        auto result = reset.start(scope,deadline,2);
+        for (unsigned i = 0; i < 24 && result.detail.code == C::Pending; ++i) {
+            if (result.checkAfterUs) m.bus.nowUs = *result.checkAfterUs;
+            if (scope == S::PhyA || scope == S::PhyB) m.bus.advance(102);
+            result = reset.check();
+        }
+        check(result.detail.code == C::Success &&
+              m.phys[a][30] == (scope == S::Chip || scope == S::PhyA ? 0 : 0x86) &&
+              m.phys[1][30] == (scope == S::Chip || scope == S::PhyB ? 0 : 0x202) &&
+              m.phys[ext][30] == 0x55,"mask reset follows integrated PHY, independent external part");
+    }
 }
 
 void externalWrites(Part p) {
@@ -423,7 +493,10 @@ void faults(Part p, bool update, bool consume = false) {
             m.advanceCsr(completion);
         }
         m.finishMi();
-        if (k != 4) {
+        if (k == 4) {
+            check(!m.core[0x517] && !m.phys[1][30] && !m.phys[0][29],
+                  "external reset clears claim and integrated masks and flags");
+        } else {
             const auto accepted = [&](std::size_t launchFrame) {
                 return n > launchFrame || (n == launchFrame && k >= 2);
             };
@@ -453,6 +526,8 @@ int main() {
         completion(p);
         lifecycle(p);
         consumingReads(p);
+        externalFiber(p);
+        resetMasks(p);
         externalWrites(p);
         writePolls(p);
         faults(p,false);

@@ -84,7 +84,11 @@ On a LAN9252 fiber board record FXLOSEN and each port's FXSDEN strap
 and signal-detect or loss-of-signal wiring. Verify the selected input
 against the transceiver. Disable MI link detection for any 100BASE-FX
 port and check `0510` bit 2 after power-up. Register 18 cannot select
-the medium. See DS00001909A pp. 18–19, 141–142, 162 and 205.
+the medium. A third-port fiber PHY needs external logic to detect a
+restart from enhanced link detection, reset the PHY and reset or disable
+the transceiver. Check that circuit and the selected routes on
+[bench 85](prompts/85_board-options.md). See DS00001909A pp. 18–19,
+141–142, 162, 203 fig. 12-5 and 205 §12.9.6.
 
 **Before substituting a LAN9253 for a LAN9252**, compare every net with
 [AN3621 DS00003621A](https://ww1.microchip.com/downloads/en/Appnotes/AN3621-LAN9252-to-LAN9253-and-LAN9254-Migration-Guide-00003621A.pdf#page=2)
