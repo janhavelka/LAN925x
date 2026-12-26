@@ -1,7 +1,7 @@
 # Prompt 28 — Claim and read an external EEPROM window
 
-Status: PARTIAL
-Revision: cc223bb99fc64e7c480d94395e018a5d63603fb2
+Status: COMPLETE
+Revision: 6042cdba3db4179bdaed930caebeead8fd2a2c4a
 Output: eeprom-read
 Checks: PASS
 
@@ -115,7 +115,8 @@ limits and the actual claim after delayed CSR completion.
 
 ### Phase c independent review and fixes
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c started on main at `cc223bb99fc64e7c480d94395e018a5d63603fb2`,
+matching origin/main.
 The native receipt on the phase b working tree passed both inventory
 checks, whitespace, Release configure and build, all 30 suites, eligibility,
 reports, repository integrity and 13 repository tests. That receipt
@@ -177,6 +178,40 @@ CSR figures, alignment, DL and EEPROM pages cited above.
   ESP32-S3 consumer, offline and declared compile-only builds passed.
   Verified all 23 component objects and the ELF and binary per build.
 
-Wrapper checks for this correction and clean phase d acceptance remain
-pending. Hosted CI deferred. No local Clang or ASan run, hardware access,
-physical timing, interoperability or conformance evidence.
+### Phase d acceptance
+
+The wrapper passed both inventory checks and all 30 Release suites on
+the correction. It verified clean main equal to origin/main at the
+accepted revision above. The acceptance receipt for that revision passed
+whitespace, strict C++17 Release configure and build, all 30 suites,
+the LAN9253 budget example (592 B and 640 B used), eligibility, reports,
+repository integrity and all 13 repository tests.
+
+Two fresh parallel read-only reviews of the full change from `177b0527`
+found no blocker. Reverified 32 cached PDFs and checked the three EEPROM
+tables and footnotes above. Confirmed the word limits, assignment checks,
+READ busy requirement, corrected time reservation and unresolved claim
+after a late launch. The inventory self-test passed 309 rows, 132 selectors
+and 11 rejection cases.
+
+- Reran `eeprom_read`, `chip_model`, `csr_write`, `reset_recovery` and
+  `compatibility_startup` in both phase c Debug UBSan builds. All passed.
+  At 65,535 EEPROM polls, 7,276 CSR polls fit the wire counter bound.
+  The next value failed before any clock sample or CS. All 30 boundary
+  cases passed across three parts and five SPI rates.
+- Reverified 54 files per extraction and reran both PlatformIO clients
+  and both CMake modes. Rechecked the SDK pin, application inputs, board
+  selection, 23 component objects, ELF and binary per ESP32-S3 build.
+- Rebuilt all six optimized UBSan runs against the verified extractions.
+  Each passed the phase c vectors and 3,840 additional cleanup faults.
+  After an ignored READ, immediate completion or either command error,
+  the model injected a refusal, late return, failed CS release or lost
+  reply at each of 16 cleanup exchanges. Both status words survived. No DATA
+  read or replay occurred. The claim stayed unresolved even when the
+  model had released it and only the readback failed.
+
+Closure changes only the ledger, index and this report. Eligibility selects
+[29](../prompts/29_mii-management.md) next. Physical rights, timing and
+contents remain for [bench 72](../prompts/72_services-capture.md).
+Hosted CI deferred. No local Clang or ASan run, hardware access,
+interoperability or conformance evidence.
