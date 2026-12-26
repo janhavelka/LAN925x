@@ -622,7 +622,8 @@ private:
         for (std::size_t i = 0; i < width; ++i) {
             if (modern && fast && i == tx[3]) return Error::Length;
             if (i % 4 == 0) {
-                const auto error = process(a, false, data, s);
+                // FIFO data is subject to the same READY gate as its command.
+                const auto error = access(a, 4, false, data, s);
                 if (error != Error::None) return error;
                 if (f.corruptReply) data = *f.corruptReply;
             }

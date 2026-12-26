@@ -1,7 +1,7 @@
 # Prompt 19 — Read process RAM through the compatibility FIFO
 
 Status: PARTIAL
-Revision: 87df57d372bafbdbd116b10a33f5107fc775506d
+Revision: b4ae3075fe90140a9e0a9e9ccdf445b92d24d628
 Output: fifo-read
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`87df57d372bafbdbd116b10a33f5107fc775506d`.
 Eligibility selected 19 with 18 complete. Checked the [engine](prompt_18.md),
 [window](prompt_17.md), [recovery contract](../architecture.md#recovery)
 and [planner regressions](../../tests/test_fifo_plan.cpp) against the
@@ -94,9 +95,10 @@ prior traffic. Added remap at final publication and abandonment after drain.
   Four temporary mutations failed individually for wrapped offsets,
   ignored first-lane skip, understated possible pops and early successors.
 - Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
-  exceptions and RTTI disabled passed isolated headers and all 21 suites
-  with all features off and on. Inventory checks passed 309 rows and
-  132 selectors and rejected 11 mutations.
+  exceptions and RTTI disabled passed isolated headers and all 21 suites.
+  Both Debug builds enabled the upper window. See the corrected phase c
+  runs below. Inventory checks passed 309 rows and 132 selectors and
+  rejected 11 mutations.
 - Verified 46 files per extraction including the component manifest as YAML.
   Both PlatformIO 6.2.0 and 6.1.19 native clients and both CMake client
   modes passed. On each of the three extractions with the upper option
@@ -110,10 +112,69 @@ prior traffic. Added remap at final publication and abandonment after drain.
   all 15 component source paths and objects, ELFs and binaries for the
   ESP32-S3 consumer, offline and declared compile-only builds.
 
+### Phase c independent review and correction
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b working-tree receipt passed both inventory checks, whitespace,
+Release configure and build, all 21 suites, eligibility, reports and both
+repository checks. Reviewed the full change from the phase b base against
+the prompt, planner, window, engine and recovery contracts. Eligibility
+still selects 19 with 18 complete.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. Both identified a regression in the [model](../../tests/support/ChipModel.h).
+The new burst decoder called the FIFO directly, bypassing the READY check
+for system accesses. DS00001909A p. 49 and DS00003421B and DS00003422B
+p. 59 exclude the FIFO from the registers readable with READY low.
+Each pop now goes through the model's existing system access check.
+Verified all 32 cached PDFs offline and rechecked the source table above,
+including the pin mux, loaded EEPROM, terminal SI, final DWORD notes and
+first-byte effects. On 53/54 see also pp. 146/167 for dummy defaults and
+150/171 for fixed addressing.
+
+- The [public read suite](../../tests/test_fifo_read.cpp) lowers READY
+  after a valid grant, at selection of the first data command. READ and
+  FASTREAD on all three models reproduced the failure before the fix.
+  All six cases now retain the 16 queued words, 63 prefetched bytes and
+  untouched destination. The model signals a forbidden access through
+  the test port. The driver reports a failed transfer and an unresolved
+  engine. This simulation makes no claim that SPI hardware signals an error.
+- A second regression loses the sixth 40 MHz burst of a 400-byte buffered
+  read at `0x1103`. Five payload bytes clock two pops despite zero reported
+  RX. The host retains 297 confirmed bytes on 52 and 277 on 53/54. The
+  possible core progress reaches 400 and 397 bytes respectively, so only
+  52 reports a possible last-byte access. No case validates the image.
+  Six temporary mutations failed individually, including dropping earlier
+  pops from the bound and charging 16 possible pops for a smaller burst.
+
+### Phase c checks
+
+- Both phase b Debug caches contained the literal `$opt` for
+  `LAN925X_ENABLE_ALL`. Fresh strict UBSan builds used explicit OFF and ON.
+  Verified the upper-window definition on zero and 46 of 46 compilation
+  units respectively. Both builds passed isolated headers and all 21
+  suites after the fix. Inventory checks passed 309 rows, 132 selectors
+  and 11 rejected mutations.
+- Matched all 46 package inputs to each phase b extraction, comparing the
+  component manifest as YAML. Reran both PlatformIO binaries and both
+  CMake consumer tests. All passed. Verified the pinned SDK and all 15
+  component source paths and objects, ELFs and binaries in each of the
+  three existing ESP32-S3 builds. This correction changes only host tests,
+  the model and reports. No package or firmware rebuild was needed.
+- Rebuilt the optimized NDEBUG UBSan harness on each extraction with the
+  upper option off and on. All six runs passed the revised read suite,
+  guide example and 3,780 paired deadline cases covering 67,926 bursts
+  each. A temporary sweep interrupted every data burst of a 400-byte
+  mapped read at every byte boundary, across all alignments, five rates
+  and three parts. Each run passed 26,424 cutoffs and 444 pre-CS refusals,
+  including 7,548 cases with more than 255 bytes already staged. Checked
+  the guarded prefix, model pops, core progress bounds, boundary effects,
+  reuse refusal and preservation of the buffer obligation after abort.
+
 ### Remaining work
 
-Wrapper checkpoint, phase c independent review and phase d acceptance
-remain pending. Hosted CI is deferred. No local Clang or ASan, physical
+The phase c wrapper checkpoint and phase d clean acceptance remain
+pending. Hosted CI is deferred. No local Clang or ASan, physical
 timing, hardware, interoperability or conformance evidence. Upper range
 aliasing and manager effects remain for [prompt 68](../prompts/68_ram-capture.md)
 and [prompt 69](../prompts/69_manager-capture.md).

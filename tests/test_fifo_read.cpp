@@ -214,6 +214,53 @@ void failuresAtWire(Part p, Word hz) {
     }
 }
 
+void readyLostAfterGrant(Part p, Word hz) {
+    Rig rig(p,hz);
+    auto& chip = rig.chip;
+    Bytes out(66,guard);
+    Read work(rig.owner);
+    auto r = work.startScratch({0x1001,64,input},{0x1001,64,{out.data()+1,nullptr,64}},deadline,1);
+    const auto queued = chip.reader.words;
+    chip.hooks.selected = [&] {
+        if (chip.bus.sessions == 5) chip.readyLowReads = 1;
+    };
+    r = work.check();
+    chip.hooks.selected = {};
+    check(chip.bus.sessions == 5 && chip.log.back().error == Error::NotReady &&
+          queued.size() == 16 && chip.reader.words == queued && !chip.reader.hostWords &&
+          chip.reader.coreBytes == 63, "READY low forbids FIFO access even after a grant");
+    check(r.lastCommand == 0x80001001u && r.detail.phase == P::FifoData &&
+          r.detail.code == C::TransferError && flags(r.detail.open,true,false) &&
+          !r.spanValid() && !r.hostBytes && out == Bytes(66,guard) &&
+          rig.owner.state() == AccessState::Uncertain, "model refusal leaves the read unresolved");
+}
+
+void lostAfterPrefix(Part p) {
+    Rig rig(p,40000000);
+    auto& chip = rig.chip;
+    const ManagerSpan sm{2,input,SmMode::Buffered,0x1103,400};
+    const ImageWindow window(*rig.owner.bindMapping(sm),sm);
+    Bytes out(402,guard);
+    // Five FASTREAD bursts succeeded. Two more words start shifting, but
+    // the adapter reports no progress on this burst. Allow for a full refill.
+    const std::size_t prefix = p.modern() ? 277 : 297;
+    auto& f = chip.fault(15);
+    f.stopAfter = (p.modern() ? 5u : 4u) + 5;
+    f.report = SpiTransfer{0,0,-12,0,ClockActivity::Unknown};
+    Read work(rig.owner);
+    const auto r = finish(work,work.startImage(window,{out.data()+1,nullptr,400},deadline,1));
+    check(chip.bus.sessions == 15 && chip.reader.hostWords == r.hostWords + 2 &&
+          chip.reader.coreBytes == prefix + 72 && r.hostBytes == prefix &&
+          r.coreBytes == prefix + 64 && r.possibleBytes == (p.modern() ? 397u : 400u) &&
+          r.opened == E::Completed && r.closed == (p.modern() ? E::None : E::Possible),
+          "lost sixth burst bounds the last manager access");
+    Bytes expected(402,guard);
+    std::fill_n(expected.begin()+1,prefix,4);
+    check(r.detail.code == C::TransferError && r.detail.phase == P::FifoData &&
+          flags(r.detail.open,true,true) && !r.spanValid() && !r.imageValid() &&
+          !r.next && out == expected, "confirmed prefix beyond 255 stays unusable");
+}
+
 enum class FaultAt { Refusal, Launch, Credits, Short, Late, Reset, Release, Last, Complete, Stuck };
 void recover(Part p, FaultAt fault) {
     Rig rig(p,40000000), peer(p,40000000);
@@ -398,6 +445,9 @@ int main() {
         if (p.modern()) scratch(p,40000000,0x1000,8192,64,FifoWindow::ExtendedUnverified);
 #endif
         mapped(p);
+        readyLostAfterGrant(p,20000000);
+        readyLostAfterGrant(p,40000000);
+        lostAfterPrefix(p);
         limits(p);
         revoke(p);
         publication(p,false);
