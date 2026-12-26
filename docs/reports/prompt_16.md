@@ -1,7 +1,7 @@
 # Prompt 16 — Observe SyncManagers and FMMUs and perform owned manager actions
 
-Status: PARTIAL
-Revision: 010da5a92fb39d22e72a2acdf7e6d038337eda7a
+Status: COMPLETE
+Revision: aab6f1ae93d11f5cccdb39882fba9cf549ca1add
 Output: mappings
 Checks: PASS
 
@@ -135,8 +135,9 @@ eligibility still selects 16 with 15 complete.
 
 ### Phase c review and test corrections
 
-The wrapper verified main equal to origin/main at the revision above.
-Its phase b native receipt covers the edits on `0e97910f`. Both inventory
+Phase c began at `010da5a92fb39d22e72a2acdf7e6d038337eda7a`,
+with main equal to origin/main.
+The phase b native receipt covers the edits on `0e97910f`. Both inventory
 checks, whitespace, the build, all 18 suites, eligibility and both
 repository checks passed. The receipt records a modified source tree.
 
@@ -178,9 +179,37 @@ on all three parts. No driver, model or package input changed.
   and binary in each existing ESP32-S3 build. No target rebuild for
   these host test changes.
 
-Wrapper checks for this test correction and clean phase d acceptance
-remain pending. Hosted CI is deferred, including GCC, Clang, sanitizer,
-package and target jobs.
+### Phase d acceptance
+
+The wrapper's native receipt on `010da5a9` covered the phase c changes
+and passed both inventory checks. Clean acceptance passed on the exact
+revision above, with main equal to origin/main. The wrapper verified
+whitespace, strict C++17 Release configuration and build, all 18 tests,
+eligibility, reports and both repository checks. The LAN9253 budget
+example reported 592 B and 640 B used with four managers in each case.
+
+Two fresh parallel reviews found no blocker. Rechecked the primary
+source tables, AL Event ownership and LAN9253 pp. 343–347. Verified
+all 32 cached PDFs. Independent calculations matched all ten FMMU
+rows per part, including the six entries with no valid range.
+
+- Both UBSan configurations passed all 18 suites. A temporary test
+  exercised every nonempty subset of changed managers in ascending
+  and descending read order at 80 and 20 MHz respectively. Each build
+  passed 1,050 cases with 8,280 activation captures. Passive reads
+  and +7 updates preserved every pending cause. Only the last changed
+  manager's +6 read cleared bit 4. Other AL events survived.
+- All 42 inputs matched in each extraction, comparing the component
+  manifest as YAML. Both PlatformIO clients and both CMake modes passed.
+  Rebuilt the optimized NDEBUG UBSan tests against each extraction.
+  Each passed the mapping suite, 24,576 ranges, 480 launch prefixes,
+  24 poll bounds and 1,536 additional status cases. All 256 byte
+  values in both modes on each part confirmed mailbox-full decoding
+  and absence of a last buffer for the unwritten state.
+
+Closure changes only the ledger, index and this report. Eligibility
+selected [prompt 17](../prompts/17_image-window.md) with 16 complete.
+Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware, timing, master interoperability
 or conformance evidence. Peer measurements remain with
 [prompt 69](../prompts/69_manager-capture.md).
