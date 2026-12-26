@@ -61,31 +61,40 @@ public:
 
     EventRegisterResult readEvents(std::int64_t until) {
         Controller::EventRegisters work(chip_);
-        return run(work, [&] { return work.startPoll(until, 1); });
+        auto result = run(work, [&] { return work.startPoll(until, 1); });
+        if (result.al && (result.al->causes & activationEvent)) revoke();
+        return result;
     }
 
     // The caller has separately checked enable, ownership and placement.
-    // Bind here so a saved snapshot cannot mint a new token after revocation.
+    // Keep the candidate private until the snapshot and mapping epoch agree.
     Window inspect(ManagerSpan expected, std::int64_t until) {
+        if (bus_.stopped) return {};
+        const auto candidate = dispatch_([&] { return chip_.bindMapping(expected); });
         Controller::Mappings work(chip_);
         Window w{};
         w.status = run(work, [&] { return work.startManager(expected.manager, until, 1); });
         if (w.status.manager) {
             const auto& span = w.status.manager->span;
-            if (span.start == expected.start && span.length == expected.length &&
-                span.mode == expected.mode && span.direction == expected.direction)
-                w.token = dispatch_([&] { return chip_.bindMapping(span); });
+            if (candidate && dispatch_([&] { return chip_.mappingValid(*candidate, span); }))
+                w.token = candidate;
+            else
+                revoke();
         }
         return w;
     }
 
     // A mock interrupt only wakes the bus owner. A timer can request the same pass.
     WakeResult onWake(const MappingToken& token, bool permitted, std::int64_t until) {
+        if (bus_.stopped) return {};
         Controller::EventPass pass(chip_);
         WakeResult r{};
         r.detail = run(pass, [&] { return pass.poll(until, 1); });
         r.initial = pass.initial();
-        if (!r.initial) return r;
+        if (!r.initial) {
+            revoke();
+            return r;
+        }
         Image scratch{};
         if (r.initial->causes & activationEvent) {
             revoke();
@@ -94,12 +103,18 @@ public:
                 return pass.readImage(token, incoming, {scratch.data(), nullptr, scratch.size()}, permitted);
             });
             r.transfer = pass.image();
-            if (!r.transfer.imageValid()) return r;
+            if (!r.transfer.imageValid()) {
+                revoke();
+                return r;
+            }
         }
         r.detail = run(pass, [&] { return pass.recheck(); });
         r.residual = pass.residual();
-        if (r.residual && (r.residual->causes & activationEvent)) revoke();
-        else if (r.residual && r.transfer.imageValid()) r.received = scratch;
+        // A refused recheck can leave the chip ready with an unseen remap.
+        // The owner can also withdraw the image without setting an AL bit.
+        if (!r.residual || (r.residual->causes & activationEvent)) revoke();
+        else if (r.transfer.imageValid() && dispatch_([&] { return chip_.mappingValid(token, incoming); }))
+            r.received = scratch;
         return r;
     }
 

@@ -1,7 +1,7 @@
 # Prompt 35 — Exercise the public chip API from a standalone client
 
 Status: PARTIAL
-Revision: 037cefb41cfbb979f5027abd1e3a54a63ffd0861
+Revision: 7a6ef3e7b59358e0b6b047e1d70051c2381d1eba
 Output: portable-client
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`037cefb41cfbb979f5027abd1e3a54a63ffd0861`.
 Eligibility selected [35](../prompts/35_portable-consumer.md) with 34
 complete. Checked the producer reports for [recovery](prompt_14.md),
 [external EEPROM](prompt_28.md), [host timers](prompt_31.md),
@@ -129,7 +130,68 @@ Explicit revocation between transactions rejects a saved window silently.
   paths. The packaged consumer, offline and compile-only declared ESP32-S3
   builds each produced 31 component objects, ELF and binary.
 
-Phase c independent review and phase d clean wrapper acceptance remain.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+The native receipt on `037cefb` covered the phase b working changes.
+Both inventory checks, whitespace, configure, build, 39 suites,
+eligibility, reports and both repository checks passed.
+
+Reviewed the eight-file change with two fresh parallel read-only reviews
+of source rights and test vectors. Verified the 32 cached originals and
+rechecked the pages above. SM3 starts at register 0818h. Only the network
+can change its start address and only while disabled. See DS00001909A
+p. 272, Table 12-17 and note 35, DS00003421B p. 343 and DS00003422B
+p. 365, Table 11-20 and note 39. The remap test changes the simulated
+network configuration after disabling SM3. The client only reads it.
+
+Reproduced four failures on each part before changing
+[Client.h](../../examples/portable/Client.h). The public
+[mapping lifetime API](../architecture.md#mapping-lifetime) covers all
+four cases. No missing chip primitive, private dependency or change to
+public headers, package inputs or the prompt 34 adapter exceptions.
+
+- A withdrawal during manager sampling could produce a fresh token.
+  A mismatched live span also left old tokens usable. Keep a candidate
+  for the declared span private across the read. Check the observed span
+  and epoch before returning it and revoke saved bindings on mismatch.
+- A withdrawal during recheck could publish a completed image without
+  any AL indication. A refusal before CS could hide a disabled SM3 and
+  leave the old send usable. Check the token again before exposing bytes.
+  Revoke on an incomplete wake pass or observed activation. Keep the
+  completed FIFO result and first recheck error separately. Only
+  `received` supplies bytes to the caller.
+
+### Phase c checks
+
+- The [contract tests](../../tests/test_portable.cpp) now reach both
+  startup maxima with one low READY sample. A nine-byte port forces 28
+  one-word bursts per direction, 60 exchanges per image and 76 for the
+  event pass (1,216 µs simulated). The 64-byte cases retain their counts.
+  Checked that a stopped bus prevents even the new binding observation.
+  A lost second read payload leaves FIFO and buffer obligations despite
+  a completed model handoff. Startup stays silent until external reset
+  advances the generation. No replay.
+- Both strict C++17 Debug configurations with trapping UBSan and
+  libstdc++ assertions passed all 39 suites and the launcher. The
+  inventory self-test passed 309 rows, 132 selectors and 11 rejections.
+- Verified a fresh 62-file ESP-IDF extraction. Built and ran the stripped
+  headless client, instantiated the portable client against public headers
+  and passed the three optimized NDEBUG UBSan replays with features off
+  and on. Corrected a temporary compiler flag filter that picked up the
+  output switch during the first compile-only check.
+- A temporary optimized sweep withdrew ownership at each of 16 manager
+  exchanges. At each of eight recheck exchanges it separately injected
+  withdrawal, pre-CS refusal and failed release. All 120 cases per feature
+  setting passed across the three chips. No withdrawn image escaped and
+  no saved send reached CS.
+- Matched all 62 package inputs in each phase b extraction, comparing
+  the component manifest as YAML. Reran both PlatformIO native clients
+  and both CMake consumer modes successfully. Verified the unchanged
+  ESP-IDF 6.1.1 application inputs and three ESP32-S3 builds with 31
+  component objects, ELF and binary each. No target rebuild this phase.
+
+Phase c fixes await the wrapper checkpoint and phase d clean acceptance.
 Hosted CI deferred. Clang and ASan unrun. These are host simulations and
 compile checks only. No hardware, physical timing, stack interoperability
 or conformance evidence.

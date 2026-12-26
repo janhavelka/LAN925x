@@ -226,6 +226,90 @@ void handoff(Board& client, Meter& meter) {
     check(meter.peak == 3 && meter.longest == 48, "observed peak dispatch");
 }
 
+void mappingChanges(Part part) {
+    ChipModel m(part.map);
+    m.elapsed = 16;
+    m.reset();
+    Meter meter{m};
+    Bus bus;
+    Board client(bus, std::ref(meter), m.port(), part.device);
+    if (!start(client, meter)) return;
+    check(m.configureBuffer(2, 0x1100, 112, false, true) &&
+          m.configureBuffer(3, 0x1250, 112, false, false), "configure mapping changes");
+
+    // Owner withdrawal need not change an AL bit or the reset generation.
+    const auto last = m.log.size() + 16;
+    m.hooks.selected = [&] { if (m.log.size() == last) client.revoke(); };
+    const auto withdrawn = client.inspect(outgoing, meter.until());
+    m.hooks.selected = {};
+    check(withdrawn.status.manager && !withdrawn.token, "revocation during manager snapshot");
+
+    for (bool refuse : {false, true}) {
+        Bytes peer(112, 0x5A);
+        check(m.networkAccess(2, true, 0, peer), "seed recheck");
+        const auto rx = client.inspect(incoming, meter.until());
+        const auto tx = client.inspect(outgoing, meter.until());
+        if (!rx.token || !tx.token) return check(false, "bind before recheck");
+        const auto recheck = m.log.size() + 17;
+        if (refuse) m.fault(recheck).refuse = true;
+        m.hooks.selected = [&] {
+            if (refuse && m.log.size() == recheck-1) check(m.activateManager(3, 0), "disable SM3");
+            if (!refuse && m.log.size() == recheck) client.revoke();
+        };
+        const auto pass = client.onWake(*rx.token, true, meter.until());
+        m.hooks.selected = {};
+        check(pass.transfer.imageValid() && !pass.received, "revoked image stays private");
+        if (refuse)
+            check(pass.detail.code == Code::TransferError && pass.detail.nativeError == -9 &&
+                  !pass.residual && m.log.size() == recheck && m.changedManagers == 8,
+                  "keep first recheck failure and activation cause");
+        else
+            check(pass.residual && !pass.residual->causes, "owner withdrawal without activation");
+        const auto end = m.log.size();
+        check(client.send(*tx.token, {}, true, meter.until()).detail.code == Code::InvalidRequest &&
+              m.log.size() == end, "no saved send after withdrawal or unknown recheck");
+    }
+}
+
+void tightPort(Part part) {
+    ChipModel m(part.map);
+    m.elapsed = 16;
+    m.reset();
+    m.readyLowReads = 1;
+    Meter meter{m};
+    Bus bus;
+    Board client(bus, std::ref(meter), m.port(9), part.device);
+    const auto startup = client.startup(meter.until());
+    check(startup.detail.code == Code::Success &&
+          startup.detail.attempts == (m.map.part == 0x9252 ? 53u : 57u), "both host poll limits");
+    Bytes peer(112, 0xA5);
+    check(m.configureBuffer(2, 0x1100, 112, false, true) &&
+          m.configureBuffer(3, 0x1250, 112, false, false) &&
+          m.networkAccess(2, true, 0, peer), "seed one-word bursts");
+    const auto rx = client.inspect(incoming, meter.until());
+    const auto tx = client.inspect(outgoing, meter.until());
+    if (!rx.token || !tx.token) return check(false, "bind on nine-byte port");
+    const auto first = m.log.size();
+    const auto pass = client.onWake(*rx.token, true, meter.until());
+    check(pass.received && std::equal(peer.begin(), peer.end(), pass.received->begin()) &&
+          pass.transfer.detail.attempts == 60 && m.log.size() == first+76, "maximum event pass");
+    Image reply{};
+    const auto sent = client.send(*tx.token, reply, true, meter.until());
+    check(sent.detail.code == Code::Success && sent.detail.attempts == 60 &&
+          m.networkAccess(3, false, 0, peer) && std::equal(peer.begin(), peer.end(), reply.begin()),
+          "maximum image write");
+    for (const auto& frame : m.log) check(frame.requested.size() <= 9, "retain smaller port cap");
+
+    // The disabled manager now reports a different start address.
+    check(m.activateManager(3, 0), "disable before remap");
+    m.core[0x818] = 0x60;
+    const auto moved = client.inspect(outgoing, meter.until());
+    const auto end = m.log.size();
+    check(moved.status.manager && moved.status.manager->span.start == 0x1260 && !moved.token &&
+          client.send(*tx.token, reply, true, meter.until()).detail.code == Code::InvalidRequest &&
+          m.log.size() == end, "mismatched span revokes saved mappings");
+}
+
 void interruptions(Part part) {
     for (auto code : {Code::LengthMismatch, Code::Deadline, Code::Invalidated}) {
         ChipModel m(part.map);
@@ -265,9 +349,18 @@ void interruptions(Part part) {
     const auto lost = m.log.size() + 8 + 7;
     m.fault(lost).loseAfter = 0;
     const auto r = client.onWake(*rx.token, true, meter.until());
-    check(r.detail.code == Code::LengthMismatch && r.detail.open.fifoEngineActive &&
+    const auto& o = r.detail.open;
+    check(r.detail.code == Code::LengthMismatch && o.fifoEngineActive && o.bufferPossiblyOpened &&
+          !o.busNotReleased && !o.transferNotRetired && !o.writePossiblyCommitted &&
+          !o.csrCommandOutstanding && !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
+          !o.miiClaimUnresolved && !o.miiCommandOutstanding &&
           r.transfer.handshakePossiblyConsumed && r.transfer.hostBytes == (m.map.part == 0x9252 ? 60u : 56u) &&
           !r.received && !r.residual && m.log.size() == lost, "discard partial bytes and stop the pass");
+    check(m.buffers[2].reads == 1 && client.startup(meter.until()).detail.code == Code::Invalidated &&
+          m.log.size() == lost, "lost handoff cannot be resolved by startup alone");
+    m.reset();
+    check(client.notify(OwnerEvent::ExternalReset) && start(client, meter),
+          "resolve interrupted FIFO externally without replay");
 }
 
 void scenario(Part part, Part peer, std::string_view name) {
@@ -318,9 +411,12 @@ void scenario(Part part, Part peer, std::string_view name) {
                   left.stopped && first.bus.selected == &first, "CS still asserted");
             const auto other = second.log.size();
             const auto sessions = first.bus.sessions;
+            second.hooks.observing = [] { check(false, "stopped bus consulted the port"); };
             check(!a.startup(one.until()).detail.attempts && !b.readPdi(two.until()).value &&
+                  !b.inspect(incoming, two.until()).token &&
                   !b.startup(two.until()).detail.attempts && second.log.size() == other &&
                   first.log.size() == at+3 && first.bus.sessions == sessions, "both clients stopped");
+            second.hooks.observing = {};
             ++first.generation;
             ++second.generation;
             check(a.notify(OwnerEvent::BusLoss) && b.notify(OwnerEvent::BusLoss), "invalidate both");
@@ -362,7 +458,11 @@ int main(int argc, char** argv) {
     if (name != "independent" && name != "refusal" && name != "release") return 2;
     for (unsigned i = 0; i < 3; ++i) {
         scenario(parts[i], parts[(i+1)%3], name);
-        if (name == "independent") interruptions(parts[i]);
+        if (name == "independent") {
+            interruptions(parts[i]);
+            mappingChanges(parts[i]);
+            tightPort(parts[i]);
+        }
     }
     return failures ? 1 : 0;
 }
