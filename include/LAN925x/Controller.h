@@ -190,6 +190,12 @@ struct ResetResult {
     std::optional<std::int64_t> checkAfterUs{}; ///< Earliest chip recovery read.
 };
 
+struct FifoAbortResult {
+    OperationResult detail{};
+    std::optional<FifoDirection> direction{};
+    std::optional<std::uint32_t> lastCommand{};
+};
+
 /// Bind one physical chip. Copies the declarations and port without calling it.
 /// The caller owns serialization and keeps the context and callbacks alive.
 /// Advance the generation on reset or loss of ownership. Never reuse a generation
@@ -214,6 +220,7 @@ public:
     /// active operation detects the loss at its next observation.
     [[nodiscard]] bool notify(OwnerEvent event) noexcept;
     class Reset;
+    class FifoAbort;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -284,6 +291,7 @@ public:
 private:
     friend struct ControllerTest;
     class Session;
+    class PramEngine;
 
     SpiPort port_;
     SpiProfile profile_;
@@ -294,6 +302,30 @@ private:
     std::optional<std::uint32_t> revokedGeneration_{};
     std::uint64_t mappingEpoch_{};
     bool deviceEmulation_{true}; // Valid only in Ready, refreshed by startup.
+    std::optional<FifoDirection> abortable_{};
+    OpenConditions fifoOpen_{};
+};
+
+/// One explicit recovery attempt on the unresolved direction of this binding.
+/// Restore the bus first. Success still requires a new startup and resolution
+/// of any buffer or write effects. At most one exchange per call.
+class Controller::FifoAbort final {
+public:
+    explicit FifoAbort(Controller& owner) noexcept : owner_(owner) {}
+    ~FifoAbort();
+    FifoAbort(const FifoAbort&) = delete;
+    FifoAbort& operator=(const FifoAbort&) = delete;
+    [[nodiscard]] FifoAbortResult start(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] FifoAbortResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    FifoAbortResult result_{};
+    std::uint16_t left_{};
+    bool running_{};
+    FifoAbortResult publish() noexcept;
 };
 
 /// Keep the controller and bus exclusive across Pending. A start or check

@@ -51,6 +51,8 @@ private:
     friend class Controller::Reset;
     friend class Controller::AlDl;
     friend class Controller::Mappings;
+    friend class Controller::PramEngine;
+    friend class Controller::FifoAbort;
     void beginGroup() noexcept;
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
                                    unsigned laterReads, unsigned laterWrites) noexcept;

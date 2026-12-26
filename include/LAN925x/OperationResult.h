@@ -34,10 +34,12 @@ enum class OperationCode : std::uint8_t {
 enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilityStartup, FieldRead,
                                       CoreWrite, UserRamRead, UserRamWrite, Reset,
                                       LinkRead, AlControlConsume, StationAliasWrite, AlStatusWrite,
-                                      ManagerRead, ActivationConsume, ManagerControl, FmmuRead };
+                                      ManagerRead, ActivationConsume, ManagerControl, FmmuRead,
+                                      PramRead, PramWrite, FifoAbort };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
-    ResetRequest, ResetHold, ResetPoll
+    ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,
+    FifoData, FifoComplete, FifoAbort
 };
 
 /// Only a positive refusal before CS rules out both clocks and a wake cycle.

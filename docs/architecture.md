@@ -503,6 +503,37 @@ declaration to include addresses through `0x2FFF`. An unsupported
 selection fails even for lower addresses. See the [conflicting limits](reference/registers.md#process-ram-limits).
 The upper range remains bench-unverified pending [guarded tests](prompts/68_ram-capture.md).
 
+### Compatibility FIFO control
+
+The [private engine](../src/PramEngine.cpp) checks the window and storage,
+then takes up to three exchanges to check idle, stage the byte count and
+address and launch once. It uses the [compatibility command fields](reference/registers.md#indirect-fifo-transfers).
+Each check reads one fresh status and moves at most one complete DWORD.
+With W words including edge lanes and N polls per wait, the bound is
+`3 + W + (W + 1) * N` exchanges, including the final BUSY check. The
+deadline reserves the minimum remaining traffic even with a frozen clock.
+A reset or mapping revocation stops the operation. Public multibyte
+transfer calls remain for the following prompts.
+
+A read launch alone can fetch the first 16 words into the FIFO. For
+example, all 64 bytes at `0x1000` may already have reached it when the
+launch reply is lost. At `0x1001` the first 16 words hold 63 valid bytes.
+Treat both opening and notification loss as possible even with no payload
+returned. The [manager status](reference/process-data.md#open-and-close-a-buffer-exactly-once)
+can change on first-byte access. Reaching the final byte can release
+the buffer before the host drains it. A write push can reach the core
+before the next status sample. Only verified completion makes the span
+usable. Discard the whole destination on error.
+
+For explicit [recovery](#recovery), construct `Controller::FifoAbort` with
+the same controller. Its `start(deadlineUs, N)` selects the outstanding
+direction and issues one abort. While the result is `Pending`, call
+`check()` under the same deadline. It takes at most N further exchanges,
+one per call. Success requires BUSY and ABORT clear, zero readable words
+or 16 free write slots and the corresponding availability bit. Keep
+the original result. A successful abort leaves any buffer and write
+obligations in place and does not restore readiness.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -703,6 +734,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
+| `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. With an unchanged generation use one bounded `Controller::FifoAbort` on this binding. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
 | `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
@@ -711,7 +743,10 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 The synchronous port returns only retired transfers. It cannot raise
 `transferNotRetired`. An adapter unable to retire a transfer must isolate
 the bus and retain its own storage until retirement before it can serve
-this interface. FIFO and buffer flags have no producers yet.
+this interface. The private RAM engine can report both FIFO and buffer
+obligations. A failed stage or launch can also set `writePossiblyCommitted`
+for the system register itself, even on a RAM read. Never replay a command
+from the old operation.
 
 On a host-only reboot, regain exclusive CS and establish the previous
 interface and power state before discovery. Treat surviving writes as

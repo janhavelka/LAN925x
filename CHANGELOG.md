@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added private compatibility FIFO control and explicit
+  `Controller::FifoAbort` recovery. Rebuild consumers for the controller
+  layout and additional operation and phase values.
 - Added offline compatibility FIFO window checks for scratch RAM and
   mapped images, including partial mailbox spans. The optional upper
   window on LAN9253/54 remains bench-unverified. The original burst

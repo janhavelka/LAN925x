@@ -48,6 +48,8 @@ public:
 
     // Continue a validated generation across calls. Check again at publication.
     void resume(SpiObservation last) noexcept { previous_ = last; anchored_ = true; }
+    // Borrow the controller's epoch for the lifetime of a RAM operation.
+    void watchMapping(const std::uint64_t& epoch) noexcept { mapping_ = &epoch; epoch_ = epoch; }
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
     void publish(OperationResult& detail) noexcept;
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
@@ -85,6 +87,8 @@ private:
     std::uint16_t reservedWrites_{};
     std::uint32_t reservedHoldUs_{};
     std::uint32_t elapsedHoldUs_{};
+    const std::uint64_t* mapping_{};
+    std::uint64_t epoch_{};
 };
 
 struct Discovery {

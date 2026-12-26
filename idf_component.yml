@@ -41,6 +41,8 @@ files:
     - "src/HostProbe.cpp"
     - "src/ImageWindow.cpp"
     - "src/Mappings.cpp"
+    - "src/PramEngine.cpp"
+    - "src/PramEngine.h"
     - "src/RamBudget.cpp"
     - "src/Reset.cpp"
     - "src/StartupRecipe.cpp"

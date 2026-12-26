@@ -22,6 +22,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/HostProbe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/ImageWindow.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Mappings.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/PramEngine.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Reset.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/StartupRecipe.cpp"
@@ -30,5 +31,6 @@ set(LAN925X_SOURCES
 set(LAN925X_PRIVATE_HEADERS
     "${CMAKE_CURRENT_LIST_DIR}/../src/ControllerSession.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.h"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/PramEngine.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemTiming.h")

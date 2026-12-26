@@ -60,6 +60,7 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
             return;
         }
         owner.revokedGeneration_.reset();
+        owner.abortable_.reset();
         system_.resume(now);
     }
 }

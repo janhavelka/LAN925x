@@ -1,0 +1,123 @@
+# Prompt 18 — Control FIFO launch, credits, completion and abort
+
+Status: PARTIAL
+Revision: 06b464262c37c36f8a322027dfe32a086f5d232b
+Output: pram-engine
+Checks: PASS
+
+## Evidence
+
+### Phase b delivery
+
+The wrapper verified main equal to origin/main at the revision above.
+Eligibility selected 18 with 17 complete. Rechecked the [write executor](prompt_13.md),
+[reset and recovery](prompt_14.md) and [image window](prompt_17.md)
+against the controller, system executor, model and registered tests.
+Results below cover the working changes on that base.
+
+- The [private engine](../../src/PramEngine.cpp) shares the validated
+  window, session and SPI executor across directions. It stores the
+  original address and byte count, checks idle before staging, launches
+  once and checks a fresh command sample before each full DWORD.
+  Ignore reserved status bits. Reject impossible counts, conflicting
+  availability, abort, regressing progress or early loss of BUSY.
+  [SystemAccess](../../src/SystemAccess.cpp) checks the mapping epoch
+  alongside generation while a RAM operation is active.
+- [PramReply](../../src/PramEngine.h) separates confirmed host words
+  and valid bytes from core progress. Read credits add to host pops.
+  Occupied write slots subtract from pushes. A lost read launch can
+  still prefill 16 words. Keep the possible first and last manager
+  accesses and discard the destination on failure. A failed system
+  write can set the write flag independently of payload progress.
+- [Controller::FifoAbort](../../include/LAN925x/Controller.h) takes one
+  explicit attempt on the unresolved direction, including abandonment.
+  A verified idle clears only the FIFO obligation. The [recovery table](../architecture.md#recovery)
+  requires bus restoration first and a fresh startup afterwards. The
+  same generation cannot bypass an outstanding engine or failed abort
+  through startup. A second controller stays independent.
+- Extended both engines in the [model](../../tests/support/ChipModel.h),
+  the [raw model suite](../../tests/test_chip_model.cpp) and the four
+  owned [inventory rows](../reference/chip-inventory.json). Updated
+  CMake, both package manifests, change log and support and verification
+  guides. The private test seam follows real model startup. Public burst
+  operations and manager simulation remain for prompts 19–21.
+
+### Source and rights review
+
+Verified all 32 cached PDFs offline. Reviewed the [Microchip editions](../reference/README.md)
+for four-wire compatibility SPI `0x80` with an external configuration
+EEPROM. Revisions in the tests are synthetic.
+
+| Evidence | DS00001909A | DS00003421B | DS00003422B |
+| --- | --- | --- | --- |
+| SPI pin selection and PDI | 12–16, 242 | 13–14, 311 | 13–15, 332 |
+| Tables 5-2 and 5-3, CS timing | 35–36, 119 | 43–44, 178 | 43–44, 199 |
+| Read effects, write figures 10-11 and 9-13 | 106, 113 | 151–152, 160–161 | 172–173, 181–182 |
+| FIFO procedures and final DWORD notes | 210–212 | 279–280 | 300–301 |
+| Address, length, command and status | 219–222 | 289–292 | 310–313 |
+| Manager interrupt status | 274 | 345 | 367 |
+
+The [system timing proof](../spi.md#pin-and-register-timing) gives
+350 ns at 80 MHz from 50 ns CS inactive and 24 clocks, covering the
+50 ns FIFO-to-command and 45 ns default write readback requirements.
+The manager's pending cause can clear on the first byte. The last
+byte can release the buffer before any host pop. Physical timing and
+notification behavior remain for [prompt 69](../prompts/69_manager-capture.md).
+The 53/54 procedure notes still disagree with the address registers.
+The optional upper region requires explicit selection and remains
+unverified pending [prompt 68](../prompts/68_ram-capture.md).
+
+### Independent review and corrections
+
+Two fresh parallel read-only reviews checked source rights and
+independent vectors. Reproduced both findings on the host. A restart
+at the mailbox base after a one-byte span lost the previous open
+buffer warning before the first push. Carry that obligation through
+refusal, abandonment and abort. A previously closed image stays clear.
+Reusing an abort object for the opposite direction exposed an old
+command sample. Each admitted abort now starts with an empty result.
+The new regressions failed before the fixes and passed afterwards.
+
+### Focused checks
+
+- [pram_engine](../../tests/test_pram_engine.cpp) checks exact MOSI,
+  CS, RX, lanes and effects at 20, 40 and 80 MHz on all three parts.
+  A 72-byte read drains 16 credits from `0x80001001`, waits at zero,
+  then observes two more and finishes in 41 exchanges. An aligned
+  64-byte read lost at launch reports zero payload with possible open
+  and close. A write lost on the first push leaves four committed
+  bytes after abort. Tested both window limits, reentry, remap,
+  refusal, short, lost, late, reset, failed release and combined
+  faults across every exchange of one-word transfers and recovery.
+- For W words and N polls per wait, count three setup exchanges,
+  W data exchanges and at most N polls for each word and completion.
+  Writes have space for the first 16 pushes. The tighter write ceiling
+  is `3 + 2W + (N - 1) * max(W - 16, 0) + N`. With a frozen clock
+  and N = 3 a stalled read stops at 6 and a full write FIFO at 38.
+  One-word transfers with stuck completion reach 10 and 8 respectively.
+  A stuck abort takes 4 more. No automatic replay.
+- Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
+  no RTTI or exceptions passed isolated headers and all 20 suites with
+  features off and on. Inventory checks passed 309 rows, 132 selectors
+  and 11 rejected mutations.
+- Verified 46 files per corrected extraction. PlatformIO 6.2.0 and
+  6.1.19 passed native clients with separate cached SCons. The offline
+  upgrade check was unavailable. Both CMake client modes passed.
+  Optimized NDEBUG UBSan runs on both packages and the SDK extraction
+  with the upper option off and on passed the registered engine suite
+  and a temporary byte enumeration. Each of six runs passed 1,440
+  spans at five rates and three frozen-clock maximum cases. With
+  N = 65,535 the last permitted credit followed by stuck completion
+  took 131,074 exchanges, then stuck abort took 65,536.
+- ESP-IDF 6.1.1 at the workflow pin could not activate esp-clangd.
+  Used the side-by-side helper, process-local paths, SDK Python and
+  Xtensa GCC 15.2 with caching off. The first target compile exposed
+  mismatched integer types in a minimum calculation. Validate the
+  credit count before subtracting and convert the bounded queue size
+  explicitly. Repacked and verified all 15 component source paths and
+  objects, application ELFs and binaries for the ESP32-S3 consumer,
+  offline and declared compile-only builds.
+
+Wrapper checkpoint checks, phase c independent review and clean phase d
+acceptance remain pending. Hosted CI is deferred. No local Clang or
+ASan, hardware, timing measurement, interoperability or conformance run.

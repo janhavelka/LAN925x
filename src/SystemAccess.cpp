@@ -76,7 +76,7 @@ OperationCode SpiSystem::checkpoint(AttemptResult& a) noexcept {
     a.invalidTime |= previous_.nowUs < 0 || now.nowUs < previous_.nowUs;
     a.deadlineReached |= previous_.nowUs >= deadline_ || now.nowUs >= deadline_;
     previous_.nowUs = now.nowUs;
-    if (a.generationChanged) return OperationCode::Invalidated;
+    if (a.generationChanged || (mapping_ && *mapping_ != epoch_)) return OperationCode::Invalidated;
     if (a.invalidTime) return OperationCode::ClockError;
     if (a.deadlineReached) return OperationCode::Deadline;
     return OperationCode::Success;

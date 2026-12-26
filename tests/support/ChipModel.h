@@ -82,13 +82,22 @@ struct Session {
     }
 };
 
-// Extend these dispatch points for FIFO ports (system), SM buffers, events,
+// Extend these dispatch points for system registers, SM buffers, events,
 // clocks, EEPROM and MII/PHY transactions (core). Return false for unmapped
 // accesses. The callback owns rights and effects for the fields it adds.
 using Access = std::function<bool(std::uint16_t address, std::size_t width, bool write, Word& data)>;
 struct Hooks {
     Access system, core;
     std::function<void()> reset, selected, observing;
+};
+
+// Independent compatibility FIFOs. A status read may allow another core
+// step. A test can instead schedule individual steps or hold BUSY forever.
+struct ProcessFifo {
+    Word address{}, remaining{};
+    std::deque<Word> words;
+    bool busy{}, aborting{}, stall{}, holdCompletion{}, holdAbort{};
+    std::size_t coreBytes{}, hostWords{};
 };
 
 class ChipModel {
@@ -115,6 +124,8 @@ public:
     std::array<bool, 2> phyNasrModified{};
     Byte changedManagers{}; // One pending activation change per bit.
     std::array<Byte, 4096> core{};
+    std::array<Byte, 8192> ram{};
+    ProcessFifo reader, writer;
     std::deque<Session> log;
 
     Fault& fault(std::size_t call) { // one-based exchange attempt, including refusals
@@ -161,6 +172,41 @@ public:
     }
 
     bool busy() const { return (command & 0x80000000u) != 0; }
+
+    // DS00001909A pp. 210-213, DS00003421B pp. 279-281,
+    // DS00003422B pp. 300-302. Advance by valid bytes, including
+    // partial first and last words. The SPI report cannot undo this.
+    void advanceFifo(bool write, Session& s, unsigned limit = 16) {
+        auto& f = write ? writer : reader;
+        if (f.aborting) {
+            if (!f.holdAbort) {
+                f.words.clear();
+                f.busy = f.aborting = false;
+            }
+            return;
+        }
+        if (!f.busy || f.stall) return;
+        while (limit && f.remaining && (write ? !f.words.empty() : f.words.size() < 16)) {
+            --limit;
+            Word data = write ? f.words.front() : 0xDEDEDEDEu;
+            if (write) f.words.pop_front();
+            do {
+                auto& b = ram.at(f.address - 0x1000);
+                const auto shift = (f.address % 4) * 8;
+                if (write) b = static_cast<Byte>(data >> shift);
+                else data = (data & ~(Word{255} << shift)) | (Word{b} << shift);
+                s.recordCore(write, 1);
+                ++f.coreBytes;
+                ++f.address;
+                --f.remaining;
+            } while (f.remaining && f.address % 4);
+            if (!write) f.words.push_back(data);
+        }
+        if (!f.remaining && f.words.empty() && !f.holdCompletion) {
+            f.busy = false;
+            s.completed = true;
+        }
+    }
 
     // Network stimulus. Notes 8 and 9 on pp. 239-240, 308-309, 329-330.
     // Preserve even a malformed request so tests can detect truncated reads.
@@ -264,6 +310,8 @@ private:
         // Synthetic loaded external EEPROM, one address byte, no emulation.
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
+        reader = writer = {};
+        ram.fill(static_cast<Byte>(ramEpoch));
         // Undefined after reset (pp. 293/364/386). Use changing poison
         // so neither cleared nor retained RAM is a model guarantee.
         for (unsigned i = 0xF80; i <= 0xFFF; ++i)
@@ -442,6 +490,54 @@ private:
         return Error::None;
     }
 
+    // Address and length, launch/abort and available words or free slots.
+    // pp. 219-222, 289-292, 310-313. Simulate the wider register limit
+    // on 53/54 without asserting that silicon implements the upper half.
+    Error process(std::uint16_t a, bool write, Word& data, Session& s) {
+        const bool output = a < 0x40 ? a >= 0x20 : a >= 0x310;
+        auto& f = output ? writer : reader;
+        if (a < 0x40) {
+            if (write != output) return Error::Rights;
+            if (!f.busy || f.aborting) return Error::Command;
+            if (write) {
+                if (f.words.size() == 16 || f.words.size() >= (f.remaining + f.address % 4 + 3) / 4)
+                    return Error::Length;
+                f.words.push_back(data);
+            } else {
+                if (f.words.empty()) return Error::NotReady;
+                data = f.words.front();
+                f.words.pop_front();
+            }
+            ++f.hostWords;
+            advanceFifo(output, s);
+        } else if (a == 0x308 || a == 0x310) {
+            if (!write) data = (f.remaining << 16) | f.address;
+            else {
+                if (f.busy || f.aborting) return Error::Busy;
+                f.address = data & 65535;
+                f.remaining = data >> 16;
+                s.staged = true;
+            }
+        } else if (!write) {
+            advanceFifo(output, s);
+            const auto count = static_cast<Word>(output ? 16 - f.words.size() : f.words.size());
+            data = (f.busy ? 0x80000000u : 0u) | (f.aborting ? 0x40000000u : 0u) |
+                   (count << 8) | (count ? 1u : 0u);
+        } else if (data == 0x40000000u) {
+            f.aborting = true;
+            advanceFifo(output, s);
+        } else {
+            if (f.busy || f.aborting) return Error::Busy;
+            const Word end = map.part == 0x9252 ? 0x2000 : 0x3000;
+            if (data != 0x80000000u || f.address < 0x1000 || f.address >= end ||
+                !f.remaining || f.remaining > end - f.address) return Error::Command;
+            f.coreBytes = f.hostWords = 0;
+            f.busy = s.launched = true;
+            advanceFifo(output, s);
+        }
+        return Error::None;
+    }
+
     Error access(std::uint16_t a, std::size_t n, bool write, Word& data, Session& s) {
         if (!readyLowReads) moduleReset = 0;
         if (map.pdi == 0x80 && a == 0x1F8) return resetControl(write, data, s);
@@ -455,6 +551,8 @@ private:
             data = (Word{map.part} << 16) | revision;
         } else if (map.pdi == 0x80 && (a == 0x300 || a == 0x304)) {
             return csr(a == 0x304, write, data, s);
+        } else if (map.pdi == 0x80 && (a < 0x40 || (a >= 0x308 && a <= 0x314))) {
+            return process(a, write, data, s);
         } else if (map.pdi == 0x82 && a < 0x3000) {
             if (!accessCore(a, n, write, data, s)) return Error::Rights;
         } else if (!hooks.system || !hooks.system(a, n, write, data)) return Error::Address;

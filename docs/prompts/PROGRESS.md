@@ -22,7 +22,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [15](15_al-dl.md) | Expose link and application register handshakes | COMPLETE [report](../reports/prompt_15.md) |
 | [16](16_mappings.md) | Observe SyncManagers and FMMUs and perform owned manager actions | COMPLETE [report](../reports/prompt_16.md) |
 | [17](17_image-window.md) | Define the process RAM window and its partial spans | COMPLETE [report](../reports/prompt_17.md) |
-| [18](18_pram-engine.md) | Control FIFO launch, credits, completion and abort | NOT_STARTED |
+| [18](18_pram-engine.md) | Control FIFO launch, credits, completion and abort | PARTIAL [report](../reports/prompt_18.md) |
 | [19](19_fifo-read.md) | Read process RAM through the compatibility FIFO | NOT_STARTED |
 | [20](20_fifo-write.md) | Write process RAM with explicit commitment uncertainty | NOT_STARTED |
 | [21](21_buffer-handoff.md) | Transfer mailbox and process buffers and prove the handoff | NOT_STARTED |

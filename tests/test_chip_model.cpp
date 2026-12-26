@@ -451,11 +451,38 @@ void sharing() {
     send(second, read);
 }
 
+void processRam(Map map) {
+    ChipModel chip(map);
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    chip.ram[1] = 0xAA;
+    send(chip,{2,3,8,1,16,64,0});
+    chip.fault(2).loseAfter = 0;
+    check(send(chip,{2,3,12,0,0,0,128},Error::None,7,0).coreRead &&
+          chip.reader.coreBytes == 63 && !chip.reader.hostWords, "prefill up to the lane limit");
+    check(send(chip,{3,3,8,0,0,0,end}).miso == Bytes{222,222,222,64,16,1,0},
+          "advancing read fields");
+    send(chip,{2,3,8,1,16,64,0},Error::Busy);
+    chip.fault(5).stopAfter = 5;
+    check(send(chip,{3,0,28,0,0,0,end},Error::Short,5).miso.back() == 0xAA &&
+          chip.reader.hostWords == 1 && chip.reader.coreBytes == 64, "alias pop permits refill");
+    send(chip,{2,3,16,3,16,2,0});
+    send(chip,{2,3,20,0,0,0,128});
+    send(chip,{2,0,60,0,0,0,91});
+    check(chip.writer.coreBytes == 1 && chip.ram[3] == 91 && chip.ram[4] == 4,
+          "one valid lane at the first push");
+    send(chip,{2,3,20,0,0,0,64});
+    check(!chip.writer.busy && chip.ram[3] == 91 && chip.reader.busy &&
+          chip.reader.words.size() == 16, "directional abort preserves core effects");
+    chip.reset();
+    check(!chip.reader.busy && chip.reader.words.empty() && !chip.writer.remaining,
+          "reset discards both commands");
+}
+
 void extensions() {
     ChipModel chip(compat52);
     unsigned reads{};
     chip.hooks.system = [&](std::uint16_t address, std::size_t width, bool write, Word& word) {
-        if (address != 0 || width != 4 || write) return false;
+        if (address != 0x5C || width != 4 || write) return false;
         ++reads;
         word = 0xAABBCCDD;
         return true;
@@ -467,7 +494,7 @@ void extensions() {
     };
     chip.hooks.reset = [&] { reads = 0; };
     chip.fault(1).stopAfter = 4;
-    check(send(chip, {3, 0, 0, 0, 0, 0, 0}, Error::Short, 4).miso.back() == 0xDD && reads == 1,
+    check(send(chip, {3, 0, 0x5C, 0, 0, 0, 0}, Error::Short, 4).miso.back() == 0xDD && reads == 1,
           "system hook consumes once when output starts");
     send(chip, {2, 3, 4, 0, 9, 4, 0xC0});
     check(send(chip, {3, 3, 4, 0, 0, 0, 0}).coreRead &&
@@ -483,6 +510,7 @@ int main() {
     framing();
     for (auto map : {compat52, compat53, compat54}) {
         commands(map);
+        processRam(map);
         resetControl(map);
         systemReset(map);
         pollFaults(map);
