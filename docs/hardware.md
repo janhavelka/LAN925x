@@ -73,12 +73,15 @@ grounded or shared nets from the connected masks.
 | ERR on 53/54 only | 9 on 53 | 9 |
 
 Three-port SPI uses the GPIO pads for MII and LINK2. The two
-three-port modes keep the LED numbering. On 54 distinguish GPIO10
-on 36 from GPIO3 on 62 when resolving the MII checklist conflict.
+three-port modes keep the LED numbering. On 54 check GPIO10 on 36,
+GPIO0 on 49 and GPIO3 on 62 against the MII checklist conflict.
 Verify RUN on 58 independently of the supply checklist conflict.
-On 53/54 check pin 9 against VSS, PME selection and the 100FD_B strap
-where applicable. Never enable ERRLED on a grounded pad. A failed
-EEPROM load can force ERRLED on before the host can intervene.
+On 53/54 check pin 9 against VSS, PME selection and the two-port
+100FD_B strap. In three-port mode 100FD_B moves to MII_TXD1.
+Never enable ERRLED on a grounded pad. An EEPROM load error forces
+the ERRLED output enabled only for active-low polarity (HW_CFG bit 4
+clear). This can happen before host intervention. See both data sheets
+p. 28 and section 11.12.2.
 Measure strap levels, pulls, driver polarity, actual voltage and LED
 response separately on [bench 72](prompts/72_services-capture.md).
 See 52 pp. 201, 208, 296, 53 pp. 267, 275–276, 368 and
@@ -330,8 +333,15 @@ documents](reference/README.md) for the actual silicon revision.
 - **LAN9254 PHY B.** Table 3-1 on p. 15 duplicates pin 78. Figure 3-1,
   DS00003663C pp. 10, 12 and the same schematic agree on TXPB = 78 and
   TXNB = 79.
-- **LAN9254 MII_LINK.** DS00003663C p. 31 places MII_LINK on pin 36.
-  Table 3-1 places it on pin **62**. Pin 36 carries the MII_LINKPOL strap.
+- **LAN9254 MII_LINK.** DS00003663C p. 31 names both 36 and 49 for
+  MII_LINK. DS00003422B table 3-1 pp. 14–15 assigns MII_LINK to **62**,
+  MII_LINKPOL to 36 and MII_RXCLK to 49. Verify all three nets.
+- **LAN9253/54 LED polarity.** Figure 11-10 (53 p. 275, 54 p. 296)
+  labels the inverse of the sampled pin level as the LEDPOL strap.
+  Use table 3-11 pp. 28–32 for the physical level and HW_CFG note 4
+  (53 p. 378, 54 p. 400) for the reset value. A high sample clears
+  that LED's polarity bit (active low). A low sample sets it (active
+  high). Read the current polarity and verify it against the circuit.
 - **LAN9253 timing pins.** The order in DS00003644B p. 30 conflicts with
   the pin table. Check SYNC0 on **34** and SYNC1 on **18**.
 - **LAN9253/54 regulator capacitor.** DS00003644B p. 3 and DS00003663C

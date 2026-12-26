@@ -508,7 +508,7 @@ public:
         core[0x120] = static_cast<Byte>(request);
         core[0x121] = static_cast<Byte>(request >> 8);
         if (mirror) {
-            if (core[0x130] != core[0x120]) core[0x138] &= 0xEF;
+            updateRunOverride(request);
             core[0x130] = core[0x120];
             core[0x131] = core[0x121];
         } else core[0x220] |= 1;
@@ -675,6 +675,14 @@ private:
     void setLatchedLow(Byte low) {
         core[0xE04] = low;
         core[7] = (low & 2) ? 0x3F : 0x1F;
+    }
+
+    // pp. 240-241/309-310/330-331. Only a changed, valid AL Status
+    // cancels RUN override. Mirrored malformed requests remain observable.
+    void updateRunOverride(std::uint16_t status) {
+        const auto state = status & 15;
+        if (status > 31 || (state != 1 && state != 2 && state != 3 && state != 4 && state != 8)) return;
+        if (core[0x130] != status || core[0x131]) core[0x138] &= 0xEF;
     }
 
     unsigned phyA() const { return (core[0xE04] & 3) == 3 ? 2u : 0u; }
@@ -1112,8 +1120,7 @@ private:
             if (write && f.start == 0x130) {
                 if (a == 0x131 ? (value & 255) : (value & (n == 1 ? 0xE0u : 0xFFE0u)))
                     return false;
-                // A change of AL Status disables RUN Override.
-                if (a == 0x130 && core[a] != static_cast<Byte>(value)) core[0x138] &= 0xEF;
+                if (a == 0x130) updateRunOverride(static_cast<Byte>(value));
             }
             for (std::size_t i = 0; i < n; ++i) {
                 if (write) core[a + i] = static_cast<Byte>(value >> (8 * i));

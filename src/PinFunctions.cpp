@@ -218,7 +218,8 @@ void Controller::PinFunctions::observe(E reg, Word value) noexcept {
                  bool(value & 64) != (request_.leds.state != StateLed::Separate))
             d.code = Code::ConfigurationMismatch;
     } else {
-        if (value & 0xE0) d.code = Code::ConfigurationMismatch;
+        // All three data sheets pp. 5, 7: write reserved bits as zero,
+        // but only bits 4:0 have defined read values on 0138/0139.
         led_.overridden = (value & 16) != 0;
         led_.code = static_cast<std::uint8_t>(value & 15);
     }

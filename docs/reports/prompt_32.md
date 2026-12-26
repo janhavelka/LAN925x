@@ -1,7 +1,7 @@
 # Prompt 32 — Operate GPIO and LED functions per package
 
 Status: PARTIAL
-Revision: 7aea3bb320bdda4dd96df36800a086f9e9ddc4c0
+Revision: 7c13b052315437aa00bbbb8f49a53f4da0ec6239
 Output: pin-functions
 Checks: PASS
 
@@ -9,7 +9,7 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b started at `7aea3bb320bdda4dd96df36800a086f9e9ddc4c0`.
 Eligibility selected [32](../prompts/32_pin-functions.md) with 31 complete.
 Checked [prompt 13](prompt_13.md), the actual checked write path, startup
 strap checks, field ownership, tests and package inputs. Focused checks
@@ -100,8 +100,71 @@ before the deadline. The operation stops before CSR idle.
   binary for each ESP32-S3 build against the extracted component
   (consumer, offline and declared compile-only).
 
-Wrapper native and repository checks for this checkpoint, phase c
-independent review and phase d acceptance remain pending. Hosted CI
-is deferred. No Clang, ASan, physical, interoperability or conformance
-evidence. [Bench 72](../prompts/72_services-capture.md) must verify the
-listed nets, indicator response, direction, refusal and restoration.
+### Phase c independent review and fixes
+
+The wrapper verified main equal to origin/main at the revision above.
+Its phase b working-tree receipt passed both inventory checks, whitespace,
+Release configure and build, all 34 suites, eligibility, reports,
+repository integrity and 13 repository tests. That receipt predates
+these fixes. Reviewed the full phase b diff, the prompt 13 contract,
+shared CSR session, recovery, model, inventory and package inputs.
+Two fresh parallel read-only reviews covered source rights and test
+vectors. Both finished. Reverified 32 cached PDFs and checked the
+package, chip mode, GPIO, LED and register pages above.
+
+- [PinFunctions](../../src/PinFunctions.cpp) now ignores reserved bits
+  7–5 on RUN and ERR reads. All three editions pp. 5 and 7 leave their
+  read values unspecified. The override tables require zero on writes.
+  The new [pin tests](../../tests/test_pins.cpp) reproduced six failures
+  before correction. DATA byte BDh now reports override with blink
+  code 13 on every supported package and indicator.
+- [ChipModel](../../tests/support/ChipModel.h) now checks the new AL
+  Status before canceling RUN override for PDI writes and mirrored
+  AL Control. See 52 pp. 239–241, 53 pp. 308–310, 54 pp. 329–331.
+  All four profiles previously lost override on mirrored state 5.
+  The model retains the malformed request for diagnostics, keeps the
+  override and then returns automatic flicker on entry to Bootstrap.
+- Corrected the synthetic two-port straps on 53/54 (table 3-11 p. 32).
+  With 100FD_B high, CHIP_MODE0 also sets 100FD_A in mode 01.
+  Polarity updates now check HW_CFG writes of 0500000Ch in mode 00
+  and 0780000Ch in mode 01. Both retain GPIO access. Three-port
+  modes still refuse GPIO. The shared GPO merge still needs exclusion
+  of network writes through completion.
+- Updated the [pin conflicts](../hardware.md#documentation-conflicts-and-errata).
+  DS00003663C p. 31 names both 36 and 49 for MII_LINK. Check both
+  and 62 on 54. Reconciled figure 11-10 with the strap table and
+  HW_CFG note 4 on 53/54. A load error forces the ERRLED driver
+  enabled only for active-low polarity (p. 28 and section 11.12.2).
+
+### Phase c checks
+
+- GCC 15.1 strict C++17 Debug with trapping UBSan, libstdc++ assertions,
+  no RTTI or exceptions passed ten isolated headers and 34 suites each
+  with all options off and on. Inventory self-test passed 309 rows,
+  132 selectors and 11 rejection cases.
+- Verified 60 files per fresh extraction. PlatformIO 6.2.0 and 6.1.19
+  native clients and both CMake integration modes passed. Each of six
+  optimized NDEBUG UBSan runs across the three packages and both
+  feature settings passed the pin suite and temporary model checks
+  covering 262,144 GPIO configurations, 1,536 LED read bytes, eight
+  poll boundary cases and 160 ambiguous writes.
+- At 80 MHz with a frozen clock, three commands completing on poll
+  65,535 each used 196,614 exchanges in total. Exhaustion on the
+  first command stopped at 65,537 with only `csrCommandOutstanding`.
+  At all five rates, six and seven clocked bytes with identical
+  zero-progress errors produced different target outcomes. Only
+  seven delivered the write (52 p. 113, 53 p. 160, 54 p. 181).
+  Both kept `writePossiblyCommitted`, plus `csrCommandOutstanding`
+  for indirect launches. Neither replayed the write.
+- ESP-IDF 6.1.1 at workflow pin `051e4c4e` again lacked esp-clangd
+  during activation. Used the installed side-by-side helper, process-local
+  paths, SDK Python and Xtensa GCC 15.2. Verified 29 component objects
+  including PinFunctions from the new extraction, ELF and binary for
+  the consumer, offline and declared compile-only ESP32-S3 builds.
+
+The ledger remains PARTIAL. Eligibility selects 32 with 31 complete.
+Wrapper checks for these edits and phase d clean acceptance remain open.
+Hosted CI is deferred. No Clang, ASan, physical, interoperability or
+conformance evidence. [Bench 72](../prompts/72_services-capture.md)
+must verify the listed nets, indicator response, direction, refusal
+and restoration.

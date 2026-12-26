@@ -50,7 +50,7 @@ struct Rig {
     Work w{owner};
     GpioRouting gpio;
     LedRouting leds;
-    explicit Rig(Part p, Word hz = 40000000, Byte mode = 0)
+    explicit Rig(Part p, Word hz = 40000000, Byte mode = 0, bool mirror = false)
         : m(p.map), owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
                         p.first() ? StartupBoard{0x5678,mode,1} : StartupBoard{0x5678,mode,1,0}),
           gpio{p.package,0x8029,0x85,0x84},
@@ -58,7 +58,9 @@ struct Rig {
         m.elapsed = 0;
         m.core[0xE04] |= mode;
         m.core[7] = mode >= 2 ? 63 : 31;
-        if (!p.first()) m.core[0xE05] = 17;
+        if (mirror) m.core[0x141] |= 1;
+        // Two ports share CHIP_MODE0 with 100FD_A. Keep 100FD_B high.
+        if (!p.first()) m.core[0xE05] = mode == 0 ? 0x10 : 0x11;
         check(w.startGpio(gpio,deadline,1).detail.code == (mode >= 2 ? C::InvalidRequest : C::NotReady)
               && m.log.empty(), "closed");
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
@@ -123,7 +125,7 @@ std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
         }
         if (v.op == Op::LedDisable)
             frames.push_back({2,0,0x84,Byte(p.first() ? 0 : 0x4E),Byte(p.first() ? 0xC0 : 0xC1),0,0x2C});
-        else if (v.op == Op::LedPolarity) frames.push_back({2,0,0x74,12,0,128,7});
+        else if (v.op == Op::LedPolarity) frames.push_back({2,0,0x74,12,0,0,5});
         else csr(v.led == I::Run ? 0x138 : 0x139,1,v.write() ? 29 : 0);
     }
     return frames;
@@ -285,6 +287,13 @@ void routing(Part p) {
           !(m.power & 0x04000000u), "restore LED outputs");
 }
 
+void twoPortStraps(Part p) {
+    Rig rig(p,40000000,1);
+    check(rig.run({Op::GpoWrite}).write == Effect::Completed, "mode 01 retains GPIO");
+    check(rig.run({Op::LedPolarity}).write == Effect::Completed &&
+          rig.m.log.back().requested == Bytes{2,0,0x74,12,0,128,7}, "mode 01 preserves both PHY disables");
+}
+
 void coupled(Part p) {
     Rig rig(p);
     auto& m = rig.m;
@@ -353,6 +362,30 @@ void publication(Part p) {
               r.write == Effect::Possible && flags(r.detail.open,false,true) &&
               (m.power & 0x04000000u) && a.owner.state() == (reset ? A::Closed : A::Uncertain),
               "host write committed before publication failure");
+    }
+}
+
+void indications(Part p) {
+    Rig a(p,40000000,0,true);
+    check(a.run({Op::LedOverride}).write == Effect::Completed && a.m.requestAl(5) &&
+          a.m.core[0x130] == 5, "invalid mirrored state retained for diagnostics");
+    const auto prior = a.run({Op::LedRead}).led;
+    check(prior && prior->overridden && prior->code == 13, "invalid state keeps RUN override");
+    check(a.m.requestAl(3), "valid mirrored bootstrap");
+    const auto boot = a.run({Op::LedRead}).led;
+    check(boot && !boot->overridden && boot->code == 14, "valid state restores automatic RUN");
+
+    for (I led : {I::Run,I::Error}) {
+        if (led == I::Error && p.first()) continue;
+        Rig b(p);
+        check(b.run({Op::LedOverride,led}).write == Effect::Completed, "set blink");
+        const Case read{Op::LedRead,led};
+        const auto count = wire(p,40000000,read,1).size();
+        // Reserved read bits are unspecified, including when the override is active.
+        b.m.fault(b.m.log.size()+count).corruptReply = 0xBD;
+        const auto r = b.run(read);
+        check(r.detail.code == C::Success && r.led && r.led->overridden && r.led->code == 13,
+              "reserved LED bits do not change the indication");
     }
 }
 
@@ -425,9 +458,13 @@ int main() {
             faults(p,v);
         }
         routing(p);
-        if (!p.first()) coupled(p);
+        if (!p.first()) {
+            twoPortStraps(p);
+            coupled(p);
+        }
         limits(p);
         publication(p);
+        indications(p);
         changes(p);
         threePorts(p);
     }
