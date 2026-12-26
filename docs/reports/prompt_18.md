@@ -1,7 +1,7 @@
 # Prompt 18 — Control FIFO launch, credits, completion and abort
 
-Status: PARTIAL
-Revision: df42059a1f23c67b62dde9864d002c3df673dca3
+Status: COMPLETE
+Revision: c6ac804d57067295cae582e1e747a499d764bf46
 Output: pram-engine
 Checks: PASS
 
@@ -121,7 +121,8 @@ The new regressions failed before the fixes and passed afterwards.
 
 ### Phase c independent review and correction
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`df42059a1f23c67b62dde9864d002c3df673dca3`.
 Its phase b working-tree receipt passed both inventory checks, whitespace,
 Release configure and build, all 20 suites, eligibility, reports and
 both repository checks. Reviewed the full change from the phase b base
@@ -195,6 +196,45 @@ The vector review led to three further checks on all parts.
   compile-only applications with caching disabled. Verified all 15
   component source paths and objects, ELFs and binaries in each build.
 
-Wrapper checks on the correction and clean phase d acceptance remain
-pending. Hosted CI is deferred. No local Clang or ASan, hardware,
-timing measurement, interoperability or conformance run.
+### Phase d acceptance
+
+The wrapper passed the phase c correction checkpoint, including both
+inventory checks. It verified clean main equal to origin/main at the
+accepted revision above. The acceptance receipt passed whitespace,
+strict C++17 Release configure and build, all 20 suites, eligibility,
+reports, repository integrity and all 13 repository tests. The offline
+LAN9253 example used 592 B and 640 B with four SyncManagers each.
+
+Two fresh parallel read-only reviews checked source rights and independent
+vectors across the full prompt diff. Neither found a blocker. Verified
+all 32 cached PDFs offline and rechecked the FIFO procedures, including
+LAN9253 p. 279, register fields, final DWORD notes, manager effects and
+timing. Read completion follows the last FIFO drain. Write completion
+requires the last core transfer. The independent exchange counts agreed
+with both bounds above. The inventory self-test passed all 309 rows and
+132 selectors and rejected all 11 mutations.
+
+- Both strict UBSan configurations passed all 20 suites. All 46 inputs
+  matched each phase c extraction, comparing the component manifest as
+  YAML. Both PlatformIO clients and both CMake modes passed again. The
+  offline upgrade check was unavailable. Verified the pinned SDK and
+  all 15 component source paths and objects, ELFs and binaries in the
+  three existing ESP32-S3 builds.
+- Rebuilt the optimized UBSan harness against each extraction with the
+  upper option off and on. Each of six runs passed the registered
+  engine suite, 1,440 spans, three maximum-poll cases and 495 cutoffs.
+- Each run also passed 723 frozen-clock schedules. Tested both directions
+  at five rates on all three parts with 1, 16, 17 and 32 words and
+  limits of 1, 2 and 4 polls. The first 16 write slots were available
+  immediately. Every other grant arrived on the last permitted poll.
+  Completion on the last poll succeeded. Stuck completion required a separate
+  abort, which succeeded on its last poll and preserved RAM and the
+  buffer and write obligations. Compared exchange counts and wire
+  bytes in both directions. With 65,535 polls on each part, a 17-word
+  write reached 131,106 exchanges and abort took another 65,536.
+
+Closure changes only the ledger, index and this report. Eligibility
+selected [prompt 19](../prompts/19_fifo-read.md) with 18 complete.
+Hosted CI remains deferred. No local Clang or ASan, hardware, timing
+measurement, interoperability or conformance run. The upper window
+and physical FIFO and manager effects remain bench-unverified.
