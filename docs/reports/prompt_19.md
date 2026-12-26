@@ -1,7 +1,7 @@
 # Prompt 19 — Read process RAM through the compatibility FIFO
 
-Status: PARTIAL
-Revision: b4ae3075fe90140a9e0a9e9ccdf445b92d24d628
+Status: COMPLETE
+Revision: 3e42332115794259162db1e4ceac6f504820ae5b
 Output: fifo-read
 Checks: PASS
 
@@ -114,7 +114,8 @@ prior traffic. Added remap at final publication and abandonment after drain.
 
 ### Phase c independent review and correction
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`b4ae3075fe90140a9e0a9e9ccdf445b92d24d628`.
 Its phase b working-tree receipt passed both inventory checks, whitespace,
 Release configure and build, all 21 suites, eligibility, reports and both
 repository checks. Reviewed the full change from the phase b base against
@@ -171,10 +172,43 @@ first-byte effects. On 53/54 see also pp. 146/167 for dummy defaults and
   the guarded prefix, model pops, core progress bounds, boundary effects,
   reuse refusal and preservation of the buffer obligation after abort.
 
-### Remaining work
+### Phase d acceptance
 
-The phase c wrapper checkpoint and phase d clean acceptance remain
-pending. Hosted CI is deferred. No local Clang or ASan, physical
-timing, hardware, interoperability or conformance evidence. Upper range
-aliasing and manager effects remain for [prompt 68](../prompts/68_ram-capture.md)
+The wrapper passed the phase c correction checkpoint, including both
+inventory checks. Clean acceptance passed on the revision above with
+main equal to origin/main. The wrapper verified whitespace, strict C++17
+Release configure and build, all 21 suites, eligibility, reports,
+repository integrity and all 13 repository tests. The offline LAN9253
+example used 592 B and 640 B with four SyncManagers in each case.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors across the full prompt diff. Neither found a blocker. Verified all
+32 cached PDFs and rechecked READY, the loaded EEPROM prerequisite, SPI
+termination, FIFO credits, the final DWORD and first-byte notification
+effects. Independent enumeration reproduced the 720 guarded transfers
+and 951 first-burst cutoffs. The inventory self-test passed 309 rows and
+132 selectors and rejected all 11 mutations.
+
+- Both strict UBSan builds passed all 21 suites with the upper window
+  verified off and on. All six temporary driver mutations were detected.
+- A temporary test interrupted publication after the final idle reply
+  with deadline expiry, clock rollback, a generation change or a remap.
+  It read a whole 400-byte mailbox or a six-byte header followed by a
+  separate 257-byte tail, across all alignments and five rates. The
+  enabled build also exercised crossings of `0x1FFF` on 53/54. Each
+  build passed 120 controls and 480 interruptions. Guards and gaps stayed
+  intact. Only successful whole reads validated an image. Every interruption
+  withheld the successor and blocked another read before CS.
+- Verified 46 files per existing extraction, both PlatformIO native
+  clients, both CMake consumer modes and the pinned SDK and artifacts
+  from all three ESP32-S3 builds. Rebuilt the optimized UBSan harness
+  for all three packages with the upper option off and on. Each run
+  passed the read suite, guide example, 3,780 paired deadline cases,
+  26,424 burst cutoffs and 444 refusals.
+
+Closure changes only this report, the index and the ledger. Eligibility
+selected [prompt 20](../prompts/20_fifo-write.md) with 19 complete.
+Hosted CI remains deferred. No local Clang or ASan run, physical timing,
+hardware, interoperability or conformance evidence. Upper range aliasing
+and manager effects remain for [prompt 68](../prompts/68_ram-capture.md)
 and [prompt 69](../prompts/69_manager-capture.md).
