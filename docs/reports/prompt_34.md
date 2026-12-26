@@ -1,7 +1,7 @@
 # Prompt 34 — Prove that a slave stack can sit on the public API
 
-Status: PARTIAL
-Revision: 4274447d4820abc120e81d203bb52216c26a4ec8
+Status: COMPLETE
+Revision: 709fd577630f26b8ecd24bb847f13cbb958f6687
 Output: stack-access
 Checks: PASS
 
@@ -16,8 +16,8 @@ Checked the producer reports for [AL/DL](prompt_15.md),
 [buffer handoff](prompt_21.md), [events](prompt_23.md),
 [watchdogs](prompt_24.md), [SYNC](prompt_26.md),
 [LATCH](prompt_27.md) and [pins](prompt_32.md) against the current
-controller, model, tests and package inputs. PASS covers the local
-checks below. Clean wrapper acceptance remains open.
+controller, model, tests and package inputs. Phase d records clean
+acceptance of the reviewed source.
 
 - Extended the [model](../../tests/support/ChipModel.h) to record the
   individual manager change cleared before the aggregate AL event falls.
@@ -96,6 +96,9 @@ visible when selecting or configuring a stack.
   touch. Budget any [extra event refresh](../reference/implementations.md#stack-boundaries)
   as its own call. ISR hooks must signal the bus owner. Keep stack
   polling loops bounded by the caller.
+- Match the SSC access widths to the classified fields. For example,
+  widening a two-byte AL Control read to four bytes would cross into
+  reserved space. The driver refuses that span before consuming the event.
 - A void hook needs more than address translation on error. Save
   the first failure per controller and stop the pass. Gate even
   unconditional unpacking on success. Never reuse stale bytes as
@@ -165,7 +168,8 @@ event write refusals, a real length field and zero acknowledgement bytes.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at
+`4274447d4820abc120e81d203bb52216c26a4ec8`.
 The native receipt for the phase b changes on `bb0669f` passed both
 inventory checks, whitespace, configure, build, all 36 suites,
 eligibility, reports and both repository checks. It covers the working
@@ -218,10 +222,42 @@ use public headers and the caller's single serialized port.
   compile-only declared configurations. Each ESP32-S3 build produced
   31 component objects including SpanAccess, an ELF and a binary.
 
-### Remaining work
+### Phase d acceptance
 
-Verify the phase c checkpoint and obtain the clean acceptance receipt
-in phase d. Eligibility still selects 34 with 33 complete. Hosted CI deferred.
+The wrapper verified clean main equal to origin/main at the revision
+above. Both inventory checks passed on the phase c changes. The clean
+acceptance receipt passed whitespace, strict C++17 Release configure
+and build, all 36 suites including `stack_access`, eligibility, reports,
+repository integrity and 13 repository tests. The LAN9253 budget example
+used 592 and 640 bytes with four SyncManagers.
+
+Two fresh parallel read-only reviews found no blocker. Rechecked the
+phase c diff, the consumer contract, pinned SOES accesses and public
+SSC hooks. Verified 32 cached originals and rechecked the CSR alignment,
+watchdog, manager and SYNC rules on all three parts. The listed legal
+accesses require no private headers, copied register table or separate
+bus traffic. The adapter exceptions above still apply.
+
+- Both Debug UBSan configurations passed all 36 suites again. The
+  inventory self-test passed 309 rows, 132 selectors and 11 rejection
+  cases. Both read and guard sweeps reproduced the phase c counts.
+- Matched all 62 package inputs in each phase c extraction to the
+  accepted tree, comparing the component manifest as YAML. Reran both
+  native clients, both CMake modes and six optimized span replays.
+  All passed. Verified the SDK pin, target, example inputs, 31 component
+  objects including SpanAccess, ELF and binary for each unchanged
+  ESP32-S3 build.
+- A temporary void-hook adapter used the extracted component with
+  optimized UBSan and features off and on. On each model, losing the
+  reply at any of eight exchanges in a 112-byte buffered read retained
+  the first error and exact prefix, left the destination unchanged
+  and suppressed later reads and writes. A second controller continued
+  independently. A clean SYNC refusal also stopped the adapter until
+  the caller explicitly cleared the error for a new pass.
+
+Closure changes only this report, the index and the ledger. Eligibility
+selects [35](../prompts/35_portable-consumer.md) with 34 complete.
+Hosted CI deferred.
 Clang and ASan unrun. No hardware, real stack, master interoperability
 or conformance evidence. Physical handoff, event and timing checks
 remain with [69](../prompts/69_manager-capture.md),
