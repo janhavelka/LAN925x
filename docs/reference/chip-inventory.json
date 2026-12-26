@@ -4423,7 +4423,8 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
         "register_catalog",
-        "sync_pulses"
+        "sync_pulses",
+        "latch_capture"
       ],
       "variants": {
         "LAN9252": {
@@ -10772,7 +10773,8 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
         "register_catalog",
-        "sync_pulses"
+        "sync_pulses",
+        "latch_capture"
       ],
       "variants": {
         "LAN9252": {
@@ -11655,9 +11657,12 @@
       "effect": "Select single-event or continuous capture per edge when the PDI owns this latch.",
       "owner_prompt": 27,
       "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
+      "reason": "Write both edge modes under PDI ownership. Verify pending flags across mode changes on bench 71.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -11741,9 +11746,12 @@
       "effect": "Select single-event or continuous capture per edge when the PDI owns this latch.",
       "owner_prompt": 27,
       "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
+      "reason": "Write both edge modes under PDI ownership. Verify pending flags across mode changes on bench 71.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -11829,7 +11837,10 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -11918,7 +11929,10 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12004,10 +12018,13 @@
       "name": "LATCH0 TIME POSITIVE EDGE REGISTER",
       "effect": "Low-byte read latches time and may acknowledge capture depending on cyclic-unit configuration.",
       "owner_prompt": 27,
-      "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "disposition": "operation",
+      "reason": "PDI-owned low read snapshots system time and can clear 09AE mask 1. Verify partial reads on bench 71.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12084,10 +12101,13 @@
       "name": "LATCH0 TIME NEGATIVE EDGE REGISTER",
       "effect": "Low-byte read latches time and may acknowledge capture depending on cyclic-unit configuration.",
       "owner_prompt": 27,
-      "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "disposition": "operation",
+      "reason": "PDI-owned low read snapshots system time and can clear 09AE mask 2. Verify partial reads on bench 71.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12164,10 +12184,13 @@
       "name": "LATCH1 TIME POSITIVE EDGE REGISTER",
       "effect": "Low-byte read latches time and may acknowledge capture depending on cyclic-unit configuration.",
       "owner_prompt": 27,
-      "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "disposition": "operation",
+      "reason": "PDI-owned low read snapshots system time and can clear 09AF mask 1. Verify partial reads on bench 71.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -12244,10 +12267,13 @@
       "name": "LATCH1 TIME NEGATIVE EDGE REGISTER",
       "effect": "Low-byte read latches time and may acknowledge capture depending on cyclic-unit configuration.",
       "owner_prompt": 27,
-      "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
+      "disposition": "operation",
+      "reason": "PDI-owned low read snapshots system time and can clear 09AF mask 2. Verify partial reads on bench 71.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "latch_capture",
+        "chip_model",
+        "csr_write"
       ],
       "variants": {
         "LAN9252": {
@@ -21419,7 +21445,8 @@
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "test_names": [
         "sync_pulses",
-        "host_irq"
+        "host_irq",
+        "latch_capture"
       ],
       "variants": {
         "LAN9252": {

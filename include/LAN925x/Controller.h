@@ -105,6 +105,42 @@ struct DcResult {
 enum class SyncChannel : std::uint8_t { Sync0, Sync1 };
 enum class SyncDrive : std::uint8_t { PushPullLow, OpenDrainLow, PushPullHigh, OpenSourceHigh };
 enum class LatchRoute : std::uint8_t { SharedPad, Unavailable, HeldLow, AlternatePad };
+enum class LatchChannel : std::uint8_t { Latch0, Latch1 };
+enum class LatchEdge : std::uint8_t { Rising, Falling };
+enum class LatchMode : std::uint8_t { Continuous, SingleEvent };
+
+/// Expected assignment. The caller also confirms the board routes this pad.
+struct LatchInput {
+    LatchChannel channel{};
+    LatchRoute route{LatchRoute::Unavailable};
+    bool pdiOwned{};
+};
+
+struct LatchModes {
+    LatchMode rising{}, falling{};
+};
+
+struct LatchStatus {
+    LatchModes modes{};
+    bool pinHigh{}, risingPending{}, fallingPending{};
+};
+
+struct LatchResult {
+    OperationResult detail{};
+    std::uint16_t address{};
+    std::optional<std::uint32_t> lastCommand{};
+    std::uint32_t generation{};
+    LatchInput input{};
+    std::optional<LatchEdge> edge{};
+    CoreEffect controlWrite{}, timeRead{}; ///< timeRead tracks the low command only.
+    std::uint8_t possibleEventMask{}; ///< Selected status byte, bit 0 rising or 1 falling.
+    std::optional<LatchStatus> status{}; ///< Successful status or pre-capture observation.
+    std::optional<SystemTime<std::uint64_t>> time{}; ///< Complete pair, no freshness guarantee.
+    [[nodiscard]] constexpr bool overwriteRisk() const noexcept {
+        return status && edge && (*edge == LatchEdge::Rising ? status->modes.rising :
+                                  status->modes.falling) == LatchMode::Continuous;
+    }
+};
 
 /// Complete Activation byte. Never merge a readback into a new write.
 namespace syncActivation {
@@ -127,6 +163,11 @@ struct SyncSnapshot {
     std::uint32_t interval0Ns{}, offset1Ns{};
     SyncRoute sync0{}, sync1{};
     [[nodiscard]] constexpr bool pdiOwned() const noexcept { return (control & 1) != 0; }
+    [[nodiscard]] constexpr LatchInput latchInput(LatchChannel channel) const noexcept {
+        if (channel == LatchChannel::Latch0) return {channel, sync0.latch, (control & 16) != 0};
+        if (channel == LatchChannel::Latch1) return {channel, sync1.latch, (control & 32) != 0};
+        return {channel, LatchRoute::Unavailable, false};
+    }
     [[nodiscard]] constexpr bool first0Pending() const noexcept { return (activationStatus & 1) != 0; }
     [[nodiscard]] constexpr bool first1Pending() const noexcept { return (activationStatus & 2) != 0; }
     [[nodiscard]] constexpr bool outsideHorizon() const noexcept { return (activationStatus & 4) != 0; }
@@ -435,6 +476,7 @@ public:
     class Watchdogs;
     class DcRead;
     class SyncPulses;
+    class LatchCapture;
 
     /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
@@ -748,6 +790,39 @@ private:
     SyncResult start(Operation op, std::optional<SyncChannel> channel, std::uint32_t value,
                      std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     void observe(EscRegister reg, unsigned index, std::uint32_t word) noexcept;
+};
+
+/// Hold exclusive PDI access and stable assignment through the final check.
+/// At most three exchanges per call. Allow polls + 3 per CSR, plus one
+/// PMT_CTRL read on LAN9253/54. Configure uses three CSRs, status four,
+/// consume six. An edge can arrive between status and the low-byte read.
+class Controller::LatchCapture final {
+public:
+    explicit LatchCapture(Controller& owner) noexcept : owner_(owner) {}
+    ~LatchCapture();
+    LatchCapture(const LatchCapture&) = delete;
+    LatchCapture& operator=(const LatchCapture&) = delete;
+    [[nodiscard]] LatchResult startConfigure(LatchInput input, LatchModes modes,
+                                             std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] LatchResult startStatus(LatchInput input, std::int64_t deadlineUs,
+                                          std::uint16_t polls) noexcept;
+    [[nodiscard]] LatchResult startConsume(LatchInput input, LatchEdge edge,
+                                           std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] LatchResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    LatchResult result_{};
+    LatchStatus status_{};
+    std::uint32_t low_{};
+    std::uint16_t polls_{};
+    unsigned step_{}, pme_{};
+    bool running_{}, readPower_{};
+    LatchResult start(Operation op, LatchInput input, LatchModes modes, std::optional<LatchEdge> edge,
+                      std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    void observe(EscRegister reg, std::uint32_t word) noexcept;
 };
 
 /// Hold exclusive PDI ownership through the final check. For Processing,

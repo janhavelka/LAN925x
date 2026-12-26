@@ -1016,6 +1016,68 @@ Retain `statusRead`, `controlWrite`, `address`, `lastCommand` and the
 cannot prove the electrical result. Keep scheduling and decisions about
 samples with the caller.
 
+## LATCH capture
+
+After compatibility startup, give `Controller::LatchCapture` exclusive
+PDI access. Keep the core clocks running and coordinate with the network
+to hold assignment, routing and modes stable through the final check.
+Use `SyncSnapshot::latchInput(channel)` from a [routing read](#sync-pulses)
+or supply the expected `LatchInput` directly. Confirm the
+[board connection](hardware.md#clock-and-capture) separately.
+
+```cpp
+using namespace lan925x;
+Controller::LatchCapture capture(controller);
+const LatchInput input{LatchChannel::Latch1, LatchRoute::SharedPad, true};
+auto result = capture.startConsume(input, LatchEdge::Falling, deadlineUs, 3);
+while (result.detail.code == OperationCode::Pending) {
+    result = capture.check();
+}
+if (result.time) {
+    // Keep result.time->ns with input, result.edge and result.generation.
+    // Check result.overwriteRisk() and the earlier result.status separately.
+}
+```
+
+| Start call before deadline and poll arguments | Result on success | CSR commands |
+| --- | --- | --- |
+| `startConfigure(input, modes)` | Write both selected modes in one control byte with reserved bits cleared | 3 |
+| `startStatus(input)` | Read modes, then pin level and two pending flags without consuming an event | 4 |
+| `startConsume(input, edge)` | Read the same status, then one low and one high DWORD of system time | 6 |
+
+Use one absolute deadline and a nonzero poll limit N. Allow N + 3
+exchanges per CSR and at most three exchanges per call. Add one
+PMT_CTRL exchange on LAN9253/54. The same READY, ECAT_DIS and PME
+checks apply as for a SYNC snapshot. An unavailable or held-low pad,
+an unsupported alternate pad or a declared network assignment gives
+`InvalidRequest` without callbacks. Each operation also checks the live
+route at 0151 and PDI assignment at 0980 bit 4 or 5 before accessing
+the channel. A mismatch gives `ConfigurationMismatch`. On SPI only
+LAN9254 can receive the displaced input on an alternate pad.
+
+Both polarities always capture. Set `LatchModes::rising` and
+`falling` independently. `SingleEvent` keeps the first edge until
+acknowledged. `Continuous` replaces its time on every matching edge
+without setting a pending flag. Changing modes with an event pending
+can lose the event. Reconcile pending work before reconfiguration.
+
+The pin level and flags describe the status read. An edge can arrive
+before the low command even if that flag was clear. Reading the
+[low byte](reference/events-and-clocks.md#read-the-right-clock) freezes
+the remaining bytes for the PDI. Keep other readers out, including
+those that could issue an identical command between the halves.
+A successful pair can still hold an old value or the reset value.
+Interpret `overwriteRisk()` only with a returned time. It identifies
+continuous mode and cannot count missed edges.
+
+Retain `timeRead`, `possibleEventMask`, `controlWrite`, `address`,
+`lastCommand` and all [open conditions](#recovery) on failure.
+`timeRead` describes the low command. Even `Completed` cannot establish
+which event was present. A possible single-event release sets mask 1
+for rising or 2 for falling in the selected channel's status byte.
+Continuous reads carry zero mask. Never infer that all AL causes have
+cleared. Recheck status and AL requests under the caller's own limit.
+
 ## User RAM
 
 After compatibility startup use a byte index from 0 through 127, relative
@@ -1228,6 +1290,8 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Possible or completed timestamp latch without a usable sample | Discard partial data. Resolve the CSR and bus obligations and revalidate startup. Never resume with the upper word. A later caller request starts a new observation. | Reset externally if ownership or framing cannot be recovered. A reset discards capture history. |
 | Possible or completed SYNC status read without a usable reply | Resolve bus and CSR obligations, revalidate startup and check AL events. Reconcile any missing pulse with the peer. Never read status again to test delivery. | Reset externally if ownership cannot be recovered. A reset cannot restore a pulse. |
 | `writePossiblyCommitted` on a SYNC control write | Inhibit dependent outputs. Resolve bus and CSR obligations, revalidate startup and check routing, activation and both cycles. Staging alone changes DATA. A launched command may already have emitted a pulse. Never replay it automatically. | Reset externally if control or framing remains unknown. Recheck retained PME routing after digital reset. |
+| Possible or completed LATCH time read without a usable pair | Record the channel, edge and possible event mask. Resolve bus and CSR obligations, revalidate startup and inspect status and AL events. Discard both halves. Never resume with the high word or replay the low read to test delivery. | Reset externally if ownership cannot be recovered. Reset cannot restore a missed edge. |
+| `writePossiblyCommitted` on LATCH configuration | Staging alone affects DATA. After a possible launch, account for changed modes and lost pending flags. Resolve bus and CSR obligations and verify routing, ownership, modes and status after startup before another write. | Reset externally if routing or ownership remains unknown. Recheck retained PME selection after digital reset. |
 | Invalidated or uncertain without open flags | Discard stale work. Report the event, restore known board and port settings and use a fresh bounded startup. A probe alone cannot restore access. | Require an external reset if power, framing or reset state remains unknown. |
 
 The synchronous port returns only retired transfers. It cannot raise

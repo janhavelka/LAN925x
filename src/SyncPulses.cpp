@@ -57,9 +57,17 @@ bool allowed(const SpiProfile& p, Field f) noexcept {
     return rule.reader == owner && info.readEffect == effect;
 }
 
+SyncResult refused(Op op, Code code) noexcept {
+    SyncResult r{};
+    r.detail.operation = op;
+    r.detail.code = code;
+    return r;
+}
+} // namespace
+
 // Package table 3-1, SPI column. 53/54 table 11-1 and PME_PIN_SEL p. 58.
 // PME can occupy the pad even when its own output is disabled.
-SyncRoute route(Device device, unsigned channel, std::uint32_t config, unsigned pme) noexcept {
+SyncRoute detail::syncRoute(Device device, unsigned channel, std::uint32_t config, unsigned pme) noexcept {
     const auto bits = config >> (4 * channel);
     const bool output = (bits & 4) != 0;
     const bool taken = pme == 3 + channel;
@@ -72,13 +80,33 @@ SyncRoute route(Device device, unsigned channel, std::uint32_t config, unsigned 
             output, (bits & 8) != 0, taken, latch};
 }
 
-SyncResult refused(Op op, Code code) noexcept {
-    SyncResult r{};
-    r.detail.operation = op;
-    r.detail.code = code;
-    return r;
+OperationResult Controller::Session::readPadPower(Op op, unsigned reads, unsigned writes,
+                                                  unsigned& pme) noexcept {
+    const auto pm = readIrqWord(SystemRegister::PmtCtrl, static_cast<std::uint16_t>(3*reads + 2*writes),
+                                static_cast<std::uint16_t>(reads + 2*writes));
+    auto d = pm.detail;
+    d.operation = op;
+    d.phase = OperationPhase::SystemRead;
+    if (d.space == RegisterPath::System) system_.publish(d);
+    if (d.code == Code::Success) {
+        pme = (*pm.value >> 7) & 7;
+        // 53/54 pp. 53, 57, 59. READY alone does not establish core clocks.
+        constexpr std::uint32_t ecatDisabled = 0x00200000u;
+        if (!(*pm.value & 1) || (*pm.value & ecatDisabled)) d.code = Code::NotReady;
+        else if (pme > 4) d.code = Code::ConfigurationMismatch;
+        else d.code = Code::Pending;
+    }
+    return d;
 }
-} // namespace
+
+void Controller::Session::releasePad(const OperationResult& d) noexcept {
+    // A clean guard refusal needs no transport recovery.
+    auto release = d;
+    if (release.code == Code::ConfigurationMismatch) release.code = Code::Success;
+    releaseField(release);
+    if (d.code == Code::NotReady && d.phase == OperationPhase::SystemRead)
+        owner_.state_ = AccessState::Closed;
+}
 
 Controller::SyncPulses::~SyncPulses() {
     if (session_) session_->~Session();
@@ -139,8 +167,8 @@ void Controller::SyncPulses::observe(E reg, unsigned index, std::uint32_t word) 
     auto& d = result_.detail;
     switch (reg) {
     case E::SyncLatchConfiguration: {
-        sample_.sync0 = route(owner_.profile_.device, 0, word, pme_);
-        sample_.sync1 = route(owner_.profile_.device, 1, word, pme_);
+        sample_.sync0 = detail::syncRoute(owner_.profile_.device, 0, word, pme_);
+        sample_.sync1 = detail::syncRoute(owner_.profile_.device, 1, word, pme_);
         const auto& selected = result_.channel == Channel::Sync1 ? sample_.sync1 : sample_.sync0;
         if (d.operation == Op::SyncAcknowledge && !selected.outputRouted() && !selected.mappedToAl)
             d.code = Code::ConfigurationMismatch;
@@ -185,20 +213,7 @@ SyncResult Controller::SyncPulses::check() noexcept {
     const auto seq = plan(op, result_.channel == Channel::Sync1);
     if (readPower_) {
         readPower_ = false;
-        const auto count = static_cast<std::uint16_t>(seq.count);
-        const auto pm = session_->readIrqWord(SystemRegister::PmtCtrl, static_cast<std::uint16_t>(3*count), count);
-        d = pm.detail;
-        d.operation = op;
-        d.phase = OperationPhase::SystemRead;
-        if (d.space == RegisterPath::System) session_->system_.publish(d);
-        if (d.code == Code::Success) {
-            pme_ = (*pm.value >> 7) & 7;
-            // 53/54 pp. 53, 57, 59. READY alone does not establish core clocks.
-            constexpr std::uint32_t ecatDisabled = 0x00200000u;
-            if (!(*pm.value & 1) || (*pm.value & ecatDisabled)) d.code = Code::NotReady;
-            else if (pme_ > 4) d.code = Code::ConfigurationMismatch;
-            else d.code = Code::Pending;
-        }
+        d = session_->readPadPower(op, seq.count, 0, pme_);
     } else {
         const auto f = seq.fields[step_];
         const auto& p = owner_.profile_;
@@ -228,12 +243,7 @@ SyncResult Controller::SyncPulses::check() noexcept {
         }
     }
     if (d.code != Code::Pending) {
-        // A clean guard refusal needs no transport recovery.
-        auto release = d;
-        if (release.code == Code::ConfigurationMismatch) release.code = Code::Success;
-        session_->releaseField(release);
-        if (d.code == Code::NotReady && d.phase == OperationPhase::SystemRead)
-            owner_.state_ = AccessState::Closed;
+        session_->releasePad(d);
         session_->~Session();
         session_ = nullptr;
     }

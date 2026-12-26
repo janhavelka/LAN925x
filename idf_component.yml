@@ -44,6 +44,7 @@ files:
     - "src/HostProbe.cpp"
     - "src/ImageWindow.cpp"
     - "src/IrqClockTest.cpp"
+    - "src/LatchCapture.cpp"
     - "src/Mappings.cpp"
     - "src/PramEngine.cpp"
     - "src/PramEngine.h"

@@ -198,6 +198,24 @@ public:
     std::uint64_t systemNs{};
     unsigned systemLatches{};
 
+    // Qualified input transitions at system time. 52 pp.287-290,
+    // 53 pp.358-361, 54 pp.380-383. The stimulus supplies the muxed level.
+    std::array<unsigned,4> edgeReads{};
+    void latchLevel(unsigned channel, bool high, std::uint64_t ns) {
+        if (channel > 1) return;
+        auto& status = core[0x9AE + channel];
+        if (bool(status & 4) == high) return;
+        status ^= 4;
+        const Byte flag = high ? 1 : 2;
+        if (core[0x9A8 + channel] & flag) {
+            if (status & flag) return;
+            status |= flag;
+            if (core[0x980] & (16u << channel)) core[0x220] |= 2;
+            else core[0x210] |= 1;
+        }
+        storeTime((high ? 0x9B0u : 0x9B8u) + channel*16, ns, 8);
+    }
+
     // Independent pulse stimulus. No relation to the SPI deadline clock.
     // 52 pp.197,247,282-286 / 53 pp.262,317,353-357 / 54 pp.283,338,375-379.
     std::array<unsigned,2> pulses{}, releases{};
@@ -404,6 +422,16 @@ public:
 
 private:
     std::array<std::array<Byte,4>,3> bufferLatch{};
+    std::array<std::array<Byte,8>,4> edgeShadow{};
+
+    // AL bit 1 covers pending PDI channels only. ECAT event bit 0
+    // belongs to the network. pp.251-253 / 323-324 / 345-346.
+    void updateLatchRequest(Session& s) {
+        for (unsigned i = 0; i < 2; ++i)
+            if ((core[0x980] & (16u << i)) && (core[0x9AE + i] & 3)) return;
+        s.acknowledged |= Byte(core[0x220] & 2);
+        clearAlEvent(0, 2);
+    }
 
     void storeTime(unsigned address, std::uint64_t value, unsigned bytes) {
         for (unsigned i = 0; i < bytes; ++i) core[address+i] = Byte(value >> (8*i));
@@ -565,6 +593,8 @@ private:
         remainingNs = {};
         repeat0.reset();
         bufferLatch = {};
+        edgeShadow = {};
+        edgeReads = {};
         reader = writer = {};
         buffers = {};
         ram.fill(static_cast<Byte>(ramEpoch));
@@ -670,6 +700,35 @@ private:
             s.recordCore(false, n);
             return true;
         }
+        if (write && (a == 0x9A8 || a == 0x9A9)) {
+            const auto channel = a - 0x9A8u;
+            if (n != 1 || !(core[0x980] & (16u << channel)) || (value & 0xFC)) return false;
+            core[a] = Byte(value);
+            // Continuous mode has no flag. Mode-transition timing is unverified.
+            core[0x9AE + channel] &= Byte(4 | value);
+            updateLatchRequest(s);
+            s.recordCore(true, 1);
+            return true;
+        }
+        if (a >= 0x9B0 && a <= 0x9CF) {
+            const auto offset = a % 8u;
+            if (write || n > 8 - offset) return false;
+            const auto index = (a - 0x9B0u)/8;
+            auto& shadow = edgeShadow[index];
+            if (!offset) {
+                ++edgeReads[index];
+                std::copy_n(core.data()+a, 8, shadow.data());
+                const auto channel = index/2;
+                if (core[0x980] & (16u << channel)) {
+                    core[0x9AE + channel] &= Byte(~(1u << (index%2)));
+                    updateLatchRequest(s);
+                }
+            }
+            for (std::size_t i = 0; i < n; ++i)
+                value = (value & ~(0xFFu << (8*i))) | (Word{shadow[offset+i]} << (8*i));
+            s.recordCore(false, n);
+            return true;
+        }
         if (a == 0x98E || a == 0x98F) {
             if (write || n != 1 || core[0x982] || core[0x983]) return false;
             const auto channel = a - 0x98Eu;
@@ -719,6 +778,8 @@ private:
             {0x982, 2, false, 0}, {0x984, 1, false, 0},
             {0x990, 8, false, 0}, {0x998, 8, false, 0},
             {0x9A0, 4, false, 0}, {0x9A4, 4, false, 0},
+            {0x9A8, 1, false, 0}, {0x9A9, 1, false, 0},
+            {0x9AE, 1, false, 0}, {0x9AF, 1, false, 0},
             {0xF80, 128, true, 0}
         };
         for (auto f : fields) {

@@ -6,6 +6,8 @@
 namespace lan925x {
 
 namespace detail {
+SyncRoute syncRoute(Device device, unsigned channel, std::uint32_t config, unsigned pme) noexcept;
+
 // Only the enclosing named operation can select a field and its effects.
 // A supplied value denotes a write, including zero. Only User RAM can
 // supply one through startCore. Reset owns a fixed sequence separately.
@@ -61,6 +63,9 @@ private:
     friend class Controller::Watchdogs;
     friend class Controller::DcRead;
     friend class Controller::SyncPulses;
+    friend class Controller::LatchCapture;
+    OperationResult readPadPower(Operation op, unsigned reads, unsigned writes, unsigned& pme) noexcept;
+    void releasePad(const OperationResult& detail) noexcept;
     friend class Controller::PramEngine;
     friend class Controller::FifoAbort;
     void beginGroup(WireBudget* budget = nullptr) noexcept;

@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::LatchCapture` for PDI-owned edge modes, pin and pending
+  status, and selective capture reads with possible event loss reporting.
+
 - Added `Controller::SyncPulses` for routing, pulse mode, independent next
   times, selective acknowledgement and PDI-owned cycle and activation writes.
 - Added `Controller::DcRead` for system time, local receive and buffer

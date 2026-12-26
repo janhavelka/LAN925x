@@ -26,7 +26,8 @@
 | Watchdog diagnostics | [Model tests](../tests/test_watchdogs.cpp) cover independent expiry, saturated counters, peer clears and lost acknowledgements on all three parts. Zero-count behavior and reload timing await [prompt 70](prompts/70_interrupt-capture.md). |
 | Clock observations | [Model tests](../tests/test_dc.cpp) cover system rollover, local captures, both difference polarities and interrupted reads on all parts. Physical timing and synchronization await [prompt 71](prompts/71_clock-capture.md). |
 | SYNC pulses | [Model tests](../tests/test_sync.cpp) check both channel routes, pulse mode, next times, selective release, ownership and interrupted control writes on all parts. [Prompt 71](prompts/71_clock-capture.md) measures real edges. |
-| Physical reset, live FIFO, direct core access, IRQ timing, SYNC and LATCH operations | Planned in the [ordered prompts](prompts/README.md). |
+| LATCH capture | [Model tests](../tests/test_latch.cpp) cover both channels, both polarities, selective consumption, overwrite, reassignment and interrupted timestamp reads on all parts. |
+| Physical reset, live FIFO, direct core access, IRQ timing, SYNC and LATCH measurements | Planned in the [ordered prompts](prompts/README.md). |
 | Physical LAN9252, LAN9253 or LAN9254 | No board qualified. No measured cycle rate or timing guarantee. |
 | Independent master, stack, device profile and conformance | Open. No product identity allocated here. |
 

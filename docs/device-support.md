@@ -15,6 +15,7 @@ and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),
 [watchdog diagnostics](architecture.md#watchdog-diagnostics),
 [clock observations](architecture.md#clock-observations),
 [SYNC pulses](architecture.md#sync-pulses),
+[LATCH capture](architecture.md#latch-capture),
 [User RAM](architecture.md#user-ram) and
 [stepped resets](architecture.md#resets) on that same binding.
 GPIO register values alone cannot verify pin routing. A product still needs

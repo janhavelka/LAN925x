@@ -544,6 +544,26 @@ void clockLatches(Map map) {
     chip.bufferEvent(0,Event::PdiChange,0);
     check(readByte(0xF3) == 0xAA && readByte(0xFB) == 0xDD && readByte(0xFF) == 0x11,
           "each buffer retains its own upper bytes");
+
+    chip.core[0x9A8] = chip.core[0x9A9] = 3;
+    chip.core[0x980] = 0x20;
+    chip.latchLevel(0,true,9);
+    chip.latchLevel(1,true,0xCC11223344556677ULL);
+    check(readByte(0xB0) == 9 && readByte(0xAE) == 5 && chip.core[0x210] == 1,
+          "PDI reads cannot consume ECAT events");
+    check(readByte(0xC0) == 0x77 && readByte(0xAF) == 4 && chip.core[0x220] == 0x10,
+          "first byte releases the assigned unit and preserves Activate");
+    chip.latchLevel(1,false,10);
+    chip.latchLevel(1,true,11);
+    check(readByte(0xC7) == 0xCC && readByte(0xC1) == 0x66 && readByte(0xAF) == 7 &&
+          chip.core[0x220] == 0x12, "upper bytes hold and cannot consume another event");
+    for (Byte low : {Byte(0xA8),Byte(0xA9),Byte(0xAE),Byte(0xAF),Byte(0xB0),Byte(0xC8)}) {
+        send(chip,{2,3,0,Byte(low == 0xA9 ? 4 : 0),0,0,0});
+        send(chip,{2,3,4,low,9,1,128});
+        send(chip,{3,3,4,0,0,0,end},Error::Rights);
+    }
+    check(readByte(0xA8) == 3 && readByte(0xA9) == 3 && readByte(0xAF) == 7,
+          "ownership, reserved bits and read-only fields");
 }
 
 void extensions() {

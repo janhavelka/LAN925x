@@ -48,7 +48,7 @@ operations for the declared PDI. The host interrupt controller has its own map.
 | Bit in 0x0220 | Meaning | Operation that can consume it |
 | --- | --- | --- |
 | 0 | AL Control written with Device Emulation off | [Consume both bytes once](../architecture.md#link-and-al-registers) at `0x0120`. Keep both bytes out of generic dumps. |
-| 1 | PDI-controlled DC latch event | Capture the corresponding edge times until the pending flags have cleared. Observe the assigned owner. |
+| 1 | PDI-controlled DC latch event | Check [LATCH status](../architecture.md#latch-capture), consume selected edge times and recheck pending flags under a caller-supplied bound. ECAT event bit 0 belongs to network-controlled units. |
 | 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Only for zero pulse length, use [startAcknowledge](../architecture.md#sync-pulses) to read the matching byte at `0x098E` or `0x098F` and release that signal. |
 | 4 | One or more SyncManager activations changed | Read +6 through [consumeActivation](../architecture.md#syncmanagers-and-fmmus) for a known manager or use [the explicit sweep](../architecture.md#one-pass). Pass captured values and any uncertainty to the stack. |
 | 5 | EEPROM command for emulation | Only the emulation owner may acknowledge through EEPROM Control/Status. It is masked by default, so an emulated boot must poll it. The common event table alone does not establish support. See [AN4311 and device limits](../device-support.md). |
@@ -163,6 +163,13 @@ on a short read, timeout or reset. Record a possible consumed edge. Keep
 writes out of the observation API. On 53/54 a PDI write to `0x0910` is
 compared with the LATCH0 positive edge time and feeds the clock control
 loop (53 p. 349). It does not set the clock.
+
+The [capture operation](../architecture.md#latch-capture) treats a
+PDI-owned single event as possibly consumed as soon as the low command
+could have reached the engine. The time tables specify coherence at
+the low byte and clearing on a time read. The precise clearing point
+for partial reads and the fate of a pending flag across mode changes
+need [bench verification](../prompts/71_clock-capture.md).
 
 **Documentation conflict.** The start time note ties the extension of a
 32-bit start time to Auto-activation, Activation bit 3. The Activation
