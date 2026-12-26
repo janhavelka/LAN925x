@@ -1,7 +1,7 @@
 # Prompt 37 — Add one bounded test console shared by all examples
 
-Status: PARTIAL
-Revision: 6ed703c41ecf16974735676f608c7bdd0206aa09
+Status: COMPLETE
+Revision: 7d73350f82e67f416ccdec9dfc060d627cdd2264
 Output: console
 Checks: PASS
 
@@ -131,8 +131,9 @@ the 17 names and stale repeats on each model with maintenance off and on.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
-Its phase b native receipt covered the working changes on `8355ece`.
+Phase c began with main equal to origin/main at
+`6ed703c41ecf16974735676f608c7bdd0206aa09`.
+The phase b native receipt covered the working changes on `8355ece`.
 Both inventory checks, whitespace, strict Release build, 42/42 tests,
 eligibility, reports, repository integrity and 13 repository tests passed.
 Reviewed all 13 paths against [prompt 37](../prompts/37_console.md),
@@ -190,14 +191,11 @@ and both console suites.
   across every exchange of the nominal managed reads, 12 slow deadline
   failures and 240 batch cancellations. Each cancelled batch stopped
   after the current operation with no partial output.
-- GCC 15.1 strict C++17 Debug, trapping UBSan, libstdc++ assertions,
-  exceptions and RTTI disabled passed 42/42 suites with both switches
-  off and both on. Reran the three focused suites in both builds after
-  extending the [executable transcript](../../tests/test_console.py).
-  Optimized NDEBUG wire and transcript runs against extracted headers
-  passed both opposite feature and maintenance combinations. Replayed
-  all 17 routes, stale repeats and ten truncated numeric prefixes with
-  recovery on each model in both settings.
+- Both GCC 15.1 Debug UBSan builds passed 42/42 suites and the three
+  focused reruns. Phase d found a literal `$setting` in both CMake
+  caches. Both enabled all library features and maintenance. The
+  optimized runs varied maintenance against the same enabled library.
+  The corrected four combinations are verified below.
 - Matched 62 inputs in each phase b extraction, checking the component
   manifest as YAML. Reran both PlatformIO native clients and both
   extracted CMake client modes. Verified unchanged application inputs,
@@ -206,6 +204,53 @@ and both console suites.
   with Xtensa GCC 15.2 and extracted headers in both settings. The
   record, runner and parser still fit 256, 512 and 192 bytes.
 
-Await the wrapper's checks on these edits and phase d clean acceptance.
-Hosted CI deferred. Clang and ASan unrun. No hardware access, target
-execution, physical measurements, interoperability or conformance evidence.
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the revision
+above. The edit receipt on `6ed703c` passed both inventory checks and
+the native and repository checks. The clean acceptance receipt on
+`7d73350` passed whitespace, strict C++17 Release configure and build
+with both switches off, 42/42 tests, the offline budget example,
+eligibility, reports, repository integrity and 13 repository tests.
+The LAN9253 example used 592 and 640 bytes with four SyncManagers.
+
+Two fresh parallel read-only reviews covered source rights and
+independent vectors. Rechecked the eight changed paths, ownership,
+peer conventions and register effects. Verified 32 cached PDFs and
+rechecked the cited SPI and CSR figures, reset, AL, SM, clock, EEPROM
+and MI pages in all three editions. No source correction was required.
+
+- Rebuilt GCC 15.1 strict C++17 Debug with trapping UBSan, libstdc++
+  assertions, exceptions and RTTI disabled. Checked CMake cache values,
+  compiler definitions and the console version reply. Both switches off
+  and both on each passed 42/42 suites. Optimized NDEBUG builds against
+  extracted headers passed the wire suite and all six [transcript
+  tests](../../tests/test_console.py) with each opposite combination.
+  Each optimized build also passed the 1,552 lost replies, 12 deadline
+  failures and 240 cancellations described above.
+- At 20 and 40 MHz, 24 additional model comparisons covered final-poll
+  completion and exhaustion for both managed reads on all three chips.
+  MOSI, MISO, receive lengths, CS counts, deadlines and effects matched
+  the direct calls with 32 MI or 256 EEPROM polls.
+- In 12 further comparisons an external reset followed validation.
+  An immediate `probe` or `validate` on that stale binding matched the
+  [controller generation check](../../tests/test_controller.cpp) and
+  returned invalidated before CS. The fixture stops the shared bus,
+  withdraws both assignments and still permits cached lookup. Follow
+  the [recovery table](../architecture.md#recovery) and replace the
+  bindings before resuming. Kept this conservative response because
+  a generation change can also indicate lost bus ownership.
+- Verified all 309 inventory rows and previous links, 132 selectors
+  and 15 rejection cases. Of 171 operation rows, 30 link to cases
+  and 141 give exclusions. All four builds replayed 17 routes,
+  duplicate IDs, ten truncated numeric prefixes and recovery on each part.
+- Matched 62 inputs in each of the three extractions and reran both
+  native PlatformIO clients and both CMake consumer modes. Verified
+  unchanged app inputs, 31 component objects, ELF and binary per
+  ESP32-S3 build. Recompiled the console separately with the ESP-IDF
+  6.1.1 Xtensa GCC 15.2 toolchain and extracted headers in both
+  maintenance settings. No application rebuild or target execution.
+
+Only the ledger, index and this report changed at closure. Hosted CI
+deferred. Clang and ASan unrun. No hardware access, measurements,
+interoperability or conformance evidence.
