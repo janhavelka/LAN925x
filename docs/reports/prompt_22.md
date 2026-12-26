@@ -1,7 +1,7 @@
 # Prompt 22 — Configure host IRQ and acknowledge selected causes
 
-Status: PARTIAL
-Revision: f4fbaf98f8e1916ecda44554c986684ddc1f4cae
+Status: COMPLETE
+Revision: e800354bb588cf01b9c2c7db531bde5198906514
 Output: host-irq
 Checks: PASS
 
@@ -222,11 +222,33 @@ restoring an uncertain clock selection.
   extractions passed the revised suite, 384 enable cases and 45 clears
   each. Each clock-enabled run also passed 6,144 restoration cases.
 
-### Outstanding
+### Phase d acceptance
 
-The model and test correction needs a new clean phase d acceptance receipt.
-The ledger remains PARTIAL and eligibility selects 22 with 21 complete.
-Hosted CI deferred. No Clang or ASan run,
-physical measurements, interoperability or conformance evidence.
+The wrapper passed the correction on the previous base and then accepted
+the clean revision above. Main and origin/main matched with zero ahead
+or behind. Whitespace, strict C++17 Release configure and build, all 24
+suites, eligibility, reports, repository integrity and all 13 repository
+tests passed. The LAN9253 budget example used 592 and 640 bytes with
+four SyncManagers in each case.
+
+Two fresh parallel reviews found no remaining blocker. Both independently
+confirmed the status and enable classifications above, including the
+reserved bits. Verified all 32 cached PDFs offline and rechecked the IRQ
+tables, reset rules, early SPI samples and the corrected tests on all
+three parts.
+
+- Both strict Debug UBSan builds passed all 24 suites. The 3,840 reset
+  cases and 800 PME cases reproduced the correction results. The clock
+  recovery test verified readback after startup and before restoration.
+- Matched 48 files per extraction and reran both PlatformIO clients and
+  both CMake consumer modes. All six optimized UBSan package runs passed
+  the IRQ suite, 384 enable cases and 45 clears each. Each enabled run
+  passed 6,144 clock round trips. Rechecked the SDK pin, 17 component
+  objects, ELF and binary for each unchanged ESP32-S3 build.
+
+Closure updates only the ledger, index and this report. Eligibility selects
+[prompt 23](../prompts/23_al-events.md) with 22 complete.
+Hosted CI remains deferred. No Clang, ASan, physical measurements,
+interoperability or conformance results are claimed.
 [Prompt 70](../prompts/70_interrupt-capture.md) covers physical IRQ timing,
 routing and isolated clock output. AL event service remains separate.
