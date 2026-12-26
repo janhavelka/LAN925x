@@ -1,7 +1,7 @@
 # Prompt 24 — Distinguish PDI and process data watchdogs
 
 Status: PARTIAL
-Revision: 31d507cd32b0775815b1163cc06d00022e84c64d
+Revision: 3bca5022f43ba1b539c676369049dc5607f44d60
 Output: watchdog-status
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b started on main at `31d507cd32b0775815b1163cc06d00022e84c64d`,
+equal to origin/main.
 Eligibility selected [24](../prompts/24_watchdogs.md) with 23 complete.
 Checked [checked-writes](prompt_13.md), the [CSR read seam](prompt_10.md)
 and [event service](prompt_23.md) against the current implementation,
@@ -89,11 +90,11 @@ the lost acknowledgement case to [recovery](../architecture.md#recovery).
   refusal at 68 and success at 69 µs, and 12 versus 13 µs for status.
 - Strict GCC 15.1 C++17 Debug with trapping UBSan, libstdc++ assertions,
   no RTTI or exceptions passed isolated headers and all 26 CTest suites
-  with all options off and on. Inventory passed 309 rows, 132 selectors
+  with all options enabled. Inventory passed 309 rows, 132 selectors
   and 11 rejection cases.
 - Verified 50 files in each of three extractions. Managed PlatformIO
-  6.2.0 and isolated 6.1.19 native clients and both CMake consumer
-  modes passed. Six optimized NDEBUG UBSan runs across those packages
+  6.2.0 and isolated 6.1.19 native clients and the CMake source
+  consumer passed. Six optimized NDEBUG UBSan runs across those packages
   with both option settings each passed the watchdog suite and temporary
   sweeps of every divider and count against the opposite maximum,
   180 deadline cases and 240 interrupted CMD prefixes.
@@ -103,6 +104,52 @@ the lost acknowledgement case to [recovery](../architecture.md#recovery).
   ELF and binary for each ESP32-S3 consumer, offline bring-up and
   declared compile-only build.
 
-Wrapper checks on this checkpoint, fresh phase c review and clean
-phase d acceptance remain pending. Hosted CI deferred. No Clang,
-ASan, hardware, interoperability or conformance evidence.
+### Phase c independent review and corrections
+
+The wrapper receipt for phase b working changes on `31d507c` passed both
+inventory checks, whitespace, strict C++17 Release configure and build,
+all 26 suites, eligibility, reports, repository integrity and 13 repository
+tests. Main and origin/main matched at the revision above on dispatch.
+
+Reviewed all 21 changed files since the phase b base against the prompt,
+the [CSR contract](prompt_13.md) and [recovery table](../architecture.md#recovery).
+Two fresh parallel read-only reviews covered source rights and independent
+test vectors. Neither found a production defect. The changes on this
+revision address their findings in the inventory and registered tests.
+
+- Verified all 32 cached PDFs offline. Rechecked the SPI pin tables,
+  compatibility selection, CSR figures and notes, DL and AL bits and
+  watchdog fields on the pages above. All three process timer notes
+  name the PDI count. The SyncManager length notes on pp. 272, 343 and
+  365 allow a trigger alone at length one. The tests use two-byte images.
+  The inventory now records the DL sampling order gap for each part
+  at 0410 and distinguishes modeled low-byte clearing at 0440 from the
+  register-level note. Inventory passed 309 rows, 132 selectors and
+  11 rejection cases.
+- Extended `faults()` in [watchdogs](../../tests/test_watchdogs.cpp).
+  In all 60 possible or completed status reads without usable data,
+  checked the original event after revalidation, triggered a fresh
+  process expiry and took an ordinary snapshot. It reported one process
+  expiry and zero PDI expiries. Bit 6 and SM0 remained pending. Checked
+  every recovery frame from startup onward for a repeated 0440 command.
+- Corrected the phase b evidence above. Both Debug caches and both
+  consumer caches had stored a literal `$flag`, enabling the same setting
+  twice in each pair. Fresh builds checked the cache and compile commands.
+  Strict GCC 15.1 C++17 Debug with trapping UBSan and libstdc++ assertions
+  passed isolated headers and all 26 suites with features off and on.
+  The packaged CMake linked target and source consumer both passed.
+- Matched 50 files in each phase b extraction. Reran both PlatformIO
+  client binaries and reverified the pinned SDK, 19 component objects,
+  ELF and binary per existing ESP32-S3 build. Package inputs are unchanged.
+- Six optimized NDEBUG UBSan runs on the three extractions with both
+  feature settings passed the revised suite and phase b sweeps. Each
+  also passed 1,395 generation changes at individual clock observations
+  across five SPI rates and 12 cases at 65,535 polls, including exhaustion.
+  The longest successful snapshot used 393,228 exchanges and 3,539,040
+  bytes per direction on LAN9253 and LAN9254.
+
+Eligibility still selects 24 with 23 complete. Wrapper checks on these
+changes and clean phase d acceptance remain pending. Hosted CI deferred.
+No Clang, ASan, physical, interoperability or conformance evidence.
+Zero-count behavior, DL reload order and byte-specific acknowledgement
+remain open for [bench 70](../prompts/70_interrupt-capture.md).

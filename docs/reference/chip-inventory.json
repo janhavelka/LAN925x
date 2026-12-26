@@ -6465,7 +6465,8 @@
             224,
             225,
             226
-          ]
+          ],
+          "evidence_gap": "Confirm in bench 70 whether reading DL Status samples bit 1 before or after the PDI access reloads the timer."
         },
         "LAN9253": {
           "width_bytes": 2,
@@ -6486,7 +6487,8 @@
             294,
             295,
             296
-          ]
+          ],
+          "evidence_gap": "Confirm in bench 70 whether reading DL Status samples bit 1 before or after the PDI access reloads the timer."
         },
         "LAN9254": {
           "width_bytes": 2,
@@ -6507,7 +6509,8 @@
             315,
             316,
             317
-          ]
+          ],
+          "evidence_gap": "Confirm in bench 70 whether reading DL Status samples bit 1 before or after the PDI access reloads the timer."
         }
       },
       "selectors": [
@@ -6603,7 +6606,7 @@
       "space": "core",
       "address": "0x0440",
       "name": "WATCHDOG STATUS PROCESS DATA REGISTER",
-      "effect": "Explicit read of the low byte acknowledges AL event bit 6 and samples process watchdog status.",
+      "effect": "Reading the register acknowledges AL event bit 6. The model applies this effect to the explicit low-byte status read.",
       "owner_prompt": 24,
       "disposition": "observation",
       "reason": "Only the named consume may acknowledge the event. The PDI cannot write status.",

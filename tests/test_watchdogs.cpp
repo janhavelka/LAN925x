@@ -305,6 +305,25 @@ void faults(Part p, bool consume) {
         const bool consumed = consume && (n > 2 || (n == 2 && k >= 2));
         check(sample.value == (k == 4 ? 0u : consumed ? 1u : 0x41u),
               "lost launch may consume, recover without touching status");
+        if (effect == Effect::None) continue;
+
+        // A second expiry can race reconciliation even if the old event cleared.
+        check(m.configureBuffer(0,0x1000,2,false,true), "recovery trigger manager");
+        m.core[0x804] |= 64;
+        m.advanceWatchdogs(0);
+        Bytes image{1,2};
+        check(m.networkAccess(0,true,0,image), "peer reload during recovery");
+        m.advanceWatchdogs(2500000);
+        const auto recovered = rig.finish(rig.work.startSnapshot(until,1));
+        const auto pending = rig.owner.readField(EscRegister::AlEventRequest,until,1);
+        check(recovered.snapshot && recovered.snapshot->processExpiries == 1 &&
+              recovered.snapshot->pdiExpiries == 0 && recovered.statusRead == Effect::None &&
+              pending.value == (k == 4 ? 0x140u : 0x141u), "recovery preserves new expiry and SM0");
+        for (auto i = n; i < m.log.size(); ++i) {
+            const auto& tx = m.log[i].requested;
+            check(!(tx.size() == 7 && tx[0] == 2 && tx[1] == 3 && tx[2] == 4 &&
+                    tx[3] == 0x40 && tx[4] == 4), "no 0440 command during startup or recovery");
+        }
     }
 }
 
