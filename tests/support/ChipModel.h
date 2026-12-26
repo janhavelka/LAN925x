@@ -122,6 +122,23 @@ public:
     ChipModel(const ChipModel&) = delete;
     ChipModel& operator=(const ChipModel&) = delete;
 
+    // Apply an independently checked SPI image at first load only (tables
+    // 12-3 and 11-4). The fixture's wiring stays fixed. No reload or bus I/O.
+    bool initialSpiConfiguration(const std::array<Byte, 16>& image) {
+        if (image[0] != map.pdi || (map.pdi != 0x80 && map.pdi != 0x82)) return false;
+        core[0x141] = image[1] & 0x73;
+        if (map.part != 0x9252) core[0x150] = image[2] & 7;
+        core[0x151] = image[3];
+        for (unsigned i = 0; i < 2; ++i) {
+            core[0x982+i] = image[4+i];
+            core[0x152+i] = image[6+i];
+            core[0x012+i] = image[8+i];
+            core[0x142+i] = image[10+i] & (map.part == 0x9252 ? 0x80 : 0xC0);
+        }
+        core[0x510] = Byte((core[0x510] & 0xFB) | ((image[11] >> 5) & 4));
+        return true;
+    }
+
     Bus& bus;
     const Map map;
     Hooks hooks{};

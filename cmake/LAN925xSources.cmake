@@ -3,6 +3,7 @@
 set(LAN925X_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../include")
 set(LAN925X_PUBLIC_HEADERS
     "${LAN925X_INCLUDE_DIR}/LAN925x/Capabilities.h"
+    "${LAN925X_INCLUDE_DIR}/LAN925x/ConfigArea.h"
     "${LAN925X_INCLUDE_DIR}/LAN925x/Controller.h"
     "${LAN925X_INCLUDE_DIR}/LAN925x/FifoPlan.h"
     "${LAN925X_INCLUDE_DIR}/LAN925x/HostProbe.h"
@@ -16,6 +17,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/AlDl.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/CompatibilityStartup.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/ConfigArea.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Controller.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/CoreAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DcRead.cpp"

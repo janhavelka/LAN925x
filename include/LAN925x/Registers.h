@@ -10,6 +10,9 @@
 
 namespace lan925x {
 
+/// Driver and polarity field in either channel of ESC register 0151h.
+enum class SyncDrive : std::uint8_t { PushPullLow, OpenDrainLow, PushPullHigh, OpenSourceHigh };
+
 /// Microchip SPI map selected by the configured PDI Control byte.
 enum class SpiPdi : std::uint8_t {
     Compatibility = 0x80, ///< Host registers, indirect ESC and process RAM ports.

@@ -263,6 +263,7 @@ on the selected route. See [SPI pin timing](spi.md#pin-and-register-timing).
    checks. Compare [identity fields and EEPROM status](reference/registers.md#identify-the-silicon-and-the-loaded-image).
    See 52 pp. 238–239, 243, 53 pp. 307–308, 312 and 54 pp. 328–329, 333.
 
+Check [words 0–7 offline](config-area.md) before comparing a readback.
 For SPI with GPIO, compare the following **word** offsets in the SII
 configuration area with **byte** addresses in the EtherCAT core.
 

@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added the optional `LAN925X_ENABLE_CONFIG_AREA` codec for external
+  EEPROM words 0–7, including digital I/O pin mapping. It defaults to
+  off and performs no device access.
+
 - Added `Controller::readSpan`, `writeSpan` and stepped `SpanAccess` for
   checked ESC fields and mapped process RAM. Consuming accesses require
   explicit effect bits. Failed reads must be discarded.

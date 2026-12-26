@@ -46,7 +46,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [39](39_standalone-checks.md) | Verify the complete standalone driver | COMPLETE [report](../reports/prompt_39.md) |
 | [40](40_idf-exerciser.md) | Run the console and cases on ESP32-S3 | COMPLETE [report](../reports/prompt_40.md) |
 | [41](41_arduino-console.md) | Run the console on Arduino-hosted ESP32-S3 | COMPLETE [report](../reports/prompt_41.md) |
-| [42](42_config-area.md) | Encode and check the ESC configuration area for every PDI | NOT_STARTED |
+| [42](42_config-area.md) | Encode and check the ESC configuration area for every PDI | PARTIAL [report](../reports/prompt_42.md) |
 | [43](43_eeprom-maintenance.md) | Write one EEPROM word and request a reload | NOT_STARTED |
 | [44](44_clock-controls.md) | Expose the remaining PDI-owned clock settings | NOT_STARTED |
 | [45](45_phy-mmd.md) | Access reviewed extended PHY registers | NOT_STARTED |

@@ -3982,6 +3982,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "case_names": ["startup"],
       "test_names": [
+        "config_area",
         "register_catalog",
         "fixture_cases"
       ],
@@ -4073,6 +4074,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "case_names": ["startup"],
       "test_names": [
+        "config_area",
         "register_catalog",
         "field_access",
         "al_dl",
@@ -4190,6 +4192,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
       "test_names": [
+        "config_area",
         "register_catalog"
       ],
       "variants": {
@@ -4292,7 +4295,7 @@
       "disposition": "excluded",
       "reason": "Reserved silicon address; no host function.",
       "no_case": "Silicon reserves this address.",
-      "test_names": [],
+      "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -4369,12 +4372,13 @@
       "space": "core",
       "address": "0x0150",
       "name": "PDI CONFIGURATION REGISTER",
-      "effect": "Read the active digital I/O, SPI or HBI configuration layout.",
+      "effect": "Decode the selected layout offline. Digital I/O has no host. LAN9252 SPI has no fields at this address.",
       "owner_prompt": 42,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "case_names": ["startup"],
       "test_names": [
+        "config_area",
         "register_catalog",
         "fixture_cases"
       ],
@@ -4527,6 +4531,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
+        "config_area",
         "register_catalog",
         "sync_pulses",
         "latch_capture"
@@ -4634,6 +4639,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
       "test_names": [
+        "config_area",
         "register_catalog"
       ],
       "variants": {
@@ -11173,6 +11179,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires verified SYNC and LATCH routing and an independent edge reference.",
       "test_names": [
+        "config_area",
         "register_catalog",
         "sync_pulses"
       ],
@@ -13244,7 +13251,7 @@
       "disposition": "board",
       "reason": "Digital I/O mode has no MCU interface. Prompt 42 configures sampling. Ordinary process RAM belongs to prompt 17.",
       "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
-      "test_names": [],
+      "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -19440,12 +19447,12 @@
       "space": "pin",
       "address": "PDI:0x04",
       "name": "Digital I/O",
-      "effect": "Select host interface via configuration; no auto-detection.",
+      "effect": "Select paired digital I/O via configuration. No host interface.",
       "owner_prompt": 42,
       "disposition": "board",
       "reason": "PDI is declared from EEPROM and chip mode.",
       "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
-      "test_names": [],
+      "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",
@@ -21372,7 +21379,7 @@
       "disposition": "peer",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
-      "test_names": [],
+      "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",
@@ -22405,7 +22412,7 @@
       "reason": "Host prepares the configuration for the selected PDI.",
       "effect": "Supply initial interface, pin, clock, alias and ASIC settings. Some fields load only after power-on reset.",
       "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
-      "test_names": [],
+      "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
           "pdi_read": "configuration",

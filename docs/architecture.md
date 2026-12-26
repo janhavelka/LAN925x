@@ -67,7 +67,7 @@ need this library.
 
 - For simple hardwired I/O, an appropriately configured ESC can operate in
   digital I/O mode without a host stack. No driver call reaches such a chip. The
-  planned [configuration codec](prompts/42_config-area.md) checks its EEPROM settings.
+  optional [configuration codec](config-area.md) checks its EEPROM settings.
 - For an instrument, the application can integrate Beckhoff SSC or SOES through
   a local adapter. The stack uses its own object dictionary and calls the
   driver's register and process RAM operations. Choose the stack and licensing

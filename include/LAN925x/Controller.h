@@ -284,7 +284,6 @@ struct DcResult {
 };
 
 enum class SyncChannel : std::uint8_t { Sync0, Sync1 };
-enum class SyncDrive : std::uint8_t { PushPullLow, OpenDrainLow, PushPullHigh, OpenSourceHigh };
 enum class LatchRoute : std::uint8_t { SharedPad, Unavailable, HeldLow, AlternatePad };
 enum class LatchChannel : std::uint8_t { Latch0, Latch1 };
 enum class LatchEdge : std::uint8_t { Rising, Falling };
