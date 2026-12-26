@@ -109,6 +109,14 @@ void mailbox(Part p, D direction) {
     check(!c.planSpan(*payload,{base+28,2,b}) && !c.planSpan(*payload,{base+1,1,b}) &&
           !c.planSpan(*payload,{base+127,2,b}) && !c.planSpan(*payload,{base+128,1,b}),
           "overlap, backwards and cross-manager");
+    const RamSpan restart{base,1,b};
+    const auto shorter = c.planSpan(*payload,restart);
+    check(shorter && c.planSpan(*shorter,{base+1,1,b}), "restart replaces the old cursor");
+    const auto skipped = c.planSpan(*payload,restart,E::None);
+    check(skipped && skipped->opened() == E::Completed && skipped->closed() == E::None &&
+          !c.planSpan(*skipped,{base+1,1,b}) && c.planSpan(*skipped,{base+29,1,b}),
+          "unstarted restart preserves the old cursor");
+    check(!c.planSpan(*payload,restart,static_cast<E>(255)), "unknown effect");
     const auto end = c.planSpan(*payload,{base+127,1,b});
     check(end && end->closed() == E::Completed && !c.planSpan(*end,{base+127,1,b}),
           "gap then last byte, no double close");
@@ -186,12 +194,27 @@ void ownership(Part p) {
           "reset invalidates the session");
 }
 
+void upperMailbox(Part p, D direction) {
+    Rig r(p);
+    auto& c = r.owner;
+    const auto budget = ramBudget(p.device,{4096,4096,0,0,0});
+    check(budget.fits() == !p.first(), "independent 8 KiB budget");
+    const ManagerSpan sm{1,direction,M::Mailbox,0x2000,4096};
+    const auto token = c.bindMapping(sm);
+    check(token.has_value() == !p.first(), "upper mailbox reservation");
+    if (!token) return;
+    Byte bytes[4096]{};
+    const auto b = direction == D::PdiRead ? RamBuffer{bytes,nullptr,sizeof bytes}
+                                          : RamBuffer{nullptr,bytes,sizeof bytes};
+    check(!c.planImage({*token,sm},b), "legal budget cannot extend the default mapped window");
+    const auto full = c.planImage({*token,sm,extended},b);
+    check(option ? full && full->closed() == E::Completed : !full, "explicit upper mailbox");
+}
+
 void boundary(Part p) {
     Rig r(p);
     auto& c = r.owner;
     const bool upper = option && !p.first();
-    const auto budget = ramBudget(p.device,{4096,4096,0,0,0});
-    check(budget.fits() == !p.first(), "independent 8 KiB budget");
     for (auto d : {D::PdiRead,D::PdiWrite}) {
         const auto b = d == D::PdiRead ? r.read : r.write;
         const auto dir = d == D::PdiRead ? FifoDirection::Read : FifoDirection::Write;
@@ -212,6 +235,10 @@ void boundary(Part p) {
         const auto second = planWindowBurst(p.profile(),extended,dir,0x1FFF,2,1,1,64);
         check(upper ? second && second->firstLane == 0 && second->imageOffset == 1 &&
                       second->imageBytes == 1 : !second, "crossing split at one credit");
+        const auto tail = planWindowBurst(p.profile(),extended,dir,0x1FFE,4098,1024,16,64);
+        check(upper ? tail && tail->words == 1 && tail->firstLane == 0 &&
+                      tail->imageOffset == 4094 && tail->imageBytes == 4 : !tail,
+              "last DWORD after 1024 words of an unaligned transfer");
         const std::size_t minimum = dir == FifoDirection::Write ? 7u : p.first() ? 8u : 9u;
         check(planWindowBurst(p.profile(),lower,dir,0x1FFF,1,0,1,minimum) &&
               !planWindowBurst(p.profile(),lower,dir,0x1FFF,1,0,1,minimum-1), "frame capacity");
@@ -221,6 +248,14 @@ void boundary(Part p) {
         if (token) {
             check(!c.planSpan({*token,sm},{0x1FFF,1,b}) &&
                   c.planImage({*token,sm,extended},b).has_value() == upper, "entire mapped window");
+        }
+        // Only the first copy needs FIFO reach. All three must fit in physical RAM.
+        const ManagerSpan edge{2,d,M::Buffered,0x1FFE,2};
+        const auto buffered = c.bindMapping(edge);
+        check(buffered.has_value() == !p.first(), "backing copies beyond the lower window");
+        if (buffered) {
+            const ImageWindow w{*buffered,edge};
+            check(c.planImage(w,b) && !c.planSpan(w,{0x1FFE,6,b}), "only one copy accessible");
         }
     }
 }
@@ -232,6 +267,8 @@ int main() {
         scratch(p);
         mailbox(p,D::PdiRead);
         mailbox(p,D::PdiWrite);
+        upperMailbox(p,D::PdiRead);
+        upperMailbox(p,D::PdiWrite);
         ownership(p);
         boundary(p);
     }

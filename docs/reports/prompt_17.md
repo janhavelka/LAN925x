@@ -1,7 +1,7 @@
 # Prompt 17 — Define the process RAM window and its partial spans
 
 Status: PARTIAL
-Revision: a97079489cff1a736feb171791df5adce5508a07
+Revision: f8d55e85b132d6a7de51357dd24d31861ba73545
 Output: image-window
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began at `a97079489cff1a736feb171791df5adce5508a07`
+with main equal to origin/main.
 Eligibility selected 17 with 16 complete. Results cover the working
 changes on that base. Checked [compatibility startup](prompt_11.md)
 and [mapping lifetime](prompt_16.md) against the current controller,
@@ -76,8 +77,9 @@ failures. Added combined mailbox write and possible first-byte cases.
   updated both owned [inventory rows](../reference/chip-inventory.json).
   Verification passed 309 rows, 132 selectors and 11 rejected mutations.
   Every planning case observed zero exchanges and zero CS after startup.
-  Two 4 KiB mailboxes fit the newer parts, yet the default window
-  refuses the upper one. Checked four versus five bytes at `0x1FFC`,
+  Two 4 KiB mailboxes fit the newer parts. The default window refused
+  4 KiB of upper scratch RAM and a mapped two-byte crossing.
+  Checked four versus five bytes at `0x1FFC`,
   both directions across `0x1FFF` with one or two credits, `0x2FFC`,
   refusal on 52, storage, overflow, one-copy bounds, second controller,
   revocation and reset. The 128-byte mailbox uses offsets 0, 6 and
@@ -102,7 +104,59 @@ failures. Added combined mailbox write and possible first-byte cases.
   Wrapper activation could not find esp-clangd. Used the pinned SDK
   environment helper, Python and process-local paths with caching off.
 
-Phase b checks passed. Wrapper native and repository receipts, independent
-phase c review and clean phase d acceptance remain pending. Hosted GCC,
-Clang, sanitizer, package and target jobs remain deferred. No local
-Clang or ASan run, hardware, timing, interoperability or conformance evidence.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at `f8d55e85`. Its native
+receipt on the phase b working changes passed both inventory checks,
+whitespace, configure and build, all 19 suites, eligibility, reports and
+both repository checks. Clean acceptance remains for phase d.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. Reviewed the full diff from the phase b base and verified all
+32 cached PDFs. The manager length fields on pp. 272, 343 and 365 require
+more than one byte for activation. The directions, EEPROM prerequisite
+and conflicting FIFO limits agree with the source audit above. Neither
+review found a driver defect.
+
+Extended [image_window](../../tests/test_image_window.cpp) on the revision
+above. The source review distinguished the scratch refusal from a mapped
+upper mailbox. The vector review supplied two additional boundary cases.
+Both PDI directions now exercise the following with zero CS after startup.
+
+- A mapped 4 KiB mailbox at `0x2000` fits LAN9253/54. Planning it requires
+  both the option and explicit selection. LAN9252 refuses the reservation.
+- A two-byte buffered image at `0x1FFE` fits the lower window. Its two
+  backing copies require the extra physical RAM on LAN9253/54. A span
+  covering all six bytes fails. For a separate 4,098-byte transfer from
+  that address through `0x2FFF`, the last DWORD starts at image offset
+  4,094 after 1,024 words.
+- After 29 bytes, restarting with one byte permits offset 1. An unstarted
+  restart preserves offset 29. An unknown effect fails. Five temporary
+  mutations passed the original suite and failed the revised suite
+  individually. They retained the old cursor, changed it on `None`,
+  accepted an unknown effect, selected the upper range implicitly or
+  required FIFO reach for all backing copies.
+
+### Phase c checks
+
+- Both strict C++17 Debug builds with the phase b UBSan flags passed
+  isolated headers and all 19 suites. With just the upper option enabled,
+  strict Release passed `image_window` and `fifo_burst_sizes`.
+- All 44 inputs matched each of the three phase b extractions, comparing
+  the component manifest as YAML. Both PlatformIO native clients and both
+  CMake consumer modes passed. The offline upgrade check was unavailable.
+  The architecture example compiled in syntax-only mode.
+- Rebuilt the optimized NDEBUG UBSan harness on each extraction with the
+  option off and on. Each run passed the expanded suite, 491,760 ranges
+  and 327,096 session steps. An independent byte enumeration checked
+  15,120 burst scenarios per run at 20, 30, 30.000001, 40 and 80 MHz,
+  covering all lanes, both directions, varying credits and four frame
+  limits. It matched 141,258 bursts off and 1,081,474 on.
+- Checked all 14 component source paths and objects, application ELFs
+  and binaries in the three existing ESP32-S3 builds. The changes cover
+  host tests and reports only. No package input or target rebuild.
+
+Eligibility still selects 17 with 16 complete. The wrapper checkpoint
+and clean phase d acceptance remain pending. Hosted GCC, Clang, sanitizer,
+package and target jobs remain deferred. No local Clang or ASan run,
+hardware, timing, interoperability or conformance evidence.
