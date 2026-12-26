@@ -3719,7 +3719,8 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "pin_functions"
       ],
       "variants": {
         "LAN9252": {
@@ -3805,7 +3806,9 @@
       "disposition": "operation",
       "reason": "Available on LAN9253/54; LAN9252 reserves this field.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "pin_functions"
       ],
       "variants": {
         "LAN9252": {
@@ -12764,7 +12767,9 @@
       "reason": "Network owns writes; host may observe.",
       "test_names": [
         "register_catalog",
-        "field_access"
+        "field_access",
+        "chip_model",
+        "pin_functions"
       ],
       "variants": {
         "LAN9252": {
@@ -12845,7 +12850,9 @@
       "reason": "Host can use the documented function under its preconditions.",
       "test_names": [
         "register_catalog",
-        "field_access"
+        "field_access",
+        "chip_model",
+        "pin_functions"
       ],
       "variants": {
         "LAN9252": {
@@ -12929,7 +12936,9 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "test_names": [
         "register_catalog",
-        "field_access"
+        "field_access",
+        "chip_model",
+        "pin_functions"
       ],
       "variants": {
         "LAN9252": {
@@ -21286,7 +21295,9 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "test_names": [
+        "pin_functions"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -21361,7 +21372,9 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "test_names": [],
+      "test_names": [
+        "pin_functions"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -21778,7 +21791,9 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "53/54 LED polarity fields.",
-      "test_names": [],
+      "test_names": [
+        "pin_functions"
+      ],
       "variants": {
         "LAN9253": {
           "pdi_read": "yes",
@@ -21844,7 +21859,9 @@
       "owner_prompt": 32,
       "disposition": "operation",
       "reason": "Host LED gate.",
-      "test_names": [],
+      "test_names": [
+        "pin_functions"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",

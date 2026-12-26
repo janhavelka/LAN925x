@@ -101,6 +101,9 @@ if(LAN925X_BUILD_TESTS)
     add_executable(lan925x_timer_tests tests/test_host_timers.cpp)
     target_link_libraries(lan925x_timer_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME host_timers COMMAND lan925x_timer_tests)
+    add_executable(lan925x_pin_tests tests/test_pins.cpp)
+    target_link_libraries(lan925x_pin_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME pin_functions COMMAND lan925x_pin_tests)
     add_executable(lan925x_event_tests tests/test_al_events.cpp)
     target_link_libraries(lan925x_event_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME al_events COMMAND lan925x_event_tests)
@@ -167,7 +170,7 @@ if(LAN925X_BUILD_TESTS)
     set_tests_properties(profiles_and_ram measurement_handoff register_catalog field_access spi_host_probe
                          startup_recipe access_state csr_read csr_write reset_recovery al_dl compatibility_startup idf_port
                          system_frames chip_model probe_compatibility fifo_burst_sizes mappings image_window pram_engine fifo_read fifo_write
-                         buffer_handoff host_irq host_timers al_events watchdogs dc_snapshots sync_pulses latch_capture
+                         buffer_handoff host_irq host_timers pin_functions al_events watchdogs dc_snapshots sync_pulses latch_capture
                          eeprom_read mii_management phy_observations PROPERTIES TIMEOUT 15)
 endif()
 

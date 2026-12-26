@@ -126,6 +126,8 @@ public:
     Hooks hooks{};
     std::uint16_t revision{0x1234};
     Word generation{4};
+    Byte polarity{4}; // Synthetic HW_CFG reset straps.
+    Byte errorCode{};
     std::int64_t elapsed{3};
     bool asleep{}, waitingForRise{}, stuck{};
     // Optional SO during SPI address and first dummy (53/54 section 9.2.7).
@@ -475,6 +477,29 @@ public:
         return true;
     }
 
+    // Both masters can change this latch, even with no GPIO pads.
+    void networkGpo(std::uint16_t word) {
+        core[0xF10] = Byte(word);
+        core[0xF11] = Byte(word >> 8);
+    }
+
+    void newError(Byte code) {
+        if (map.part == 0x9252) return;
+        errorCode = code & 15;
+        core[0x139] = 0;
+    }
+
+    // pp. 241/310/331. Without override, reads track the current indication.
+    Byte runCode() const {
+        switch (core[0x130] & 15) {
+        case 2: return 13;
+        case 3: return 14;
+        case 4: return 1;
+        case 8: return 15;
+        default: return 0;
+        }
+    }
+
     // Network stimulus. Notes 8 and 9 on pp. 239-240, 308-309, 329-330.
     // Preserve even a malformed request so tests can detect truncated reads.
     bool requestAl(std::uint16_t request) {
@@ -745,6 +770,7 @@ private:
             phyStart = {};
             if (!drivingReset()) latchStraps();
         }
+        if (systemRegisters) polarity = 4;
         if (systemRegisters && hooks.reset) hooks.reset(chip);
     }
 
@@ -752,6 +778,7 @@ private:
         // Synthetic loaded external EEPROM, one address byte, no emulation.
         // Core type/revision, resources, DL status, AL control and PDI.
         core.fill(0);
+        errorCode = 0;
         readingEeprom = false;
         systemNs = systemLatches = 0;
         pulses = releases = {};
@@ -1035,9 +1062,22 @@ private:
             s.recordCore(true, n);
             return true;
         }
+        if (a == 0x138 || a == 0x139) {
+            if (n != 1 || (first && a == 0x139)) return false;
+            if (write) {
+                if (value & 0xE0) return false;
+                core[a] = Byte(value);
+            } else {
+                const Byte code = core[a] & 16 ? core[a] : a == 0x138 ? runCode() : errorCode;
+                value = (value & 0xFFFFFF00u) | code;
+            }
+            s.recordCore(write, n);
+            return true;
+        }
         struct Field { unsigned start, size; bool writable; Byte ack; };
         // AL Control note 8 and watchdog status, pp. 239/259, 308/330, 329/352.
         const Field fields[]{
+            {0x142, 2, false, 0}, {0x152, 2, false, 0},
             {7, 1, false, 0}, {0x10, 2, false, 0}, {0x12, 2, true, 0},
             {0x20, 1, false, 0}, {0x21, 1, false, 0}, {0x100, 4, false, 0},
             {0x30, 1, false, 0}, {0x31, 1, false, 0}, {0x40, 1, false, 0},
@@ -1077,7 +1117,11 @@ private:
             }
             for (std::size_t i = 0; i < n; ++i) {
                 if (write) core[a + i] = static_cast<Byte>(value >> (8 * i));
-                else value = (value & ~(0xFFu << (8 * i))) | (Word{core[a + i]} << (8 * i));
+                else {
+                    // SPI with MII displaces the entire GPIO bank.
+                    const Word sample = f.start == 0xF18 && (core[0xE04] & 2) ? 0u : core[a+i];
+                    value = (value & ~(0xFFu << (8 * i))) | (sample << (8 * i));
+                }
             }
             if (changingRoute && !alInterrupt() && hooks.alDeasserted) hooks.alDeasserted();
             if (!write) {
@@ -1206,7 +1250,7 @@ private:
         if (map.pdi == 0x80 && a == 0x1F8) return resetControl(write, data, s);
         if (!write && a == map.byteTest) data = 0x87654321;
         else if (!write && a == map.hwCfg) {
-            data = readyLowReads ? 0u : 0x08000004u;
+            data = readyLowReads ? 0u : 0x08000000u | polarity;
             // 53 pp.377-378, 54 pp.399-400. 100FD disables both
             // auto-negotiation and Auto-MDIX for the selected PHY.
             if (data && map.part != 0x9252) {
@@ -1222,6 +1266,13 @@ private:
                 --readyLowReads;
             }
         } else if (readyLowReads) return Error::NotReady;
+        else if (write && a == map.hwCfg && map.part != 0x9252 && map.pdi == 0x80) {
+            // This model only accepts LED changes. PHY settings must survive.
+            const Word phyBits = ((core[0xE05] & 1) ? 0x02800000u : 0u) |
+                                 ((core[0xE05] & 16) ? 0x05000000u : 0u);
+            if ((data & ~31u) != phyBits) return Error::Rights;
+            polarity = Byte(data & 31);
+        }
         else if (a == map.idRev || a == map.byteTest || a == map.hwCfg) {
             if (write) return Error::Rights;
             data = (Word{map.part} << 16) | revision;

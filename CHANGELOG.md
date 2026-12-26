@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added `Controller::PinFunctions` for routed GPIO, RUN and ERR overrides,
+  global LED disable and LAN9253/54 LED polarity. Coordinate GPO writes
+  with the network and verify the actual package wiring separately.
+
 - Added free-running counter samples and host timer reads, load, enable
   and stop. Use the existing selective IRQ clear for timer expiry.
 

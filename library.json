@@ -77,6 +77,7 @@
       "src/PhyAlternate.cpp",
       "src/PhyIdentity.cpp",
       "src/PhyPorts.cpp",
+      "src/PinFunctions.cpp",
       "src/PramEngine.cpp",
       "src/PramEngine.h",
       "src/RamBudget.cpp",

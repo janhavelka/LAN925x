@@ -100,6 +100,27 @@ void syncRights(Map map) {
           !chip.core[0x9A0] && !chip.core[0x9A4], "denied SYNC accesses leave state intact");
 }
 
+void pinRights(Map map) {
+    ChipModel chip(map);
+    chip.core[0xE04] |= 2; // SPI with MII
+    const Bytes poll{3,3,4,0,0,0,Byte(map.part == 0x9252 ? 0 : 255)};
+    send(chip,{2,3,0,0x55,0xA5,0,0});
+    send(chip,{2,3,4,0x10,15,2,128});
+    check(send(chip,poll).coreWrite && chip.core[0xF10] == 0x55 &&
+          chip.core[0xF11] == 0xA5, "PDI GPO latch remains writable without pads");
+    send(chip,{2,3,4,0,15,Byte(map.part == 0x9254 ? 4 : 2),128});
+    send(chip,poll,Error::Rights);
+    send(chip,{2,3,4,0x18,15,2,128});
+    send(chip,poll,Error::Rights);
+    if (map.part == 0x9252) {
+        send(chip,{2,3,4,0x39,1,1,192});
+        send(chip,poll,Error::Rights);
+        send(chip,{2,3,4,0x39,1,1,128});
+        send(chip,poll,Error::Rights);
+    }
+    check(!chip.core[0xF00] && !chip.core[0xF18] && !chip.core[0x139], "denied writes leave data intact");
+}
+
 void commands(Map map) {
     ChipModel chip(map);
     const Byte end = map.part == 0x9252 ? 0 : 255;
@@ -669,6 +690,7 @@ int main() {
         eepromRights(map);
         miRights(map);
         syncRights(map);
+        pinRights(map);
         clockLatches(map);
         processRam(map);
         writeBurst(map);

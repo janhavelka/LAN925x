@@ -16,6 +16,8 @@ also verifies the loaded configuration on all three parts. FIFO transfers and
 SyncManager handoff are model-tested. [Host IRQ operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-interrupts)
 support polling and selective acknowledgement. [Host timers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-timers)
 provide a 25 MHz counter and a programmable countdown with a sticky interrupt.
+[GPIO and LED operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#gpio-and-leds)
+check declared wiring and loaded routing before updating outputs.
 A [bounded AL event pass](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#al-event-service)
 can run on a wakeup or a caller's timer. [Watchdog diagnostics](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#watchdog-diagnostics)
 keep process event acknowledgement separate from ordinary sampling.

@@ -63,6 +63,7 @@ private:
     friend class Controller::Watchdogs;
     friend class Controller::DcRead;
     friend class Controller::SyncPulses;
+    friend class Controller::PinFunctions;
     friend class Controller::LatchCapture;
     friend class Controller::EepromRead;
     friend class Controller::Mii;
@@ -74,7 +75,8 @@ private:
     void beginGroup(WireBudget* budget = nullptr) noexcept;
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
                                    unsigned laterReads, unsigned laterWrites,
-                                   std::optional<std::uint32_t> expectedIdle = {}) noexcept;
+                                   std::optional<std::uint32_t> expectedIdle = {},
+                                   bool finalHostWrite = false) noexcept;
     WireBudget* budget_{};
     bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };

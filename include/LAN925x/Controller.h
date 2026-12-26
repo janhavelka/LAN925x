@@ -62,6 +62,47 @@ struct LinkSnapshot {
 /// Completed denotes a matching completion, not readback or a pending event.
 enum class CoreEffect : std::uint8_t { None, Possible, Completed };
 
+enum class PinPackage : std::uint8_t { Unknown, Qfn64, Tqfp64, Tqfp80 };
+
+/// SPI with GPIO. Pair i controls logical pins 2i and 2i+1.
+struct GpioRouting {
+    PinPackage package{};
+    std::uint16_t connected{}; ///< Individually verified GPIOs. Exclude disputed nets.
+    std::uint8_t outputPairs{}, openDrainPairs{}; ///< Exact EEPROM word 3, low then high byte.
+};
+
+struct GpioSnapshot {
+    std::uint16_t outputs{}, openDrain{}; ///< Decoded pair settings expanded to individual bits.
+    std::uint16_t gpo{}, gpi{}; ///< Raw register samples, in order. Neither proves wiring.
+};
+
+enum class Indicator : std::uint8_t { Run, Error };
+
+/// STATE_RUNLED mode couples the indications. Declare how the two drivers are wired.
+enum class StateLed : std::uint8_t { Separate, MatchingPolarity, OneInverter, IndependentDrivers };
+
+struct LedRouting {
+    PinPackage package{};
+    /// Electrically verified nets in HW_CFG order, LINK0/1/2, RUN, ERR.
+    /// Omit ERR on a grounded pad. Global enable/disable needs every affected net.
+    std::uint8_t connected{};
+    StateLed state{}; ///< Separate means STATE_RUNLED is disabled.
+};
+
+struct LedSnapshot {
+    bool disabled{}, overridden{};
+    std::uint8_t code{}; ///< Current indication, even after automatic cancellation.
+    std::optional<std::uint8_t> activeHigh{}; ///< HW_CFG polarity mask on 53/54 only.
+};
+
+struct PinResult {
+    OperationResult detail{};
+    std::optional<std::uint32_t> lastCommand{};
+    std::optional<GpioSnapshot> gpio{};
+    std::optional<LedSnapshot> led{};
+    CoreEffect write{}; ///< Target only. DATA staging alone never sets this.
+};
+
 enum class MiiPhy : std::uint8_t { A, B, External };
 
 /// Standard 100BASE-TX registers 0-8 or LAN9252 external 100BASE-FX
@@ -616,6 +657,7 @@ public:
     class Watchdogs;
     class DcRead;
     class SyncPulses;
+    class PinFunctions;
     class LatchCapture;
     class EepromRead;
     class Mii;
@@ -907,6 +949,54 @@ private:
     AlDlResult start(Operation op, std::int64_t deadlineUs, std::uint16_t polls,
                      std::uint32_t value = 0, std::uint32_t code = 0, WireBudget* budget = nullptr) noexcept;
     void observe(std::uint32_t value) noexcept;
+};
+
+/// One deadline, at most three exchanges per call. Allow polls + 3 per CSR.
+/// GPIO uses three CSRs. LEDs use at most two CSRs and three host words.
+/// Exclude other writers through the last check, including the network.
+class Controller::PinFunctions final {
+public:
+    explicit PinFunctions(Controller& owner) noexcept : owner_(owner) {}
+    ~PinFunctions();
+    PinFunctions(const PinFunctions&) = delete;
+    PinFunctions& operator=(const PinFunctions&) = delete;
+    [[nodiscard]] PinResult startGpio(GpioRouting route, std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    /// Merge bits in place. The read and write are not atomic against ECAT.
+    [[nodiscard]] PinResult startGpo(GpioRouting route, std::uint32_t mask, std::uint32_t bits,
+                                     std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] PinResult startLed(LedRouting route, Indicator led, std::int64_t deadlineUs,
+                                     std::uint16_t polls) noexcept;
+    /// Codes 0..15. An empty code returns control to the automatic indication.
+    [[nodiscard]] PinResult startOverride(LedRouting route, Indicator led, std::optional<unsigned> code,
+                                          std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] PinResult startDisable(LedRouting route, bool disable, std::int64_t deadlineUs,
+                                        std::uint16_t polls) noexcept;
+    [[nodiscard]] PinResult startPolarity(LedRouting route, std::uint32_t mask, std::uint32_t activeHigh,
+                                         std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] PinResult check() noexcept;
+
+private:
+    struct Request {
+        Operation op;
+        GpioRouting gpio{};
+        LedRouting leds{};
+        Indicator led{};
+        std::uint32_t mask{}, bits{};
+    };
+    PinResult start(Request request, std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    OperationResult hostRead(SystemRegister reg, unsigned reads, unsigned writes) noexcept;
+    void observe(EscRegister reg, std::uint32_t value) noexcept;
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    Request request_{};
+    PinResult result_{};
+    GpioSnapshot gpio_{};
+    LedSnapshot led_{};
+    std::uint32_t hostWord_{};
+    std::uint16_t polls_{};
+    unsigned step_{};
+    bool running_{};
 };
 
 /// Keep exclusive access and stable assignment through the final check.

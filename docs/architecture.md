@@ -825,6 +825,77 @@ the stopped count, tick timing, rollover and concurrent acknowledgement.
 See [Microchip](reference/README.md) DS00001909A sections 8.2.3 and 15,
 DS00003421B and DS00003422B sections 7.2.3 and 14, and reset table 6-1.
 
+## GPIO and LEDs
+
+After compatibility startup use `Controller::PinFunctions` on the same
+binding. Declare the [package and verified nets](hardware.md#gpio-and-indicator-pads).
+Keep the configuration stable through the final `check()`. Each start
+or check uses at most three exchanges. Continue only on `Pending`.
+Use one absolute deadline and a nonzero poll limit N. Each indirect
+command costs at most N + 3 exchanges.
+
+### GPIO
+
+`GpioRouting::connected` selects individual logical pins. Declare both
+bytes of EEPROM word 3, even for pairs outside that mask. Both GPIO
+operations first compare the loaded word at 0152. Bit i in the low byte
+selects output for GPIO 2i and 2i+1. The corresponding high-byte bit
+selects open drain instead of push-pull when driving. A mismatch stops
+before staging data. Both operations take three indirect commands.
+
+- `startGpio` returns the expanded pair masks and successive GPO and GPI
+  samples. Use only declared input bits. There is no process data
+  consistency guarantee.
+- `startGpo` reads GPO and writes one merged 16-bit word. Select a nonzero
+  subset of connected outputs and supply only bits inside the mask.
+  For example, mask `8021h` and bits `8001h` change `5AAAh` to `DA8Bh`.
+  GPO has no process watchdog. The application must exclude ECAT writes
+  across this operation. An intervening network update can be lost even
+  on unselected bits, and a later one can replace the result immediately.
+
+With three ports, MII displaces the bank. Both pin operations refuse
+before traffic. For register diagnostics `readField` still observes
+`GeneralPurposeOutput` (0F10) and `GeneralPurposeInput` (0F18).
+Both masters can still write the output latch in silicon, with no pin
+effect. GPI reads zero. `DigitalOutputData` (0F00) is a separate network
+output, read-only to the PDI, 16 bits on 52/53 and 32 on 54.
+
+### Indicators
+
+In `LedRouting::connected` declare verified LINK0, LINK1, LINK2, RUN
+and ERR in bits 0 through 4 respectively. LINK2 requires three ports.
+Omit ERR on a grounded pad. On 53/54, declaring ERR requires ASIC
+configuration 0142 bit 14 set and PME mapped elsewhere, even if PME
+is disabled. Bit 6 must agree with the declared `StateLed` wiring.
+Coupled mode needs both pads. For two or three leads select
+`MatchingPolarity`, or `OneInverter` for one external inversion.
+`IndependentDrivers` allows separate polarities for a four-lead LED.
+
+- `startLed` reads RUN (0138) or ERR (0139), including current code
+  and override flag. LAN9252 reserves 0139. `startOverride` accepts off
+  (0), one to twelve flashes (1–12), blink (13), flicker (14), on (15)
+  or an empty optional to release. ECAT can also write these bytes.
+  A valid AL Status change cancels RUN override and a new error cancels
+  ERR override. Readback follows the current indication. STATE_RUNLED
+  suppresses RUN while ERR is on.
+- `startDisable` controls PMT_CTRL bit 26 for **all** LEDs. Declare every
+  routed LED. Open-drain or open-source outputs float when disabled.
+  Push-pull outputs drive inactive. The write preserves power mode,
+  wake and PME settings and sends zero for W1C status, sleep, clock
+  disable and reserved bits. Exclude power transitions and clock-disable
+  sequences.
+- `startPolarity` changes the selected HW_CFG low five bits on 53/54.
+  One means active high. Both PHYs retain their ANEG and AMDIX settings.
+  LAN9252 uses straps alone. Global disable blocks polarity and override
+  writes. Polarity changes, override and re-enable check the coupled
+  polarities before driving.
+
+Allow one PMT_CTRL read, one HW_CFG read on 53/54 for LED observation,
+polarity or coupled mode, one ASIC configuration command on 53/54 and
+one final command (override byte read/write) or host write (disable or
+polarity). Read results are successive observations. `PinResult::write`
+tracks the target separately from a possible CSR DATA stage.
+
 ## AL event service
 
 After compatibility startup the bus owner can poll on a timer or on
@@ -1590,6 +1661,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |
 | `writePossiblyCommitted` on a host IRQ operation | Keep any test pad isolated. After bus recovery and startup, read back the configuration, enables and causes. Reconcile possibly lost events at their sources. Never repeat an edge, restart or clear to test delivery. The clock workspace retains `previousConfig()` after uncertain writes. Request restoration only after checking the current settings and generation. | If drive or ownership remains unknown, isolate and reset externally. Verify the pin settings again before reconnecting. |
 | `writePossiblyCommitted` on a host timer operation | Restore the bus and repeat startup. Read the load, enable, count and pending event with `readTimer`. Account for elapsed ticks and possible event loss. Never replay a load, enable or stop to test delivery. | Reset externally if ownership or framing cannot be established. Discard previous intervals on reset. |
+| Possible GPIO or LED write | Isolate affected loads. Restore CS, resolve any outstanding CSR and repeat startup. Inspect the latch, routing and current LED settings with competing writers excluded. DATA staging alone cannot drive a pad. An override may already have expired. Never replay a write to verify it. | Reset externally if ownership or drive state is unknown. Recheck the actual nets and straps before reconnecting. |
 | `writePossiblyCommitted` on an AL mask update | Resolve any outstanding command first. A failed stage alone affects DATA. After startup use `EventRegisters::startPoll` to verify 0204 and inspect all causes, including masked work. Keep polling until routing is known. Never repeat the write automatically. | Reset externally if engine ownership cannot be recovered. Recheck the reset mask after startup. |
 | `writePossiblyCommitted` after ordinary access | Resolve any outstanding command first. If only DATA staging failed, discard it. After successful startup, verify affected User RAM, station alias, both AL status words or SyncManager PDI Control at +7 through bounded reads with other writers excluded. Only a separate owner decision may initiate another write. | Reset externally if engine ownership cannot be recovered. Reset leaves RAM undefined. Reinitialize assigned bytes before relying on them. |
 | Possible or completed SyncManager Activate read without a usable reply | Resolve any outstanding command, start up again and revoke old mappings. Inspect AL events and have the stack reconcile the mapping and repeat level with the peer. Never replay the lost read automatically. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost activation change. |

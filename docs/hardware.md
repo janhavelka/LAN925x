@@ -54,6 +54,36 @@ device. Recheck the waveform on long headers and through isolators. Use
 53 p. 141, 54 p. 162 and [AN3762 DS00003762B](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ApplicationNotes/ApplicationNotes/AN3762-LAN9253-and-LAN9254-Connectivity-Options-Application-Note-00003762.pdf#page=11)
 p. 11, figures 1–2.
 
+## GPIO and indicator pads
+
+Use the SPI columns of tables 3-1 and 3-2 cited above. Each row gives
+package pin numbers in logical order. Confirm the fitted package, trace
+each net and check continuity with power removed before declaring it to
+[the pin operations](architecture.md#gpio-and-leds). Exclude disputed,
+grounded or shared nets from the connected masks.
+
+| Signals in order | LAN9252 QFN64 or TQFP64 and LAN9253 QFN64 | LAN9254 TQFP80 |
+| --- | --- | --- |
+| GPIO 0 through 3 | 36, 39, 40, 49 | 49, 52, 53, 62 |
+| GPIO 4 through 7 | 23, 22, 21, 16 | 30, 29, 28, 20 |
+| GPIO 8 through 11 | 15, 33, 29, 26 | 19, 41, 36, 33 |
+| GPIO 12 through 15 | 27, 28, 30, 31 | 34, 35, 37, 38 |
+| LINK0, LINK1, RUN | 48, 46, 45 | 61, 59, 58 |
+| LINK2 in three-port mode | 29 | 36 |
+| ERR on 53/54 only | 9 on 53 | 9 |
+
+Three-port SPI uses the GPIO pads for MII and LINK2. The two
+three-port modes keep the LED numbering. On 54 distinguish GPIO10
+on 36 from GPIO3 on 62 when resolving the MII checklist conflict.
+Verify RUN on 58 independently of the supply checklist conflict.
+On 53/54 check pin 9 against VSS, PME selection and the 100FD_B strap
+where applicable. Never enable ERRLED on a grounded pad. A failed
+EEPROM load can force ERRLED on before the host can intervene.
+Measure strap levels, pulls, driver polarity, actual voltage and LED
+response separately on [bench 72](prompts/72_services-capture.md).
+See 52 pp. 201, 208, 296, 53 pp. 267, 275–276, 368 and
+54 pp. 288, 296–297, 390–391.
+
 ## Port and strap review
 
 Record the **binary** CHIP_MODE1,0 levels at the pins. These select port

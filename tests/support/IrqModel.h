@@ -132,7 +132,15 @@ struct IrqModel : ChipModel {
                 }
                 enabled = data;
             }
-        } else if (a == 0x84 && !write) data = power | 1;
+        } else if (a == 0x84) {
+            if (!write) data = power | 1;
+            else {
+                // PMT_CTRL: preserve configuration, never request sleep or ECAT_DIS.
+                const Word fields = map.part == 0x9252 ? 0xEC00C000u : 0xEC00C3CEu;
+                if (data & ~(fields | 0x30000u)) return false;
+                power = (data & fields) | (power & 0x30000u & ~data);
+            }
+        }
         else return false;
         checkFall(prior);
         return true;
