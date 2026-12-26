@@ -149,6 +149,10 @@ if(LAN925X_BUILD_TESTS)
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_console.py"
              $<TARGET_FILE:lan925x_cli> $<BOOL:${LAN925X_CLI_MAINTENANCE}>)
     set_tests_properties(console_wire console_transcript PROPERTIES TIMEOUT 30)
+    add_test(NAME fixture_runner COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hil.py"
+             $<TARGET_FILE:lan925x_cli> $<BOOL:${LAN925X_CLI_MAINTENANCE}>)
+    set_tests_properties(fixture_runner PROPERTIES TIMEOUT 60)
     add_executable(lan925x_dc_tests tests/test_dc.cpp)
     target_link_libraries(lan925x_dc_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME dc_snapshots COMMAND lan925x_dc_tests)

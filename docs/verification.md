@@ -5,6 +5,7 @@
 | Part resource profiles and four-block memory calculations | Implemented and covered by [host tests](../tests/test_foundation.cpp). |
 | Native host example | [Source](../examples/host/budget.cpp) with expected 592 B and 640 B results. |
 | Named fixture cases | [Runner](../examples/common/README.md) and [model tests](../tests/test_fixture_cases.cpp) cover all three compatibility profiles, explicit effects, cancellation and uncertain cleanup. No measurements. |
+| Console automation | [One case per run](../examples/01_bringup_cli/README.md#run-a-named-case) with recorded identity and limits. [Host tests](../tests/test_hil.py) replay reordered, interrupted and lost replies. No serial hardware exercised. |
 | Measurement handoff | [Host simulation](../tests/test_handoff.cpp) covers bounded copies, stale and mixed generations, and incomplete reads. |
 | ESP-IDF and PlatformIO packages | [Isolated clients](../examples/README.md) exercise portable code. No peripheral access. |
 | Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 103 ESC and 10 integrated PHY selectors, including per-direction ownership and rejected combinations. |

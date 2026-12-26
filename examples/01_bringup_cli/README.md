@@ -122,3 +122,70 @@ bounded synchronous sink that copies the supplied line before returning.
 Do not reenter the parser or change generation from the sink. A null
 sink disables input. The host waits on standard streams outside the SPI
 deadline. Neither the host model nor this parser ships in the library.
+
+## Run a named case
+
+From the checkout root with Python 3.10 or later, try
+
+```sh
+python3 tools/lan925x_hil.py --list
+python3 tools/lan925x_hil.py --dry-run --part 9253 --case eeprom
+python3 tools/lan925x_hil.py --part 9253 --case eeprom --output build/eeprom.jsonl
+ctest --test-dir build -R "^fixture_runner$" --no-tests=error --output-on-failure
+```
+
+Listing reads the [inventory](../../docs/reference/chip-inventory.json).
+Dry run prints the plan. Neither opens a port or starts a process.
+The [script](../../tools/lan925x_hil.py) defaults to a new LAN9252 model
+process in `build/lan925x_cli` and the startup case. Use `--exe PATH` for
+another build location. Select one name per run. Indexed cases use
+index zero. Except for resources, probe and startup, the runner first
+executes startup. Select `consume-al` explicitly. Scratch and digital
+reset also need `--confirm CONFIRM` and a maintenance build. The owner
+still checks equipment, assignments, pins and scratch at dispatch.
+
+The runner checks version and case limits before issuing any case, then
+checks version again after each success. Each request has a single
+`--timeout-ms` budget (default 3000, range 1 to 60000) across send and
+all reply lines. The console's SPI deadlines and exchange counts remain
+separate. A stale ID, reboot, wrong profile, unexpected generation,
+missing line or failed operation ends the run. There is no retry or
+resume. A started digital reset changes generation even under one boot.
+
+Keep the JSON Lines record private. The default destination is a new
+file in `bench-local/`. An existing output is never overwritten. The
+plan records expectations separately from the received lines. The script
+flushes each request to the log before sending it. If the run ends
+without a matching observation, assume the command could have executed.
+Preserve the log and resolve all [recovery obligations](../../docs/architecture.md#recovery)
+before further access. Only a final `complete` with a zero exit reports
+a successful run. A skipped case exits nonzero. Cached and simulated
+results provide no physical evidence.
+
+### Serial configuration
+
+Use only after [fixture admission](../../docs/prompts/65_fixture-admission.md)
+and separate approval for the selected case and any startup. Check
+the [owner requirements](../common/README.md#console-bindings), including
+peer isolation, assignments and reset wiring. Opening a port can toggle
+control lines. Require an exclusive, clean console with a known boot
+and no pending input, echo or unrelated logging.
+
+The optional pySerial backend needs `--port DEVICE --profile FILE --case NAME`
+and uses 115200 baud, 8N1. No discovery, fallback or automatic reset.
+Prepare the private JSON file from independent declarations.
+
+- `fixture` identifies the admission record with board, wiring, image,
+  firmware build, equipment, safe limits and recovery.
+- `boot`, `generation` and `first` give the current boot ID, reset
+  generation and next unused request number. Reserve the entire range
+  in the dry run for this owner. Never reuse numbers within a boot.
+- `version` is an object containing every field of the
+  [version line](../common/Lan925xCli.h) as a decimal integer except
+  the strings `library` and `source`. Require `source` equal to `fixture`.
+  Name the exact firmware ID, part and revisions, PDI, mode, actual clock,
+  board ceiling, external EEPROM geometry, straps, SPI configuration
+  and maintenance setting. Do not copy the synthetic profile to a board.
+
+Only this backend accepts a fixture's `measured` reply. A reply still
+needs the [worksheet and physical evidence](../../docs/verification.md#physical-run).
