@@ -1,7 +1,7 @@
 # Prompt 38 — Automate chip tests from one host script
 
-Status: PARTIAL
-Revision: 522a5a611117cedd6fb7616323e6f7c209d13c24
+Status: COMPLETE
+Revision: 19c58b679ce575b48fb23458cfa4da254196eb52
 Output: fixture-runner
 Checks: PASS
 
@@ -316,7 +316,42 @@ change. On the corrected script the following checks passed.
   and CMake clients and verified the three existing ESP-IDF 6.1.1 ESP32-S3
   builds.
 
-Phase d remains open for wrapper checks and a clean acceptance receipt
-on the status changes. Keep fixture admission closed.
-Hosted CI deferred. Clang and ASan unrun. No port access, hardware,
-measurements, interoperability or conformance evidence.
+### Phase d acceptance
+
+The wrapper started from clean main at the revision above, equal to
+origin/main. The edit receipt on `522a5a6` passed both inventory checks,
+43 native tests and the repository checks. Clean acceptance on `19c58b6`
+covered the status corrections. Whitespace, strict C++17 Release configure
+and build with both switches off, 43/43 tests including `fixture_runner`,
+offline budget, eligibility, reports, repository integrity and 13 repository
+tests passed. The two LAN9253 layouts used 592 and 640 bytes with four
+SyncManagers.
+
+Reviewed all ten prompt paths from `8f2ee79`, the console and case
+contracts, qualification procedure, worksheet page 1 and example boundary.
+Verified 32 cached PDFs and rechecked the status register pages cited
+above. Two fresh parallel read-only reviews covered sources and rights
+and independent transcript replay. Neither found a blocker.
+
+- Across LAN9252, LAN9253 and LAN9254, the independent replay matched
+  94 successful plans to the case, request, boot, firmware, part,
+  generation, sample and source through request 4294967295. It rejected
+  9,698 corrupt transcripts including stale and swapped replies. At 216
+  reply boundaries, EOF, cancellation or timeout after AL consumption,
+  scratch or digital reset left one dispatch and no selected observation.
+- In 144 additional serial stub runs, checked the flushed request before
+  every write with the maximum boot and firmware IDs. All 18 valid runs
+  passed, including reset generation rollover. All 126 stale, mismatched,
+  corrupt, short-write or interrupted runs stopped without replay or a
+  selected observation. These were byte-stream simulations only.
+- Reran the strict trapping UBSan builds with both switches off and both
+  on. Each passed 43/43 suites. Each opposite combination passed six
+  console and 18 runner groups. Matched 62 inputs in each extraction
+  and reran both PlatformIO native clients and both CMake consumer modes.
+  Verified the existing ESP-IDF 6.1.1 ESP32-S3 application inputs, 31
+  component objects, ELF and binary per build. No target rebuild.
+
+Only the ledger, index and this report changed at closure. Hosted CI
+deferred. Clang and ASan unrun. Fixture admission remains closed. No
+port access, hardware, target execution, measurements, interoperability
+or conformance evidence.
