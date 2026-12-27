@@ -164,8 +164,10 @@ for the snapshot, consuming read and writes.
 Other selectors return `InvalidRequest` without callbacks on an idle
 controller. The [internal rules](../../src/FieldAccess.cpp) reserve CSR,
 FIFO, EEPROM, MII, PHY, clock and event operations for their owners.
-For example, core `ProcessingErrorCount` launches `02 03 04 0C 03 01 C0`.
-System `PramReadCmd` at the same offset stays with the PRAM engine.
+For example, reading core `ProcessingErrorCount` on `0x80` launches
+`02 03 04 0C 03 01 C0`. System `PramReadCmd` at the same offset stays
+with the PRAM engine. On `0x82` the counter needs just one FASTREAD,
+`0B 43 0C 01 00 00`, and the PRAM command port is absent.
 No passive call reads AL Control, SM Activate, watchdog or SYNC
 acknowledgements, edge timestamps or PHY interrupts. See the
 [event owners](events-and-clocks.md#who-acknowledges-each-al-event).

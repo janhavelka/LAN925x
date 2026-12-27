@@ -29,6 +29,7 @@ struct Part {
     Device device;
     Map map;
     bool first() const { return map.part == 0x9252; }
+    bool direct() const { return map.pdi == 0x82; }
     StartupBoard board() const {
         StartupBoard b{0x5678, 0, 1};
         if (!first()) b.spiConfiguration = 0;
@@ -101,7 +102,7 @@ bool flags(const OpenConditions& o, bool outstanding = false, bool write = false
 }
 
 void success(Part part, Word hz, bool stepped) {
-    const bool direct = part.map.pdi == 0x82;
+    const bool direct = part.direct();
     Rig rig(part, hz);
     auto& chip = rig.chip;
     Controller::FieldRead read(rig.owner);
@@ -179,15 +180,15 @@ void lostBinding(Part p, bool stepped) {
     const Change changes[]{
         {S::HwCfg,0}, {S::HwCfg,0xFFFFFFFF}, {S::IdRev,0xFFFFFFFF}, {S::ByteTest,0x21436587},
         {S::IdRev,0x92511234}, {S::IdRev,(Word{p.map.part} << 16) | 0x1235},
-        {E::PdiControl,0x82}, {E::DlStatus,0x3F76}, {E::Type,0xC1},
+        {E::PdiControl,p.direct() ? 0x80u : 0x82u}, {E::DlStatus,0x3F76}, {E::Type,0xC1},
         {E::Revision,0}, {E::Build,0x100}, {E::FmmuCount,0},
         {E::SyncManagerCount,0}, {E::RamSize,0},
         {E::PortDescriptor,0x3F}, {E::PortDescriptor,0xFF}
     };
     for (auto change : changes) {
-        Rig rig(p);
+        Rig rig(p, p.direct() ? 12'000'000 : 40'000'000);
         auto& chip = rig.chip;
-        const unsigned calls = std::holds_alternative<S>(change.reg) ? 1 : 4;
+        const unsigned calls = p.direct() || std::holds_alternative<S>(change.reg) ? 1 : 4;
         if (!change.sample && change.reg == FieldSelector{S::HwCfg}) chip.readyLowReads = 2;
         else chip.fault(calls).corruptReply = change.sample;
         Controller::FieldRead read(rig.owner);
@@ -208,7 +209,8 @@ void lostBinding(Part p, bool stepped) {
         const auto host = rig.owner.readField(S::IdRev, deadline, 1);
         const auto core = read.start(E::Type, deadline, 1);
         check(host.detail.code == C::NotReady && core.detail.code == C::NotReady &&
-              rig.owner.writeStationAlias(123,deadline,1).detail.code == C::NotReady &&
+              rig.owner.writeStationAlias(123,deadline,1).detail.code ==
+                  (p.direct() ? C::InvalidRequest : C::NotReady) &&
               !samples && chip.log.size() == calls, "no traffic after lost binding");
         chip.hooks.observing = {};
         check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
@@ -225,7 +227,7 @@ void probeAfterStartup(Part p, Word hz) {
             chip.readyLowReads = low ? 1 : 0;
             const auto probe = rig.owner.probeHost(deadline,2);
             const unsigned calls = 3u + unsigned(wake) + unsigned(low);
-            const auto bytes = calls * (hz == 20'000'000 ? 7u : p.first() ? 8u : 9u);
+            const auto bytes = calls * (hz <= 30'000'000 ? 7u : p.first() ? 8u : 9u);
             check(probe.matched() && probe.detail.code == C::Success &&
                   probe.value == ((Word{p.map.part} << 16) | 0x1234) &&
                   probe.attempts == calls && probe.detail.sent == bytes &&
@@ -258,7 +260,7 @@ void probeAfterStartup(Part p, Word hz) {
 }
 
 void refusals(Part p) {
-    Rig rig(p);
+    Rig rig(p, p.direct() ? 12'000'000 : 40'000'000);
     auto& chip = rig.chip;
     unsigned samples{}, pops{};
     chip.hooks.observing = [&] { ++samples; };
@@ -408,9 +410,14 @@ int main() {
         lifetime(p);
     }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (bool stepped : {false,true}) {
-        success({Device::Lan9253,direct53}, 10'000'000, stepped);
-        success({Device::Lan9254,direct54}, 12'000'000, stepped);
+    for (Part p : {Part{Device::Lan9253,direct53}, Part{Device::Lan9254,direct54}}) {
+        for (bool stepped : {false,true}) {
+            success(p, 10'000'000, stepped);
+            success(p, 12'000'000, stepped);
+            lostBinding(p, stepped);
+        }
+        probeAfterStartup(p, 12'000'000);
+        refusals(p);
     }
 #endif
     return failures ? 1 : 0;

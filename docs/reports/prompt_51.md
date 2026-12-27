@@ -1,7 +1,7 @@
 # Prompt 51 — Validate and read direct-mapped registers
 
 Status: PARTIAL
-Revision: be52b77011027afdd87fa8090a176648c9c04fab
+Revision: 24885630fc9bd41040fbab31a27313a8866e9fd8
 Output: direct-reads
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`be52b77011027afdd87fa8090a176648c9c04fab`.
 Eligibility selected [51](../prompts/51_direct-reads.md) with 50 complete.
 Reviewed [11](prompt_11.md) against CompatibilityStartup and the ordered
 recipe, [12](prompt_12.md) against the field rules and passive vectors,
@@ -107,8 +108,62 @@ of a value that passes all comparisons remains a physical risk.
   Checked the compile definition, component symbols, ELF, map and binary.
   This verifies compilation only.
 
-Phase c still requires fresh independent review of the entire prompt.
-Wrapper checkpoint and clean phase d acceptance are pending. Hosted CI
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+Its native receipt on the phase b edits over `be52b770` passed both
+inventory checks, whitespace, configure and build, 55 CTest suites,
+eligibility, reports and both repository checks. Reviewed the full
+38-file change through `24885630` against the three producer contracts.
+Two fresh parallel reviews covered source and access rights and
+independently derived wire vectors. Neither found a driver defect.
+The vector review identified missing direct callback reentry coverage.
+
+Reverified all 32 cached PDFs. Normalized SPI text agreed across
+DS00003421B pp. 142–178 and DS00003422B pp. 163–199. Rechecked the
+pin mux and register pages above, figure 9-7 and figure 9-20 notes
+2 and 5–7. The first core request starts the fetch at the last length
+bit. Its reset dummy supplies eight clocks plus one to the first sample.
+No pad or loaded bit contributes to that wait. PDI selection precedes
+interpretation of `0150`. The two independent traces agreed on all
+16 frames and the 113 and 143 byte totals. Clarified the two paths
+to `030C` in the [catalog](../reference/register-catalog.md#passive-reads).
+
+### Phase c checks
+
+- Extended [direct_reads](../../tests/test_direct_read.cpp) on both parts.
+  Nested checks and competing calls during each selected startup frame
+  and a field read return Busy without extra traffic. The AL event
+  address sample, zero dummy status and different payload remain distinct.
+  A busy EEPROM at 10 MHz raises the minimum to 129 bytes. With exactly
+  104 µs available and frozen time, startup stops after eight exchanges
+  and 56 bytes, before the next DL read. Generation change, rollback
+  and expiry at publication suppress early samples and field data.
+  Expiry after return stays distinct from a late callback.
+- Extended [field_access](../../tests/test_field_access.cpp) to cover
+  both direct parts at both clock endpoints with both APIs. Tested
+  16 contradictory observations per part and API, recovery after host
+  repolling and silent refusal of reserved selectors and bank indices.
+  Reopening a lost binding requires full startup.
+- The same 13 focused suites and isolated headers passed in strict
+  GCC 15.1 C++17 Release with defaults, direct alone and all options,
+  the last with trapping UBSan and libstdc++ assertions. GNU nm confirmed
+  `readDirect` only in enabled builds. Inventory self-test passed all
+  309 rows, 132 selectors and 21 rejection cases.
+- A separate assertion-enabled model test against the direct archive
+  rejected all 255 other PDI bytes per part at CS 4. With frozen time
+  and 65,535 attempts for each host poll and the EEPROM pairs, success
+  on the last attempts took 262,152 exchanges and 1,966,133 bytes each
+  way. Exhaustion at BYTE_TEST, READY and EEPROM stopped at 65,535,
+  131,070 and 262,144 exchanges respectively on each part.
+- All 83 package inputs matched both phase b extractions, comparing
+  the repacked component manifest as YAML. Both CMake modes and newly
+  linked direct and field tests passed on each extraction. The PlatformIO
+  native example passed. Verified the existing ESP-IDF 6.1.1 ESP32-S3
+  compile entries, direct definition, component symbol, ELF, map and
+  binary. No packaged inputs changed, so firmware was not rebuilt.
+
+The phase c checkpoint and clean phase d acceptance are pending. Hosted CI
 deferred. No Clang, ASan, Arduino, hardware, interoperability or
 conformance result. Test actual timing and pin margins in
 [78](../prompts/78_direct-capture.md). WAIT_ACK and faster rates stay

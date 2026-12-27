@@ -184,6 +184,58 @@ void polling(Map map, SpiProfile p) {
     constexpr unsigned order[]{0,0,1,1,2,3,4,5,6,7,6,7,8,9,10,11,12,13,14,15};
     for (unsigned i = 0; i < 20 && i < chip.log.size(); ++i)
         check(chip.log[i].requested == frames[order[i]], "only required polls");
+
+    // At 10 MHz a busy pair raises the minimum to ceil(129 * 8 / 10) = 104 us.
+    // Even with a stopped clock, refuse before starting the second pair.
+    ChipModel tight(map);
+    tight.elapsed = 0;
+    tight.eepromBusyReads = 1;
+    Controller limited(tight.port(),p,board);
+    const auto stopped = limited.startup(tight.bus.nowUs + 104,{1,2,1});
+    prefix(tight,8);
+    check(stopped.detail.code == C::Deadline && stopped.detail.attempts == 8 &&
+          stopped.detail.sent == 56 && stopped.detail.received == 56 &&
+          stopped.target && stopped.target->address == 0x110 && !stopped.detail.attempt.requested &&
+          stopped.validation.polls == 1 && flags(stopped.detail.open) &&
+          limited.state() == A::Uncertain, "reserve the full remaining validation after busy");
+}
+
+void reentry(Map map, SpiProfile p) {
+    ChipModel chip(map);
+    chip.interruptOutput = true;
+    chip.core[0x150] = 4;
+    Controller owner(chip.port(),p,{0x5678,0,1,4});
+    Controller::Startup op(owner);
+    Controller::FieldRead read(owner);
+    unsigned callbacks{};
+    chip.hooks.selected = [&] {
+        ++callbacks;
+        const auto nested = op.check();
+        check(nested.detail.operation == Operation::DirectStartup && nested.detail.code == C::Busy &&
+              !nested.detail.attempts && !nested.earlyAlEvents && !nested.earlyStatus &&
+              read.start(E::Type,deadline,1).detail.code == C::Busy && !owner.invalidate(),
+              "no nested check or competing read during startup");
+    };
+    auto r = op.start(deadline,once);
+    while (r.detail.code == C::Pending) r = op.check();
+    prefix(chip,16);
+    check(r.detail.code == C::Success && callbacks == 16, "one callback for each startup frame");
+
+    // A new event can arrive between address and payload. Neither sample
+    // replaces the other, even when the dummy status is an observed zero.
+    chip.core[0x220] = 0x10;
+    chip.fault(17).corruptReply = 0x0210;
+    chip.hooks.selected = [&] {
+        ++callbacks;
+        check(read.check().detail.code == C::Busy && op.start(deadline,once).detail.code == C::Busy,
+              "no nested field check or competing startup");
+    };
+    const auto events = read.start(E::AlEventRequest,deadline,1);
+    check(events.detail.code == C::Success && events.value == 0x0210 &&
+          events.earlyAlEvents == 0x10 && events.earlyStatus == 0 &&
+          callbacks == 17 && chip.log.size() == 17 &&
+          chip.log.back().requested == Bytes{11,0x42,0x20,4,0,0,0,0,0} &&
+          !chip.log.back().acknowledged && owner.state() == A::Ready, "distinct event samples");
 }
 
 void mismatches(Map map, SpiProfile p) {
@@ -258,7 +310,7 @@ void faults(Map map, SpiProfile p) {
     }
 }
 
-void publication(Map map, SpiProfile p) {
+void firstBit(Map map, SpiProfile p) {
     // At 12 MHz the first FASTREAD nominally has 750 ns. Simulate an unavailable
     // high bit despite all six bytes arriving within the callback deadline.
     ChipModel late(map);
@@ -269,7 +321,9 @@ void publication(Map map, SpiProfile p) {
           !mismatch.detail.attempt.lateReturn() && mismatch.validation.value == 2 &&
           late.core[0x140] == 0x82 && start.state() == A::Closed, "bad first bit, timely return");
     prefix(late,4);
+}
 
+void publication(Map map, SpiProfile p, C fault) {
     for (unsigned which = 0; which < 3; ++which) {
         ChipModel chip(map);
         chip.core[0x150] = 4;
@@ -278,20 +332,27 @@ void publication(Map map, SpiProfile p) {
         unsigned samples{};
         // Completion and publication follow the last CS. Startup checks again after comparison.
         chip.hooks.observing = [&] {
-            if (chip.log.size() == (which ? 17u : 16u) && ++samples == (which ? 2u : 3u))
-                ++chip.generation;
+            if (chip.log.size() != (which ? 17u : 16u) || ++samples != (which ? 2u : 3u)) return;
+            if (fault == C::Invalidated) ++chip.generation;
+            else if (fault == C::ClockError) --chip.bus.nowUs;
+            else chip.bus.nowUs = deadline;
         };
-        auto r = owner.startup(deadline,once);
+        const auto r = owner.startup(deadline,once);
+        auto d = r.detail;
         if (!which) {
-            check(r.validation.status == StartupStatus::Matched && r.detail.code == C::Invalidated &&
-                  !r.earlyAlEvents && !r.earlyStatus, "reset at startup publication");
+            check(r.validation.status == StartupStatus::Matched && !r.earlyAlEvents && !r.earlyStatus,
+                  "discard early samples at failed startup publication");
         } else {
             const auto field = which == 1 ? FieldSelector{S::ByteTest} : FieldSelector{E::Type};
             const auto data = owner.readField(field,deadline,1);
-            check(data.detail.code == C::Invalidated && !data.value &&
-                  !data.earlyAlEvents && !data.earlyStatus, "discard stale samples");
+            d = data.detail;
+            check(!data.value && !data.earlyAlEvents && !data.earlyStatus, "discard stale samples");
         }
-        check(owner.state() == A::Closed, "changed generation closes binding");
+        const bool closed = fault == C::Invalidated || (which && fault == C::ClockError);
+        check(d.code == fault && d.attempt.generationChanged == (fault == C::Invalidated) &&
+              d.attempt.invalidTime == (fault == C::ClockError) && !d.attempt.lateReturn() &&
+              d.attempt.deadlineAfterReturn == (fault == C::Deadline) && flags(d.open) &&
+              owner.state() == (closed ? A::Closed : A::Uncertain), "publication after timely return");
     }
 }
 
@@ -332,9 +393,11 @@ int main() {
         admission(map,p);
         startup(map,p);
         polling(map,p);
+        reentry(map,p);
         mismatches(map,p);
         faults(map,p);
-        publication(map,p);
+        firstBit(map,p);
+        for (auto fault : {C::Invalidated,C::ClockError,C::Deadline}) publication(map,p,fault);
     }
     generations();
 #else
