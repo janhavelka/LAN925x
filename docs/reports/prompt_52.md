@@ -1,7 +1,7 @@
 # Prompt 52 — Write direct registers and transfer process images
 
-Status: PARTIAL
-Revision: f9841d085937057f63702c8bbbf3159b93f0014d
+Status: COMPLETE
+Revision: e04eea4304a627ac993619b8e62a15ab2883a224
 Output: direct-writes
 Checks: PASS
 
@@ -114,7 +114,8 @@ a temporary one-tick implementation on both parts.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`f9841d085937057f63702c8bbbf3159b93f0014d`.
 Its native receipt for the phase b edits over `8f6f74ed` passed both
 inventory checks, whitespace, strict Release configure and build,
 56 suites, eligibility, reports, repository integrity and 17 repository
@@ -171,8 +172,42 @@ and 9-21, table 9-3, User RAM rights, manager status and both RAM limits.
   example at SDK revision `051e4c4e`. Verified the direct definition
   on 49 sources and main, component symbols, ELF, map and binary.
 
-Phase d needs a clean acceptance receipt for the corrected revision.
-The wrapper owns native checks, repository tests and Git writes.
-Hosted CI deferred. No Clang, ASan, Arduino, hardware, interoperability
-or conformance result. Timing and actual handoff require
-[bench 78](../prompts/78_direct-capture.md).
+### Phase d final acceptance
+
+The wrapper passed the phase c working changes over `f9841d08`, then
+verified main equal to origin/main at the revision above. Clean acceptance
+on that revision passed whitespace, strict C++17 Release configure and
+build, all 56 suites, the offline budget example, eligibility, reports,
+repository integrity and 17 repository tests. The LAN9253 example used
+592 B and 640 B with four SyncManagers in each case.
+
+Two fresh parallel reviews covered source and access rights and independent
+address and fault traces across the 33-file change from `8f6f74ed`.
+Neither found a blocker. Reverified all 32 cached PDFs and compared
+the 37 paired SPI pages again. Checked the post-write wait through CS
+repair, reset and expiry before discovery, per-step interrupt samples
+and separation of the direct map from the compatibility FIFO.
+
+- The independent byte walk confirmed one read pad for five bytes at
+  `1001`. At `1FFF` the 112-byte image needed six pads and 128 wire
+  bytes for two reads, or 118 wire bytes without padding for two writes.
+  At `2FFF` only one valid byte remained. Crossing `3000` was refused
+  before CS in both directions.
+- Isolated headers and 19 focused suites passed again with defaults,
+  direct alone and all options. All 56 passed with all features, trapping
+  UBSan and libstdc++ assertions. The default archive omitted the direct
+  write, wait and RAM symbols. Inventory passed 309 rows, 132 selectors
+  and 21 rejection cases.
+- All 85 inputs matched each phase c extraction. Both CMake modes and
+  dependency isolation passed on each. Freshly linked direct tests and
+  the 1,988 interruptions passed against each archive. Each run reproduced
+  eight publications despite lost replies and 44 early read closures
+  without replay. The PlatformIO native example passed. Verified the
+  existing ESP-IDF 6.1.1 build against the unchanged extracted inputs,
+  including the direct definition on 49 sources and main, component
+  symbols, ESP32-S3 ELF, map and binary. Firmware was not rebuilt.
+
+Closure changes only the ledger, report and index. Eligibility selects
+[53](../prompts/53_direct-parity.md) with 52 complete. Hosted CI deferred.
+No Clang, ASan, Arduino, hardware, interoperability or conformance result.
+Timing and actual handoff require [bench 78](../prompts/78_direct-capture.md).
