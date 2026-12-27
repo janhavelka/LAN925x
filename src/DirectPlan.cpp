@@ -68,7 +68,13 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
     if (r.command > Command::DwordWrite || r.progression > Address::Decrement ||
         (r.command == Command::DwordWrite && r.progression != Address::Increment))
         return {Status::InvalidCommand};
-    if (!r.length || r.length > 127) return {Status::InvalidLength};
+    std::size_t maxLength = 127;
+    bool higherClock = false;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (profile.longFrames) maxLength = 0x3FFF;
+    higherClock = profile.higherDirectClock;
+#endif
+    if (!r.length || r.length > maxLength) return {Status::InvalidLength};
     if (!inWindow(r)) return {Status::InvalidWindow};
     if (r.wait != DirectWait::Continuous) return {Status::UnsupportedWait};
 
@@ -83,12 +89,16 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
     const auto hz = profile.clockHz;
     if (!plan.first.fits(hz) || !plan.following.fits(hz) || !plan.finalPartial.fits(hz)) {
         plan.status = Status::InsufficientClocks;
-    } else if (r.command == Command::Read || hz < 10'000'000 || hz > 12'000'000) {
+    } else if (r.command == Command::Read || hz < 10'000'000 || (!higherClock && hz > 12'000'000)) {
         plan.status = Status::OutsideStaticProfile;
     } else {
         const auto pad = fast ? r.address & 3u : 0u;
         const auto header = fast ? 4u : 3u;
-        const auto total = header + initial + pad + r.length;
+        const auto total = header + unsigned(fast && r.length > 127) + initial + pad + r.length;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        if (r.length > 127 && profile.longFrames->capacity < maxWireBytes)
+            maxWireBytes = profile.longFrames->capacity;
+#endif
         if (total > maxWireBytes) {
             plan.status = Status::FrameTooLarge;
             return plan;
@@ -97,7 +107,16 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
         plan.header[0] = fast ? 0x0B : 0x02;
         plan.header[1] = std::uint8_t((mode << 6) | (r.address >> 8));
         plan.header[2] = std::uint8_t(r.address);
-        if (fast) plan.header[3] = std::uint8_t(r.length);
+        if (fast) {
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+            const auto length = encodeDirectLength(r.length);
+            if (!length) return {Status::InvalidLength};
+            plan.header[3] = length->first;
+            plan.lengthHigh = length->second;
+#else
+            plan.header[3] = std::uint8_t(r.length);
+#endif
+        }
         plan.headerBytes = header;
         plan.dummyBytes = initial;
         plan.padBytes = pad;

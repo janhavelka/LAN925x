@@ -70,6 +70,7 @@
       "src/Diagnostics.cpp",
       "src/DirectPlan.cpp",
       "src/DirectRam.cpp",
+      "src/DirectRates.cpp",
       "src/DirectRead.cpp",
       "src/DirectWrite.cpp",
       "src/EepromAccess.h",

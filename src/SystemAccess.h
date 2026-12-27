@@ -10,6 +10,10 @@ namespace lan925x::detail {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
 // Two observed microsecond ticks cover a 490 ns write even at a tick boundary.
 inline constexpr std::uint32_t directHoldUs = 2;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+bool validDirectBuffers(const DirectBuffers& buffers, const std::uint8_t* payload = nullptr,
+                        std::size_t length = 0) noexcept;
+#endif
 inline DirectRequest directRequest(std::size_t address, std::size_t length, bool write) noexcept {
     const auto mode = length == 1 ? DirectCommand::ByteWrite : DirectCommand::DwordWrite;
     return {write ? mode : DirectCommand::FastRead, address, length};
@@ -52,9 +56,11 @@ private:
 class SpiSystem final : public SystemAccess {
 public:
     // Only opt into samples with the 53/54 PDI interrupt output enabled.
-    SpiSystem(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
+    // The controller (or synchronous free probe) owns the profile throughout.
+    SpiSystem(const SpiProfile& profile, SpiPort port, std::int64_t deadlineUs,
               bool sampleInterrupts = false) noexcept
         : profile_(profile), port_(port), deadline_(deadlineUs), sample_(sampleInterrupts) {}
+    SpiSystem(const SpiProfile&&, SpiPort, std::int64_t, bool = false) = delete;
     SpiSystem(const SpiSystem&) = delete;
     SpiSystem& operator=(const SpiSystem&) = delete;
 
@@ -127,7 +133,7 @@ private:
     SystemReply runFrame(RegisterPath space, std::uint16_t address, const std::uint8_t* tx,
                          std::uint8_t* rx, std::size_t size, bool write,
                          std::uint16_t followingReads = 0, std::uint16_t followingWrites = 0) noexcept;
-    SpiProfile profile_;
+    const SpiProfile& profile_;
     SpiPort port_;
     std::int64_t deadline_;
     SpiObservation previous_{};

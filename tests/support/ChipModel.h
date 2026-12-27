@@ -1856,10 +1856,19 @@ private:
         Word data{};
         if (tx[0] == 11) {
             if (n < 4) return Error::Short;
-            unsigned left = tx[3];
-            if (!left || left > 127) return Error::Length;
+            // Section 9.2, pp. 142/163. Fetch only after the entire
+            // length has arrived. Dummies and leading pads are separate.
+            unsigned left = tx[3] % 128u;
+            std::size_t dummy = 4;
+            if (tx[3] >= 128) {
+                if (n < 5) return Error::Short;
+                if (!tx[4] || tx[4] >= 128) return Error::Length;
+                left += 128u * tx[4];
+                ++dummy;
+            }
+            if (!left) return Error::Length;
             if (mode != 1 && ((left & 3) || (a & 3))) return Error::Address;
-            std::size_t pos = 5;
+            std::size_t pos = dummy + 1;
             while (left) {
                 if (a >= 0x3000) return Error::Address;
                 const unsigned pad = a & 3u;
@@ -1869,8 +1878,8 @@ private:
                 if (error != Error::None) return error;
                 // A prefetch alone does not clock the next output unit.
                 if (n > pos && fault.busyAtOutput == s.directUnits.size()) pdiError(2);
-                if (pos == 5 && fault.corruptReply) data = *fault.corruptReply;
-                if (pos == 5 && n <= pos) return Error::Short;
+                if (pos == dummy + 1 && fault.corruptReply) data = *fault.corruptReply;
+                if (pos == dummy + 1 && n <= pos) return Error::Short;
                 for (unsigned i = 0; i < width && pos + pad + i < n; ++i)
                     s.miso[pos + pad + i] = Byte(data >> (8*i));
                 left -= width;
@@ -1879,7 +1888,7 @@ private:
                 if (mode == 1) a = std::uint16_t(a + width);
                 if (mode == 2) a = std::uint16_t(a - 4);
             }
-            if (tx[4] != 0) return Error::Dummy;
+            if (tx[dummy] != 0) return Error::Dummy;
             return n == pos ? Error::None : Error::Length;
         }
         // READ fetches a byte at address completion and another when
@@ -1987,7 +1996,10 @@ private:
         if (modern && interruptOutput) {
             s.miso[1] = core[0x220];
             if (n >= 3) s.miso[2] = core[0x221];
-            if (fast && n >= 5) s.miso[4] = dummyStatus;
+            if (fast && n >= 5) {
+                const unsigned dummy = tx[3] >= 128 ? 5 : 4;
+                if (n > dummy) s.miso[dummy] = dummyStatus;
+            }
         }
         if (n < 3) return Error::Short;
         const auto mode = tx[1] >> 6;

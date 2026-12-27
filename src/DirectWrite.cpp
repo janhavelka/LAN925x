@@ -32,13 +32,31 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
     if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
 
     // One-byte length, one dummy and at most three leading pads on FASTREAD.
-    std::array<std::uint8_t, 4 + 1 + 3 + 127> tx{}, rx{};
-    if (plan.wireBytes > tx.size()) return fail(OperationCode::InvalidRequest);
-    std::copy_n(plan.header.begin(), plan.headerBytes, tx.begin());
-    const auto first = plan.headerBytes + plan.dummyBytes + plan.padBytes;
-    if (source) std::copy_n(source, length, tx.data() + first);
+    std::array<std::uint8_t, 4 + 1 + 3 + 127> localTx, localRx{};
+    auto* tx = localTx.data();
+    auto* rx = localRx.data();
+    auto capacity = localTx.size();
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (length > 127) {
+        // planDirect checked both capacity limits. Never expose a failed
+        // read or destroy an overlapping source while clearing dummy clocks.
+        if (!profile_.longFrames || !validDirectBuffers(*profile_.longFrames,
+                source ? source : destination, length)) return fail(OperationCode::InvalidRequest);
+        tx = profile_.longFrames->tx;
+        rx = profile_.longFrames->rx;
+        capacity = profile_.longFrames->capacity;
+    }
+#endif
+    if (plan.wireBytes > capacity) return fail(OperationCode::InvalidRequest);
+    std::fill_n(tx, plan.wireBytes, std::uint8_t{});
+    std::copy_n(plan.header.begin(), plan.headerBytes, tx);
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (plan.lengthHigh) tx[plan.headerBytes] = plan.lengthHigh;
+#endif
+    const auto first = plan.wireBytes - length;
+    if (source) std::copy_n(source, length, tx + first);
     auto reply = runFrame(RegisterPath::EscDirect, static_cast<std::uint16_t>(address),
-                          tx.data(), rx.data(), plan.wireBytes, source != nullptr);
+                          tx, rx, plan.wireBytes, source != nullptr);
     auto& d = reply.detail;
     if (d.code != OperationCode::Success) return reply;
     if (source) {
@@ -47,7 +65,7 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
         if (d.code != OperationCode::Success) d.open.writePossiblyCommitted = true;
         else elapsedHoldUs_ += directHoldUs;
     } else {
-        std::copy_n(rx.data() + first, length, destination);
+        std::copy_n(rx + first, length, destination);
     }
     return reply;
 }

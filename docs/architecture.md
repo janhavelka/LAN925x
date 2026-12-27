@@ -637,7 +637,7 @@ the manager even when the host never receives a complete reply.
 
 Planning checks every command against the port and [static waits](spi.md#direct-timing)
 before opening. Each start or check attempts at most one exchange.
-A span of L bytes takes at most L exchanges. Each carries up to 127
+A span of L bytes takes at most L exchanges. Each static command carries up to 127
 valid bytes. Include four header bytes, one dummy and zero to three
 leading pads per read, or three header bytes per write. At each admission
 reserve remaining wire time and two microseconds per remaining write
@@ -657,6 +657,39 @@ whole failed command when clock activity is unknown, even with zero
 reported bytes.
 Discard the entire destination on failure. Retain the last result and
 follow [recovery](#recovery) before resuming.
+
+### Direct rate options
+
+Build the library and client with `LAN925X_ENABLE_DIRECT_SPI` and
+`LAN925X_ENABLE_DIRECT_RATES`. Both default to off. Construction still
+copies the profile and uses the same synchronous four-wire `SpiPort`.
+On a declared LAN9253/54 with external EEPROM and reset framing, select
+either extension or both before constructing the controller.
+
+- Set `spi.higherDirectClock = true` to allow a clock above 12 MHz when
+  every interval fits. The first core fetch during startup limits the
+  current continuous profile to **14,754,098 Hz**. The board ceiling and
+  all [internal waits](spi.md#direct-timing) still apply.
+- Set `spi.longFrames = DirectBuffers{tx, rx, capacity}` to require one
+  CS per RAM span. Supply two exclusive, disjoint byte arrays, each at
+  least `capacity` bytes long. Keep them alive for the binding and
+  separate from all payloads. Treat their contents as scratch, including
+  on failure. Commands with more than 127 valid bytes use those arrays.
+  Shorter commands still use internal storage. If a whole command cannot
+  fit, span planning fails before CS. Omit the option for automatic
+  chunking.
+
+A long FASTREAD needs six bytes plus the starting address modulo four
+in addition to the payload. A WRITE needs three extra bytes. For a single
+8 KiB read starting at `1000`, allow 8198 bytes per direction and one
+retired exchange of that size. The same address checks, mapping,
+deadline, write hold and [recovery rules](#recovery) apply. Do not retry
+after a short length or lost response. The second length byte can already
+launch the first fetch. Check `possibleBytes` and the buffer effects.
+
+[SETCFG planning](spi.md#direct-timing) is offline. The controller still
+requires reset counts. Higher clocks, pin timing and long frames await
+[physical qualification](prompts/79_rates-capture.md).
 
 ### Compatibility FIFO control
 

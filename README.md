@@ -63,6 +63,9 @@ dummy counts. On these two parts the same option enables
 with external EEPROM. Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
 and [direct process RAM transfers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-ram-transfers)
 for checked writes and buffered handoff on this map.
+Add `LAN925X_ENABLE_DIRECT_RATES` for [optional long frames and higher
+continuous clocks](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-rate-options).
+Both require explicit selection in the profile.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

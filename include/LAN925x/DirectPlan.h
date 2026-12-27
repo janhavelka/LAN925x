@@ -44,7 +44,30 @@ struct DirectPlan {
     std::array<std::uint8_t, 4> header{}; ///< Opcode, encoded address and optional length.
     std::size_t headerBytes{}, dummyBytes{}, padBytes{}, wireBytes{};
     [[nodiscard]] bool ready() const noexcept { return status == DirectStatus::Ready; }
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    std::uint8_t lengthHigh{}; ///< If nonzero, send immediately after the headerBytes in header.
+#endif
 };
+
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+/// Wire encoding only. The second byte is absent when zero. A valid
+/// length grants neither an address range nor access to any field.
+struct DirectLength { std::uint8_t first{}, second{}; };
+[[nodiscard]] std::optional<DirectLength> encodeDirectLength(std::size_t bytes) noexcept;
+
+struct DirectCounts {
+    DirectDummies read{}, fastRead{1,0,0}, write{};
+};
+struct DirectConfig {
+    DirectCounts counts{};
+    std::array<std::uint8_t,40> frame{}; ///< SETCFG opcode and 39 count bytes.
+};
+
+/// Offline only. Choose counts for continuous single-lane transfers or
+/// check a proposed set. READ remains unavailable above 30 MHz.
+[[nodiscard]] std::optional<DirectConfig> planDirectConfig(const SpiProfile& profile,
+    std::size_t maxWireBytes, std::optional<DirectCounts> proposed = {}) noexcept;
+#endif
 
 /// No I/O or field authorization. Only Ready supplies framing. Timing diagnostics
 /// also cover READ and rates outside the 10-12 MHz static FASTREAD/write profile.

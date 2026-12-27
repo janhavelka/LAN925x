@@ -13,6 +13,15 @@ namespace lan925x {
 
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
 enum class DirectWait : std::uint8_t { Continuous, WaitAck, Pause };
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+/// Exclusive borrowed wire storage for long RAM commands. Each array
+/// holds capacity bytes. Keep both separate from the payload and each other.
+struct DirectBuffers {
+    std::uint8_t* tx{};
+    std::uint8_t* rx{};
+    std::size_t capacity{};
+};
+#endif
 #endif
 
 /// Explicit physical settings. The owner establishes these before calling probeHost.
@@ -26,6 +35,10 @@ struct SpiProfile {
     bool externalEepromDefaults{}; ///< External EEPROM, reset SPI dummy counts and no pending write.
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     DirectWait directWait{}; ///< Static SPI accepts only Continuous, independent of pin configuration.
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    bool higherDirectClock{}; ///< Permit rates above 12 MHz only if every interval fits.
+    std::optional<DirectBuffers> longFrames{}; ///< Require one command per direct RAM span.
+#endif
 #endif
 };
 

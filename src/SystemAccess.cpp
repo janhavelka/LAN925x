@@ -9,6 +9,10 @@ namespace lan925x {
 std::size_t hostReadBytes(const SpiProfile& p) noexcept {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (p.directWait != DirectWait::Continuous) return 0;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if ((p.higherDirectClock || p.longFrames) && p.pdi != SpiPdi::Direct) return 0;
+    if (p.longFrames && !detail::validDirectBuffers(*p.longFrames)) return 0;
+#endif
 #endif
     if (!p.externalEepromDefaults || !p.revision || *p.revision == 0xFFFF ||
         (p.mode != 0 && p.mode != 3) || !p.clockHz || p.clockHz > p.boardLimitHz ||
@@ -209,7 +213,7 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     if (sample_) {
         // Section 9.2.7. These observations precede the register payload.
         reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));
-        if (tx[0] == 0x0B) reply.dummySample = rx[4];
+        if (tx[0] == 0x0B) reply.dummySample = rx[(tx[3] & 0x80) ? 5 : 4];
     }
     return reply;
 }

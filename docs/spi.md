@@ -353,7 +353,7 @@ before **any** command, including an ID read. The returned gap includes
 the 50 ns pin minimum. After an interrupted write the final unit can
 differ. Resolve CS and allow for a possible full write before recovery.
 
-The planner accepts FASTREAD, byte and incrementing DWORD writes at
+The static planner accepts FASTREAD, byte and incrementing DWORD writes at
 10 through 12 MHz with continuous clocks and reset dummy counts.
 Pass the actual clock and the complete session capacity. Limit each
 payload to 1–127 bytes within either the core (`0000–0FFF`) or process
@@ -366,6 +366,16 @@ User RAM and [process transfers](architecture.md#direct-ram-transfers)
 use this profile. For every core or RAM write the controller reserves
 two microseconds and checks for two observed ticks after retirement.
 That covers 490 ns even when the first tick arrives immediately.
+
+With the [long frame option](architecture.md#direct-rate-options),
+`encodeDirectLength` covers 1 through 16,383. For 128 bytes from
+`1003`, send the four `headerBytes` (`0B 50 03 80`), then the nonzero
+`lengthHigh` (`01`), one dummy, three pads and 128 data bytes.
+The total is 137 bytes. Figure 9-7 puts the status sample in
+the first dummy at zero-based index 5. A WRITE uses `02 D0 03` and
+128 data bytes. It has no length field. Even a valid wire length must
+fit the requested window. A fixed FASTREAD can repeat an aligned DWORD
+up to 4095 times. Consecutive RAM addresses cover at most 8192 bytes.
 
 Discovery uses upper-window system READ, starting at
 `3064`. The first core request is `0B 41 40 01 00 00`. It requests one
@@ -427,6 +437,29 @@ The SETCFG payload has 39 bytes. Tables 9-1, 9-2 and 9-3 agree
 on indices 0 to 38. Only the last index printed in the command figures
 differs. No instruction reads the settings back. Confirm them on a fixture by
 counting the dummy bytes the chip expects.
+
+With `LAN925X_ENABLE_DIRECT_RATES`, `planDirectConfig(spi, capacity)`
+builds the 40-byte single-lane command **offline**. A third argument
+of type `DirectCounts` checks a proposed configuration. The function
+requires room for the whole command. It keeps unused instructions at
+their reset counts. READ above 30 MHz remains unavailable. The table
+shows the automatically selected initial, within-DWORD and between-DWORD
+counts in that order.
+
+| Actual SCK | READ | FASTREAD | WRITE |
+| --- | --- | --- | --- |
+| 12 MHz | 1/0/0 | 1/0/0 | 0/0/0 |
+| 20 MHz | 1/0/0 | 2/0/0 | 0/1/1 |
+| 40 MHz | unavailable | 3/0/0 | 0/1/2 |
+| 80 MHz | unavailable | 6/0/3 | 0/2/4 |
+
+At 80 MHz the first FASTREAD sample has 49 clocks and the next
+DWORD has 56. WRITE shares one triple across both buffering modes.
+Allow for CS rising after just one byte of a following DWORD. Four
+boundary dummies and that byte give 40 clocks for the 490 ns wait.
+The controller still uses reset counts. Sending SETCFG outside the
+binding invalidates that assumption. Verify the new framing and pin
+margins before relying on any changed counts.
 
 | Interval | Timing requirement |
 | --- | --- |

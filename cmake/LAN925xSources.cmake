@@ -26,6 +26,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Diagnostics.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DirectPlan.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DirectRam.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/DirectRates.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DirectRead.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DirectWrite.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/EepromRead.cpp"

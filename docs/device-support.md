@@ -15,6 +15,9 @@ across the 8 KiB map. [Grouped direct operations](architecture.md#grouped-direct
 include stack spans, mapping, events, diagnostics, clocks, pins, IRQ,
 timers, EEPROM, MII, PHY services, wake, power and reset. The same
 service-specific build options apply to both SPI modes.
+With [direct rate options](architecture.md#direct-rate-options), LAN9253/54
+can also transfer a whole RAM span per command or run through 14,754,098 Hz
+with reset dummy counts. The SETCFG planner runs offline.
 Direct timing remains preliminary.
 
 Compatibility startup opens [passive field reads](reference/register-catalog.md#passive-reads)

@@ -19640,6 +19640,7 @@
         "direct_timing",
         "direct_reads",
         "direct_writes",
+        "direct_rates",
         "image_window",
         "buffer_handoff",
         "fixture_cases",
@@ -20762,6 +20763,7 @@
       "test_names": [
         "spi_host_probe",
         "system_frames",
+        "direct_rates",
         "fixture_cases"
       ],
       "variants": {
@@ -21042,9 +21044,9 @@
       "effect": "Available in SPI and SQI on 53/54; changes future dummy counts and wait timing.",
       "owner_prompt": 54,
       "disposition": "operation",
-      "reason": "53/54 extended SPI setup.",
+      "reason": "Offline single-lane 40-byte planner and dummy-count checks on 53/54. Sending and confirming the configuration remain open.",
       "no_case": "Requires independent timing capture and a verified configuration recovery path.",
-      "test_names": [],
+      "test_names": ["direct_rates"],
       "variants": {
         "LAN9253": {
           "pdi_read": "no",
@@ -21288,6 +21290,7 @@
       "case_names": ["startup"],
       "test_names": [
         "system_frames",
+        "direct_rates",
         "fixture_cases"
       ],
       "variants": {
