@@ -689,16 +689,20 @@ void eepromRights(Map map) {
           "network-only assignment, forced access, claim and busy protection");
 }
 
+void writeMi(ChipModel& chip, Byte low, Byte width, unsigned data, Error expected = Error::None) {
+    const Byte end = chip.map.part == 0x9252 ? 0 : 255;
+    send(chip,{2,3,0,Byte(data),Byte(data>>8),0,0});
+    send(chip,{2,3,4,low,5,width,128});
+    send(chip,{3,3,4,0,0,0,end},expected);
+}
+
 void miRights(Map map) {
     ChipModel chip(map);
     for (unsigned address : {0u,1u})
         check(chip.phys[address][17] == 2 && chip.phys[address][29] == 0x80 &&
               !chip.phys[address][30],"power-up ENERGYON and INT7 precede mask programming");
-    const Byte end = map.part == 0x9252 ? 0 : 255;
     auto write = [&](Byte low, Byte width, unsigned data, Error expected = Error::Rights) {
-        send(chip,{2,3,0,Byte(data),Byte(data>>8),0,0});
-        send(chip,{2,3,4,low,5,width,128});
-        send(chip,{3,3,4,0,0,0,end},expected);
+        writeMi(chip,low,width,data,expected);
     };
     chip.core[0x518] = 0x3F;
     chip.core[0x519] = 0x29;
@@ -753,6 +757,106 @@ void miRights(Map map) {
           chip.phys[0][14] == 20,"model enforces EEE and fixed index");
 }
 
+void signalQuality(Map map) {
+    ChipModel chip(map);
+    chip.testWriteRegister = 21; // Synthetic fixture only, independent of MMD 30.21.
+    writeMi(chip,0x17,1,1);
+    auto transfer = [&](Byte reg, std::optional<unsigned> data, bool valid = true) {
+        writeMi(chip,0x13,1,reg);
+        if (data) writeMi(chip,0x14,2,*data);
+        writeMi(chip,0x10,2,data ? 0x200 : 0x100);
+        chip.finishMi();
+        check(chip.core[0x511] == (valid ? 0 : 32),"signal quality command rights");
+        return unsigned(chip.core[0x514]) | (unsigned(chip.core[0x515]) << 8);
+    };
+    auto dcq = [&](unsigned index, std::optional<unsigned> value = {}, bool valid = true) {
+        transfer(13,30);
+        transfer(14,index);
+        transfer(13,0x401E);
+        return transfer(14,value,valid);
+    };
+    auto& a = chip.extended[0].dcq;
+    auto& b = chip.extended[1].dcq;
+    if (map.part == 0x9252) {
+        transfer(20,0x400,false);
+        dcq(22,{},false);
+        dcq(21,0x8000,false);
+        check(!a.step && !a.captures,"no LAN9252 signal quality");
+        return;
+    }
+
+    for (unsigned address : {0u,1u}) {
+        auto& state = chip.extended[address].dcq;
+        writeMi(chip,0x12,1,address);
+        transfer(20,0x400);
+        transfer(20,0x400,false);
+        transfer(20,0);
+        check(!state.testMode(),"test mode requires the second rising edge");
+        transfer(20,0x400);
+        transfer(20,0x4401,false);
+        check(state.testMode() && !state.prepared(),"test mode precedes test bus mapping");
+        transfer(21,0x7200);
+        transfer(20,0x4401);
+        check(state.prepared(),"ordered test bus sequence");
+        if (!address) {
+            chip.signalSample(0,5,4,3);
+            check(!a.fresh,"both PHYs required");
+        }
+    }
+    writeMi(chip,0x12,1,0);
+    for (unsigned i = 16; i <= 20; ++i) dcq(i,0x400,false);
+    dcq(21,0x8001,false);
+    dcq(23,512,false);
+    check(dcq(22) == 0x146E && !a.captures,"enabled after reset, reserved bits refused");
+    for (unsigned i = 0; i < 7; ++i) {
+        dcq(23+i,70-10*i);
+        check(dcq(23+i) == 70-10*i,"programmed threshold");
+    }
+    dcq(22,0xAB25);
+    chip.signalSample(0,0x1234,11,63);
+    check(dcq(22) == 0xAB25 && a.activeConfig == 0x146E && a.sqi == 7 &&
+          dcq(16) == 0 && !a.captures,"no enable edge or capture from writing configuration");
+    dcq(22,0xAB45);
+    chip.signalSample(0,1,1,1);
+    check(a.mse == 11,"disabled logic ignores stimulus");
+    dcq(22,0xAB65);
+    check(a.activeConfig == 0xAB65 && b.activeConfig == 0x146E && dcq(21) == 0,
+          "enable edge latches selected PHY settings");
+    chip.signalSample(0,0,511,63);
+    chip.signalSample(0,0x4567,11,2);
+    dcq(21,0x8000);
+    check(dcq(21) == 0 && a.captures == 1 && dcq(16) == 0x4567 && dcq(17) == 11 &&
+          dcq(18) == 511 && dcq(19) == 12 && dcq(20) == 0x3F02,"frozen current and worst fields");
+    chip.signalSample(0,0,20,7);
+    check(dcq(17) == 11 && dcq(18) == 511 && dcq(19) == 12 && dcq(20) == 0x3F02,
+          "reads leave the next interval intact");
+    chip.signalSample(0,0,10,3);
+    dcq(21,0x8000);
+    check(dcq(17) == 10 && dcq(18) == 20 && dcq(19) == 0xCE && dcq(20) == 0x703,
+          "capture restarts worst values and threshold equality counts");
+    chip.signalSample(0,0,500,60);
+    dcq(21,0x8000);
+    chip.signalSample(0,0,1,0);
+    dcq(21,0x8000);
+    check(dcq(18) == 1 && dcq(19) == 0xEE && dcq(20) == 0,
+          "unread capture still starts a fresh interval");
+    writeMi(chip,0x12,1,1);
+    for (Byte raw : {Byte{64},Byte{254},Byte{255}}) {
+        chip.signalSample(1,0,0x201,raw);
+        dcq(21,0x8000);
+        check(dcq(17) == 0x201 && dcq(18) == 0x201 && dcq(20) == 257u*raw,
+              "preserve invalid and not-ready raw codes");
+    }
+    dcq(22,0x14EE);
+    chip.signalSample(1,0,1,1);
+    check(dcq(22) == 0x14EE && !b.fresh,"SQI reset stays asserted");
+    send(chip,{2,1,0xF8,2,0,0,0});
+    chip.bus.advance(102);
+    send(chip,{3,1,0xF8,0,0,0,255});
+    check(!a.step && !a.captures && a.config == 0x146E && b.prepared() && b.captures == 3,
+          "assumed test exit on selected PHY reset only");
+}
+
 void extensions() {
     ChipModel chip(compat52);
     unsigned reads{};
@@ -790,6 +894,7 @@ int main() {
         diagnosticRights(map);
         eepromRights(map);
         miRights(map);
+        signalQuality(map);
         syncRights(map);
         clockRights(map);
         pinRights(map);

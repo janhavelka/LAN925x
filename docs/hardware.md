@@ -352,13 +352,19 @@ documents](reference/README.md) for the actual silicon revision.
   sets the high threshold minimum to VDD33 − 0.8 V (2.5 V at 3.3 V)
   for table 17-5 p. 408. Check the separate overdrive specifications.
   Seek confirmation for LAN9253 p. 386 before applying a similar correction.
-- **LAN9253/54 signal quality.** The measurement procedure (53 p. 199, 54
-  p. 220) writes PHY_TSTCNTL and PHY_TSTWRITE. The register tables describe
-  neither. A code comment there gives register 20 for PHY_TSTCNTL. The address
-  of PHY_TSTWRITE is missing. The text puts the capture bit in PHY_DCQ_CFG and
-  the register descriptions put it in PHY_DCQ_CTL. Ask Microchip for the
-  missing address. The planned [operation](prompts/47_signal-quality.md)
-  needs it as a declared value and never guesses it.
+- **LAN9253/54 signal quality.** Section 10.2.14 (53 pp. 199–202, 54
+  pp. 220–223) refers generally to MMD 30. Its preparation sequence names
+  PHY register 20 for PHY_TSTCNTL. MMD 30.20 is read-only peak error.
+  Table 10-12 omits both test registers. Ask Microchip to confirm the
+  following for each revision of both parts. Is PHY_TSTCNTL direct PHY
+  register 20 on A and B? Which address space and register number select
+  PHY_TSTWRITE for the 0x7200 write on each PHY? Which reset exits test mode?
+  Require a declared address, never probe for it. Verify the answer
+  before [bench 75](prompts/75_phy-capture.md).
+  The chapter places capture in PHY_DCQ_CFG and restarts worst values
+  on read. [Prompt 47](prompts/47_signal-quality.md) follows the register
+  descriptions (53 pp. 255–260, 54 pp. 276–281) and uses PHY_DCQ_CTL
+  (30.21 bit 15) for both capture and the start of the next interval.
 - **Cable diagnostics.** Check [Microchip's LAN9253/54 update, KB 000014918](https://support.microchip.com/s/article/Updates-to-LAN9253-LAN9254-Documentation)
   before relying on cable fault or distance estimates. Characterize with
   the actual PCB, connector, cables and fault locations.

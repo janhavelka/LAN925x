@@ -200,14 +200,91 @@ public:
     // MDIO address, then register number. External PHY presence is
     // independent of the host's declaration (a back-to-back link has none).
     std::array<std::array<std::uint16_t,32>,3> phys{};
+    // DS00003421B pp.199-202,255-260 and DS00003422B pp.220-223,276-281.
+    // The test fixture supplies its own synthetic PHY_TSTWRITE address.
+    std::optional<Byte> testWriteRegister{};
+    struct Dcq {
+        unsigned step{}, captures{};
+        bool testMode() const { return step >= 3; }
+        bool prepared() const { return step == 5; }
+        bool prepare(bool testWrite, std::uint16_t value) {
+            constexpr std::uint16_t sequence[]{0x400,0,0x400,0x7200,0x4401};
+            if (step >= 5 || testWrite != (step == 3) || value != sequence[step]) return false;
+            ++step;
+            return true;
+        }
+
+        // Programmed values are readable immediately. Only an enable
+        // edge transfers filter, scale, mode and thresholds to the logic.
+        std::uint16_t config{0x146E}, activeConfig{0x146E};
+        std::array<std::uint16_t,7> thresholds{163,130,103,82,65,52,41};
+        std::array<std::uint16_t,7> activeThresholds{thresholds};
+        std::array<std::uint16_t,5> captured{}; // MMD 30.16-20
+        std::uint16_t mean{}, mse{}, worstMse{};
+        Byte sqi{}, worstSqi{}, peak{}, worstPeak{};
+        bool fresh{};
+
+        // Stimulus after filtering and scaling. Inject exceptional raw
+        // codes in single-sample windows (mixed validity is unspecified).
+        void sample(std::uint16_t slicer, std::uint16_t error, Byte maximum) {
+            if (!prepared() || (config & 0xA0) != 0x20) return;
+            mean = slicer;
+            mse = error & 0x3FF;
+            peak = maximum;
+            sqi = 0;
+            for (auto limit : activeThresholds)
+                if ((mse & 0x1FF) <= limit) ++sqi;
+            worstMse = fresh ? std::max(mse,worstMse) : mse;
+            worstSqi = fresh ? std::min(sqi,worstSqi) : sqi;
+            worstPeak = fresh ? std::max(peak,worstPeak) : peak;
+            fresh = true;
+        }
+
+        bool write(unsigned index, std::uint16_t value) {
+            if (index == 21) {
+                if (value & 0x7FFF) return false;
+                if (value) {
+                    ++captures;
+                    captured = {mean,mse,worstMse,std::uint16_t((worstSqi << 5) | (sqi << 1)),
+                                std::uint16_t((worstPeak << 8) | peak)};
+                    fresh = false; // Register descriptions restart the window on capture.
+                }
+            } else if (index == 22) {
+                if (!(config & 32) && (value & 32)) {
+                    activeConfig = value;
+                    activeThresholds = thresholds;
+                }
+                config = value;
+                if (config & 0x80) {
+                    fresh = false;
+                    mean = mse = worstMse = sqi = worstSqi = peak = worstPeak = 0;
+                }
+            } else if (index >= 23 && index <= 29 && value <= 511) {
+                thresholds[index-23] = value;
+            } else return false;
+            return true;
+        }
+
+        std::uint16_t read(unsigned index) const {
+            if (index <= 20) return captured[index-16];
+            if (index == 21) return 0; // Capture self-clears.
+            if (index == 22) return config;
+            return thresholds[index-23];
+        }
+    };
     // PHY 13 holds the function and device, 14 the retained index.
     // Tables 11-14 / 10-15. Keep the two integrated PHYs independent.
     struct ExtendedPhy {
+        Dcq dcq{};
         std::uint16_t capability{}, errors{}, advertisement{}, partner{}, reservedControl{};
         unsigned consumed{};
         void wakeError() { if (errors != 65535) ++errors; }
     };
     std::array<ExtendedPhy,3> extended{};
+    void signalSample(unsigned address, std::uint16_t mean, std::uint16_t mse, Byte peak) {
+        if (extended[phyA()].dcq.prepared() && extended[1].dcq.prepared())
+            extended.at(address).dcq.sample(mean,mse,peak);
+    }
     struct Cable {
         std::array<std::uint16_t,2> result{}; // MDI / MDIX, type and electrical length
         unsigned delay{1}, remaining{}, starts{}, resets{}, restarts{};
@@ -374,6 +451,9 @@ public:
                 field = std::uint16_t((field & 0x800) | (miValue & 0xB7FF));
             } else if (!external && write && miRegister == 27) {
                 field = std::uint16_t((field & 16) | (miValue & (map.part == 0x9252 ? 0xE820 : 0xE800)));
+            } else if (!external && write && (miRegister == 20 || miRegister == testWriteRegister)) {
+                if (map.part == 0x9252 || !extended[miTarget].dcq.prepare(miRegister != 20,miValue))
+                    core[0x511] = 32;
             } else if (!external && miRegister == 14 && (phys[miTarget][13] & 0xC000)) {
                 accessMmd(write);
             } else if (write && !external && miRegister == 13) {
@@ -1079,8 +1159,11 @@ private:
             core[0x511] = 32;
             return;
         }
+        const bool dcq = newer && dev == 30 && index >= 16 && index <= 29;
         if (write) {
-            if (newer && dev == 7 && index == 60 &&
+            if (dcq) {
+                if (!e.dcq.write(index,miValue)) core[0x511] = 32;
+            } else if (newer && dev == 7 && index == 60 &&
                 (!miValue || (miValue == 2 && (phys[miTarget][16] & 4))))
                 e.advertisement = miValue;
             else core[0x511] = 32;
@@ -1090,6 +1173,7 @@ private:
         if ((dev == 3 || dev == 7 || dev == 30) && (index == 5 || index == 6))
             data = index == 5 ? 0x88 : 0x4000;
         else if (dev == 30 && index == 8) data = 0x8000;
+        else if (dcq) data = e.dcq.read(index);
         else if (newer && dev == 3 && index == 20) data = e.capability;
         else if (newer && dev == 3 && index == 22) {
             data = e.errors;

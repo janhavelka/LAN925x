@@ -15767,7 +15767,7 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -15820,7 +15820,7 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -15877,7 +15877,7 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -15938,7 +15938,7 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16076,7 +16076,7 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16131,7 +16131,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16188,7 +16188,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16253,7 +16253,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16308,7 +16308,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16363,7 +16363,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16418,7 +16418,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16473,7 +16473,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16528,7 +16528,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -16583,7 +16583,7 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -20277,7 +20277,7 @@
       "disposition": "operation",
       "reason": "Preparation described outside PHY register map; source gap.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "pdi_read": "unknown",
@@ -20310,7 +20310,7 @@
       "disposition": "operation",
       "reason": "Preparation described but index missing; source gap.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "pdi_read": "unknown",
@@ -20343,7 +20343,7 @@
       "disposition": "operation",
       "reason": "53/54 DCQ with unresolved preparation register address.",
       "no_case": "Requires a calibrated link and exclusive PHY access for signal quality capture.",
-      "test_names": [],
+      "test_names": ["chip_model"],
       "variants": {
         "LAN9253": {
           "pdi_read": "yes",
