@@ -382,6 +382,31 @@ void measurements(Part p, Byte mode) {
           m.log.size() == calls,"new startup invalidates samples but cannot exit test mode");
 }
 
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+void phyPower(Part p) {
+    Rig rig(p,3);
+    prepareRig(rig);
+    auto& work = rig.work;
+    exact(rig,work,P::A,2,captureOp);
+    exact(rig,work,P::B,1,captureOp);
+    const auto unchanged = rig.finish(work.startPhyPowerDown(P::A,false,deadline,2,1));
+    check(unchanged.detail.code == C::Success && unchanged.write == Effect::None &&
+          rig.owner.signalQualityState().captured == 3,"no change preserves captures");
+    for (bool down : {true,false}) {
+        const auto r = rig.finish(work.startPhyPowerDown(P::A,down,deadline,2,1));
+        const auto state = rig.owner.signalQualityState();
+        const auto calls = rig.m.log.size();
+        check(r.detail.code == C::Success && r.write == Effect::Completed &&
+              rig.m.powerDownResets[2] == unsigned(!down) && !state.prepared && !state.captured &&
+              state.testMode == 3 && state.touched == 3 &&
+              work.startSignalQualityRead(P::B,deadline,2,1).detail.code == C::NotReady &&
+              work.startSignalQualityCapture(P::A,deadline,2,1).detail.code == C::NotReady &&
+              work.startSignalQualityPreparation(21,config,deadline,2,1).detail.code == C::NotReady &&
+              rig.m.log.size() == calls,"power change invalidates both captures and retains test masks");
+    }
+}
+#endif
+
 void measurementFaults(Part p, Operation op) {
     const QualityTrace trace(1,op);
     constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
@@ -549,6 +574,9 @@ int main() {
             interruptions(p);
             measurements(p,0);
             measurements(p,3);
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+            phyPower(p);
+#endif
             measurementFaults(p,captureOp);
             measurementFaults(p,readOp);
             staleGeneration(p);

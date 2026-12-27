@@ -12,8 +12,8 @@ using Op = Operation;
 using Reg = SystemRegister;
 using Phase = OperationPhase;
 using Word = std::uint32_t;
-constexpr Word gate = 1u << 21;
-constexpr Word sleepEnable = 1u << 28;
+constexpr Word gate = Word{1} << 21;
+constexpr Word sleepEnable = Word{1} << 28;
 constexpr Word selection = 0xE8000000u;
 
 PowerResult refused(Op op, Code code) noexcept {
@@ -63,7 +63,7 @@ PowerResult Controller::Power::start(Op op, SleepRequest request, std::int64_t d
     const auto& p = owner_.profile_;
     const auto pm = detail::fieldRule(p.device,p.pdi,Reg::PmtCtrl,0);
     const bool deep = op == Op::Sleep && request.mode == PowerMode::D3;
-    const auto maxFrames = 2ull * (40u + polls) * (3u + csr) + 5;
+    const auto maxFrames = 2 * (40ull + polls) * (3ull + csr) + 5;
     if (!polls || !csr || !valid(p.device,request) || p.pdi != SpiPdi::Compatibility ||
         pm.writer != detail::FieldOwner::Power || pm.field.writeEffect != WriteEffect::Command ||
         (op == Op::Sleep && request.mode == PowerMode::D0) ||
@@ -103,6 +103,8 @@ void Controller::Power::beginHost() noexcept {
             result_.detail.code = now.generation != owner_.last_.generation ? Code::Invalidated : Code::ClockError;
             result_.detail.attempt.generationChanged = now.generation != owner_.last_.generation;
             result_.detail.attempt.invalidTime = now.nowUs < owner_.last_.nowUs;
+            result_.detail.attempt.deadlineReached = now.nowUs >= deadline_ || owner_.last_.nowUs >= deadline_;
+            owner_.powerHold_ = PowerHold::ResetRequired;
             owner_.busy_ = false;
             return;
         }
@@ -128,8 +130,12 @@ void Controller::Power::advancePhy() noexcept {
     d.sent += prior;
     d.received += prior;
     d.deviceEffectPossible |= attempts_ != 0;
+    if (d.code == Code::Pending) return;
     if (d.code != Code::Success) {
-        if (d.code != Code::Pending) step_ = Step::Idle;
+        // Mii released this claim using its local progress. Even a
+        // pre-CS refusal on B follows a complete claim on A.
+        if (attempts_ && owner_.state_ == AccessState::Ready) owner_.state_ = AccessState::Uncertain;
+        step_ = Step::Idle;
         return;
     }
     attempts_ = d.attempts;
@@ -263,8 +269,12 @@ void Controller::Power::advanceHost() noexcept {
         default: break;
         }
     }
-    if (d.code == Code::Pending) return;
+    // Keep an incomplete pair or unverified clock change visible even
+    // if the caller abandons this workspace before the next check.
     if (d.code != Code::Success && result_.first != CoreEffect::None) d.open.writePossiblyCommitted = true;
+    if (d.code == Code::Pending) return;
+    if (owner_.powerHold_ == PowerHold::Sleep && (d.attempt.invalidTime || d.attempt.generationChanged))
+        owner_.powerHold_ = PowerHold::ResetRequired;
     s.releaseField(d);
     if (d.code == Code::Success && op != Op::PowerSelect) owner_.state_ = AccessState::Closed;
     session_->~Session();

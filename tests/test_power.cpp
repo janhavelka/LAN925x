@@ -255,15 +255,23 @@ void clocks(Part p) {
     m.power = 0x2C03C000;
     auto r = work.startCoreDisable(true,deadline);
     while (r.detail.code == C::Pending && r.detail.attempts < 5) r = work.check();
-    check(r.detail.code == C::Pending && r.first == Effect::Completed && !(m.power & 0x200000) &&
+    check(r.detail.code == C::Pending && r.first == Effect::Completed &&
+          flags(r.detail.open,false,false,false,true) && !(m.power & 0x200000) &&
           m.disableArmed,"first write alone insufficient");
+    r = work.check();
+    check(r.detail.code == C::Pending && r.second == Effect::Completed &&
+          flags(r.detail.open,false,false,false,true),"disable pair awaits readback");
     r = finish(rig,work,r);
     compare(m,{pm,readWord(p,4,3),readWord(p,12,3),readWord(p,20,3),stop,stop,pm},r);
     check(m.power == 0x2C23C000 && r.second == Effect::Completed && r.control == 0x2C23C001,
           "consecutive disables and readback");
     closed(rig);
     clearLog(m);
-    r = finish(rig,work,work.startCoreDisable(false,deadline));
+    r = work.startCoreDisable(false,deadline);
+    r = work.check();
+    check(r.detail.code == C::Pending && r.first == Effect::Completed &&
+          flags(r.detail.open,false,false,false,true),"enable awaits readback");
+    r = finish(rig,work,r);
     compare(m,{pm,go,pm},r);
     check(!m.disableArmed && m.power == 0x2C03C000 && rig.owner.state() == AccessState::Closed &&
           rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success,"explicit enable then startup");
@@ -325,7 +333,51 @@ void refusals(Part p) {
           !rig.m.asleep,"mode must match prior selection");
 }
 
+void delayedDeepSleep(Part p) {
+    Rig rig(p);
+    Power work(rig.owner);
+    auto& m = rig.m;
+    m.power = 0x60000000;
+    m.phys[0][0] = m.phys[1][0] = 0x3900;
+    m.miReadDelay = 2;
+    m.busyReads = 1;
+    // At three MI and two CSR polls, each PHY needs 35 CSR reads
+    // and eight CSR writes, each with a second host CMD poll.
+    const auto r = finish(rig,work,work.startSleep(deep,deadline,3,2));
+    const auto& d = r.detail;
+    check(d.code == C::Success && d.attempts == 435 && m.bus.sessions == d.attempts &&
+          d.sent == 332 * (p.first() ? 8u : 9u) + 103 * 7 && d.received == d.sent &&
+          r.phy && r.phy->readPolls == 3 && r.phy->detail.attempts == 215 &&
+          flags(d.open) && m.miReads == 2 && !m.miWrites && m.asleep,
+          "D3 at both poll limits across two claims and host checks");
+}
+
 void interrupted(Part p) {
+    // Refuse the first exchange in each session. Only the very first
+    // refusal leaves the entire request unstarted.
+    for (unsigned at : {1u,169u,337u}) {
+        Rig boundary(p);
+        Power op(boundary.owner);
+        auto& m = boundary.m;
+        m.power = 0x60000000;
+        m.phys[0][0] = m.phys[1][0] = 0x3900;
+        m.fault(at).refuse = true;
+        const auto result = finish(boundary,op,op.startSleep(deep,deadline));
+        const auto& d = result.detail;
+        check(d.code == C::TransferError && d.attempts == at && d.nativeError == -9 &&
+              !d.attempt.deviceEffectPossible && d.deviceEffectPossible == (at != 1) &&
+              d.sent == (at-1)/168 * (118 * (p.first() ? 8u : 9u) + 50*7) &&
+              d.received == d.sent && flags(d.open) && m.bus.sessions == at-1 &&
+              !m.asleep && !m.core[0x517] && result.first == Effect::None &&
+              boundary.owner.state() == (at == 1 ? AccessState::Ready : AccessState::Uncertain),
+              "D3 session refusal preserves completed claims and revokes access after clocks");
+        if (at == 169)
+            check(result.phy && result.phy->phyAddress == 1 && result.phy->detail.attempts == 1 &&
+                  !result.phy->detail.deviceEffectPossible &&
+                  op.startSleep(deep,deadline).detail.code == C::NotReady && m.log.size() == at,
+                  "unstarted B does not erase A or permit replay");
+    }
+
     Rig rig(p);
     Power work(rig.owner);
     auto& m = rig.m;
@@ -355,7 +407,8 @@ void interrupted(Part p) {
         Power abandoned(other.owner);
         auto pending = abandoned.startCoreDisable(true,deadline);
         for (int i = 0; i < 4; ++i) pending = abandoned.check();
-        check(pending.first == Effect::Completed && pending.detail.code == C::Pending,"partial pair");
+        check(pending.first == Effect::Completed && pending.detail.code == C::Pending &&
+              flags(pending.detail.open,false,false,false,true),"abandoned partial pair");
     }
     closed(other);
     Power recover(other.owner);
@@ -419,6 +472,32 @@ void hostGuards(Part p) {
 }
 
 void wakeLimits(Part p) {
+    Rig lostTime(p);
+    Power request(lostTime.owner);
+    lostTime.m.power = 0x28000000;
+    lostTime.m.hooks.selected = [&] {
+        if (lostTime.m.bus.sessions == 5) lostTime.m.bus.advance(-1);
+    };
+    const auto sleep = finish(lostTime,request,request.startSleep(light,deadline));
+    lostTime.m.bus.advance(1);
+    check(sleep.detail.code == C::ClockError && sleep.first == Effect::Possible &&
+          flags(sleep.detail.open,false,false,false,true) && lostTime.m.asleep &&
+          request.startWake(deadline,2).detail.code == C::NotReady && lostTime.m.log.size() == 5,
+          "clock regression on sleep write requires external reset");
+
+    Rig regressed(p);
+    Power wake(regressed.owner);
+    regressed.m.power = 0x28000000;
+    check(finish(regressed,wake,wake.startSleep(light,deadline)).detail.code == C::Success,
+          "sleep before clock regression");
+    regressed.m.bus.advance(-1);
+    const auto clock = wake.startWake(regressed.m.bus.nowUs,2);
+    regressed.m.bus.advance(1);
+    check(clock.detail.code == C::ClockError && clock.detail.attempt.invalidTime &&
+          clock.detail.attempt.deadlineReached && !clock.detail.attempts &&
+          wake.startWake(deadline,2).detail.code == C::NotReady && regressed.m.log.size() == 5,
+          "uncertain clock at wake requires external reset");
+
     for (unsigned k = 0; k < 5; ++k) {
         Rig rig(p);
         Power work(rig.owner);
@@ -510,6 +589,7 @@ int main() {
         transitions(p,deep,false);
         clocks(p);
         refusals(p);
+        delayedDeepSleep(p);
         interrupted(p);
         hostGuards(p);
         wakeLimits(p);

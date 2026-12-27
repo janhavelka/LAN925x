@@ -1,7 +1,7 @@
 # Prompt 48 — Enter and leave low-power states
 
 Status: PARTIAL
-Revision: 6886e7fe668ac1617cd9054cbedffd4a8e96f5de
+Revision: 174c3be6cf791d9941f6b03e5a3872928ccd3885
 Output: power-states
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`6886e7fe668ac1617cd9054cbedffd4a8e96f5de`.
 Eligibility selected [48](../prompts/48_power-states.md) with 47 complete.
 Checked [21](prompt_21.md) against FIFO and buffer handoff,
 [22](prompt_22.md) against host IRQ and PMT_CTRL, [30](prompt_30.md)
@@ -98,9 +99,68 @@ routing setup belong to prompt 49. The model injects a qualified event.
   in the component archive and the ELF, map and binary. The firmware
   example does not exercise the new calls.
 
-Phase c still requires independent review of the entire prompt and
-phase d needs the wrapper's acceptance receipt. Standard wrapper
-checks on this diff are pending. Hosted CI deferred. No Clang, ASan,
-Arduino rebuild, hardware, interoperability or conformance evidence
-in this phase. Confirm SPI wake, timing, retention and CLK_25 effects
-on each authorized fixture in [77](../prompts/77_wake-capture.md).
+### Phase c · Independent review and fixes
+
+The wrapper verified main equal to origin/main at the revision above.
+Its native receipt for the phase b changes on `6886e7fe` passed both
+inventory checks, whitespace, configure, build, 52 tests, eligibility,
+reports and both repository checks. Eligibility still selected 48.
+
+Two fresh parallel read-only reviews covered the full 27-file change.
+One checked sources and access rights. The other independently derived
+the wire counts and reviewed the model, vectors, open flags and recovery.
+Rechecked the findings against the implementation and producer contracts.
+Verified all 32 cached PDFs and compared the three editions and AN1911
+on the pages above. The entry and retention rules agree. LAN9252 p. 45
+explicitly names both PHYs. Applied that requirement also to the singular
+wording on LAN9253/54 p. 54, consistent with table 6-2 note 3.
+
+The new power and signal quality regressions failed before correction.
+The following changes and checks are on top of the revision above.
+
+- [Power.cpp](../../src/Power.cpp) now revokes ordinary access when
+  PHY B's first exchange is refused after A completed. The local B
+  result still reports no clocks. [Power tests](../../tests/test_power.cpp)
+  refuse attempts 1, 169 and 337 and check cumulative bytes, releases
+  and access state. Only the first leaves the controller ready.
+- A partial ECAT_DIS pair and unverified disable or enable now report
+  `writePossiblyCommitted` through Pending. Tests check both writes,
+  abandonment, explicit recovery and clearance on verified readback.
+  Clock regression during the sleep write or at wake admission now
+  requires external reset. A simultaneous expired deadline remains
+  visible even when the clock error takes precedence.
+- [Mii.cpp](../../src/Mii.cpp) invalidates both signal quality captures
+  and preparation at a possible PHY power change. The transceiver reset
+  preserves registers, so the test masks remain. [Combined tests](../../tests/test_signal_quality.cpp)
+  check both channels on 53/54, remapped A, an unchanged request, both
+  edges and silent rejection of stale measurements and repeat preparation.
+- Widened the PMT_CTRL shifts and D3 poll sums before arithmetic so
+  they do not depend on 32-bit unsigned int. No 16-bit build was run.
+  At three MI polls and two CSR polls the delayed D3 vector reached
+  215 exchanges per claim plus five host exchanges. The 332 reads and
+  103 writes total 3,377 bytes on LAN9252 and 3,709 on LAN9253/54.
+
+### Phase c checks
+
+- The same 17 focused CTest suites and public headers passed in strict
+  GCC C++17 Release with defaults, power alone and all options with
+  trapping UBSan and libstdc++ assertions. The headers, mii_management,
+  power_states and signal_quality also passed with signal quality alone.
+  GNU nm confirmed all five power starts in the enabled archives and
+  none by default. Inventory self-test passed 309 rows and 21 rejections.
+- Verified 79 files in each fresh PlatformIO and ESP-IDF extraction.
+  Both passed CMake target and direct source consumers plus the power
+  and signal quality vectors linked to the extracted archives with both
+  options enabled. Managed PlatformIO native ran the 112-byte example
+  with a process-local copy of SCons 4.11.1.
+- The ESP-IDF launcher could not activate esp-clangd. The installed
+  6.1.1 helper, SDK Python and process-local Xtensa GCC paths at
+  `051e4c4e` built the extracted ESP32-S3 example with both options.
+  Checked the ELF, map, binary and all eight starts in the component
+  archive. The example does not exercise the operations.
+
+The wrapper's standard checks on these corrections and phase d clean
+acceptance are pending. Hosted CI deferred. No local Clang, ASan,
+Arduino rebuild, hardware, interoperability or conformance evidence.
+Confirm SPI wake, timing, retention and CLK_25 effects on each
+authorized fixture in [77](../prompts/77_wake-capture.md).

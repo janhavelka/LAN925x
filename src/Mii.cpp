@@ -774,6 +774,13 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
 
 void Controller::Mii::commandEffect(bool write, CoreEffect progress) noexcept {
     auto& r = result_;
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER && \
+    defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    // Power-up resets the transceiver but retains its registers. Drop
+    // both captures at the first possible change, keeping both test masks.
+    if (write && r.detail.operation == Operation::PhyPower && progress == CoreEffect::Possible)
+        owner_.resetSignalQuality(0);
+#endif
 #if defined(LAN925X_MII_INDIRECT)
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     if (r.signal) signalEffect(progress);

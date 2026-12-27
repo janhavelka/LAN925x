@@ -1633,7 +1633,10 @@ detection off for that port. Reject loopback, collision test, active
 reset or restart. Preserve speed, duplex and auto-negotiation and write
 only on a change. Clearing bit 11 resets that transceiver without
 reloading its registers. Recheck link and peer state before traffic.
-Chip wake alone leaves the PHY settings intact.
+Chip wake alone leaves the PHY settings intact. A possible PHY power
+change invalidates [signal quality](#signal-quality) preparation and
+both captures. It leaves the test masks in place. A request that finds
+the desired state and skips the write preserves the captures.
 
 To stop only the EtherCAT core, first establish a quiescent state
 that can safely resume. `power.startCoreDisable(true, deadlineUs)`
@@ -1660,7 +1663,11 @@ for other MI steps and one for host steps. Keep the latest `PowerResult`.
 Its detail totals span the request. `phy` holds the most recent D3 claim
 with its own progress. `control` is the latest usable PMT_CTRL sample.
 `first` and `second` describe write delivery. Only core clock changes
-include readback. Apply the [recovery rules](#recovery) on failure.
+include readback. After the first possible clock write,
+`writePossiblyCommitted` stays set until verification succeeds.
+A refusal before CS on the second PHY or first host check still follows
+earlier traffic in the same D3 request. Apply the [recovery rules](#recovery)
+on failure or abandonment.
 
 ## PHY maintenance
 
