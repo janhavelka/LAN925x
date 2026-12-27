@@ -60,7 +60,11 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
     const bool direct = owner_.profile_.pdi == SpiPdi::Direct;
     if (direct) result.validation = recipe_.result();
 #endif
-    if (!active_) return result;
+    if (!active_) {
+        // The post-write recovery wait can fail before the first exchange.
+        result.detail.attempt = result_.detail.attempt;
+        return result;
+    }
     auto& d = result.detail;
     if (validating_) {
         result.target = recipe_.next();

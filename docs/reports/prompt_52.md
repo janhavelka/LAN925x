@@ -1,7 +1,7 @@
 # Prompt 52 — Write direct registers and transfer process images
 
 Status: PARTIAL
-Revision: 8f6f74ed9e25530a21946c368bb8a7811bd9a9fc
+Revision: f9841d085937057f63702c8bbbf3159b93f0014d
 Output: direct-writes
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`8f6f74ed9e25530a21946c368bb8a7811bd9a9fc`.
 Eligibility selected [52](../prompts/52_direct-writes.md) with 51 complete.
 Checked [21](prompt_21.md) against ImageWindow, PramEngine and the two-sided
 handoff tests. Checked [51](prompt_51.md) against the startup recipe, field
@@ -51,7 +52,7 @@ The paired larger-part editions support the following choices.
 
 | DS00003421B | DS00003422B | Evidence |
 | --- | --- | --- |
-| 13, 24, 142-145, 368 | 13, 24, 163-166, 390 | Pin 10 mux, SPI reset counts and PDI selection. No reliance on WAIT_ACK or its pin level. |
+| 13, 24, 142-146, 368 | 13, 24, 163-167, 390 | Pin 10 mux, SPI reset counts in table 9-3 and PDI selection. No reliance on WAIT_ACK or its pin level. |
 | 160-161, 166-167 | 181-182, 187-188 | Figure 9-13 and section 9.3.1. Incomplete system writes risk corruption. FASTREAD prefetch can affect the core before a complete reply. |
 | 171-175 | 192-196 | Sections 9.3.2.2-3 and figure 9-21 notes 4, 8 and 9. Lane 3 or CS rise can commit data. A final write can outlast CS. |
 | 281, 364-365 | 302, 386-387 | Sections 11.13.2, 11.16.100 and 11.16.102. Both sides can write User RAM. The direct map and resource count support 8 KiB despite the 4 KiB field text. No change to FIFO limits. |
@@ -111,7 +112,67 @@ a temporary one-tick implementation on both parts.
   consumer header. Verified the feature definition, component symbols,
   ELF, map and binary. Compilation only.
 
-Phase c independent review and phase d acceptance remain open. The
-wrapper owns native checks, repository tests and Git writes. Hosted CI
-deferred. No Clang, ASan, Arduino, hardware, interoperability or
-conformance result. Timing and actual handoff require [bench 78](../prompts/78_direct-capture.md).
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+Its native receipt for the phase b edits over `8f6f74ed` passed both
+inventory checks, whitespace, strict Release configure and build,
+56 suites, eligibility, reports, repository integrity and 17 repository
+tests. Reviewed the full 32-file change against 21, 51 and the prompt.
+Two fresh parallel reviews checked source and access rights and derived
+independent address and failure vectors. Reverified 32 cached PDFs.
+The paired SPI sections on pp. 142–178 and 163–199 agreed after removing
+part numbers, page identifiers and whitespace. Rechecked figures 9-13
+and 9-21, table 9-3, User RAM rights, manager status and both RAM limits.
+
+- Both reviews found that [startup](../../src/CompatibilityStartup.cpp)
+  lost observations when the recovery wait failed before discovery.
+  `DirectStartup` now retains the attempt flags. Rollback reports
+  invalid time. A reset at the deadline reports both the generation
+  change and expiry with zero exchanges. The next guarded startup
+  allows the first CS rise after reset before BYTE_TEST responds.
+- Under section 9.2.7 (pp. 166 and 187), WRITE also shifts out AL
+  events. [CoreAccess](../../src/CoreAccess.cpp) and
+  [FieldAccess](../../src/FieldAccess.cpp) now retain the verified
+  address sample for each successful User RAM exchange. Only FASTREAD
+  has a dummy sample. Checked enable off and on, different events
+  between merge steps and suppression after a failed hold.
+- [direct_writes](../../tests/test_direct_write.cpp) reproduced five
+  failures per direct part against the phase b archive. After CS repair
+  the model now advances one tick and stalls. Both parts rejected a
+  temporary change that omitted the recovery wait for process writes.
+  The original guard keeps discovery silent until a fresh wait succeeds.
+
+### Phase c checks
+
+- The same 19 focused suites and isolated headers passed in strict
+  GCC 15.1 C++17 Release with defaults, direct alone and all options.
+  All 56 passed with all features, trapping UBSan and libstdc++
+  assertions. Verified direct write, wait and RAM symbols only in
+  enabled archives. Inventory passed 309 rows, 132 selectors and 21
+  rejection cases.
+- Independent byte counts confirmed the phase b vectors. The byte at
+  `2FFF` needs nine read bytes including three pads or four write
+  bytes. A nine-byte port clocks 18,432 bytes to read 8 KiB and
+  12,290 to write it. The default `0x80` range stays at 4 KiB.
+- A separate model sweep interrupted either command of a 112-byte
+  buffered image at every byte boundary, using all four alignments
+  across `1FFF`, both directions and both direct parts. All 1,988
+  zero-count errors with unknown clocks stayed within the reported
+  progress bounds. Only eight complete writes published the new image.
+  Prefetch closed 44 reads before full RX. Eight newer publications
+  between read commands never mixed the selected image. No replay.
+- Both newly packed 85-file extractions matched the inputs and passed
+  both CMake client modes, Ninja dependency isolation and freshly linked
+  direct write tests. Managed PlatformIO 6.2.0 with native 1.2.1 and
+  build-local SCons 4.11.1 passed the 112-byte example. The ESP-IDF
+  launcher still lacked esp-clangd. The installed 6.1.1 helper and
+  SDK Python with process-local paths built the extracted ESP32-S3
+  example at SDK revision `051e4c4e`. Verified the direct definition
+  on 49 sources and main, component symbols, ELF, map and binary.
+
+Phase d needs a clean acceptance receipt for the corrected revision.
+The wrapper owns native checks, repository tests and Git writes.
+Hosted CI deferred. No Clang, ASan, Arduino, hardware, interoperability
+or conformance result. Timing and actual handoff require
+[bench 78](../prompts/78_direct-capture.md).

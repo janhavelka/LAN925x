@@ -229,6 +229,15 @@ FieldResult outcome(Code code, Operation op = Operation::FieldRead) noexcept {
     result.detail.code = code;
     return result;
 }
+
+FieldResult coreResult(const detail::CoreReply& reply, RegisterInfo target, std::uint32_t mask) noexcept {
+    FieldResult result{reply.detail, target, reply.value, mask, reply.lastCommand};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    result.earlyAlEvents = reply.earlyAlEvents;
+    result.earlyStatus = reply.earlyStatus;
+#endif
+    return result;
+}
 } // namespace
 
 detail::SystemReply Controller::Session::readSystem(SystemRegister reg) noexcept {
@@ -292,12 +301,7 @@ FieldResult Controller::FieldRead::start(FieldSelector reg, std::int64_t deadlin
     }
     core_ = std::get<EscRegister>(reg);
     const auto reply = session_->startCore({target_.address, target_.widthBytes}, polls);
-    FieldResult result{reply.detail, target_, reply.value, mask_, reply.lastCommand};
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    result.earlyAlEvents = reply.earlyAlEvents;
-    result.earlyStatus = reply.earlyStatus;
-#endif
-    return finishStep(result);
+    return finishStep(coreResult(reply, target_, mask_));
 }
 
 FieldResult Controller::FieldRead::check() noexcept {
@@ -305,7 +309,7 @@ FieldResult Controller::FieldRead::check() noexcept {
     if (!session_) return outcome(Code::InvalidRequest);
     running_ = true;
     const auto reply = session_->checkCore();
-    return finishStep({reply.detail, target_, reply.value, mask_, reply.lastCommand});
+    return finishStep(coreResult(reply, target_, mask_));
 }
 
 FieldResult Controller::FieldRead::finishStep(FieldResult result) noexcept {
@@ -372,7 +376,7 @@ FieldResult Controller::UserRam::start(std::size_t index, std::size_t width,
     session_ = ::new (storage_) Session(owner_, deadlineUs);
     const auto r = session_->startCore({target_.address, target_.widthBytes, value},
                                         polls, value ? bits : 0);
-    return finishStep({r.detail, target_, r.value, mask_, r.lastCommand});
+    return finishStep(coreResult(r, target_, mask_));
 }
 
 FieldResult Controller::UserRam::check() noexcept {
@@ -380,7 +384,7 @@ FieldResult Controller::UserRam::check() noexcept {
     if (!session_) return outcome(Code::InvalidRequest, operation_);
     running_ = true;
     const auto r = session_->checkCore();
-    return finishStep({r.detail, target_, r.value, mask_, r.lastCommand});
+    return finishStep(coreResult(r, target_, mask_));
 }
 
 FieldResult Controller::UserRam::finishStep(FieldResult result) noexcept {

@@ -224,6 +224,12 @@ For N exchanges the member probe normally samples time and generation
 2N + 2 times, once at entry, around each exchange and before publication.
 An admission failure can add a sample before an unstarted frame.
 Discovery after revocation takes one extra generation sample before CS.
+After a failed direct write that may have reached the chip, restore CS
+first. The member probe and startup take one initial clock sample and
+up to 64 more for the
+[write wait](#direct-ram-transfers). A failed wait sends no command.
+Check `detail.attempt` for reset, clock and deadline observations even
+when `detail.attempts` is zero.
 Invalid declarations and reentry require no samples.
 
 On a ready controller, a host probe that has to poll BYTE_TEST or
@@ -2274,6 +2280,13 @@ A partial mask uses two, yielding after FASTREAD with the binding held.
 Writes use `OperationPhase::DirectWrite` and the same
 [post-write wait](#direct-ram-transfers) as process RAM. A failed
 command can have changed some or all of the requested bytes.
+
+On direct SPI with verified interrupt output enabled, each successful
+User RAM exchange reports its own `earlyAlEvents`. FASTREAD
+also reports `earlyStatus` during the dummy byte. A stepped masked write
+returns both observations with `Pending`, then a fresh address sample
+on successful WRITE. The blocking call returns only the final step.
+Failed steps publish neither sample.
 
 On compatibility SPI the [write sequence](reference/registers.md#indirect-core-registers)
 checks idle, stages the low DATA bits, launches CMD once and polls for

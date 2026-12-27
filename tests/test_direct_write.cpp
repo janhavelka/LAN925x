@@ -108,9 +108,68 @@ void user(Map map) {
           "bounded wait, no further command while pending");
     Rig other(map);
     check(other.owner.writeUserRam(0,1,7,deadline,1).detail.code == C::Success, "independent chip");
+    // Recovery can fail before discovery. Keep every observed cause even
+    // though there is no exchange to report and no new write to reconcile.
+    unsigned observations{};
+    chip.hooks.observing = [&] {
+        if (++observations == 2) --chip.bus.nowUs;
+    };
+    const auto rollback = c.startup(deadline,once).detail;
+    check(rollback.code == C::ClockError && rollback.attempt.invalidTime &&
+          !rollback.attempts && chip.log.size() == before+1, "rollback in recovery hold");
+    observations = 0;
+    chip.hooks.observing = [&] {
+        if (++observations == 2) {
+            chip.reset();
+            chip.bus.advance(1);
+        }
+    };
+    const auto reset = c.startup(chip.bus.nowUs+1,once).detail;
+    check(reset.operation == Operation::DirectStartup && reset.code == C::Invalidated &&
+          reset.attempt.generationChanged && reset.attempt.deadlineReached &&
+          !reset.attempt.lateReturn() && !reset.attempts && !reset.deviceEffectPossible &&
+          flags(reset.open) && chip.log.size() == before+1, "reset at recovery deadline");
     rig.ticking();
-    check(c.startup(deadline,once).detail.code == C::Success && chip.log.size() == before+17 &&
+    // The reset leaves the chip waiting for the first CS rise before BYTE_TEST responds.
+    check(c.startup(deadline,{2,1,1}).detail.code == C::Success && chip.log.size() == before+18 &&
           chip.log[before+1].selectedUs >= chip.log[before].retiredUs+2, "fresh guarded startup");
+}
+
+void userSamples(Map map) {
+    for (bool enabled : {false,true}) {
+        ChipModel chip(map);
+        auto b = board;
+        chip.core[0x150] = enabled ? 4 : 0;
+        b.spiConfiguration = chip.core[0x150];
+        chip.interruptOutput = enabled;
+        chip.core[0x220] = 0x45;
+        chip.core[0x221] = 0xAB;
+        chip.dummyStatus = 0xA6;
+        Controller owner(chip.port(),profile(map.part == 0x9253 ? Device::Lan9253 : Device::Lan9254),b);
+        check(owner.startup(deadline,once).detail.code == C::Success, "User RAM sample setup");
+        chip.log.clear();
+        chip.hooks.observing = [&] { chip.bus.advance(1); };
+        chip.core[0xF80] = 0x51;
+        const auto read = owner.readUserRam(0,1,deadline,1);
+        check(read.value == 0x51 && (enabled ? read.earlyAlEvents == 0xAB45 && read.earlyStatus == 0xA6
+                                             : !read.earlyAlEvents && !read.earlyStatus),
+              "User RAM read separates samples from payload");
+        Controller::UserRam op(owner);
+        const auto merge = op.startWrite(0,1,2,deadline,1,0xF);
+        check(merge.detail.code == C::Pending && !merge.value &&
+              (enabled ? merge.earlyAlEvents == 0xAB45 && merge.earlyStatus == 0xA6
+                       : !merge.earlyAlEvents && !merge.earlyStatus), "merge read samples");
+        chip.core[0x220] = 0x67;
+        const auto write = op.check();
+        check(write.detail.code == C::Success && chip.core[0xF80] == 0x52 && !write.value &&
+              (enabled ? write.earlyAlEvents == 0xAB67 : !write.earlyAlEvents) &&
+              !write.earlyStatus && chip.log.size() == 3, "WRITE has a fresh address sample and no dummy");
+        chip.hooks.observing = {};
+        const auto stalled = owner.writeUserRam(0,1,3,deadline,1);
+        check(stalled.detail.code == C::NotReady && stalled.detail.open.writePossiblyCommitted &&
+              !stalled.earlyAlEvents && !stalled.earlyStatus && chip.log.size() == 4,
+              "failed hold discards samples");
+    }
 }
 
 Bytes pattern(std::size_t n) {
@@ -364,6 +423,16 @@ void faults(Map map, bool write) {
             chip.release();
             const auto time = chip.bus.nowUs;
             check(!write || chip.buffers[0].writes == 1, "CS repair can publish");
+            if (write) {
+                unsigned observations{};
+                chip.hooks.observing = [&] {
+                    if (++observations == 2) chip.bus.advance(1);
+                };
+                const auto blocked = rig.owner.startup(deadline,once).detail;
+                check(blocked.code == C::NotReady && !blocked.attempts && chip.log.size() == 1 &&
+                      chip.bus.nowUs == time+1, "one tick after CS repair cannot admit discovery");
+                rig.ticking();
+            }
             check(rig.owner.startup(deadline,once).detail.code == C::Success &&
                   chip.log.size() == 17 && (!write || chip.log[1].selectedUs-time >= 2),
                   "recovery waits from restored CS");
@@ -430,6 +499,7 @@ int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto map : {direct53,direct54}) {
         user(map);
+        userSamples(map);
         writeFaults(map);
         for (bool write : {false,true}) {
             limits(map,write);

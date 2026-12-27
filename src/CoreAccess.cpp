@@ -198,11 +198,14 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
         step_ = Step::Idle;
         return result;
     }
-    if (d.code == Code::Success && !field_.data) {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    // Both FASTREAD and WRITE can report AL events during the address.
+    if (d.code == Code::Success) {
         result.earlyAlEvents = reply.addressSample;
         result.earlyStatus = reply.dummySample;
+    }
 #endif
+    if (d.code == Code::Success && !field_.data) {
         // All four CSR DATA bytes update even for narrow reads. Ignore the rest.
         const auto value = *reply.value & detail::csrMask(field_.width);
         if (mergeMask_) {
