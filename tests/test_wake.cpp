@@ -70,7 +70,8 @@ struct Expected {
         append(MmdTrace(p,40000000,phy,{MmdDevice::Pcs,index},v).frames);
     }
     void power() {
-        if (p.direct()) frames.push_back({3,0x30,132,0,0,0,255});
+        if (p.rate.configure) frames.push_back(configuredRead(0x30,132));
+        else if (p.direct()) frames.push_back({3,0x30,132,0,0,0,255});
         else frames.push_back(p.first() ? Bytes{11,0,132,0,0,0,0,0} : Bytes{11,0,132,4,0,0,0,0,0});
     }
     void write(Byte enables, Byte clear) { frames.push_back({2,Byte(p.direct() ? 0x30 : 0),132,0,enables,clear,44}); }
@@ -683,7 +684,16 @@ int main() {
     };
     for (auto p : parts) exercise(p);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p);
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            ordinary(q);
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+            transcript(q,P::A);
+            transcript(q,P::B);
+#endif
+        });
+        exercise(p);
+    }
 #endif
     return failures ? 1 : 0;
 }

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <LAN925x/Controller.h>
-#include "ChipModel.h"
+#include "SpiVectors.h"
 
 #include <cstdio>
 
@@ -21,6 +21,7 @@ inline void check(bool pass, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool direct() const { return map.pdi == 0x82; }
     Word clock() const { return direct() ? 12000000u : 40000000u; }
     bool modern() const { return map.part != 0x9252; }
@@ -28,10 +29,12 @@ struct Part {
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     explicit Rig(Part p, Word hz, std::size_t cap = 64) : chip(p.map),
-        owner(chip.port(cap), {p.device, SpiPdi(p.map.pdi), 0x1234, 3, hz, 80000000, true},
-              p.modern() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1}) {
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              p.modern() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1},cap),
+        owner(setup.port,setup.spi,setup.board) {
         chip.elapsed = 0;
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();

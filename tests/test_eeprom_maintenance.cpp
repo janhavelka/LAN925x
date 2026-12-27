@@ -27,6 +27,7 @@ constexpr std::int64_t deadline = 100000;
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool direct() const { return map.pdi == 0x82; }
     bool first() const { return map.part == 0x9252; }
 };
@@ -36,19 +37,22 @@ constexpr Part parts[]{{Device::Lan9252,compat52},{Device::Lan9253,compat53},{De
 // CRC-8 over bytes 0..13, initial FFh, polynomial 07h.
 std::array<Byte,16> configuration(Part p, bool link) {
     const Byte led = p.first() ? 0 : 0x40;
-    const Byte crc = p.direct() ? (link ? 0x23 : 0x7D) :
+    const Byte crc = p.rate.pin() ? (link ? 0x7E : 0x20) :
+                     p.direct() ? (link ? 0x23 : 0x7D) :
                      link ? (p.first() ? 0x68 : 0xEE) : (p.first() ? 0x36 : 0xB0);
-    return {p.map.pdi,Byte(link ? 0x72 : 0),0,0x41,0,0,0,0,0x12,0x34,0,
+    return {p.map.pdi,Byte(link ? 0x72 : 0),Byte(p.rate.pin()),0x41,0,0,0,0,0x12,0x34,0,
             Byte(led | (link ? 0x80 : 0)),0,0,crc,0};
 }
 
 struct Rig {
     ChipModel m;
+    ParitySetup setup;
     Controller owner;
     Work work{owner};
     explicit Rig(Part p, Word capacity = 64, Word hz = 0) : m(p.map),
-        owner(m.port(),testSpi(p.device,p.map,hz),
-              {0x5678,0,Byte(capacity <= 1024 ? 1 : 2),p.first() ? std::nullopt : std::optional<Byte>{0}}) {
+        setup(m,p.rate,testSpi(p.device,p.map,hz),
+              {0x5678,0,Byte(capacity <= 1024 ? 1 : 2),p.first() ? std::nullopt : std::optional<Byte>{0}}),
+        owner(setup.port,setup.spi,setup.board) {
         m.elapsed = 0;
         if (capacity > 1024) {
             m.core[0x502] |= 128;
@@ -205,7 +209,13 @@ void success(Part p, Word hz, bool reload, Word capacity, Word word) {
               rig.start(true).detail.code == C::NotReady && m.log.size() == frames.size());
         CHECK(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Invalidated &&
               rig.owner.probeHost(deadline,1).detail.code == C::Invalidated && m.log.size() == frames.size());
-        ++m.generation;
+        // Preserve the electrical route across manual reload. A new
+        // generation must also start with reset SPI dummy counts.
+        if (p.direct()) CHECK(m.core[0x150] == Byte(p.rate.pin()));
+        if (p.rate.configure) {
+            m.reset();
+            m.waitingForRise = false;
+        } else ++m.generation;
         CHECK(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success);
     } else {
         CHECK(r.wordAddress == word && r.before == 0x1234 && r.after == 0xCDBA);
@@ -475,6 +485,11 @@ void completion(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            success(q,q.rate.hz,true,64,0);
+            success(q,q.rate.hz,false,64,59);
+            success(q,q.rate.hz,false,2048,2046);
+        });
         for (auto hz : {10000000u,12000000u}) {
             success(p,hz,true,64,0);
             for (auto capacity : {64u,1024u,2048u,262144u})

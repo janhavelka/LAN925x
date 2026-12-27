@@ -27,6 +27,7 @@ struct Part {
     Map map;
     Byte pin0, pin1;
     LatchRoute displaced;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
 };
 
@@ -53,11 +54,13 @@ constexpr Case cases[]{
 
 struct Rig {
     IrqModel chip;
+    ParitySetup setup;
     Controller owner;
     Work work{owner};
     explicit Rig(Part p, Word hz = 0) : chip(p.map),
-        owner(chip.port(), testSpi(p.device,p.map,hz),
-              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}),
+        owner(setup.port,setup.spi,setup.board) {
         chip.elapsed = 0;
         check(work.startSnapshot(deadline,1).detail.code == C::NotReady && chip.log.empty(), "closed");
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
@@ -104,6 +107,7 @@ struct Rig {
 std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
     std::vector<Bytes> out;
     auto read = [&](Byte lo, Byte hi = 3) {
+        if (p.rate.configure) return configuredRead(hi,lo);
         if (hz <= 30000000) return Bytes{3,hi,lo,0,0,0,Byte(p.first() ? 0 : 255)};
         return p.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
     };
@@ -474,6 +478,9 @@ int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : {parts[1],parts[2]}) {
         p.map = p.device == Device::Lan9253 ? direct53 : direct54;
+        eachRate(p,[](Part q) {
+            for (auto v : cases) transcript(q,q.rate.hz,v);
+        });
         for (auto v : cases) {
             for (Word hz : {10000000u,12000000u}) transcript(p,hz,v);
             faults(p,v);

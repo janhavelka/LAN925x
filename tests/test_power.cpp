@@ -176,6 +176,7 @@ void closed(Rig& rig) {
 }
 
 Bytes readWord(Part p, Byte lo, Byte hi = 0) {
+    if (p.rate.configure) return configuredRead(0x30,lo);
     if (p.direct()) return {3,0x30,lo,0,0,0,255};
     return p.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
 }
@@ -247,6 +248,7 @@ void transitions(Part p, SleepRequest req, bool automatic) {
     const auto awake = finish(rig,work,work.startWake(deadline,3));
     const auto signature = readWord(p,0x64), ready = readWord(p,0x74);
     compare(m,{signature,signature,ready,ready,ready},awake,until);
+    if (p.rate.held()) m.hooks.observing = [&m] { m.bus.advance(1); };
     check(m.log.front().wake == !automatic && m.log.front().miso == Bytes(signature.size(),0) &&
           !m.asleep && !(m.power & 0xF0000000) && rig.owner.state() == AccessState::Closed &&
           rig.owner.readIrq(deadline).detail.code == C::NotReady &&
@@ -630,7 +632,19 @@ int main() {
     };
     for (auto p : parts) exercise(p);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p);
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            ordinary(q);
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+            transitions(q,light,false);
+            transitions(q,{Mode::D2,true},true);
+            transitions(q,deep,false);
+            clocks(q);
+            for (bool down : {false,true}) transcript(q,0,P::A,q.rate.hz,down);
+#endif
+        });
+        exercise(p);
+    }
 #endif
     return failures ? 1 : 0;
 }

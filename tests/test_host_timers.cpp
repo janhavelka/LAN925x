@@ -19,14 +19,18 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
 };
 
 struct Rig {
     IrqModel chip;
+    ParitySetup setup;
     Controller owner;
     explicit Rig(Part p, Word hz = 0)
-        : chip(p.map), owner(chip.port(), testSpi(p.device,p.map,hz), {0x5678, 0, 1, p.map.part == 0x9252 ?
-                    std::nullopt : std::optional<Byte>(0)}) {
+        : chip(p.map),
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              {0x5678,0,1,p.map.part == 0x9252 ? std::nullopt : std::optional<Byte>(0)}),
+        owner(setup.port,setup.spi,setup.board) {
         check(owner.readTimer(deadline).detail.code == Code::NotReady &&
               owner.readFreeRun(deadline).detail.code == Code::NotReady &&
               owner.loadTimer(0,deadline).code == Code::NotReady &&
@@ -206,6 +210,7 @@ Frames wire(Part p, Word hz, Op op) {
     const Byte hi = p.map.pdi == 0x82 ? 0x30 : 0;
     const auto read = [&](Byte lo) {
         const bool newer = p.map.part != 0x9252;
+        if (p.rate.configure) return configuredRead(hi,lo);
         if (hz <= 30000000) return Bytes{3,hi,lo,0,0,0,Byte(newer ? 255 : 0)};
         return newer ? Bytes{11,0,lo,4,0,0,0,0,0} : Bytes{11,0,lo,0,0,0,0,0};
     };
@@ -405,7 +410,13 @@ int main() {
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}})
         exercise(p,{20000000u,30000000u,30000001u,40000000u,80000000u});
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p,{10000000u,12000000u});
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (auto op : {Op::FreeRunRead,Op::TimerRead,Op::TimerLoad,Op::TimerEnable,Op::TimerStop,Op::IrqClear})
+                exchanges(q,q.rate.hz,op);
+        });
+        exercise(p,{10000000u,12000000u});
+    }
 #endif
     return failures ? 1 : 0;
 }

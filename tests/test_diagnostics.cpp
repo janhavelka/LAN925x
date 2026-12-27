@@ -22,18 +22,22 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
 };
 constexpr Part parts[]{{Device::Lan9252,compat52},{Device::Lan9253,compat53},{Device::Lan9254,compat54}};
 
 struct Rig {
     IrqModel m;
+    ParitySetup setup;
     Controller owner;
     Work work{owner};
 
     explicit Rig(Part p, Byte mode = 0, Word hz = 0)
-        : m(p.map), owner(m.port(),testSpi(p.device,p.map,hz),
-                         p.first() ? StartupBoard{0x5678,mode,1} : StartupBoard{0x5678,mode,1,0}) {
+        : m(p.map),
+        setup(m,p.rate,testSpi(p.device,p.map,hz),
+              p.first() ? StartupBoard{0x5678,mode,1} : StartupBoard{0x5678,mode,1,0}),
+        owner(setup.port,setup.spi,setup.board) {
         m.elapsed = 0;
         m.setStrapInputs(std::uint16_t((p.first() ? 0 : 0xC0) | mode));
         m.reset();
@@ -85,7 +89,8 @@ bool absent(Part p, Byte mode, unsigned i) {
 std::vector<Bytes> wire(Part p, Byte mode, Word hz, unsigned polls) {
     std::vector<Bytes> frames;
     auto read = [&](Byte hi, Byte lo) {
-        if (hz <= 30000000) frames.push_back({3,hi,lo,0,0,0,Byte(p.first() ? 0 : 255)});
+        if (p.rate.configure) frames.push_back(configuredRead(hi,lo));
+        else if (hz <= 30000000) frames.push_back({3,hi,lo,0,0,0,Byte(p.first() ? 0 : 255)});
         else if (p.first()) frames.push_back({11,hi,lo,0,0,0,0,0});
         else frames.push_back({11,hi,lo,4,0,0,0,0,0});
     };
@@ -512,6 +517,10 @@ int main() {
     layouts();
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (Byte mode = 0; mode < 4; ++mode) exact(q,mode,q.rate.hz);
+            arbitration(q);
+        });
         for (Byte mode = 0; mode < 4; ++mode)
             for (Word hz : {10000000u,12000000u}) exact(p,mode,hz);
         arbitration(p);

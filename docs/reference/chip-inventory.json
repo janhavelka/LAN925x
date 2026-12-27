@@ -21046,7 +21046,7 @@
       "disposition": "operation",
       "reason": "Opt-in 40-byte SPI command on 53/54 direct startup. Check BYTE_TEST and PDI Control with the new counts. Block that generation on uncertain configuration.",
       "no_case": "Requires independent timing capture and a verified configuration recovery path.",
-      "test_names": ["direct_rates"],
+      "test_names": ["direct_rates", "stack_access", "host_irq", "reset_recovery", "eeprom_maintenance"],
       "variants": {
         "LAN9253": {
           "pdi_read": "no",
@@ -21243,7 +21243,7 @@
       "disposition": "operation",
       "reason": "Direct SPI only. Verify dedicated pin 10, PME mux and PDI Configuration before bounded in-CS waits. Use timed pauses until verified or if a pulse was missed.",
       "no_case": "Requires qualified GPIO routing, independent timing capture and a verified configuration recovery path.",
-      "test_names": ["direct_segments", "idf_port"],
+      "test_names": ["direct_segments", "idf_port", "stack_access", "al_events", "pin_functions"],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",

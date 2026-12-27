@@ -20,22 +20,26 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool modern() const { return map.part != 0x9252; }
 };
 
 struct Rig {
     IrqModel chip;
+    ParitySetup setup;
     Controller owner;
 #if defined(LAN925X_ENABLE_IRQ_CLOCK_TEST) && LAN925X_ENABLE_IRQ_CLOCK_TEST
     Controller::IrqClockTest clock{owner};
 #endif
     explicit Rig(Part p, Word hz = 0, bool samples = true)
-        : chip(p.map), owner(chip.port(), testSpi(p.device,p.map,hz), {0x5678, 0, 1, p.modern() ?
-                    std::optional<Byte>(samples ? 4 : 0) : std::nullopt}) {
+        : chip(p.map),
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              {0x5678,0,1,p.modern() ? std::optional<Byte>(samples ? 4 : 0) : std::nullopt}),
+        owner(setup.port,setup.spi,setup.board) {
         check(owner.readIrq(deadline).detail.code == C::NotReady &&
               owner.clearIrq(irq::ready, deadline).code == C::NotReady && chip.log.empty(), "closed");
         chip.interruptOutput = p.modern() && samples;
-        chip.core[0x150] = chip.interruptOutput ? 4 : 0;
+        chip.core[0x150] = Byte((chip.interruptOutput ? 4 : 0) | chip.loadedWaitPin);
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();
         chip.bus.sessions = 0;
@@ -182,6 +186,7 @@ using Frames = std::vector<Bytes>;
 Frames wire(Part p, Word hz, Op op) {
     const Byte hi = p.map.pdi == 0x82 ? 0x30 : 0;
     const auto read = [&](Byte lo) {
+        if (p.rate.configure) return configuredRead(hi,lo);
         if (hz <= 30000000) return Bytes{3,hi,lo,0,0,0,Byte(p.modern() ? 255 : 0)};
         return p.modern() ? Bytes{11,0,lo,4,0,0,0,0,0} : Bytes{11,0,lo,0,0,0,0,0};
     };
@@ -367,7 +372,7 @@ void samples(Part p, Word hz, bool enabled) {
     };
     const auto result = r.owner.readIrq(deadline);
     const bool address = p.modern() && enabled;
-    const bool dummy = address && hz > 30000000;
+    const bool dummy = address && (hz > 30000000 || p.rate.configure);
     check(result.snapshot && result.snapshot->status == 0x40000000 && !result.snapshot->pending() &&
           result.snapshot->earlyAlEvents == (address ? std::optional<Word>(0x5953) : std::nullopt) &&
           result.snapshot->earlyStatus == (dummy ? std::optional<Byte>(0x81) : std::nullopt),
@@ -557,7 +562,14 @@ int main() {
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}})
         exercise(p,{20000000u,30000000u,30000001u,40000000u,80000000u});
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p,{10000000u,12000000u});
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (bool enabled : {false,true}) samples(q,q.rate.hz,enabled);
+            for (auto op : {Op::IrqRead,Op::IrqConfigure,Op::IrqSources,Op::SoftwareIrq,Op::IrqClear})
+                exchanges(q,q.rate.hz,op);
+        });
+        exercise(p,{10000000u,12000000u});
+    }
 #endif
     return failures ? 1 : 0;
 }

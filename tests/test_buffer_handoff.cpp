@@ -44,7 +44,7 @@ ManagerSnapshot status(Rig& rig, unsigned index) {
 // Compare all frames for a 64-byte port. Direct transfers restart at
 // each byte offset. FIFO data includes padding and a final idle poll.
 bool matches(const ChipModel& chip, std::size_t begin, bool sending, unsigned base,
-             const Bytes& expected, const FifoResult& r) {
+             const Bytes& expected, const FifoResult& r, bool longer = false) {
     const bool count = chip.map.part != 0x9252;
     const auto n = expected.size();
     if (chip.map.pdi == 0x82) {
@@ -52,7 +52,8 @@ bool matches(const ChipModel& chip, std::size_t begin, bool sending, unsigned ba
         while (pos < n) {
             if (begin >= chip.log.size()) return false;
             const auto address = base + static_cast<unsigned>(pos);
-            const auto countBytes = (std::min)(static_cast<unsigned>(n-pos), sending ? 61u : 59u-address%4);
+            const auto countBytes = longer ? static_cast<unsigned>(n) :
+                (std::min)(static_cast<unsigned>(n-pos), sending ? 61u : 59u-address%4);
             const auto f = directFrame(address,countBytes,sending ? expected.data()+pos : nullptr);
             const auto& s = chip.log[begin++];
             if (s.requested != f || s.clocked != f.size() || s.miso.size() != f.size() ||
@@ -195,7 +196,7 @@ void processImages(Part p) {
         const auto r = finish(work,work.startProcessImage(source(bytes),true,deadline,1));
         check(r.detail.code == C::Success && r.handshakePossiblyConsumed && r.next &&
               r.closed == E::Completed && r.opened == E::Completed && flags(r.detail.open,false,false) &&
-              matches(chip,start,true,0x1130,bytes,r),"one complete SM3 publication");
+              matches(chip,start,true,0x1130,bytes,r,p.rate.longer),"one complete SM3 publication");
     };
     check(!status(rig,3).lastBuffer,"initially unwritten");
     publish(1);
@@ -511,7 +512,10 @@ int main() {
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) exercise(p);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p);
+    for (auto p : directParts<Part>) {
+        eachRate(p,processImages);
+        exercise(p);
+    }
 #endif
     return failures ? 1 : 0;
 }

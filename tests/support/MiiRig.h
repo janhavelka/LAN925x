@@ -24,6 +24,7 @@ inline void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool direct() const { return map.pdi == 0x82; }
     bool first() const { return map.part == 0x9252; }
 };
@@ -39,12 +40,15 @@ inline bool flags(const OpenConditions& o, bool claim = false, bool command = fa
 
 struct Rig {
     ChipModel m;
+    ParitySetup setup;
     Controller owner;
     Work work;
     explicit Rig(Part p, Byte mode = 0, std::optional<Word> external = {}, Word hz = 0,
                  Medium medium = Medium::Copper)
-        : m(p.map), owner(m.port(),testSpi(p.device,p.map,hz),
+        : m(p.map),
+        setup(m,p.rate,testSpi(p.device,p.map,hz),
               {0x5678,mode,1,p.first() ? std::nullopt : std::optional<Byte>{0}}),
+        owner(setup.port,setup.spi,setup.board),
           work(owner,external ? std::optional<ExternalPhy>{{*external,medium == Medium::Copper,medium}}
                               : std::nullopt) {
         m.elapsed = 0;

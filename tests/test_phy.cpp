@@ -570,7 +570,13 @@ int main() {
     };
     for (auto p : parts) exercise(p);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p);
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            passive(q,0,true);
+            clearPort(q,3,1);
+        });
+        exercise(p);
+    }
 #endif
     return failures ? 1 : 0;
 }

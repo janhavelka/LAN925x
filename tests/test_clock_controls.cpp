@@ -37,6 +37,7 @@ struct Part {
     Device device;
     Map map;
     unsigned column;
+    RateCase rate{};
     bool first() const { return column == 0; }
 };
 constexpr Part parts[]{{Device::Lan9252,compat52,0},{Device::Lan9253,compat53,1},{Device::Lan9254,compat54,2}};
@@ -60,10 +61,12 @@ constexpr Field fields[]{
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     explicit Rig(Part p, Word hz = 0) : chip(p.map),
-        owner(chip.port(),testSpi(p.device,p.map,hz),
-              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}),
+        owner(setup.port,setup.spi,setup.board) {
         chip.elapsed = 0;
         CHECK(owner.startup(deadline,{1,1,1}).detail.code == C::Success);
         CHECK(!chip.clockWrites);
@@ -487,6 +490,15 @@ void guards(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (Part p : {Part{Device::Lan9253,direct53,1},Part{Device::Lan9254,direct54,2}}) {
+        eachRate(p,[](Part q) {
+            ordinaryPaths(q);
+#if TEST_CLOCK
+            for (auto f : fields) if (!f.sync()) transcript<Controller::ClockControls>(q,f,q.rate.hz);
+#endif
+#if TEST_START
+            transcript<Controller::SyncStart>(q,fields[6],q.rate.hz);
+#endif
+        });
         ordinaryPaths(p);
 #if TEST_CLOCK
         adjustments(p);

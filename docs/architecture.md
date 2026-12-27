@@ -717,8 +717,10 @@ The passive fixture runner rejects SETCFG.
 
 Each new generation starts at reset counts. Chip and digital reset
 restore SPI defaults during recovery. A core-only reset retains SPI
-settings. After a core-only reset or bus loss, arrange a reset that
-also clears SPI before starting a new generation with this option.
+settings. After a core-only reset, bus loss or manual EEPROM reload,
+arrange a reset that also clears SPI before starting a new generation
+with this option. A reload image must preserve the declared SPI route,
+including the WAIT_ACK polarity and drive through the last access.
 Higher clocks, pin timing and long frames await
 [physical qualification](prompts/79_rates-capture.md).
 
@@ -1715,7 +1717,8 @@ permission, coordination with the master and restoration belong to the caller.
   reload closes the controller. As soon as RELOAD may have launched
   (`change.launch` differs from `CoreEffect::None`), the controller
   rejects discovery with the old generation, even after abandonment
-  or a lost reply. Once the operation ends, advance the generation,
+  or a lost reply. Once the operation ends, restore SPI defaults
+  if using [SETCFG](#direct-rate-options), advance the generation,
   discard mappings and cached settings, resolve any open conditions
   and run startup again. Check station alias, enhanced link detection
   and MI link settings after a cold start. A manual reload leaves those

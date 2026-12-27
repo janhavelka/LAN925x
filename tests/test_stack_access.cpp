@@ -45,7 +45,7 @@ SpanResult run(Controller& owner, Access a, Bytes& data, SpanOptions options) {
     return a.write ? owner.writeSpan(span,deadline,1,options) : owner.readSpan(span,deadline,1,options);
 }
 
-// Compatibility at 40 MHz or direct at 12 MHz with FASTREAD, 64 byte port. Independent of production framing and register selectors.
+// Independent of production framing and register selectors.
 struct Wire {
     bool modern;
     bool direct{};
@@ -73,11 +73,31 @@ struct Wire {
         csr(base+2,2);
         for (unsigned i = 4; i < 8; ++i) csr(base+i,1);
     }
-    void fifo(Access a, const Bytes& payload) {
+    void fifo(Access a, const Bytes& payload, RateCase rate = {}) {
+        if (rate.hz == 80'000'000) {
+            // Aligned cyclic pair, §9.3.2.3. Six initial FASTREAD
+            // dummies and three gaps of three before later DWORDs.
+            if (!a.write) {
+                Bytes readFrame(35);
+                readFrame[0] = 11;
+                readFrame[1] = 0x51;
+                readFrame[3] = 16;
+                frames.push_back(readFrame);
+            } else {
+                Bytes frame{2,0xD1,0x30};
+                for (std::size_t i = 0; i < payload.size(); ++i) {
+                    if (i) frame.insert(frame.end(),i%4 ? 2u : 4u,0);
+                    frame.push_back(payload[i]);
+                }
+                frames.push_back(frame);
+            }
+            return;
+        }
         if (direct) {
-            // The chosen reads each fit in one frame. A write can use 61 payload bytes.
-            for (unsigned i = 0; i < a.length; i += 61)
-                frames.push_back(directFrame(a.address+i,(std::min)(a.length-i,61u),
+            // The chosen reads fit in one frame. Short writes use a 64-byte port.
+            const auto step = rate.longer ? a.length : 61u;
+            for (unsigned i = 0; i < a.length; i += step)
+                frames.push_back(directFrame(a.address+i,(std::min)(a.length-i,step),
                                              a.write ? payload.data()+i : nullptr));
             return;
         }
@@ -185,6 +205,9 @@ void replay(Part p) {
 void images(Part p, bool mail) {
     Rig rig(p,p.clock());
     auto& m = rig.chip;
+    if (p.direct())
+        check(m.configurations == unsigned(p.rate.configure) &&
+              m.core[0x150] == Byte(p.rate.pin()),"selected configuration and WAIT_ACK routing");
     const unsigned rx = mail ? 0 : 2;
     const unsigned tx = rx+1;
     const ManagerSpan out{rx,SmDirection::PdiRead,mail ? SmMode::Mailbox : SmMode::Buffered,
@@ -219,10 +242,41 @@ void images(Part p, bool mail) {
         if (a.write && a.length == 1) expected[0] = 0;
         Bytes data = a.write ? expected : Bytes(a.length,guard);
         Wire wire{p.modern(),p.direct()};
-        wire.fifo(a,expected);
+        wire.fifo(a,expected,p.rate);
         const auto first = m.log.size();
+        const bool fast = p.rate.hz == 80'000'000;
+        const bool held = p.rate.held();
+        if (fast) {
+            // ceil(bytes / 10) plus two ticks per stop and posted hold.
+            m.hooks.observing = {};
+            const auto limit = m.bus.nowUs + (a.write ? (held ? 96 : 42) : (held ? 12 : 4));
+            const auto span = request(a,data);
+            const auto refused = a.write ? rig.owner.writeSpan(span,limit,1,options) :
+                                           rig.owner.readSpan(span,limit,1,options);
+            check(refused.detail.code == C::Deadline && !refused.detail.attempts &&
+                  !refused.fifo.handshakePossiblyConsumed && m.log.size() == first,
+                  "exclusive cyclic wire and wait budget before CS");
+            m.hooks.observing = [&m] { m.bus.advance(1); };
+        }
         const auto r = run(rig.owner,a,data,options);
         wire.verify(m,first,r);
+        if (fast && m.log.size() == first+1) {
+            const auto& s = m.log[first];
+            std::vector<std::size_t> slices;
+            if (held && !a.write) slices = {10,7,7,7,4};
+            if (held && a.write) {
+                slices.assign(28,14);
+                slices.front() = 17;
+                slices.back() = 10;
+            }
+            check(s.segments == slices && s.pinOffsets.size() ==
+                  (p.rate.pin() ? 1 + 2*(slices.size()-1) : 0),"cyclic slices and pin calls");
+        }
+        if (p.direct()) {
+            for (auto i = first; i < m.log.size(); ++i)
+                check(m.log[i].segments.empty() != held && m.log[i].pinOffsets.empty() != p.rate.pin(),
+                      "selected held-CS policy on every RAM command");
+        }
         total += r.detail.sent;
         check(r.detail.code == C::Success && data == expected && r.completed == a.length &&
               r.possible == a.length && r.fifo.next && r.fifo.handshakePossiblyConsumed &&
@@ -252,7 +306,10 @@ void images(Part p, bool mail) {
         deny(rig,mailbox[1],{0,read});
     } else {
         for (auto a : cyclic) transfer(a);
-        check(m.log.size() == (p.direct() ? 3u : 14u) && total == (p.direct() ? 139u : p.modern() ? 230u : 222u),"cyclic cost");
+        const auto calls = p.rate.longer ? 2u : p.direct() ? 3u : 14u;
+        const auto bytes = p.rate.hz == 80'000'000 ? 426u : p.rate.longer ? 136u :
+                           p.direct() ? 139u : p.modern() ? 230u : 222u;
+        check(m.log.size() == calls && total == bytes,"cyclic cost");
         deny(rig,{0x1100,15,false},{fx::bufferStart,read});
     }
     check(m.buffers[rx].reads == 1 && !m.buffers[rx].denied && !m.buffers[tx].denied,
@@ -534,10 +591,13 @@ void directLimits(Part p) {
     auto& m = rig.chip;
     m.hooks.observing = {};
     Bytes data(8,guard);
-    // Two DWORD writes at 12 MHz need ceil(14*8/12) us plus both two-tick waits.
+    // Two single-DWORD writes need 14 wire bytes plus two posted holds.
+    const auto hz = p.rate.hz ? p.rate.hz : p.clock();
+    const auto cost = (14u*8'000'000 + hz-1)/hz + 4;
     const auto span = request({0xF80,8,true},data);
-    check(rig.owner.writeSpan(span,m.bus.nowUs+14,1).detail.code == C::Deadline &&
+    check(rig.owner.writeSpan(span,m.bus.nowUs+cost,1).detail.code == C::Deadline &&
           m.log.empty(),"reserve both writes before first CS");
+    if (p.rate.pacing == Pacing::Pause) m.hooks.observing = [&] { m.bus.advance(1); };
     m.core[0x140] = 0x80;
     const auto wrong = run(rig.owner,{0x140,1,false},data,{});
     check(wrong.detail.code == C::ConfigurationMismatch && !wrong.completed &&
@@ -549,12 +609,17 @@ void directLimits(Part p) {
     check(chip.configureBuffer(3,0x1130,112,false,false),"cyclic input manager");
     const auto token = image.owner.bindMapping(sm).value();
     Bytes payload(112,0xAA);
-    chip.fault(2).stopAfter = 4;
+    // Clock through 116D in both layouts. The one-CS command has
+    // no earlier confirmed prefix, even though CS commits byte 62.
+    const auto calls = p.rate.longer ? 1u : 2u;
+    chip.fault(calls).stopAfter = p.rate.longer ? 65u : 4u;
     const auto r = run(image.owner,cyclic[1],payload,{cyclic[1].effects,token});
-    check(r.detail.code == C::LengthMismatch && r.completed == 61 && r.possible == 112 &&
-          r.completedEffects == fx::bufferStart && r.possibleEffects == cyclic[1].effects &&
-          flags(r.detail.open,false,true,true) && !r.fifo.next && chip.log.size() == 2 &&
-          chip.log.back().directAddresses == std::vector<std::uint16_t>{0x116D} &&
+    check(r.detail.code == C::LengthMismatch && r.completed == (p.rate.longer ? 0u : 61u) &&
+          r.possible == 112 && r.completedEffects == (p.rate.longer ? 0 : fx::bufferStart) &&
+          r.possibleEffects == cyclic[1].effects &&
+          flags(r.detail.open,false,true,true) && !r.fifo.next && chip.log.size() == calls &&
+          chip.log.back().directAddresses.size() == (p.rate.longer ? 62u : 1u) &&
+          chip.log.back().directAddresses.back() == 0x116D &&
           !chip.buffers[3].writes && image.owner.state() == AccessState::Uncertain,
           "partial final command commits a byte without closing or retrying");
 }
@@ -650,6 +715,18 @@ void faults(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        for (auto pacing : {Pacing::Continuous,Pacing::Pause,Pacing::WaitAck})
+            images({p.device,p.map,{80'000'000,true,true,pacing}},false);
+#endif
+        eachRate(p,[](Part q) {
+            replay(q);
+            images(q,false);
+            images(q,true);
+            faults(q);
+            writeFaults(q);
+            directLimits(q);
+        });
         replay(p);
         images(p,false);
         images(p,true);

@@ -10,6 +10,82 @@ inline lan925x::SpiProfile testSpi(lan925x::Device device, Map map, Word hz) {
     return {device,lan925x::SpiPdi(map.pdi),0x1234,3,hz,80000000,true};
 }
 
+// Keep the original static vectors. At 12 and 14.75 MHz the core
+// FASTREAD and WRITE layouts still match them, but configured system
+// READ has one extra initial dummy (tables 9-1 to 9-3 and §9.3.2.3).
+enum class Pacing { Continuous, Pause, WaitAck };
+struct RateCase {
+    Word hz{};
+    bool configure{}, longer{};
+    Pacing pacing{};
+
+    bool held() const { return pacing != Pacing::Continuous; }
+    bool pin() const { return pacing == Pacing::WaitAck; }
+};
+
+template<class Part, class Run>
+void eachRate(Part part, Run run) {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    constexpr RateCase rates[]{
+        {12'000'000,true}, {12'000'000,false,true}, {14'750'000},
+        {12'000'000,false,false,Pacing::Pause}, {12'000'000,false,false,Pacing::WaitAck},
+        {14'750'000,true,true}, {14'750'000,true,true,Pacing::Pause}, {14'750'000,true,true,Pacing::WaitAck}
+    };
+    for (auto rate : rates) {
+        part.rate = rate;
+        run(part);
+    }
+#else
+    (void)part;
+    (void)run;
+#endif
+}
+
+// Literal system READ after SETCFG in the two parity clock bands.
+inline Bytes configuredRead(Byte hi, Byte lo) { return {3,hi,lo,0,0,0,0,255}; }
+
+// One set of borrowed buffers per controller, including two-owner tests.
+struct ParitySetup {
+    lan925x::SpiPort port;
+    lan925x::SpiProfile spi;
+    lan925x::StartupBoard board;
+    Bytes tx, rx;
+
+    ParitySetup(ChipModel& chip, RateCase rate, lan925x::SpiProfile profile,
+                lan925x::StartupBoard setup, std::size_t capacity = 64)
+        : port(chip.port(capacity)), spi(profile), board(setup) {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        if (!rate.hz) return;
+        spi.clockHz = rate.hz;
+        spi.higherDirectClock = rate.hz > 12'000'000;
+        spi.setConfig = rate.configure;
+        if (rate.configure) port.maxBytes = (std::max<std::size_t>)(40,capacity);
+        if (rate.longer) {
+            // The upper-mailbox planning case requests all 4096 bytes.
+            port.maxBytes = 4096 + 6;
+            tx.resize(port.maxBytes);
+            rx.resize(port.maxBytes);
+            spi.longFrames = lan925x::DirectBuffers{tx.data(),rx.data(),tx.size()};
+        }
+        if (rate.held()) {
+            using namespace lan925x;
+            spi.directWait = rate.pin() ? DirectWait::WaitAck : DirectWait::Pause;
+            spi.segments = chip.segments(rate.pin() ? WaitPin::LowOpenDrain : WaitPin::None);
+            chip.hooks.observing = [&chip] { if (chip.bus.selected) chip.bus.advance(1); };
+            if (rate.pin()) {
+                chip.loadedWaitPin = 1;
+                chip.core[0x150] |= 1;
+                board.spiConfiguration = Byte(board.spiConfiguration.value_or(0) | 1);
+            }
+        }
+#else
+        (void)rate;
+#endif
+    }
+};
+
 // Literal layouts independent of the planner and model decoder. DS00003421B
 // sections 9.3.2.1-2, DS00003422B sections 9.3.2.1-2, reset dummy counts.
 inline Bytes directFrame(unsigned address, unsigned width, const Byte* data = nullptr) {

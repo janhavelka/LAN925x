@@ -508,7 +508,16 @@ int main() {
     };
     for (auto p : parts) exercise(p,{20000000u,40000000u,80000000u});
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p,{10000000u,12000000u});
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (bool write : {false,true}) {
+                transcript(q,0,P::A,0,q.rate.hz,write);
+                transcript(q,3,P::B,1,q.rate.hz,write);
+                transcript(q,3,P::External,0,q.rate.hz,write);
+            }
+        });
+        exercise(p,{10000000u,12000000u});
+    }
 #endif
     return failures ? 1 : 0;
 }

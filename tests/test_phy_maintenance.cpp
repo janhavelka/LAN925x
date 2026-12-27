@@ -43,7 +43,8 @@ struct Trace {
     }
     void read(Byte lo, Byte hi = 3) {
         if (part.direct()) {
-            frames.push_back({3,0x30,lo,0,0,0,255});
+            if (part.rate.configure) frames.push_back(configuredRead(0x30,lo));
+            else frames.push_back({3,0x30,lo,0,0,0,255});
             return;
         }
         frames.push_back(part.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0});
@@ -516,7 +517,17 @@ int main() {
     };
     for (auto p : mii_test::parts) exercise(p);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p);
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            closed(q);
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+            cables(q);
+            modes(q);
+            settings(q);
+#endif
+        });
+        exercise(p);
+    }
 #endif
     return mii_test::failures ? 1 : 0;
 }

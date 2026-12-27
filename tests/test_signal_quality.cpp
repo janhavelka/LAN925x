@@ -618,7 +618,13 @@ int main() {
     };
     for (auto p : mii_test::parts) exercise(p);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p);
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            prepare(q,0,21);
+            measurements(q,3);
+        });
+        exercise(p);
+    }
 #endif
 #endif
     return mii_test::failures ? 1 : 0;

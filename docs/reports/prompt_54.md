@@ -1,7 +1,7 @@
 # Prompt 54 — Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames
 
 Status: PARTIAL
-Revision: 712096a9c9995d10db9be4d9e2d3f112c01d1cec
+Revision: 5535d2240f2f87c17e8e3f41d13f58494d92bfc4
 Output: direct-rates
 Checks: PASS
 
@@ -184,7 +184,7 @@ and the extra poll.
 
 ### Phase b, timed pauses, WAIT_ACK and ESP32-S3
 
-The wrapper verified main equal to origin/main at the revision above.
+The held-CS checkpoint started from `712096a9c9995d10db9be4d9e2d3f112c01d1cec`.
 Its receipt for the SETCFG checkpoint passed 57 default native suites,
 inventory, whitespace, eligibility and repository checks. Results below
 cover the new working changes. Rechecked eligibility, [53](prompt_53.md),
@@ -266,17 +266,95 @@ findings against figures 9-20, 9-21 and 9-24, table 9-4 and the diff.
   These are build checks only. The wrapper owns the default native
   build, repository checks and publication of this checkpoint.
 
+### Runtime parity
+
+The wrapper verified main equal to origin/main at the revision above.
+The preceding receipt passed the 58 default suites, inventory, whitespace,
+eligibility and repository checks. This phase b checkpoint changes host
+tests, the model, documentation and inventory links. The library, example
+port and package inputs are unchanged from the held-CS checkpoint.
+
+Rechecked [53](prompt_53.md), the verified cache and all 14 paired pages
+in the prompt's source audit. Two fresh parallel reviews covered source
+constraints and independent cyclic vectors. Verified the results against
+the system layout, reset domains, WAIT_ACK and RAM chunking code. Corrected
+the [model](../../tests/support/ChipModel.h) to record aggregate counts
+across slices, inject command-start contention once on the first clocks
+and reload the declared pin bits on reset.
+
+With both direct options compiled, [eight profiles](../../tests/support/SpiVectors.h)
+exercise the existing public cases in 26 suites on each of LAN9253 and
+LAN9254. At 12 MHz select SETCFG, long frames, timed stops or WAIT_ACK
+individually. At 14.75 MHz select the higher clock alone, then combine
+it with SETCFG and long frames under continuous clocks, timed stops and
+WAIT_ACK. Nine clocks allow 610.17 ns. The existing FASTREAD and WRITE
+vectors apply at both rates. Configured system READ takes eight bytes
+instead of seven. The original static cases, compatibility controls on
+all three chips and LAN9252 direct refusals remain in place.
+
+- Replayed field and AL/DL access, mappings, image planning, buffer
+  handoff, stack spans, pending events, IRQs, timers, pins, watchdogs,
+  `030E` diagnostics, DC snapshots, clock controls, SYNC and latches.
+  Checked wire transcripts, calls and effects including lost timestamp
+  replies. The [IRQ suite](../../tests/test_host_irq.cpp) checks the
+  status byte in the first configured dummy independently of WAIT_ACK.
+- Replayed EEPROM reads, writes and reload, MII, PHY observations and
+  maintenance, MMD, signal quality, wake, power and resets. The synthetic
+  reload image preserves the SPI route. After reload or a core-only
+  reset with SETCFG, simulate a reset that restores default counts
+  before [new generation startup](../architecture.md#direct-rate-options).
+  Retain configured framing for the core-only recovery polls. Chip and
+  digital reset polls use defaults.
+- [Stack replay](../../tests/test_stack_access.cpp) checks the 16-byte
+  input and 112-byte output calls below, excluding startup and mapping.
+  The peer sees the published payload. Cutting the write after byte 62
+  commits through `116D` on CS rise in the model. The short port confirms
+  61 bytes and the long command confirms zero. Both report 112 possible,
+  retain the open buffer and withhold the continuation.
+
+| Direct cyclic profile | Read bytes | Write bytes | CS count |
+| --- | ---: | ---: | ---: |
+| 12 or 14.75 MHz, 64-byte port | 21 | 64 + 54 | 3 |
+| Same clocks, long frames | 21 | 115 | 2 |
+| 80 MHz, SETCFG and long frames | 35 | 391 | 2 |
+
+At 80 MHz the read uses 10 prefix bytes, 16 data and three gaps of
+three. The write uses `3 + 112 + 84×2 + 27×4`. Tested all three ways
+of pacing the pair. With stops the read slices are 10/7/7/7/4 and
+the write slices are 17, 26 times 14, then 10. Checked the pin calls
+and rejection before CS at deadline equality. Continuous clocks need
+4 and 42 µs respectively including the posted hold. Reserving two
+ticks per stop raises these bounds to 12 and 96 µs before overhead.
+
+### Parity checks
+
+The first replay exposed four fixture assumptions. Preserved a free
+WAIT_ACK pad instead of selecting PME mapping `010`, corrected the
+configured HW_CFG read, provided room for a 4096-byte upper mailbox
+and updated the [event race](../../tests/test_al_events.cpp) for one
+134-byte command. A segmented read stops on a lost header reply.
+Lose the final byte to test an already consumed image. Checked no
+duplicate acknowledgement and fresh polling after recovery. The
+two-command case still tests withdrawal while pending. A strict GCC
+array-bounds diagnostic on resizing the new FASTREAD vector was resolved
+by allocating its final size directly.
+
+All affected reruns passed. Strict C++17 Release passed 32 focused suites
+each with direct alone, rates alone and both. All 58 passed with all
+options and CLI maintenance in Release and Debug with trapping UBSan
+and libstdc++ assertions. The 26 suites reuse selected transcripts and
+fault cases under the additional profiles. The full static fault sweeps
+still run. Inventory self-tests passed for 309 rows, 132 selectors and
+21 rejection cases.
+
 ### Remaining work
 
-Continue phase b. Run the existing direct parity suites with the
-individual runtime options and their combinations, including both
-ways of waiting. Compare values, effects, fault progress, wire budgets
-and call limits. The all-options build alone still uses static profiles
-in those suites. The synthetic segmented board compiles the port and
-retains the read-only probe. No live rate case or console command until
-pin timing, routing and framing recovery are verified on a fixture.
+Ready for independent phase c review of the entire prompt. The synthetic
+segmented board compiles the port and retains the read-only probe.
+No live rate case or console command until pin timing, routing and
+framing recovery are verified on a fixture.
 
-Full independent phase c review and clean phase d acceptance remain.
+Clean phase d acceptance remains after review.
 Hosted CI is deferred. No Clang or AddressSanitizer result, hardware,
 interoperability or conformance evidence. Physical qualification of
 these options belongs to [79](../prompts/79_rates-capture.md).

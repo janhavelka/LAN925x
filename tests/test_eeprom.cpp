@@ -21,6 +21,7 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool direct() const { return map.pdi == 0x82; }
     bool first() const { return map.part == 0x9252; }
     unsigned bytes() const { return first() ? 4u : 8u; }
@@ -29,11 +30,13 @@ constexpr Part parts[]{{Device::Lan9252,compat52},{Device::Lan9253,compat53},{De
 
 struct Rig {
     ChipModel m;
+    ParitySetup setup;
     Controller owner;
     Work work{owner};
     explicit Rig(Part p, Word capacity = 64, Word hz = 0) : m(p.map),
-        owner(m.port(),testSpi(p.device,p.map,hz),
-              {0x5678,0,Byte(capacity <= 1024 ? 1 : 2),p.first() ? std::nullopt : std::optional<Byte>{0}}) {
+        setup(m,p.rate,testSpi(p.device,p.map,hz),
+              {0x5678,0,Byte(capacity <= 1024 ? 1 : 2),p.first() ? std::nullopt : std::optional<Byte>{0}}),
+        owner(setup.port,setup.spi,setup.board) {
         m.elapsed = 0;
         if (capacity > 1024) {
             m.core[0x502] |= 128;
@@ -366,6 +369,9 @@ void lifecycle(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (auto capacity : {64u,1024u,2048u,262144u}) transcript(q,capacity,q.rate.hz);
+        });
         for (auto capacity : {64u,1024u,2048u,262144u})
             for (auto hz : {10000000u,12000000u}) transcript(p,capacity,hz);
         refusals(p);

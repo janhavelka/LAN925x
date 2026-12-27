@@ -24,6 +24,7 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
     StartupBoard board(Byte mode) const {
         StartupBoard b{0x5678, mode, 1};
@@ -34,9 +35,12 @@ struct Part {
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     explicit Rig(Part p, bool mirror = false, Byte mode = 0, Word hz = 0)
-        : chip(p.map), owner(chip.port(), testSpi(p.device,p.map,hz), p.board(mode)) {
+        : chip(p.map),
+        setup(chip,p.rate,testSpi(p.device,p.map,hz), p.board(mode)),
+        owner(setup.port,setup.spi,setup.board) {
         chip.core[0x141] = mirror ? 0x71 : 0x70;
         chip.core[0xE04] |= mode;
         chip.core[7] = mode >= 2 ? 63 : 31;
@@ -409,6 +413,9 @@ void bounds(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (Byte mode = 0; mode < 4; ++mode) success(q,q.rate.hz,true,mode);
+        });
         for (Word hz : {10000000u,12000000u})
             for (Byte mode = 0; mode < 4; ++mode)
                 for (bool stepped : {false,true}) success(p,hz,stepped,mode);

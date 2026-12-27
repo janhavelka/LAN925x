@@ -343,6 +343,7 @@ public:
     // Markers stand in for non-default NASR settings.
     std::array<bool, 2> phyNasrModified{};
     Byte changedManagers{}; // One pending activation change per bit.
+    Byte loadedWaitPin{}; // Pin bits reloaded from the synthetic external EEPROM.
     std::array<Byte, 4096> core{};
     std::array<Byte, 8192> ram{};
     ProcessFifo reader, writer;
@@ -378,7 +379,7 @@ public:
                 chip.heldFault = chip.fault(chip.log.size());
                 if (chip.bus.selected || chip.heldFault.refuse) {
                     s.error = Error::Refused;
-                    return lan925x::SpiTransfer{0,0,-9,0,lan925x::ClockActivity::NotStarted};
+                    return s.reported = {0,0,-9,0,lan925x::ClockActivity::NotStarted};
                 }
                 chip.heldRx = rx;
                 chip.bus.selected = &chip;
@@ -1054,14 +1055,21 @@ private:
         s.segmentTimes.push_back(bus.nowUs);
         const auto end = offset+n;
         s.clocked = (std::min)({end,f.stopAfter.value_or(end),f.resetAfter.value_or(end)});
+        if (!offset && s.clocked && f.busyAtCommand) pdiError(4);
         const auto received = (std::max)(offset,(std::min)(s.clocked,f.loseAfter.value_or(end)));
         if (s.clocked == s.requested.size() || f.resetAfter == s.clocked) decodePrefix(s);
         if (f.resetAfter == s.clocked) { reset(); s.reset = true; }
         bus.advance(elapsed);
         if (f.lateAfter && *f.lateAfter <= s.clocked) bus.nowUs = (std::max)(s.deadline,bus.nowUs);
-        if (f.report && offset >= f.reportFrom) return *f.report;
-        return {s.clocked-offset,received-offset,
+        const auto part = f.report && offset >= f.reportFrom ? *f.report :
+            lan925x::SpiTransfer{s.clocked-offset,received-offset,
             s.error == Error::None || s.clocked < s.requested.size() ? 0 : -1,0,ClockActivity::Possible};
+        s.reported.sent += part.sent;
+        s.reported.received += part.received;
+        s.reported.nativeError = part.nativeError;
+        s.reported.cleanupError = part.cleanupError;
+        s.reported.clocks = part.clocks;
+        return part;
     }
 
     int samplePin(bool& high) {
@@ -1087,6 +1095,7 @@ private:
         if (s.released) release();
         if (s.reset) waitingForRise = true;
         s.retiredUs = bus.nowUs;
+        if (!s.released) s.reported.cleanupError = -6;
         return s.released ? 0 : -6;
     }
 #endif
@@ -1315,6 +1324,7 @@ private:
         core[0x102] = 7;
         core[0x110] = core[0x120] = core[0x130] = 1;
         core[0x140] = map.pdi;
+        if (map.pdi == 0x82) core[0x150] = loadedWaitPin;
         // AL Event Mask reset value 00FFFF0Fh (52/53/54 pp. 250/321/343).
         core[0x204] = 0x0F;
         core[0x205] = core[0x206] = 0xFF;

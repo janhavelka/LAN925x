@@ -26,16 +26,19 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
 };
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     Work work{owner};
     explicit Rig(Part p, Word hz = 0) : chip(p.map),
-        owner(chip.port(), testSpi(p.device,p.map,hz),
-              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}),
+        owner(setup.port,setup.spi,setup.board) {
         chip.elapsed = 0;
         check(work.startSnapshot(deadline,1).detail.code == C::NotReady &&
               work.startConsumeProcessStatus(deadline,1).detail.code == C::NotReady &&
@@ -390,6 +393,9 @@ void limits(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (bool consume : {false,true}) transcript(q,q.rate.hz,consume);
+        });
         for (bool consume : {false,true})
             for (Word hz : {10000000u,12000000u}) transcript(p,hz,consume);
         for (bool consume : {false,true}) faults(p,consume);

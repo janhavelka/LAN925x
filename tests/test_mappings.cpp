@@ -24,6 +24,7 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
     unsigned lastSm() const { return first() ? 3u : 7u; }
     unsigned lastFmmu() const { return first() ? 2u : 7u; }
@@ -36,9 +37,11 @@ struct Part {
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     explicit Rig(Part p, Word hz = 0) : chip(p.map),
-        owner(chip.port(), testSpi(p.device,p.map,hz), p.board()) {
+        setup(chip,p.rate,testSpi(p.device,p.map,hz), p.board()),
+        owner(setup.port,setup.spi,setup.board) {
         check(owner.readManager(0,deadline,1).detail.code == C::NotReady &&
               owner.controlManager(0,SmAction::Deactivate,deadline,1).detail.code == C::NotReady &&
               chip.log.empty(), "closed before startup");
@@ -525,6 +528,10 @@ void faults(Part p, Op op) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            success(q,q.rate.hz,true);
+            managerFlags(q);
+        });
         for (Word hz : {10000000u,12000000u})
             for (bool stepped : {false,true}) success(p,hz,stepped);
         managerFlags(p);

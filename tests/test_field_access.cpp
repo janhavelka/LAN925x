@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -28,6 +28,7 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
     bool direct() const { return map.pdi == 0x82; }
     StartupBoard board() const {
@@ -39,10 +40,12 @@ struct Part {
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     explicit Rig(Part p, Word hz = 40'000'000) : chip(p.map),
-        owner(chip.port(), {p.device, static_cast<SpiPdi>(p.map.pdi), 0x1234, 3, hz, 80'000'000, true},
-              p.board()) {
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              p.board()),
+        owner(setup.port,setup.spi,setup.board) {
         check(owner.readField(E::Type, deadline, 1).detail.code == C::NotReady &&
               chip.log.empty(), "closed before startup");
         check(owner.startup(deadline, {1,1,1}).detail.code == C::Success, "startup");
@@ -109,6 +112,7 @@ void success(Part part, Word hz, bool stepped) {
     auto& chip = rig.chip;
     Controller::FieldRead read(rig.owner);
     const auto frame = [&](Byte hi, Byte lo) {
+        if (part.rate.configure) return configuredRead(hi,lo);
         if (direct || hz == 20'000'000) return Bytes{3,hi,lo,0,0,0,Byte(part.first() ? 0 : 255)};
         return part.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
     };
@@ -416,6 +420,9 @@ int main() {
     }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (Part p : {Part{Device::Lan9253,direct53}, Part{Device::Lan9254,direct54}}) {
+        eachRate(p,[](Part q) {
+            for (bool stepped : {false,true}) success(q,q.rate.hz,stepped);
+        });
         for (bool stepped : {false,true}) {
             success(p, 10'000'000, stepped);
             success(p, 12'000'000, stepped);

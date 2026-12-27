@@ -25,6 +25,7 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool direct() const { return map.pdi == 0x82; }
     StartupBoard board() const {
         StartupBoard b{0x5678, 0, 1};
@@ -38,10 +39,13 @@ struct Part {
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     Controller::Reset op{owner};
     explicit Rig(Part p, Word hz = 0)
-        : chip(p.map), owner(chip.port(), p.profile(hz), p.board()) {
+        : chip(p.map),
+        setup(chip,p.rate,p.profile(hz), p.board()),
+        owner(setup.port,setup.spi,setup.board) {
         chip.elapsed = 0;
         check(owner.startup(deadline, {1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();
@@ -82,6 +86,7 @@ void frames(Part p, Word hz, S scope) {
     const auto read = [=](Byte hi, Byte lo) -> Bytes {
         if (p.direct()) hi = Byte(hi+0x30);
         const Byte end = first ? 0 : 255;
+        if (p.rate.configure) return configuredRead(hi,lo);
         if (hz <= 30'000'000) return {3,hi,lo,0,0,0,end};
         if (first) return {11,hi,lo,0,0,0,0,0};
         return {11,hi,lo,4,0,0,0,0,0};
@@ -109,7 +114,11 @@ void frames(Part p, Word hz, S scope) {
         wire.push_back({2,Byte(p.direct() ? 0x31 : 1),0xF8,mask,0,0,0});
     }
     if (phy) wire.insert(wire.end(), 2, read(1,0xF8));
-    else wire.insert(wire.end(), {signature,signature,ready,ready});
+    else if (p.rate.configure && (whole || scope == S::Digital)) {
+        // System reset restores READ defaults before the recovery polls.
+        const Bytes test{3,0x30,0x64,0,0,0,255}, hw{3,0x30,0x74,0,0,0,255};
+        wire.insert(wire.end(), {test,test,hw,hw});
+    } else wire.insert(wire.end(), {signature,signature,ready,ready});
 
     unsigned reloads{};
     chip.hooks.reset = [&](bool) { ++reloads; };
@@ -176,12 +185,19 @@ void frames(Part p, Word hz, S scope) {
               s.reset == (!phy && i == (whole ? afterKeys-1 : 2u)), "wire, RX and effects");
     }
     check(r.detail.sent == bytes && r.detail.received == bytes, "full duplex totals");
+    if (p.rate.held())
+        chip.hooks.observing = [&chip] { if (chip.bus.selected) chip.bus.advance(1); };
     if (!phy) {
         check(c.readUserRam(0,1,deadline,1).detail.code == C::NotReady &&
               c.startup(deadline,{1,1,1}).detail.code == C::Invalidated &&
               c.probeHost(deadline,1).detail.code == C::Invalidated &&
               chip.log.size() == wire.size(), "same generation cannot reopen");
-        ++chip.generation;
+        // A core-only reset retains configured system framing. Restore
+        // SPI defaults externally before advertising the new generation.
+        if (p.rate.configure && scope == S::EtherCatCore) {
+            chip.reset();
+            chip.waitingForRise = false;
+        } else ++chip.generation;
         chip.busyReads = 0;
         check(c.startup(deadline,{1,1,1}).detail.code == C::Success, "fresh startup");
     }
@@ -568,6 +584,9 @@ void recovery(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (auto scope : scopes) frames(q,q.rate.hz,scope);
+        });
         for (auto scope : scopes) {
             for (auto hz : {10000000u,12000000u}) frames(p,hz,scope);
             faults(p,scope);

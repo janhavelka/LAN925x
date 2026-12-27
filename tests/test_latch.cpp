@@ -29,6 +29,7 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     unsigned extra() const { return map.part != 0x9252; }
 };
 constexpr Part parts[]{{Device::Lan9252,compat52},{Device::Lan9253,compat53},{Device::Lan9254,compat54}};
@@ -51,11 +52,13 @@ constexpr Op ops[]{Op::LatchConfigure,Op::LatchStatusRead,Op::LatchConsume};
 
 struct Rig {
     IrqModel m;
+    ParitySetup setup;
     Controller owner;
     Work work{owner};
     explicit Rig(Part p, Word hz = 0) : m(p.map),
-        owner(m.port(),testSpi(p.device,p.map,hz),
-              p.extra() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1}) {
+        setup(m,p.rate,testSpi(p.device,p.map,hz),
+              p.extra() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1}),
+        owner(setup.port,setup.spi,setup.board) {
         m.elapsed = 0;
         check(work.startStatus(zero,deadline,1).detail.code == C::NotReady && m.log.empty(),"closed");
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success,"startup");
@@ -99,6 +102,7 @@ struct Rig {
 std::vector<Bytes> wire(Part p, Word hz, Op op, Vector v, unsigned polls) {
     std::vector<Bytes> out;
     auto read = [&](Byte lo, Byte hi = 3) {
+        if (p.rate.configure) return configuredRead(hi,lo);
         if (hz <= 30000000) return Bytes{3,hi,lo,0,0,0,Byte(p.extra() ? 255 : 0)};
         return p.extra() ? Bytes{11,hi,lo,4,0,0,0,0,0} : Bytes{11,hi,lo,0,0,0,0,0};
     };
@@ -482,12 +486,17 @@ void limits(Part p) {
 
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>)
+    for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (auto v : vectors)
+                for (auto op : ops) transcript(q,q.rate.hz,op,v);
+        });
         for (auto v : vectors)
             for (auto op : ops) {
                 for (Word hz : {10000000u,12000000u}) transcript(p,hz,op,v);
                 faults(p,op,v);
             }
+    }
 #endif
     for (auto p : parts) {
         limits(p);

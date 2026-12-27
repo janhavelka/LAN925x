@@ -26,6 +26,7 @@ struct Part {
     Device device;
     Map map;
     P package;
+    RateCase rate{};
     bool first() const { return device == Device::Lan9252; }
 };
 
@@ -47,13 +48,16 @@ constexpr Case cases[]{
 
 struct Rig {
     IrqModel m;
+    ParitySetup setup;
     Controller owner;
     Work w{owner};
     GpioRouting gpio;
     LedRouting leds;
     explicit Rig(Part p, Word hz = 0, Byte mode = 0, bool mirror = false)
-        : m(p.map), owner(m.port(),testSpi(p.device,p.map,hz),
-                        p.first() ? StartupBoard{0x5678,mode,1} : StartupBoard{0x5678,mode,1,0}),
+        : m(p.map),
+        setup(m,p.rate,testSpi(p.device,p.map,hz),
+              p.first() ? StartupBoard{0x5678,mode,1} : StartupBoard{0x5678,mode,1,0}),
+        owner(setup.port,setup.spi,setup.board),
           gpio{p.package,0x8029,0x85,0x84},
           leds{p.package,Byte((mode >= 2 ? 15 : 11) + (p.first() ? 0 : 16))} {
         m.elapsed = 0;
@@ -73,7 +77,9 @@ struct Rig {
         m.networkGpo(0x5AAA);
         m.core[0xF18] = 8;
         if (!p.first()) m.core[0x143] = 64;
-        m.power = p.first() ? 0x2803C000u : 0x2803C14Eu;
+        // The static vector uses PME mapping 010. Leave pin 10 free
+        // for WAIT_ACK in the pin profiles and preserve that routing.
+        m.power = p.first() ? 0x2803C000u : p.rate.pin() ? 0x2803C04Eu : 0x2803C14Eu;
     }
     PinResult start(Case v, std::uint16_t limit = 1, std::int64_t until = deadline) {
         switch (v.op) {
@@ -103,7 +109,8 @@ struct Rig {
 std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
     std::vector<Bytes> frames;
     auto read = [&](Byte lo, Byte hi = 3) {
-        if (hz <= 30000000) frames.push_back({3,hi,lo,0,0,0,Byte(p.first() ? 0 : 255)});
+        if (p.rate.configure) frames.push_back(configuredRead(hi,lo));
+        else if (hz <= 30000000) frames.push_back({3,hi,lo,0,0,0,Byte(p.first() ? 0 : 255)});
         else if (p.first()) frames.push_back({11,hi,lo,0,0,0,0,0});
         else frames.push_back({11,hi,lo,4,0,0,0,0,0});
     };
@@ -132,7 +139,7 @@ std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
             csr(0x142,2);
         }
         if (v.op == Op::LedDisable)
-            frames.push_back({2,upper,0x84,Byte(p.first() ? 0 : 0x4E),Byte(p.first() ? 0xC0 : 0xC1),0,0x2C});
+            frames.push_back({2,upper,0x84,Byte(p.first() ? 0 : 0x4E),Byte(p.first() || p.rate.pin() ? 0xC0 : 0xC1),0,0x2C});
         else if (v.op == Op::LedPolarity) frames.push_back({2,upper,0x74,12,0,0,5});
         else csr(v.led == I::Run ? 0x138 : 0x139,1,v.write() ? 29 : 0);
     }
@@ -175,7 +182,7 @@ void transcript(Part p, Case v, Word hz) {
               (p.first() ? !r.led->activeHigh : r.led->activeHigh == 4), "automatic indication");
     if (v.op == Op::LedOverride) check(m.core[v.led == I::Run ? 0x138 : 0x139] == 29, "override");
     if (v.op == Op::LedDisable)
-        check(m.power == (p.first() ? 0x2C03C000u : 0x2C03C14Eu), "preserve PME and W1C");
+        check(m.power == (p.first() ? 0x2C03C000u : p.rate.pin() ? 0x2C03C04Eu : 0x2C03C14Eu), "preserve PME and W1C");
     if (v.op == Op::LedPolarity) check(m.polarity == 12, "preserve PHY and other LED fields");
 }
 
@@ -465,6 +472,9 @@ void threePorts(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (Part p : {Part{Device::Lan9253,direct53,P::Qfn64},Part{Device::Lan9254,direct54,P::Tqfp80}}) {
+        eachRate(p,[](Part q) {
+            for (auto v : cases) transcript(q,v,q.rate.hz);
+        });
         for (auto v : cases) {
             for (Word hz : {10000000u,12000000u}) transcript(p,v,hz);
             faults(p,v);

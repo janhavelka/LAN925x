@@ -27,18 +27,21 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
     unsigned count() const { return first() ? 4u : 8u; }
 };
 
 struct Rig {
     IrqModel chip;
+    ParitySetup setup;
     Controller owner;
     Registers regs{owner};
     Pass pass{owner};
     explicit Rig(Part p, Word hz = 0) : chip(p.map),
-        owner(chip.port(), testSpi(p.device,p.map,hz),
-              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
+        setup(chip,p.rate,testSpi(p.device,p.map,hz),
+              p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}),
+        owner(setup.port,setup.spi,setup.board) {
         chip.elapsed = 0;
         check(regs.startPoll(deadline,1).detail.code == C::NotReady &&
               regs.startMask(1,deadline,1).detail.code == C::NotReady && chip.log.empty(), "closed");
@@ -336,9 +339,11 @@ void race(Part p, unsigned mode) {
     m.enabled = 1;
     m.config = 256;
     check(rig.finish(rig.regs.startMask(0x441,deadline,1)).readback == 0x441,"enable watchdog");
-    // Force a second direct command so the caller can withdraw after opening.
+    // A short port leaves time to withdraw. The long profile reads
+    // both length bytes and the complete 128-byte image under one CS.
+    const bool single = p.rate.longer;
     const bool direct = p.map.pdi == 0x82;
-    const auto length = direct ? 64u : 16u;
+    const auto length = single ? 128u : direct ? 64u : 16u;
     const ManagerSpan sm{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,length};
     Bytes payload(length,0x42), out(length,0xA7);
     check(m.configureBuffer(2,0x1100,length,false,true) && m.networkAccess(2,true,0,payload) &&
@@ -368,24 +373,39 @@ void race(Part p, unsigned mode) {
             m.core[0x220] |= 64;
         }
     };
-    if (mode == 2) m.fault(direct ? launch+1 : launch).loseAfter = 0;
-    if (mode == 3) m.fault(launch+1).releaseAfter = 1;
+    // A lost header slice would stop a segmented read before the final
+    // fetch. Lose the last reply byte to exercise an already closed SM.
+    const auto received = (p.rate.held()) ? (single ? 133u : 12u) : 0u;
+    if (mode == 2) m.fault(direct && !single ? launch+1 : launch).loseAfter = received;
+    if (mode == 3) m.fault(single ? launch : launch+1).releaseAfter = 1;
     auto d = w.readImage(*token,sm,storage,permit);
     m.hooks.selected = {};
-    const auto first = direct ? directFrame(0x1100,59) : Bytes{2,3,12,0,0,0,128};
-    check(m.log.size() == launch && m.log.back().requested == first &&
-          w.image().handshakePossiblyConsumed && w.image().opened == (direct ? Effect::Completed : Effect::Possible) &&
-          !w.image().imageValid() && m.asserted() && !m.start && !m.core[0x221], "prefetch at launch");
-    if (direct)
-        check(d.code == C::Pending && d.attempts == 1 && d.sent == 64 && d.received == 64 &&
-              w.image().hostBytes == 59 && w.image().closed == Effect::None && !m.buffers[2].reads &&
-              d.open.bufferPossiblyOpened && !d.open.fifoEngineActive, "SM2 open after first FASTREAD");
-    if (mode == 1 || mode == 3) check(w.discardImage(), "withdraw destination after launch");
-    d = rig.finish(d);
+    if (single) {
+        Bytes frame{11,0x51,0,128,1,0};
+        frame.resize(134);
+        const auto effect = mode ? Effect::Possible : Effect::Completed;
+        check(m.log.size() == launch && m.bus.sessions == launch && m.log.back().requested == frame &&
+              m.log.back().clocked == 134 && m.log.back().miso.size() == 134 &&
+              d.attempts == 1 && d.sent == 134 && d.received == (mode == 2 ? received : 134u) &&
+              w.image().opened == effect && w.image().closed == effect && w.image().possibleBytes == 128 &&
+              !w.image().lastCommand && !w.discardImage() && m.asserted() && !m.core[0x221],
+              "one long FASTREAD retires before withdrawal");
+    } else {
+        const auto first = direct ? directFrame(0x1100,59) : Bytes{2,3,12,0,0,0,128};
+        check(m.log.size() == launch && m.log.back().requested == first &&
+              w.image().handshakePossiblyConsumed && w.image().opened == (direct ? Effect::Completed : Effect::Possible) &&
+              !w.image().imageValid() && m.asserted() && !m.start && !m.core[0x221], "prefetch at launch");
+        if (direct)
+            check(d.code == C::Pending && d.attempts == 1 && d.sent == 64 && d.received == 64 &&
+                  w.image().hostBytes == 59 && w.image().closed == Effect::None && !m.buffers[2].reads &&
+                  d.open.bufferPossiblyOpened && !d.open.fifoEngineActive, "SM2 open after first FASTREAD");
+        if (mode == 1 || mode == 3) check(w.discardImage(), "withdraw destination after launch");
+        d = rig.finish(d);
+    }
     const auto end = m.log.size();
-    if (direct)
+    if (direct && !single)
         check(end == start+2 && m.bus.sessions == end && m.log.back().requested == directFrame(0x113B,5) &&
-              d.attempts == 2 && d.sent == 77 && d.received == (mode == 2 ? 64u : 77u) &&
+              d.attempts == 2 && d.sent == 77 && d.received == (mode == 2 ? 64u+received : 77u) &&
               !w.image().lastCommand && w.image().possibleBytes == 64 &&
               w.image().closed == (mode >= 2 ? Effect::Possible : Effect::Completed),
               "last five bytes after three pads, no indirect command");
@@ -403,7 +423,7 @@ void race(Part p, unsigned mode) {
         Controller::FifoAbort abort(rig.owner);
         if (direct)
             check(abort.start(deadline,1).detail.code == C::InvalidRequest && m.log.size() == end &&
-                  w.image().hostBytes == 59 && out.back() == 0xA7, "no FIFO abort or failed tail publication");
+                  w.image().hostBytes == (single ? 0u : 59u) && out.back() == 0xA7, "no FIFO abort or failed tail publication");
         else check(abort.start(deadline,1).detail.code == C::Pending &&
                    abort.check().detail.code == C::Success, "recover FIFO");
         check(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success, "revalidate");
@@ -413,7 +433,7 @@ void race(Part p, unsigned mode) {
     }
     check(d.code == (mode ? C::Invalidated : C::Success) && flags(d.open) &&
           w.image().imageValid() == !mode && bool(w.image().next) == !mode &&
-          w.image().handshakePossiblyConsumed && out == payload && end == start+(direct ? 2 : 6),
+          w.image().handshakePossiblyConsumed && out == payload && end == start+(single ? 1 : direct ? 2 : 6),
           "retire once, discard even a complete image on withdrawal");
     check(rig.finish(w.recheck()).code == C::Success && w.residual() && w.residual()->pending() == 64 &&
           m.log.size() == end+(direct ? 2 : 8) && m.asserted() && m.core[0x220] == 64 && m.buffers[2].reads == 1,
@@ -652,6 +672,13 @@ void limits(Part p) {
 int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachRate(p,[](Part q) {
+            for (auto op : {Op::AlEventRead,Op::EcatEventRead,Op::AlEventMaskWrite})
+                registers(q,op,q.rate.hz);
+            activation(q,0);
+            for (unsigned mode = 0; mode < 4; ++mode)
+                if (mode != 1 || !q.rate.longer) race(q,mode);
+        });
         for (auto op : {Op::AlEventRead,Op::EcatEventRead,Op::AlEventMaskWrite})
             for (Word hz : {10000000u,12000000u}) registers(p,op,hz);
         routing(p);

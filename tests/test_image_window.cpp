@@ -27,6 +27,7 @@ void check(bool pass, const char* message) {
 struct Part {
     Device device;
     Map map;
+    RateCase rate{};
     bool first() const { return map.part == 0x9252; }
     bool direct() const { return map.pdi == 0x82; }
     SpiProfile profile() const {
@@ -41,13 +42,15 @@ struct Part {
 
 struct Rig {
     ChipModel chip;
+    ParitySetup setup;
     Controller owner;
     Byte bytes[128]{};
     const Byte source[128]{};
     RamBuffer read{bytes, nullptr, sizeof bytes};
     RamBuffer write{nullptr, source, sizeof source};
     explicit Rig(Part p) : chip(p.map),
-        owner(chip.port(p.first() ? 8 : 9), p.profile(), p.board()) {
+        setup(chip,p.rate,p.profile(), p.board(),p.first() ? 8 : 9),
+        owner(setup.port,setup.spi,setup.board) {
         check(!owner.planScratch({0x1000,1,D::PdiRead}, {0x1000,1,read}) &&
               chip.log.empty(), "scratch requires startup");
         check(owner.startup(10000,{1,1,1}).detail.code == OperationCode::Success, "startup");
@@ -275,7 +278,10 @@ int main() {
     for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) exercise(p);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    for (auto p : directParts<Part>) exercise(p);
+    for (auto p : directParts<Part>) {
+        eachRate(p,exercise);
+        exercise(p);
+    }
 #endif
     return failures ? 1 : 0;
 }
