@@ -1,7 +1,7 @@
 # Prompt 50 — Plan direct SPI commands and their internal waits
 
-Status: PARTIAL
-Revision: a4fd2493e870d72c8b0045b8ab226ac15e8f9d59
+Status: COMPLETE
+Revision: 793cbaba5e6817d506594e8b0460473f10b72861
 Output: direct-timing
 Checks: PASS
 
@@ -111,7 +111,8 @@ write before any new instruction. Byte buffering always ends with one.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at
+`a4fd2493e870d72c8b0045b8ab226ac15e8f9d59`.
 Its native receipt on the phase b edits over `cc93ebae` passed both
 inventory checks, whitespace, configure and build, all 54 tests,
 eligibility, reports and both repository checks. Reviewed the full
@@ -156,8 +157,38 @@ whole ns before release against 490 ns required, then needs 250 ns idle.
   entry, direct feature definition, component planner symbol, ELF, map
   and binary. No packaged input changed, so firmware was not rebuilt.
 
-The wrapper check on the phase c edits and clean phase d acceptance
-remain pending. Hosted CI deferred. No Clang, ASan, Arduino, hardware,
-interoperability or conformance evidence. Internal waits remain
-preliminary. Verify pin margins, actual framing, CS release and posted
-write completion on an authorized fixture in [78](../prompts/78_direct-capture.md).
+### Phase d final acceptance
+
+The wrapper passed both inventory checks, whitespace, native configure
+and build, 54 tests, eligibility, reports and both repository checks on
+the phase c edits over `a4fd2493`. It verified main equal to origin/main
+at the revision above. Clean acceptance on that revision passed strict
+GCC C++17 Release configure and build, all 54 CTest suites, the LAN9253
+budget example (592 B and 640 B used), whitespace, eligibility, reports,
+repository integrity and all 17 repository tests.
+
+Two fresh parallel reviews found no blocker. Reverified 32 cached PDFs,
+the paired SPI sections and figures above, pin selection and AN3621
+tables 3 and 7. All nine calculated limits held at the last whole Hz
+and failed one Hz higher. Rechecked the 135-byte padded frame, posted
+write idle and the reset regression on both direct maps. At 20 MHz
+the system ID succeeds while both initial core read waits fail.
+
+The eight focused suites and public headers passed again with defaults,
+direct alone and all options, the last with trapping UBSan and libstdc++
+assertions. Confirmed both planner symbols absent by default and present
+in both enabled builds. The independent byte walk matched all 31,459,840
+plans. Inventory self-test passed 309 rows, 132 selectors and 21 rejection
+cases.
+
+Both extractions matched all 82 accepted package inputs. Both CMake
+consumer modes, planner tests linked anew against each archive and the
+PlatformIO native example passed. Verified the existing ESP-IDF 6.1.1
+ESP32-S3 build inputs, feature definition, component planner symbol,
+ELF, map and binary without rebuilding firmware.
+
+Closure changes only this report, the index and the ledger. Hosted CI
+deferred. No Clang, ASan, Arduino, hardware, interoperability or
+conformance result. Internal waits remain preliminary. Verify pin
+margins, actual framing, CS release and posted write completion on an
+authorized fixture in [78](../prompts/78_direct-capture.md).

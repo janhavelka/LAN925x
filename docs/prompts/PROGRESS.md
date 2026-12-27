@@ -54,7 +54,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [47](47_signal-quality.md) | Measure the PHY signal quality on LAN9253 and LAN9254 | COMPLETE [report](../reports/prompt_47.md) |
 | [48](48_power-states.md) | Enter and leave low-power states | COMPLETE [report](../reports/prompt_48.md) |
 | [49](49_wake-sources.md) | Configure PHY wake sources and PME | COMPLETE [report](../reports/prompt_49.md) |
-| [50](50_direct-timing.md) | Plan direct SPI commands and their internal waits | PARTIAL [report](../reports/prompt_50.md) |
+| [50](50_direct-timing.md) | Plan direct SPI commands and their internal waits | COMPLETE [report](../reports/prompt_50.md) |
 | [51](51_direct-reads.md) | Validate and read direct-mapped registers | NOT_STARTED |
 | [52](52_direct-writes.md) | Write direct registers and transfer process images | NOT_STARTED |
 | [53](53_direct-parity.md) | Run the existing suites on both SPI modes | NOT_STARTED |
