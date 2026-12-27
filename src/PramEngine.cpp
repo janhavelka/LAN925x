@@ -28,11 +28,14 @@ bool consistent(std::uint32_t sample) noexcept {
     return credits(sample) <= 16 && bool(sample & 1) == bool(credits(sample));
 }
 
-bool idle(std::uint32_t sample, bool write) noexcept {
+} // namespace
+
+bool detail::fifoIdle(std::uint32_t sample, bool write) noexcept {
     return !(sample & (busy | abortBit)) && consistent(sample) &&
            credits(sample) == (write ? 16u : 0u);
 }
 
+namespace {
 bool allowed(const SpiProfile& p, bool write) noexcept {
     using Owner = detail::FieldOwner;
     const auto rule = [&](Reg reg) { return detail::fieldRule(p.device, p.pdi, reg, 0); };
@@ -107,7 +110,7 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
     d = initial.detail;
     if (!initial.value) return publish(Phase::FifoIdle, false);
     result_.lastCommand = initial.value;
-    if (!idle(*initial.value, write_)) {
+    if (!detail::fifoIdle(*initial.value, write_)) {
         d.code = (*initial.value & (busy | abortBit)) ? Code::Busy : Code::Invalidated;
         return publish(Phase::FifoIdle, true);
     }
@@ -149,7 +152,7 @@ PramReply Controller::PramEngine::check() noexcept {
     // direction, subtract words still queued for delivery to the core.
     const auto moved = write_ ? r.hostWords - queued : r.hostWords + queued;
     const auto bytes = validBytes(r, moved);
-    if (bytes < r.coreBytes || (!(sample & busy) && !idle(sample, write_))) {
+    if (bytes < r.coreBytes || (!(sample & busy) && !detail::fifoIdle(sample, write_))) {
         d.code = Code::Invalidated;
         return publish(phase, true);
     }
@@ -371,7 +374,7 @@ FifoAbortResult Controller::FifoAbort::check() noexcept {
     if (poll.value) {
         result_.lastCommand = poll.value;
         if (!consistent(*poll.value)) d.code = Code::Invalidated;
-        else if (!idle(*poll.value, write)) d.code = --left_ ? Code::Pending : Code::NotReady;
+        else if (!detail::fifoIdle(*poll.value, write)) d.code = --left_ ? Code::Pending : Code::NotReady;
     }
     return publish();
 }

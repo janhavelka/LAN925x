@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added optional PHY power-down, EtherCAT core clock control and stepped
+  D1-D3 sleep and wake on compatibility SPI. Enable `LAN925X_ENABLE_POWER`
+  explicitly. Wake requires a new startup.
+
 - Added optional LAN9253/54 signal quality preparation, per-PHY capture
   and raw readings with separate validity indications. The option defaults
   to off. Both PHYs enter test mode and reset recovery is bench-unverified.

@@ -1,4 +1,4 @@
-#include "support/ChipModel.h"
+#include "support/IrqModel.h"
 
 #include <cstdio>
 
@@ -696,6 +696,86 @@ void writeMi(ChipModel& chip, Byte low, Byte width, unsigned data, Error expecte
     send(chip,{3,3,4,0,0,0,end},expected);
 }
 
+void powerStates(Map map) {
+    IrqModel chip(map);
+    const Byte end = map.part == 0x9252 ? 0 : 255;
+    const Bytes signature{3,0,0x64,0,0,0,end}, pm{3,0,0x84,0,0,0,end};
+    auto select = [&](Byte high, Error expected = Error::None) {
+        send(chip,{2,0,0x84,0,0xC0,0,high},expected);
+    };
+    chip.power = 0x30000;
+    chip.ram[3] = 77;
+    chip.core[0xF84] = 68;
+    chip.phys[0][30] = 0x82;
+    const Bytes gate{2,0,0x84,0,0xC0,32,0};
+    send(chip,gate);
+    check(send(chip,pm).miso[5] == 3,"one ECAT_DIS write leaves clocks running");
+    select(0);
+    send(chip,gate);
+    check(!(chip.power & 0x200000),"zero resets disable count");
+    send(chip,gate);
+    check(send(chip,pm).miso[5] == 35,"second disable stops core");
+    send(chip,{3,3,4,0,0,0,end},Error::NotReady);
+    select(0);
+    check(chip.core[0xF84] == 68,"clock enable does not reset core");
+    select(0x80,Error::Rights);
+    select(0x30);
+    check(!chip.asleep && chip.power == 0x3C000,"changed mode cannot enter sleep");
+    select(0x60);
+    select(0x70,Error::Command);
+    writeMi(chip,0x17,1,1);
+    auto basic = [&](unsigned target, unsigned value) {
+        writeMi(chip,0x12,1,target);
+        writeMi(chip,0x13,1,0);
+        writeMi(chip,0x14,2,value);
+        writeMi(chip,0x10,2,0x200);
+        chip.finishMi();
+    };
+    basic(0,0x3900);
+    select(0x70,Error::Command);
+    basic(1,0x3900);
+    writeMi(chip,0x17,1,0);
+    for (Byte mode : Bytes{0x28,0x48,0x60}) {
+        chip.latched = 0;
+        select(mode);
+        check(!chip.asleep,"selection never sleeps");
+        chip.writer.busy = true;
+        select(Byte(mode+16),Error::Command);
+        chip.writer.busy = false;
+        select(Byte(mode+16));
+        check(chip.asleep && chip.clockOutputStopped() == (mode == 0x60 && end != 0),
+              "only D3 stops a fitted CLK_25");
+        chip.wakeDelay = 2;
+        chip.wakeEvent();
+        check(chip.asleep == (mode == 0x60),"automatic wake only for D1/D2");
+        const auto first = send(chip,signature);
+        check(first.wake == (mode == 0x60) && first.miso == Bytes(7,0) &&
+              send(chip,signature).miso.back() == 0x87,"ignored cycle then signature");
+        send(chip,{3,0,0x50,0,0,0,end},Error::NotReady);
+        select(0,Error::NotReady);
+        check(!send(chip,{3,0,0x74,0,0,0,end}).miso.back() &&
+              send(chip,{3,1,0xF8,0,0,0,end}).miso[3] == 0 &&
+              send(chip,pm).miso[6] == mode+16 && send(chip,pm).miso[3] == 1 &&
+              chip.power == (mode == 0x60 ? 0x3C000u : 0x0803C000u) && (chip.latched & (1u<<30)),
+              "READY edge, mode and sleep clear, wake and events retained");
+        check(chip.ram[3] == 77 && chip.core[0xF84] == 68 && chip.phys[1][0] == 0x3900 &&
+              chip.phys[0][30] == 0x82,"retention through sleep");
+    }
+    writeMi(chip,0x17,1,1);
+    basic(0,0x3100);
+    basic(0,0x3100);
+    check(chip.powerDownResets[0] == 1 && !chip.powerDownResets[1] &&
+          chip.phys[0][30] == 0x82 && chip.phys[1][0] == 0x3900,"only exiting PHY resets");
+    writeMi(chip,0x17,1,0);
+    select(0x20);
+    select(0x30);
+    chip.spiWake = false;
+    chip.wakeEvent();
+    check(!send(chip,signature).wake && chip.asleep,"manual-only mode and SPI conflict");
+    chip.reset();
+    check(!chip.asleep && !chip.power && !chip.disableArmed,"external reset to D0");
+}
+
 void miRights(Map map) {
     ChipModel chip(map);
     for (unsigned address : {0u,1u})
@@ -894,6 +974,7 @@ int main() {
         diagnosticRights(map);
         eepromRights(map);
         miRights(map);
+        powerStates(map);
         signalQuality(map);
         syncRights(map);
         clockRights(map);

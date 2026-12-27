@@ -7,7 +7,7 @@ namespace fixture {
 // DS00001909A ch. 8, DS00003421B and DS00003422B ch. 7.
 // Script PHY levels and power events independently of the host mask.
 struct IrqModel : ChipModel {
-    Word config{}, enabled{}, latched{1u << 30}, phy{}, power{};
+    Word config{}, enabled{}, latched{1u << 30}, phy{};
     unsigned edges{}, restarts{};
     std::optional<std::int64_t> start;
     Word delay{};
@@ -49,6 +49,8 @@ struct IrqModel : ChipModel {
         hooks.system = [this](std::uint16_t a, std::size_t n, bool write, Word& data) {
             return n == 4 && (accessTimer(a, write, data) || accessIrq(a, write, data));
         };
+        hooks.wakeReady = [this] { latched |= 1u << 30; };
+        hooks.powerAccess = [this] { if (powerSource()) latched |= 1u << 17; };
         hooks.reset = [this](bool chip) {
             // Table 6-1 includes both timers in digital and chip reset.
             running = false;
@@ -56,8 +58,6 @@ struct IrqModel : ChipModel {
             preload = count = 65535;
             // IRQ_CFG note 1. Digital reset retains the two NASR fields.
             config &= chip ? 0u : 0x11u;
-            // 53/54 pp. 58-59. PME map, driver and polarity are NASR too.
-            power &= chip || map.part == 0x9252 ? 0u : 0x3C4u;
             enabled = 0;
             if (chip) phy = 0; // DIGITAL_RST excludes both PHYs.
             latched = 1u << 30;
@@ -132,16 +132,7 @@ struct IrqModel : ChipModel {
                 }
                 enabled = data;
             }
-        } else if (a == 0x84) {
-            if (!write) data = power | 1;
-            else {
-                // PMT_CTRL: preserve configuration, never request sleep or ECAT_DIS.
-                const Word fields = map.part == 0x9252 ? 0xEC00C000u : 0xEC00C3CEu;
-                if (data & ~(fields | 0x30000u)) return false;
-                power = (data & fields) | (power & 0x30000u & ~data);
-            }
-        }
-        else return false;
+        } else return false;
         checkFall(prior);
         return true;
     }

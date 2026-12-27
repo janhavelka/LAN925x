@@ -92,7 +92,7 @@ struct Hooks {
     std::function<void(bool chip)> reset; // false for DIGITAL_RST, absent for core-only reset
     std::function<void(Word)> moduleReset; // Single module selected in RESET_CTL.
     std::function<void()> alDeasserted;
-    std::function<void()> selected, observing;
+    std::function<void()> selected, observing, wakeReady, powerAccess;
 };
 
 // Independent compatibility FIFOs. A status read may allow another core
@@ -160,6 +160,19 @@ public:
     Byte errorCode{};
     std::int64_t elapsed{3};
     bool asleep{}, waitingForRise{}, stuck{};
+    Word power{}; // PMT_CTRL, excluding live READY.
+    bool disableArmed{}, spiWake{true};
+    std::size_t wakeDelay{}; // Low READY reads after the ignored cycle.
+    std::array<unsigned,3> powerDownResets{};
+
+    bool clockOutputStopped() const {
+        return map.part != 0x9252 && asleep && (power >> 29) == 3;
+    }
+
+    // Inject an already qualified PME independently of the PHY filters.
+    void wakeEvent() {
+        if (asleep && (power & 0x08000000) && (power >> 29) != 3) wake();
+    }
     // Optional SO during SPI address and first dummy (53/54 section 9.2.7).
     // Independent stimulus, including the already packed INT_STS sample.
     bool interruptOutput{};
@@ -432,6 +445,9 @@ public:
         if (!core[0x511]) {
             auto& field = phys[miTarget][miRegister];
             if (!external && write && miRegister == 0) {
+                // pp.136/195/216. Transceiver reset, no register reload.
+                if ((field & 0x800) && !(miValue & 0x800)) ++powerDownResets[miTarget];
+                if (miValue & 0x800) setPhyLink(miTarget,false);
                 field = miValue;
                 cables[miTarget].remaining = cables[miTarget].delay;
                 if (field & 0x8000) ++cables[miTarget].resets;
@@ -1018,7 +1034,12 @@ private:
             phyStart = {};
             if (!drivingReset()) latchStraps();
         }
-        if (systemRegisters) polarity = 4;
+        if (systemRegisters) {
+            polarity = 4;
+            if (power & 0x10000000) readyLowReads = 0;
+            disableArmed = false;
+            power &= chip || map.part == 0x9252 ? 0u : 0x3C4u;
+        }
         if (systemRegisters && hooks.reset) hooks.reset(chip);
     }
 
@@ -1593,8 +1614,45 @@ private:
         return Error::None;
     }
 
+    // Chapter 6, table 6-2. Keep the system, ESC and PHY registers intact.
+    void wake() {
+        asleep = false;
+        waitingForRise = true;
+        if (power & 0x10000000) readyLowReads = wakeDelay;
+        if (!readyLowReads) completeWake();
+    }
+    void completeWake() {
+        if (!(power & 0x10000000)) return;
+        power &= 0x0FFFFFFF;
+        if (hooks.wakeReady) hooks.wakeReady();
+    }
+    void sampleReady() {
+        if (readyLowReads && !--readyLowReads) completeWake();
+    }
+    Error writePower(Word data) {
+        // PMT_CTRL pp.47-49/56-59/56-59. Reject unsafe fixture requests.
+        const Word fields = map.part == 0x9252 ? 0xEC00C000u : 0xEC00C3CEu;
+        const auto mode = data >> 29;
+        const bool sleep = (data & 0x10000000) != 0;
+        if (mode > 3 || (data & ~(fields | 0x10230000u))) return Error::Rights;
+        if (sleep && mode != power >> 29) return Error::None; // Both changes ignored.
+        if (sleep && (!mode || reader.busy || writer.busy || busy() ||
+            (mode == 3 && ((data & 0x08000000) || !(phys[phyA()][0] & phys[1][0] & 0x800)))))
+            return Error::Command;
+        const bool disable = (data & 0x200000) != 0;
+        power = (data & fields) | (power & 0x30000u & ~data) |
+                (disable && disableArmed ? 0x200000u : 0u);
+        disableArmed = disable;
+        if (sleep) {
+            power |= 0x10000000;
+            asleep = true;
+        }
+        return Error::None;
+    }
+
     Error access(std::uint16_t a, std::size_t n, bool write, Word& data, Session& s) {
         if (!readyLowReads) moduleReset = 0;
+        if (map.pdi == 0x80 && a == 0x84 && hooks.powerAccess) hooks.powerAccess();
         if (map.pdi == 0x80 && a == 0x1F8) return resetControl(write, data, s);
         if (!write && a == map.byteTest) data = 0x87654321;
         else if (!write && a == map.hwCfg) {
@@ -1602,15 +1660,14 @@ private:
             // 53 pp.377-378, 54 pp.399-400. 100FD disables both
             // auto-negotiation and Auto-MDIX for the selected PHY.
             if (data && map.part != 0x9252) data |= linkDefaults();
-            if (readyLowReads) --readyLowReads;
-        } else if (!write && map.pdi == 0x80 && a == 0x84 && hooks.system) {
-            // PMT_CTRL remains readable while READY is low (pp. 49/59/59).
-            if (!hooks.system(a, n, false, data)) return Error::Address;
-            if (readyLowReads) {
-                data &= ~Word{1};
-                --readyLowReads;
-            }
+            sampleReady();
+        } else if (!write && map.pdi == 0x80 && a == 0x84) {
+            data = power | (readyLowReads ? 0u : 1u);
+            sampleReady();
         } else if (readyLowReads) return Error::NotReady;
+        else if (write && map.pdi == 0x80 && a == 0x84) return writePower(data);
+        else if ((power & 0x200000) && map.pdi == 0x80 &&
+                 (a < 0x40 || (a >= 0x300 && a <= 0x314))) return Error::NotReady;
         else if (write && a == map.hwCfg && map.part != 0x9252 && map.pdi == 0x80) {
             if (data & ~0x0780001Fu) return Error::Rights;
             phyDefaults = data & 0x07800000u;
@@ -1727,9 +1784,8 @@ private:
         const auto& tx = s.requested;
         const auto n = s.clocked;
         if (asleep || waitingForRise) {
-            if (asleep && n) {
-                asleep = false;
-                waitingForRise = true;
+            if (asleep && n && spiWake) {
+                wake();
                 s.wake = true;
             }
             std::fill(s.miso.begin(), s.miso.end(), 0);

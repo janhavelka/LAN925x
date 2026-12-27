@@ -24,6 +24,12 @@ bool Controller::notify(OwnerEvent event) noexcept {
     if (busy_ || (event != OwnerEvent::PowerLoss && event != OwnerEvent::ExternalReset &&
                   event != OwnerEvent::BusLoss)) return false;
     if (state_ == AccessState::Ready) revokedGeneration_ = last_.generation;
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    if (powerHold_ != PowerHold::None && event != OwnerEvent::BusLoss) {
+        revokedGeneration_ = last_.generation;
+        powerHold_ = PowerHold::None;
+    }
+#endif
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     if (event != OwnerEvent::BusLoss) resetSignalQuality(3);
 #endif
@@ -48,6 +54,13 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
         result_.detail.code = OperationCode::Busy;
         return;
     }
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    if (owner.powerHold_ != PowerHold::None) {
+        result_.status = ProbeStatus::NotReady;
+        result_.detail.code = OperationCode::NotReady;
+        return;
+    }
+#endif
     if (!limits.host || !limits.csr || recipe_.result().status != StartupStatus::Pending) return;
 
     owner.busy_ = active_ = true;

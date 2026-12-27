@@ -1586,6 +1586,82 @@ the last command polls through cleanup. `restored` confirms readback
 of the old selectors and data. Only a verified release permits success.
 Retain the last result on abandonment. Destruction issues no I/O.
 
+## Power states
+
+Build both the library and client with `LAN925X_ENABLE_POWER=1` for
+four-wire compatibility SPI and an external EEPROM. It defaults to off.
+The [source comparison](reports/prompt_48.md) covers all three chips.
+This path is bench-unverified. The caller owns rails, reset, clocks,
+network coordination, isolation and the decision to sleep. Keep the port
+exclusive, including across steps, and exclude autonomous resets and other
+writers. Use one controller per device. The free probe has no knowledge
+of a controller's power state.
+
+After startup, use `Controller::Power power(controller)`. After any
+start, schedule the **same workspace's** `check()` while pending. Every
+operation has one absolute deadline in microseconds. A successful
+selection, PHY command or wake never initiates sleep.
+
+1. Choose a `SleepRequest` and call `power.startSelect(request, deadlineUs)`.
+   It sets PM_MODE and PM_WAKE together. D0 with manual wake cancels the
+   selection. D1 and D2 allow either wake choice. D3 requires manual
+   wake and, on LAN9253/54, explicit `allowClockStop` because other devices
+   may use [CLK_25](hardware.md#oscillator-and-reset).
+2. Arrange wake detection and notification separately if needed. Finish
+   packet processing, disable receivers, drain traffic and resolve buffer
+   ownership with the stack. For D3 first put **both** integrated PHYs
+   into general power-down. Exclude PHY tests and all automatic changes.
+3. Call `power.startSleep(request, deadlineUs, miPolls, csrPolls)` with
+   the same selection. For D3 the driver reads Basic Control on A and B
+   under separate [MI claims](#mii-management). It then checks PMT_CTRL
+   including READY and the selected mode and wake bit, CSR idle and both
+   FIFO directions. D1/D2 use the same host checks. The final write sets
+   PM_SLEEP_EN without changing PM_MODE. There is no confirming read.
+   Keep the controller closed even if an event may have woken the chip.
+4. Call `power.startWake(deadlineUs, pollsPerPhase)` to return to D0.
+   The first BYTE_TEST read is discarded. Poll that register one CS at
+   a time until the signature matches, then poll HW_CFG for READY. The
+   earlier of the supplied deadline and 2 ms from entry limits wake.
+   This is the documented normal wake interval, with no guaranteed
+   recovery if the oscillator or host interface fails. Only a separate
+   successful [startup](#compatibility-startup) restores ordinary access.
+
+For one integrated PHY use
+`mi.startPhyPowerDown(phy, down, deadlineUs, miPolls, csrPolls)` on a
+`Controller::Mii` workspace. Require MI link detection off and enhanced
+detection off for that port. Reject loopback, collision test, active
+reset or restart. Preserve speed, duplex and auto-negotiation and write
+only on a change. Clearing bit 11 resets that transceiver without
+reloading its registers. Recheck link and peer state before traffic.
+Chip wake alone leaves the PHY settings intact.
+
+To stop only the EtherCAT core, first establish a quiescent state
+that can safely resume. `power.startCoreDisable(true, deadlineUs)`
+checks readiness and engines, sends two consecutive ECAT_DIS writes
+and verifies the result. The block retains state. Use
+`power.startCoreDisable(false, deadlineUs)` to clear the bit and the
+sequence counter, verify and close for fresh startup. The controller
+blocks discovery and ordinary traffic across a possible clock stop.
+PMT_CTRL writes preserve LED and PME settings and send zero for status,
+READY and reserved bits.
+
+| Operation | Maximum exchanges |
+| --- | ---: |
+| Select | 2 |
+| PHY power change | `(51 + 2*M) * (3 + C)` |
+| D1 or D2 entry | 5 |
+| D3 entry | `2 * (40 + M) * (3 + C) + 5` |
+| Wake | `1 + 2 * pollsPerPhase` |
+| Core disable or enable | 7 or 3 |
+
+M is at least two MI polls and C at least one CSR poll. Start takes at
+most two exchanges, check at most four at the D3 claim boundary, three
+for other MI steps and one for host steps. Keep the latest `PowerResult`.
+Its detail totals span the request. `phy` holds the most recent D3 claim
+with its own progress. `control` is the latest usable PMT_CTRL sample.
+`first` and `second` describe write delivery. Only core clock changes
+include readback. Apply the [recovery rules](#recovery) on failure.
+
 ## PHY maintenance
 
 Enable `LAN925X_ENABLE_PHY_MAINTENANCE` on both sides of the library
@@ -2178,6 +2254,9 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | --- | --- | --- |
 | `busNotReleased` | Stop every chip on the bus. Inspect saved results and restore CS inactive and exclusive control within the adapter bound. Invalidate every binding that may have seen unintended clocks or lost ownership. A known unaffected chip may resume only after bus recovery. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
+| Possible sleep write | Restore CS and ownership. Assume sleep even after a lost reply. Only an explicit bounded wake can precede startup. Never probe for sleep or replay the command. | If wake may have started and fails or is abandoned, or clock or generation is uncertain, reset externally. Notify the controller of external reset or power loss, advance generation and validate startup. Bus loss alone keeps access blocked. |
+| Possible ECAT_DIS write | Account for a partial pair. After bus recovery, only an explicit verified enable can clear the counter or restore clocks. Revalidate startup before accessing the core. | Reset externally if block state cannot safely resume or enable cannot be confirmed. Notify and advance generation before startup. |
+| Interrupted mode selection or PHY power change | Resolve CS, CSR and MI obligations. After startup verify the PHY control and link or explicitly select a known mode again before deciding whether to sleep. Keep dependent outputs isolated. | Reset externally if ownership or PHY state remains unknown. Never infer that a transceiver reset restored register defaults. |
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |

@@ -49,6 +49,9 @@ adds isolated loopback, cable tests and mode changes. Enable
 on LAN9253/54 requires `LAN925X_ENABLE_SIGNAL_QUALITY` and a confirmed
 PHY_TSTWRITE address. Preparation puts both PHYs in test mode. The address
 and reset procedure remain unconfirmed.
+[Power transitions](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#power-states)
+require `LAN925X_ENABLE_POWER`. The option defaults to off. D3 stops
+CLK_25 on LAN9253/54. SPI wake remains bench-unverified.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

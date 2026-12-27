@@ -64,6 +64,13 @@ See the [per-part checks](reference/registers.md#address-spaces-and-readiness)
 and [EEPROM status masks](reference/registers.md#external-eeprom-status)
 before using the [indirect example](reference/registers.md#indirect-core-registers).
 
+For [explicit sleep and wake](architecture.md#power-states), chapter 6
+(52 p. 46, 53/54 p. 55) describes manual wake by SPI activity. AN1911
+p. 5 also specifies a BYTE_TEST read. The SPI sections below say pin
+activity has no effect outside D0. Treat the first read as an attempted
+wake with no usable reply. [Bench 77](prompts/77_wake-capture.md) must
+distinguish a manual wake from a concurrent PME event.
+
 After initialization or wake, the SPI interface waits for a rising CS edge.
 Allow for an ignored first transaction. Use one register read per CS assertion
 when polling BYTE_TEST (52 §§10.2.1–2 p. 104, 53/54 §§9.2.1–2 pp. 145, 166).

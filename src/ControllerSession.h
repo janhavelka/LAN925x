@@ -57,6 +57,9 @@ private:
                                     std::uint16_t laterWrites = 0) noexcept;
     OperationResult finishHost(Operation op, OperationResult result, bool write, bool blocked = false) noexcept;
     friend class Controller::Reset;
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    friend class Controller::Power;
+#endif
     friend class Controller::AlDl;
     friend class Controller::Mappings;
     friend class Controller::EventRegisters;
@@ -87,7 +90,7 @@ private:
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
                                    unsigned laterReads, unsigned laterWrites,
                                    std::optional<std::uint32_t> expectedIdle = {},
-                                   bool finalHostWrite = false) noexcept;
+                                   bool finalHostWrite = false, unsigned finalHostReads = 0) noexcept;
     WireBudget* budget_{};
     bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };

@@ -796,7 +796,9 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "chip_model",
+        "power_states"
       ],
       "variants": {
         "LAN9252": {
@@ -21513,7 +21515,10 @@
       "disposition": "operation",
       "reason": "Available per integrated PHY.",
       "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
-      "test_names": [],
+      "test_names": [
+        "chip_model",
+        "power_states"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21681,7 +21686,10 @@
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an isolated clock output and frequency counter.",
-      "test_names": [],
+      "test_names": [
+        "chip_model",
+        "power_states"
+      ],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -21984,7 +21992,10 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
-      "test_names": [],
+      "test_names": [
+        "chip_model",
+        "power_states"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -22260,7 +22271,10 @@
       "disposition": "operation",
       "reason": "Host clock gate control.",
       "no_case": "Requires isolated power control and a wake path independent of the sleeping controller.",
-      "test_names": [],
+      "test_names": [
+        "chip_model",
+        "power_states"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",

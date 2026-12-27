@@ -6,6 +6,7 @@ namespace lan925x {
 
 namespace detail {
 using PramReply = FifoResult;
+bool fifoIdle(std::uint32_t sample, bool write) noexcept;
 } // namespace detail
 
 // Only named transfers and the private test seam can drive this engine.

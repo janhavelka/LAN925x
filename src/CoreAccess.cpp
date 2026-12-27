@@ -86,10 +86,10 @@ void Controller::Session::beginGroup(WireBudget* budget) noexcept {
 CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t polls,
                                            unsigned laterReads, unsigned laterWrites,
                                            std::optional<std::uint32_t> expectedIdle,
-                                           bool finalHostWrite) noexcept {
+                                           bool finalHostWrite, unsigned finalHostReads) noexcept {
     if (step_ == Step::Pending) return checkCore();
     // Minimum per later command includes idle, launch, one poll and DATA.
-    system_.reserve(static_cast<std::uint16_t>(3 * laterReads + 2 * laterWrites),
+    system_.reserve(static_cast<std::uint16_t>(3 * laterReads + 2 * laterWrites + finalHostReads),
                     static_cast<std::uint16_t>(laterReads + 2 * laterWrites + finalHostWrite));
     if (field.address != field_.address || field.width != field_.width) command_.reset();
     field_ = field;

@@ -837,6 +837,9 @@ public:
     /// Last known state on this binding. No bus observation.
     [[nodiscard]] SignalQualityState signalQualityState() const noexcept;
 #endif
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    class Power;
+#endif
     class Reset;
     class FifoAbort;
     class FifoRead;
@@ -983,6 +986,10 @@ private:
     bool deviceEmulation_{true}; // Valid only in Ready, refreshed by startup.
     std::optional<FifoDirection> abortable_{};
     OpenConditions fifoOpen_{};
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    enum class PowerHold { None, Sleep, Core, ResetRequired };
+    PowerHold powerHold_{};
+#endif
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     SignalQualityState signal_{};
     void resetSignalQuality(std::uint8_t mask) noexcept;
@@ -1446,6 +1453,11 @@ public:
                                               std::uint16_t phyPolls, std::uint16_t miPolls,
                                               std::uint16_t csrPolls) noexcept;
 #endif
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    /// Integrated PHY only. Power-up resets the transceiver and retains its registers.
+    [[nodiscard]] MiiResult startPhyPowerDown(MiiPhy phy, bool down, std::int64_t deadlineUs,
+                                              std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+#endif
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     /// Both integrated PHYs. Declare the confirmed direct PHY_TSTWRITE register explicitly.
     [[nodiscard]] MiiResult startSignalQualityPreparation(
@@ -1506,11 +1518,71 @@ private:
     void publishMaintenance() noexcept;
 #endif
     void commandEffect(bool write, CoreEffect progress) noexcept;
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    friend class Controller::Power;
+    WireBudget* powerBudget_{};
+    OperationCode preparePhyPower(std::uint16_t control) noexcept;
+#endif
     void observe(std::uint16_t value) noexcept;
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
     bool prepareAlternate(std::uint16_t mode) noexcept;
 #endif
 };
+
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+enum class PowerMode : std::uint8_t { D0, D1, D2, D3 };
+struct SleepRequest {
+    PowerMode mode{};
+    bool automaticWake{};
+    bool allowClockStop{}; ///< Required for D3 on LAN9253/54. Check CLK_25 users.
+};
+
+struct PowerResult {
+    OperationResult detail{};
+    std::optional<std::uint32_t> control{}; ///< Last usable PMT_CTRL sample.
+    CoreEffect first{}, second{}; ///< PMT_CTRL write progress, not proof of sleep.
+    std::optional<MiiResult> phy{}; ///< Latest D3 prerequisite, with its own progress.
+};
+
+/// Schedule check() while Pending. Exclusive across checks. Never sleeps by itself.
+class Controller::Power final {
+public:
+    explicit Power(Controller& owner) noexcept : owner_(owner), mi_(owner) {}
+    ~Power();
+    Power(const Power&) = delete;
+    Power& operator=(const Power&) = delete;
+    /// Program PM_MODE and PM_WAKE only. D0 cancels the selection.
+    [[nodiscard]] PowerResult startSelect(SleepRequest request, std::int64_t deadlineUs) noexcept;
+    /// After wake setup and quiescence. D3 reads both integrated PHYs under separate claims.
+    [[nodiscard]] PowerResult startSleep(SleepRequest request, std::int64_t deadlineUs,
+                                        std::uint16_t miPolls = 2, std::uint16_t csrPolls = 1) noexcept;
+    /// Return to D0, discard the wake read, poll BYTE_TEST then READY. Requires fresh startup.
+    [[nodiscard]] PowerResult startWake(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept;
+    /// Quiesce before disabling. Explicit enable and fresh startup restore access.
+    [[nodiscard]] PowerResult startCoreDisable(bool disable, std::int64_t deadlineUs) noexcept;
+    [[nodiscard]] PowerResult check() noexcept;
+private:
+    enum class Step { Idle, A, B, Control, Csr, Reader, Writer, First, Second, Verify,
+                      Wake, Signature, Ready };
+    Controller& owner_;
+    Mii mi_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    PowerResult result_{};
+    SleepRequest request_{};
+    WireBudget budget_{};
+    std::int64_t deadline_{};
+    std::uint32_t word_{}, attempts_{}, sent_{};
+    std::uint16_t polls_{}, left_{}, csr_{};
+    Step step_{};
+    bool running_{};
+    PowerResult start(Operation op, SleepRequest request, std::int64_t deadlineUs,
+                      std::uint16_t polls, std::uint16_t csr) noexcept;
+    void beginHost() noexcept;
+    void advancePhy() noexcept;
+    void advanceHost() noexcept;
+};
+#endif
 
 /// One external EEPROM window. Keep network assignment and exclusive PDI
 /// access stable. Both address and capacity count 16-bit words. Allow at
