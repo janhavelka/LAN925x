@@ -1,7 +1,7 @@
 # Prompt 51 — Validate and read direct-mapped registers
 
-Status: PARTIAL
-Revision: 24885630fc9bd41040fbab31a27313a8866e9fd8
+Status: COMPLETE
+Revision: 7b740553feed2bac3d475fe053d96e92c6edf32e
 Output: direct-reads
 Checks: PASS
 
@@ -110,7 +110,8 @@ of a value that passes all comparisons remains a physical risk.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at
+`24885630fc9bd41040fbab31a27313a8866e9fd8`.
 Its native receipt on the phase b edits over `be52b770` passed both
 inventory checks, whitespace, configure and build, 55 CTest suites,
 eligibility, reports and both repository checks. Reviewed the full
@@ -163,7 +164,37 @@ to `030C` in the [catalog](../reference/register-catalog.md#passive-reads).
   compile entries, direct definition, component symbol, ELF, map and
   binary. No packaged inputs changed, so firmware was not rebuilt.
 
-The phase c checkpoint and clean phase d acceptance are pending. Hosted CI
+### Phase d final acceptance
+
+The wrapper passed both inventory checks and all native checks on the
+phase c edits over `24885630`. It verified main equal to origin/main at
+the revision above. Clean acceptance on that revision passed whitespace,
+strict GCC C++17 Release configure and build, all 55 CTest suites, the
+LAN9253 budget example (592 B and 640 B used), eligibility, reports,
+repository integrity and all 17 repository tests.
+
+Two fresh parallel reviews of the full 38-file diff from `be52b770`
+found no blocker. Reverified all 32 cached PDFs and compared the paired
+SPI sections above. The first core fetch uses the declared clock and
+reset dummy count alone. Early samples remain separate until publication
+and require verified event output. Independently derived frames matched
+all 16 startup vectors byte for byte. Faults stopped without a scan,
+indirect command or write.
+
+The 13 focused suites and isolated headers passed again with defaults,
+direct alone and all options, the last with trapping UBSan and libstdc++
+assertions. Confirmed the direct read symbol only in enabled builds.
+The inventory self-test passed all 21 rejection cases. Both models
+rejected all 255 wrong PDI values and reproduced the phase c maximum
+poll counts, including 262,152 exchanges on success.
+
+Both extractions matched all 83 accepted inputs. Both CMake modes,
+freshly linked direct and field tests and the PlatformIO native example
+passed. Verified the existing ESP-IDF 6.1.1 ESP32-S3 build inputs,
+direct feature definition, component symbol, ELF, map and binary.
+The packaged inputs were unchanged, so firmware was not rebuilt.
+
+Closure changes only the ledger, report and index. Hosted CI remains
 deferred. No Clang, ASan, Arduino, hardware, interoperability or
 conformance result. Test actual timing and pin margins in
 [78](../prompts/78_direct-capture.md). WAIT_ACK and faster rates stay
