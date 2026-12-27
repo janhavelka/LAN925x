@@ -174,6 +174,7 @@ void eee(Part p) {
     auto& w = rig.work;
     auto& m = rig.m;
     auto& e = m.extended[0];
+    if (!p.first()) m.phys[1][16] = 5; // Only the other PHY has EEE enabled.
     auto r = w.startEeeAdvertisement(P::A,true,deadline,2,1);
     if (p.first()) {
         check(r.detail.code == C::InvalidRequest &&
@@ -183,7 +184,7 @@ void eee(Part p) {
     }
     r = rig.finish(r);
     check(r.detail.code == C::NotReady && !r.data && r.restored && !m.miWrites &&
-          m.miReads == 1 && !e.advertisement && flags(r.detail.open),"disabled advertisement blocked");
+          m.miReads == 1 && !e.advertisement && flags(r.detail.open),"enable must be on the selected PHY");
     Rig floating(p);
     floating.m.phys[0][16] = 0xFFFF;
     r = floating.finish(floating.work.startEeeAdvertisement(P::A,true,deadline,2,1));
@@ -288,17 +289,21 @@ void interruptions(Part p) {
           m.phys[1][13] == 0x401E && m.phys[1][14] == 8,"full reselection after loss");
 }
 
-enum class Path { Observe, Consume, Update, Enable, Advertise };
+enum class Path { Observe, Consume, EdpdRead, Update, Enable, Advertise };
 void faults(Part p, Path path) {
-    const bool direct = path == Path::Update || path == Path::Enable;
+    const bool update = path == Path::Update || path == Path::Enable;
+    const bool direct = path == Path::EdpdRead || update;
     const bool advertise = path == Path::Advertise;
     const bool consume = path == Path::Consume;
-    const bool write = direct || advertise;
+    const bool write = update || advertise;
     Trace t(p,40000000,0,advertise ? adv : consume ? errors : status,
             advertise ? std::optional<Word>{2} : std::nullopt);
     if (direct) {
-        t.frames = wire(p,40000000,0,16,path == Path::Enable ? 5 : 3,1);
-        t.commands = {20,37};
+        std::optional<Word> merged;
+        if (update) merged = path == Path::Enable ? 5u : 3u;
+        t.frames = wire(p,40000000,0,16,merged,1);
+        t.commands = {20};
+        if (update) t.commands.push_back(37);
     }
     // Exercise every MI command launch and completion, the claim, data,
     // release, and both sides of the final selector-to-data boundary.
@@ -329,7 +334,8 @@ void faults(Part p, Path path) {
             else if (path == Path::Enable) r = w.startEeeEnable(P::A,true,deadline,2,1);
             else
 #endif
-            if (direct) r = w.startEdpdUpdate(P::A,2,2,deadline,2,1);
+            if (path == Path::EdpdRead) r = w.startEdpdRead(P::A,deadline,2,1);
+            else if (update) r = w.startEdpdUpdate(P::A,2,2,deadline,2,1);
             else if (consume) r = w.startConsumeWakeErrors(P::A,deadline,2,1);
             else r = w.startMmdRead(P::A,status,deadline,2,1);
             r = rig.finish(r);
@@ -365,6 +371,9 @@ void faults(Part p, Path path) {
                   d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9) &&
                   d.attempt.lateReturn() == (k == 3) && w.check().detail.code == C::InvalidRequest,
                   "fault result and obligations");
+            if (path == Path::EdpdRead)
+                check(d.operation == Operation::EdpdRead && !r.mmd && r.write == Effect::None &&
+                      !m.miWrites && m.phys[0][16] == 1,"EDPD read never writes the PHY");
             if (n == 1 && !k) continue;
             check(rig.owner.state() == (k == 4 ? AccessState::Closed : AccessState::Uncertain) &&
                   w.startMmdRead(P::A,status,deadline,2,1).detail.code == C::NotReady &&
@@ -378,7 +387,9 @@ void faults(Part p, Path path) {
             else if (consume) check(e.consumed == unsigned(accepted) && e.errors == (accepted ? 0 : 9),
                                      "actual consume once");
             else if (advertise) check(e.advertisement == (accepted ? 2 : 0),"actual advertisement");
-            else if (direct) check(m.phys[0][16] == (accepted ? (path == Path::Enable ? 5 : 3) : 1),
+            else if (path == Path::EdpdRead) check(m.miReads == unsigned(accepted) && !m.miWrites &&
+                                                   m.phys[0][16] == 1,"actual EDPD read once");
+            else if (update) check(m.phys[0][16] == (accepted ? (path == Path::Enable ? 5 : 3) : 1),
                                    "actual EDPD update");
         }
     }
@@ -398,6 +409,7 @@ int main() {
         limits(p);
         interruptions(p);
         faults(p,Path::Observe);
+        faults(p,Path::EdpdRead);
         faults(p,Path::Update);
         if (!p.first()) faults(p,Path::Consume);
 #if defined(LAN925X_ENABLE_PHY_EEE_WRITE) && LAN925X_ENABLE_PHY_EEE_WRITE

@@ -1,7 +1,7 @@
 # Prompt 45 — Access reviewed extended PHY registers
 
 Status: PARTIAL
-Revision: 60f3b3e1b4d2f704bd4c3a3c30f498abe8086043
+Revision: b13c2678a906b4f7d09eb2ff2cd82ec31b2ad292
 Output: phy-mmd
 Checks: PASS
 
@@ -9,8 +9,9 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at this clean base after
-44 closed. Eligibility selected [45](../prompts/45_phy-mmd.md). Checked
+After 44 closed the wrapper verified main equal to origin/main at
+`60f3b3e1b4d2f704bd4c3a3c30f498abe8086043`.
+Eligibility selected [45](../prompts/45_phy-mmd.md). Checked
 [30](prompt_30.md) and [39](prompt_39.md) against the MII claim, recovery,
 model, inventory and package consumers. Results below cover the working
 changes on that base for four-wire Microchip SPI 0x80 with an external
@@ -119,9 +120,54 @@ poll as evidence for that command.
   extracted ESP32-S3 consumer. Verified both definitions, the six
   component archive symbols, ELF, map and binary. Compile evidence only.
 
-Phase c independent review and phase d acceptance remain open. The
-wrapper owns default native checks, repository checks and Git. Device 30,
-address readback, EEE and post-wake defaults need
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+The phase b edit receipt on `60f3b3e` passed both inventory checks,
+whitespace, native configure and build, 49/49 tests, eligibility,
+reports, repository integrity and 17 repository tests. Reviewed the
+20-file change against 45, producers 30 and 39, the shared MII and CSR
+paths, recovery, inventory and package inputs.
+
+Two fresh parallel read-only reviews covered source rights and independent
+vectors. Reverified 32 cached PDFs and checked the three editions, tables
+and notes above. The rights review confirmed the selector list, separate
+claim and command effects, and the ownership of signal quality and wake
+registers. Rechecked the LAN9252 bit 2 exclusion and the LAN9253/54
+advertisement prerequisite. The model's errors for prohibited writes are
+test guards. Hardware rejection is unverified.
+
+The vector review identified missing fault injection through
+`startEdpdRead`. Extended [phy_mmd](../../tests/test_mmd.cpp) on all
+three parts. The direct read uses 41 CSR accesses and 164 exchanges at
+minimum limits. The MI command launches at exchange 83. Checked 2,688
+additional faults for progress, flags, withheld data and unchanged PHY
+16, including completion after a lost reply. The enabled suite now
+injects 15,400 faults. Also verified that enabling EEE on B cannot
+authorize advertisement on A. No driver or package input changed.
+
+### Phase c checks
+
+- Rebuilt the updated test and ran the eight focused suites above in
+  strict Release with each option alone and with all options, and in
+  trapping Debug UBSan with options off and on. All five passed 8/8.
+  Inventory self-test passed 309 rows, 132 selectors and 21 rejection cases.
+- Matched 72 files per phase b extraction, comparing the IDF manifest
+  as YAML. Rechecked both CMake consumer modes and their dependencies,
+  standalone clients, native PlatformIO example, archive symbols and
+  the existing ESP32-S3 component definitions and artifacts. No target
+  rebuild. Both extracted libraries passed the updated suite at O3
+  with trapping UBSan and both options enabled.
+- Per extraction, 1,576 additional temporary vectors exercised both
+  PHYs in every valid chip mode. At each MI step of the vendor status
+  read, counter consumption and advertisement change, injected a
+  command error, immediate idle, forced claim loss or poll exhaustion.
+  Verified each command's progress, cleanup, no replay and eventual
+  counter or advertisement effect even after a timeout.
+
+Phase c review is complete. Keep 45 PARTIAL for the wrapper's edit
+checks and fresh phase d acceptance. Device 30, address readback,
+EEE and post-wake defaults need
 [bench 77](../prompts/77_wake-capture.md). Hosted CI deferred. No local
 Clang, ASan, Arduino rebuild, hardware, programming, interoperability or
 conformance evidence.
