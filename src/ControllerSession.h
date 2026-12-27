@@ -8,6 +8,19 @@ namespace lan925x {
 namespace detail {
 SyncRoute syncRoute(Device device, unsigned channel, std::uint32_t config, unsigned pme) noexcept;
 
+// Poll plans budget at least four exchanges per core field. That
+// covers a single direct frame (at most 34 slots) even at the legacy
+// nine-byte rate. Compatibility CSR polls each need a full host read.
+inline std::uint32_t maxPollFrames([[maybe_unused]] const SpiProfile& profile) noexcept {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (profile.pdi == SpiPdi::Compatibility && profile.lanes != LaneFormat::Serial) {
+        const auto bytes = static_cast<std::uint32_t>(hostReadBytes(profile));
+        if (bytes > 9) return UINT32_MAX / bytes;
+    }
+#endif
+    return UINT32_MAX / 9;
+}
+
 // Only the enclosing named operation can select a field and its effects.
 // A supplied value denotes a write, including zero. Only User RAM can
 // supply one through startCore. Reset owns a fixed sequence separately.

@@ -193,7 +193,7 @@ void discoveryRace(Part p) {
 }
 
 void resets(Part p) {
-    for (auto scope : {ResetScope::Chip,ResetScope::Digital}) {
+    for (auto scope : {ResetScope::Chip,ResetScope::Digital,ResetScope::EtherCatCore}) {
         Rig r(p);
         check(r.owner.setSqi(true,deadline).code == C::Success,"SQI before reset");
         if (p.direct()) r.chip.hooks.observing = [&] { r.chip.bus.advance(1); };
@@ -203,8 +203,19 @@ void resets(Part p) {
             if (result.checkAfterUs) r.chip.bus.nowUs = *result.checkAfterUs;
             result = reset.check();
         }
-        check(result.detail.code == C::Success && !r.chip.sqi &&
-              r.chip.log.back().requested[0] == 0xEB,"SPI recovery polls");
+        const bool retained = scope == ResetScope::EtherCatCore;
+        const auto& poll = r.chip.log.back();
+        check(result.detail.code == C::Success && r.chip.sqi == retained &&
+              poll.requested[0] == (retained ? 0x0B : 0xEB) && poll.phases &&
+              poll.phases->command.lanes == (retained ? 4 : 1),"reset domain selects recovery width");
+        if (retained) {
+            const auto before = r.chip.log.size();
+            check(r.owner.startup(deadline,limits).detail.code == C::Invalidated &&
+                  r.chip.log.size() == before,"core reset keeps generation closed");
+            r.chip.reset();
+            check(r.owner.startup(deadline,limits).detail.code == C::Success &&
+                  r.chip.log[before].requested[0] == 0xEB,"independent reset restores SPI");
+        }
     }
     Rig r(p);
     check(r.owner.setSqi(true,deadline).code == C::Success && r.owner.invalidate() &&
@@ -214,6 +225,44 @@ void resets(Part p) {
     check(r.owner.readField(SystemRegister::ByteTest,deadline,1).detail.code == C::Invalidated &&
           r.chip.log.size() == count && r.owner.startup(deadline,limits).detail.code == C::Success &&
           !r.chip.sqi,"reset between commands");
+}
+
+void pollLimits(Part p) {
+    Rig r(p);
+    auto& owner = r.owner;
+    const auto now = r.chip.bus.nowUs;
+    // At 65535 status polls, 6300 CSR polls fit nine bytes per
+    // exchange but exceed UINT32_MAX at either 11 or 12 bytes.
+    Controller::Mii mi(owner);
+    check(mi.startRead(MiiPhy::A,2,now,65535,6300).detail.code == C::InvalidRequest,
+          "MII count includes quad framing");
+#if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
+    Controller::EepromMaintenance maintenance(owner);
+    check(maintenance.startReload(now,65535,6300).detail.code == C::InvalidRequest,
+          "reload count includes quad framing");
+#endif
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    Controller::Power power(owner);
+    check(power.startSleep({PowerMode::D3,false,true},now,32000,6300).detail.code == C::InvalidRequest,
+          "D3 count covers both PHY claims");
+#endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    Controller::Wake wakeup(owner);
+    check(wakeup.startObserve(MiiPhy::A,now,1000,9600).detail.code == C::InvalidRequest,
+          "wake count covers all claims");
+#endif
+    check(r.chip.log.empty() && owner.state() == AccessState::Ready,"oversized plans are silent");
+    Controller::EepromRead read(owner);
+    for (bool sqi : {false,true}) {
+        if (sqi) check(owner.setSqi(true,deadline).code == C::Success,"change framing for next plan");
+        const auto bytes = (p.modern() ? 12u : 11u) - unsigned(sqi);
+        const auto fields = 65535u + (p.modern() ? 22u : 21u);
+        const auto last = UINT32_MAX / bytes / fields - 3;
+        const auto end = r.chip.bus.nowUs;
+        check(read.start(0,64,end,65535,std::uint16_t(last+1)).detail.code == C::InvalidRequest &&
+              read.start(0,64,end,65535,std::uint16_t(last)).detail.code == C::Deadline &&
+              r.chip.log.size() == unsigned(sqi),"exact EEPROM poll limit follows active width");
+    }
 }
 
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
@@ -267,6 +316,31 @@ void directSamples(Part p) {
 }
 
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+void wakeBudget(Part p) {
+    ChipModel chip(p.map);
+    auto spi = testSpi(p.device,p.map,80'000'000);
+    spi.higherDirectClock = spi.setConfig = true;
+    Controller owner(chip.lanePort(),L::QuadIo,spi,board(p));
+    check(owner.startup(deadline,limits).detail.code == C::Success,"configured wake startup");
+    chip.log.clear();
+    Controller::Wake work(owner);
+    WakeRequest request{};
+    request.phy = MiiPhy::A;
+    request.sources = 127;
+    request.route = {WakePin::Irq,p.device == Device::Lan9254 ? PinPackage::Tqfp80 : PinPackage::Qfn64};
+    request.filter.length = request.filter.mask[0] = 1;
+    // Sixteen PCS writes, three masked updates, one PHY read and
+    // five PMT accesses. Core reservations alone exceed 65535 slots.
+    constexpr auto bytes = (1893+3)*32 + (422+2)*34;
+    const auto until = chip.bus.nowUs + (bytes+9)/10 + 2*422;
+    const auto d = work.startArm(request,until,2,1).detail;
+    check(d.code == C::Deadline && !d.attempts && chip.log.empty(),"full wake budget before CS");
+    check(work.startArm(request,until+1,2,1).detail.code == C::Pending && chip.log.size() == 1,
+          "one more tick admits the first PMT read");
+}
+#endif
+
 // At 80 MHz the first and next reads need 49 clocks each. The
 // write minima are 20 clocks per byte and 40 before a partial flush.
 void directRates(Part p, Pacing wait) {
@@ -501,6 +575,7 @@ int main() {
     for (Part p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         admission(p);
+        pollLimits(p);
         for (const auto& v : vectors) samples(p,v);
         malformed(p);
         for (bool enter : {false,true})
@@ -517,6 +592,9 @@ int main() {
         discoveryRace(p);
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         configurationFault(p);
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+        wakeBudget(p);
+#endif
         wholeWindow(p);
         heldFaults(p);
         eachLane(p,[](Part q) {

@@ -1,7 +1,7 @@
 # Prompt 55 — Add an optional multi-lane SPI transport
 
 Status: PARTIAL
-Revision: dd912dafa7d81682caf81409df5ca3ba3b9736f0
+Revision: 75f7117e6b6b291753c70d030088d60c777eff21
 Output: lane-transport
 Checks: PASS
 
@@ -227,6 +227,20 @@ It now matches the reset slot in SETCFG, checked at 12 MHz.
   enabled and lanes on and off. Verified each map and binary,
   `planDirectConfig` in both component archives and `setSqi` only
   in the enabled one.
+
+### Phase c checkpoint, poll counts and wake timing
+
+The poll limits for MII, EEPROM, power and wake now use the largest
+frame in the active SPI mode. A wake plan with configured quad gaps
+can exceed 65,535 wire slots. The group reservation now retains the
+full count. The lane tests check the last admissible poll count, silent
+refusal above it and the one-tick wake deadline boundary.
+
+On the working diff over `75f7117`, all 59 suites passed in default
+and all-option Release and in all-option Debug with trapping UBSan
+and libstdc++ assertions. The lane-only suite passed. Both direct
+configurations passed six focused suites each. These checks cover
+host simulation only. The full phase c review remains open.
 
 ### Remaining work
 

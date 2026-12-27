@@ -3,7 +3,6 @@
 #include "PhyMaintenance.h"
 
 #include <iterator>
-#include <limits>
 #include <new>
 
 namespace lan925x {
@@ -552,7 +551,7 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
                                 task == PhyAction::SoftReset || task == PhyAction::Restart))
         fields += std::uint64_t{phyLimit_-1u} * (std::uint32_t{14} + limit);
 #endif
-    if (fields > (std::numeric_limits<std::uint32_t>::max)() / 9 / (std::uint32_t{csr}+3u))
+    if (fields > detail::maxPollFrames(p) / (std::uint32_t{csr}+3u))
         return refused(op,Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY

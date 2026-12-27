@@ -3,7 +3,6 @@
 #include "EepromAccess.h"
 
 #include <iterator>
-#include <limits>
 #include <new>
 
 namespace lan925x {
@@ -117,7 +116,7 @@ Result Controller::EepromMaintenance::begin(
         if (!detail::eepromField(p,field(a),effect(a),window)) return refused(op,Code::InvalidRequest);
         commands += poll(a) ? limit : 1u;
     }
-    if (commands > (std::numeric_limits<std::uint32_t>::max)() / 9 / (std::uint32_t{csr} + 3u))
+    if (commands > detail::maxPollFrames(p) / (std::uint32_t{csr} + 3u))
         return refused(op,Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(EepromMaintenance));

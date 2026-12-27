@@ -126,9 +126,11 @@ void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         hold += read.waitUs * reads;
 #endif
+        // A full wake plan can exceed 65535 slots with configured quad gaps.
+        const auto bytes = static_cast<detail::WireCount>(read.wireBytes) * reads +
+                           static_cast<detail::WireCount>(write.wireBytes) * writes;
         system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites),
-                        hold,
-                        static_cast<std::uint16_t>(read.wireBytes * reads + write.wireBytes * writes));
+                        hold, static_cast<detail::WireCount>(bytes));
         return;
     }
 #else

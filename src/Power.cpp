@@ -67,7 +67,7 @@ PowerResult Controller::Power::start(Op op, SleepRequest request, std::int64_t d
     if (!polls || !csr || !valid(p.device,request) ||
         pm.writer != detail::FieldOwner::Power || pm.field.writeEffect != WriteEffect::Command ||
         (op == Op::Sleep && request.mode == PowerMode::D0) ||
-        (deep && (polls < 2 || maxFrames > (std::numeric_limits<Word>::max)()/9)))
+        (deep && (polls < 2 || maxFrames > detail::maxPollFrames(p))))
         return refused(op,Code::InvalidRequest);
     if (op == Op::Wake ? owner_.powerHold_ != PowerHold::Sleep :
         op == Op::CoreEnable ? owner_.powerHold_ != PowerHold::Core :
