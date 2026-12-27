@@ -1,7 +1,7 @@
 # Prompt 48 — Enter and leave low-power states
 
-Status: PARTIAL
-Revision: 174c3be6cf791d9941f6b03e5a3872928ccd3885
+Status: COMPLETE
+Revision: 4eca40a464c87d42ccc131282524be2ee9607cfa
 Output: power-states
 Checks: PASS
 
@@ -101,7 +101,8 @@ routing setup belong to prompt 49. The model injects a qualified event.
 
 ### Phase c · Independent review and fixes
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase c began with main equal to origin/main at
+`174c3be6cf791d9941f6b03e5a3872928ccd3885`.
 Its native receipt for the phase b changes on `6886e7fe` passed both
 inventory checks, whitespace, configure, build, 52 tests, eligibility,
 reports and both repository checks. Eligibility still selected 48.
@@ -159,8 +160,38 @@ The following changes and checks are on top of the revision above.
   Checked the ELF, map, binary and all eight starts in the component
   archive. The example does not exercise the operations.
 
-The wrapper's standard checks on these corrections and phase d clean
-acceptance are pending. Hosted CI deferred. No local Clang, ASan,
-Arduino rebuild, hardware, interoperability or conformance evidence.
-Confirm SPI wake, timing, retention and CLK_25 effects on each
-authorized fixture in [77](../prompts/77_wake-capture.md).
+### Phase d · Final acceptance
+
+The wrapper passed both inventory checks, whitespace, native configure
+and build, 52 CTest suites, eligibility, reports and repository checks
+on the corrections over `174c3be6`. It verified main equal to origin/main
+at the revision above. Clean acceptance on that revision passed strict
+GCC C++17 Release configure and build, all 52 suites, the LAN9253 budget
+example (592 B and 640 B used), whitespace, eligibility, reports,
+repository integrity and all 17 repository tests.
+
+Two fresh parallel read-only reviews found no blocker. Reverified all
+32 cached PDFs and compared entry order, table 6-2 notes, retention,
+PHY reset and wake restrictions against the three editions and AN1911
+listed above. The independent wire counts matched the 341 and 435
+exchange D3 vectors. Rechecked the corrected claim boundaries, pending
+clock writes, clock regression handling and signal quality invalidation.
+
+The 17 focused suites passed again with defaults, power alone and all
+options under trapping UBSan. The three signal-only checks also passed.
+Verified the public headers and five power starts in enabled archives
+and their absence in disabled builds. Inventory self-test passed 309
+rows and 21 rejection cases.
+
+All 79 files in each phase c extraction matched the accepted tree,
+comparing the repacked component manifest as YAML. Reran both CMake
+consumer modes, linked and ran both vector suites against each extracted
+archive, and ran the managed PlatformIO native example. Verified the
+existing ESP32-S3 build inputs, both feature definitions, eight component
+symbols, ELF, map and binary without rebuilding the firmware.
+
+Closure changes only the report, index and ledger. Hosted CI deferred.
+No local Clang, ASan, Arduino rebuild, hardware, interoperability or
+conformance evidence in this phase. Confirm the conflicting SPI wake
+descriptions, timing, retention and CLK_25 effects on each authorized
+fixture in [77](../prompts/77_wake-capture.md).
