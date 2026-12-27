@@ -1,7 +1,7 @@
 # Prompt 44 — Expose the remaining PDI-owned clock settings
 
 Status: PARTIAL
-Revision: 710a5fdc01664f91613d8bc0e0108d2f5341df56
+Revision: 4eab8bdf86f4eaa634cd951142aa4e77296def2d
 Output: clock-controls
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase b base
+`710a5fdc01664f91613d8bc0e0108d2f5341df56`.
 Eligibility selected [44](../prompts/44_clock-controls.md) with 43 complete.
 Checked [SYNC](prompt_26.md), [LATCH](prompt_27.md) and
 [standalone verification](prompt_39.md) against their implementations,
@@ -115,10 +116,60 @@ wire bytes on 52 versus 53/54 require more than 87/95 microseconds.
   consumer. Verified both definitions, both operations in the component
   archive, ELF, consumer map and binary. Compile evidence only.
 
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the phase c base
+`4eab8bdf86f4eaa634cd951142aa4e77296def2d`.
+The edit receipt on `710a5fd` covered the phase b changes. Both
+inventory checks, whitespace, native configure and build, 48/48 tests,
+eligibility, reports, repository integrity and 17 repository tests passed.
+Reviewed the 23-file diff against the prompt, the three producers, the
+shared CSR and recovery paths, stack access, package lists and inventory.
+Two fresh parallel read-only reviews checked rights and independent
+test vectors. Reverified all 32 cached PDFs and compared the 48 clock
+pages, including the PDI columns and notes, with the table above.
+
+Confirmed the source review finding on 52 pp. 278–279, 53 pp. 349–350
+and 54 pp. 371–372. Each 0920 description repeats the 0918 receive
+capture and port 0 wording. Documented the explicit additive offset
+definition, PDI rights and possible effect of the first DWORD in the
+[clock reference](../reference/events-and-clocks.md#read-the-right-clock)
+and linked it from the [API guide](../architecture.md#clock-controls).
+The model checks storage. Actual clock response and partial update
+timing remain for [bench 71](../prompts/71_clock-capture.md), along
+with start ownership, extension and inactive readback. No driver,
+test or package change was needed.
+
+The vector review confirmed the command counts, wire bounds and 1,568
+fault cases. Traced both half effects through launch, completion and
+failure. The driver never repeats a comparison after a lost reply.
+The default stack write path admits neither the adjustments nor start.
+
+### Phase c checks
+
+- Reran the nine focused suites above in both single-option Release
+  builds and both trapping UBSan builds. All four passed 9/9. Inventory
+  self-test passed 309 rows, 132 selectors and 21 rejection cases.
+- Matched each 70-file phase b extraction to the checkout, comparing
+  the reserialized ESP-IDF manifest as YAML. Rechecked consumer
+  dependencies, both CMake modes, omitted and linked standalone clients
+  and the managed native 112-byte example. Verified the expected symbols
+  in default, individual and combined archives. Confirmed both options
+  and entry points in the existing ESP32-S3 build. No target rebuild.
+- Reran the enabled clock suite against each extracted library at O3
+  with trapping UBSan. Additional temporary vectors per package covered
+  20, 30, 30.000001, 40 and 80 MHz on all admitted parts and fields.
+  Passed 75 deadline boundary pairs followed by silent refusals without
+  a new declaration, 485 expirations between calls and 1,600 launch
+  faults with unknown progress. For zero through seven clocked bytes,
+  with and without failed CS release, the driver retained possible
+  effects. Only seven bytes launched the modeled command. Recovery
+  never replayed it.
+
 ### Remaining work
 
-Check the wrapper's edit receipt, then perform the full independent
-phase c review before clean acceptance in phase d. The wrapper owns
+Keep prompt 44 PARTIAL pending the wrapper's clean phase d acceptance
+receipt for the reviewed revision. The wrapper owns
 standard native and repository checks and Git writes. Hosted CI deferred.
 No local Clang or ASan run, hardware access, programming, physical timing,
 interoperability or conformance evidence.

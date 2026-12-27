@@ -1214,7 +1214,7 @@ before traffic. No documented assignment bit grants them. In particular,
 | `ClockSetting` | Value supplied by the caller | Effect |
 | --- | --- | --- |
 | `CompareLatch0` | 32 bits | Feed a comparison against LATCH0 positive edge time at 0910. Verify the input route and capture history first. This neither sets the time nor consumes the capture. |
-| `TimeOffset` | Complete 64-bit offset pattern | Write 0920 then 0924. A partial write can already change the offset added to local time. |
+| `TimeOffset` | Complete 64-bit offset pattern | Write 0920 then 0924. A partial write can already change the offset added to local time. See the [conflicting capture note](reference/events-and-clocks.md#read-the-right-clock). |
 | `TimeDelay` | 32 bits | Write the reference delay at 0928. |
 | `SpeedStart` | 0080h through 3FFFh | Write 0930 and clear both time and speed differences. |
 | `TimeFilter` | 0 through 15 | Write 0934 and clear System Time Difference. |

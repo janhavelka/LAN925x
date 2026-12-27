@@ -162,7 +162,9 @@ sequence against another reader relatching the value. Reject the pair
 on a short read, timeout or reset. Record a possible consumed edge. Keep
 writes out of the observation API. On 53/54 a PDI write to `0x0910` is
 compared with the LATCH0 positive edge time and feeds the clock control
-loop (53 p. 349, 54 p. 371). It does not set the clock.
+loop (53 p. 349, 54 p. 371). It does not set the clock. Use the explicit
+PDI description for this comparison. The same tables discuss a frame
+start comparison for the network write. Note 42 refers to ECAT.
 
 The [optional controls](../architecture.md#clock-controls) follow the PDI
 columns on 52 pp. 278–281, 53 pp. 349–352 and 54 pp. 371–374. Only 53/54
@@ -170,6 +172,15 @@ allow the comparison, offset, delay, speed start and filter writes.
 Speed start also resets Speed Counter Diff. Writing the speed filter at
 `0x0935` resets its internal filter. Keep the upper nibbles of both filter
 bytes zero. No assignment bit for these fields is documented.
+
+**System Time Offset.** All three sheets define `0x0920` as a 64-bit
+offset added to local time. Each then repeats the frame capture text
+and port 0 note from `0x0918` (52 pp. 278–279, 53 pp. 349–350,
+54 pp. 371–372). The driver follows the offset definition and PDI
+columns. It writes the low and high DWORDs separately on 53/54.
+Treat the first write as a possible clock change. The model checks
+register contents only. Verify the effect on system time and when each
+half takes effect with the reference peer in [prompt 71](../prompts/71_clock-capture.md).
 
 The [capture operation](../architecture.md#latch-capture) treats a
 PDI-owned single event as possibly consumed as soon as the low command
