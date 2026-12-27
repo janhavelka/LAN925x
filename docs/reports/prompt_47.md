@@ -1,7 +1,7 @@
 # Prompt 47 — Measure the PHY signal quality on LAN9253 and LAN9254
 
-Status: PARTIAL
-Revision: 95f2294e46a88edfc6928c86d53bef9cc2cc88fb
+Status: COMPLETE
+Revision: f6b65242e4d40ec5c8e68ab64a374760a1d6949d
 Output: signal-quality
 Checks: PASS
 
@@ -188,7 +188,7 @@ capture and read changes based on `f80082c`.
 
 ### Phase c · Independent review and correction
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at `95f2294e46a88edfc6928c86d53bef9cc2cc88fb`.
 Eligibility selected 47. Two fresh parallel reviews covered the whole
 change since `1299df0`. The source and rights review checked the entry
 sequence and every DCQ field against both original editions. The vector
@@ -232,7 +232,37 @@ All 32 cached PDFs verified.
   in the component archive and the ELF, map and binary outputs. The
   firmware does not exercise the operations.
 
-Wrapper checks for this correction and clean phase d acceptance are
-pending. Hosted CI deferred. No fixture or console action is authorized.
-No Clang, ASan, Arduino rebuild or hardware evidence. The entire module,
-including reset as the test exit, remains bench-unverified until 75.
+### Phase d · Final acceptance
+
+The wrapper passed both inventory checks, whitespace, native configure
+and build, 51 tests, eligibility and repository checks on the correction
+over `95f2294`. It verified main equal to origin/main at the revision
+above. Clean acceptance there passed whitespace, strict C++17 Release
+configure and build, all 51 CTest suites, the LAN9253 budget example
+(592 B and 640 B used), eligibility, reports, repository integrity and
+17 repository tests.
+
+Two fresh parallel read-only reviews confirmed the correction. Reverified
+all 32 cached PDFs and compared the paired entry sequence, DCQ fields,
+enable edge, capture and reset notes against the original pages above.
+At two MI polls and one CSR poll, the nine direct PHY changes launch at
+exchanges 127 through 703 in steps of 72. The change back to A at
+4,519 retains 73 completed commands and reports no new MI effect.
+Independent counts matched all three operation bounds at both poll settings.
+
+All seven focused suites passed again in the four phase c configurations,
+including trapping UBSan with all options. Verified the three public
+operation symbols in enabled archives and their absence when disabled.
+The inventory self-test passed 309 rows and all 21 rejection cases.
+All 77 files in each extraction matched the accepted tree, comparing
+the repacked component manifest as YAML. Reran both CMake consumer
+modes, enabled signal quality vectors and the native PlatformIO example.
+Verified the existing ESP32-S3 build inputs, enabled compilation, archive
+symbols, ELF, map and binary without rebuilding the target.
+
+Closure changes only this report, the index and the ledger. The entire
+module remains bench-unverified until [75](../prompts/75_phy-capture.md).
+Obtain Microchip confirmation of PHY_TSTWRITE before physical use and
+verify test exit, capture timing and worst-value restart on each part.
+Hosted CI is deferred. No local Clang, ASan, Arduino rebuild, hardware,
+interoperability or conformance evidence in this phase.
