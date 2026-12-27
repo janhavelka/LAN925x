@@ -2,6 +2,9 @@
 
 namespace {
 using namespace mii_test;
+template<class T, class = void> constexpr bool hasPreparation = false;
+template<class T> constexpr bool hasPreparation<T,
+    std::void_t<decltype(&T::startSignalQualityPreparation)>> = true;
 
 void rawAccess(Part part) {
     Rig rig(part,3);
@@ -27,6 +30,177 @@ void rawAccess(Part part) {
 }
 
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+static_assert(hasPreparation<Work>);
+
+// Independent compatibility FASTREAD trace. One claim spans both PHYs.
+struct PreparationTrace {
+    std::vector<Bytes> frames;
+    std::vector<std::size_t> launches;
+    void csr(Byte field, std::optional<Word> value = {}) {
+        const Bytes poll{11,3,4,4,0,0,0,0,0};
+        const Byte width = field == 16 || field == 20 ? 2 : 1;
+        frames.push_back(poll);
+        if (value) frames.push_back({2,3,0,Byte(*value),Byte(*value >> 8),0,0});
+        frames.push_back({2,3,4,field,5,width,Byte(value ? 128 : 192)});
+        frames.push_back(poll);
+        if (!value) frames.push_back({11,3,0,4,0,0,0,0,0});
+    }
+    void guard() { csr(22); csr(23); csr(16); }
+    void target(Byte phy) { guard(); csr(18,phy); }
+    void mi(Byte reg, std::optional<Word> value = {}) {
+        guard(); csr(19,reg);
+        if (value) { csr(20,value); csr(20); }
+        csr(18); csr(19); guard();
+        launches.push_back(frames.size()+3);
+        csr(16,value ? 512 : 256); csr(16); csr(16);
+        if (!value) { guard(); csr(20); }
+    }
+    void dcq(unsigned index, Word value) {
+        mi(13,30); mi(13); mi(14,index); mi(14); mi(13,0x401E); mi(13); mi(14,value);
+    }
+    PreparationTrace(Byte a, Byte testWrite) {
+        csr(16); csr(22); csr(23); csr(23,1);
+        guard(); csr(18); csr(19); csr(20);
+        for (auto value : {0x400u,0u,0x400u,0x7200u,0x4401u}) {
+            const Byte reg = value == 0x7200 ? testWrite : 20;
+            target(a); mi(reg,value);
+            target(1); mi(reg,value);
+        }
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            if (pass) target(a);
+            dcq(22,0);
+            for (unsigned n = 0; n < 7; ++n) dcq(23+n,300-40*n);
+            dcq(22,0xAB65);
+        }
+        guard(); csr(18,17); csr(19,31); csr(20,0x1234);
+        csr(18); csr(19); csr(20);
+        guard(); csr(23,0); csr(23);
+    }
+};
+
+constexpr SignalQualitySettings config{5,3,10,2,{300,260,220,180,140,100,60}};
+
+void prepare(Part p, Byte mode, Byte testWrite) {
+    Rig rig(p,mode);
+    auto& m = rig.m;
+    m.testWriteRegister = testWrite;
+    auto& work = rig.work;
+    for (auto reg : {0u,8u,13u,14u,16u,18u,20u,24u,31u,32u,0x10015u})
+        check(work.startSignalQualityPreparation(reg,config,deadline,2,1).detail.code == C::InvalidRequest,
+              "no alias of known registers or narrowing");
+    auto invalid = config;
+    invalid.thresholds[6] = 512;
+    check(work.startSignalQualityPreparation({},config,deadline,2,1).detail.code == C::InvalidRequest &&
+          work.startSignalQualityPreparation(testWrite,invalid,deadline,2,1).detail.code == C::InvalidRequest &&
+          work.startSignalQualityPreparation(testWrite,config,deadline,65535,65535).detail.code ==
+              C::InvalidRequest && m.log.empty(),"invalid preparation silent");
+    auto settingsCopy = config;
+    const auto start = work.startSignalQualityPreparation(testWrite,settingsCopy,deadline,2,1);
+    if (p.first()) {
+        check(start.detail.code == C::InvalidRequest && m.log.empty(),"52 silent refusal");
+        return;
+    }
+    settingsCopy = {};
+    check(start.detail.code == C::Pending && start.detail.attempts <= 2 &&
+          work.startSignalQualityPreparation(19,{},deadline,2,1).detail.code == C::Busy,
+          "bounded start and no replacement of active preparation");
+    const Byte a = mode == 3 ? 2 : 0;
+    const PreparationTrace trace(a,testWrite);
+    const auto r = rig.finish(start,6000);
+    check(r.detail.code == C::Success && r.detail.operation == Operation::SignalQualityPrepare &&
+          r.restored && r.release == Effect::Completed && flags(r.detail.open) && r.signal &&
+          r.signal->completed == 136 && r.signal->state.prepared && r.signal->state.testMode == 3 &&
+          r.signal->state.touched == 3 && rig.owner.signalQualityState().prepared,
+          "publish after both PHYs, restoration and release");
+    for (auto phy : {a,Byte{1}}) {
+        const auto& state = m.extended[phy].dcq;
+        check(state.prepared() && state.activeConfig == 0xAB65 && !state.captures &&
+              state.activeThresholds == std::array<std::uint16_t,7>{300,260,220,180,140,100,60},
+              "both PHYs latch caller settings");
+    }
+    check(m.log.size() == 8320 && m.log.size() == trace.frames.size() && m.bus.sessions == m.log.size() &&
+          r.detail.attempts == m.log.size() && m.miWrites == 82 && m.miReads == 54,"exact commands");
+    for (std::size_t n = 0; n < m.log.size() && n < trace.frames.size(); ++n) {
+        const auto& f = m.log[n];
+        check(f.requested == trace.frames[n] && f.clocked == trace.frames[n].size() && f.released &&
+              f.reported.received == f.clocked && f.miso.size() == f.clocked && f.deadline == deadline,
+              "preparation MOSI and RX");
+    }
+    Work next(rig.owner);
+    check(next.startSignalQualityPreparation(testWrite,config,deadline,2,1).detail.code == C::NotReady &&
+          m.log.size() == trace.frames.size(),"new workspace cannot repeat entry");
+    for (auto scope : {ResetScope::PhyA,ResetScope::PhyB}) {
+        Controller::Reset reset(rig.owner);
+        auto result = reset.start(scope,deadline,2);
+        for (unsigned i = 0; i < 10 && result.detail.code == C::Pending; ++i) {
+            m.bus.advance(102);
+            result = reset.check();
+        }
+        const auto state = rig.owner.signalQualityState();
+        check(result.detail.code == C::Success && !state.prepared &&
+              state.testMode == (scope == ResetScope::PhyA ? 2 : 0) && state.touched == state.testMode,
+              "selected reset clears only its own assumed test mode");
+    }
+}
+
+void lostReply(Part p) {
+    Rig rig(p), other(p);
+    const PreparationTrace trace(0,21);
+    auto& m = rig.m;
+    m.testWriteRegister = 21;
+    const auto call = trace.launches[6]+1; // CSR poll after issuing A's PHY_TSTWRITE.
+    m.fault(call).loseAfter = 0;
+    const auto r = rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000);
+    m.finishMi();
+    check(r.detail.code == C::LengthMismatch && flags(r.detail.open,true,true,true,true) &&
+          r.signal && r.signal->completed == 6 &&
+          r.signal->state.testMode == 3 && !r.signal->state.prepared && r.write == Effect::Possible &&
+          m.log.size() == call && m.miWrites == 7 && m.extended[0].dcq.step == 4 &&
+          m.extended[1].dcq.step == 3 && !other.owner.signalQualityState().touched,
+          "independent controller and lost test-write reply");
+    check(rig.work.startSignalQualityPreparation(21,config,deadline,2,1).detail.code == C::NotReady &&
+          m.log.size() == call && rig.owner.notify(OwnerEvent::BusLoss) &&
+          rig.owner.signalQualityState().testMode == 3,"bus loss cannot clear recovery");
+    m.reset();
+    check(rig.owner.notify(OwnerEvent::ExternalReset) && !rig.owner.signalQualityState().touched &&
+          rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
+          rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000).detail.code ==
+              C::Success,"explicit external reset permits fresh preparation");
+}
+
+void interruptions(Part p) {
+    const PreparationTrace trace(0,21);
+    constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
+                        C::Invalidated,C::CleanupError};
+    // Interrupt the second rising edge and the last configuration write.
+    for (unsigned command : {4u,135u}) for (unsigned k = 0; k < std::size(codes); ++k) {
+        Rig rig(p);
+        auto& m = rig.m;
+        m.testWriteRegister = 21;
+        const auto call = trace.launches[command];
+        auto& f = m.fault(call);
+        if (!k) f.refuse = true;
+        if (k == 1) f.stopAfter = 6;
+        if (k == 2) f.loseAfter = 0;
+        if (k == 3) f.lateAfter = 1;
+        if (k == 4) f.resetAfter = 7;
+        if (k == 5) f.releaseAfter = 1;
+        const auto r = rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000);
+        const auto& d = r.detail;
+        const auto mode = command == 4 ? (k ? 1 : 0) : 3;
+        check(d.code == codes[k] && d.attempts == call && m.log.size() == call &&
+              m.bus.sessions == call - (k ? 0u : 1u) && !r.data && !r.restored &&
+              flags(d.open,true,k != 0,k != 0,k != 0,k == 5) && d.attempt.lateReturn() == (k == 3) &&
+              d.nativeError == (k ? 0 : -9) && d.cleanupError == (k == 5 ? -6 : 0) &&
+              r.write == (k ? Effect::Possible : Effect::None) && r.signal &&
+              r.signal->completed == command && !r.signal->state.prepared &&
+              r.signal->state.touched == 3 && r.signal->state.testMode == mode &&
+              rig.work.check().detail.code == C::InvalidRequest,"launch faults preserve possible effects");
+        check(rig.work.startSignalQualityPreparation(21,config,deadline,2,1).detail.code ==
+              C::NotReady && m.log.size() == call,"no repeated preparation after failure");
+    }
+}
+
 void settings() {
     SignalQualitySettings s{};
     check(s.enabledWord() == 0x146E &&
@@ -81,6 +255,8 @@ void captures() {
     reading(limits.current(),511,0,64);
     reading(limits.worst(),512,7,255);
 }
+#else
+static_assert(!hasPreparation<Work>);
 #endif
 } // namespace
 
@@ -89,6 +265,14 @@ int main() {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     settings();
     captures();
+    for (auto p : mii_test::parts) {
+        prepare(p,0,21);
+        if (!p.first()) {
+            prepare(p,3,19);
+            lostReply(p);
+            interruptions(p);
+        }
+    }
 #endif
     return mii_test::failures ? 1 : 0;
 }

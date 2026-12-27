@@ -24,6 +24,9 @@ bool Controller::notify(OwnerEvent event) noexcept {
     if (busy_ || (event != OwnerEvent::PowerLoss && event != OwnerEvent::ExternalReset &&
                   event != OwnerEvent::BusLoss)) return false;
     if (state_ == AccessState::Ready) revokedGeneration_ = last_.generation;
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (event != OwnerEvent::BusLoss) resetSignalQuality(3);
+#endif
     return invalidate();
 }
 
@@ -120,6 +123,9 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
         if (next == AccessState::Ready) {
             ++owner_.startupEpoch_;
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+            owner_.signal_.prepared = false;
+#endif
             owner_.revokeMappings();
             owner_.deviceEmulation_ = recipe_.result().deviceEmulation.value_or(true);
         }

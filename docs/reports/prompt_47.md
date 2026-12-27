@@ -1,7 +1,7 @@
 # Prompt 47 — Measure the PHY signal quality on LAN9253 and LAN9254
 
 Status: PARTIAL
-Revision: 30a2683f701806cfbc015a042d5681523c5f76bd
+Revision: 02b6b189b750c22ef7e5ee9775b53f3616cc72ec
 Output: signal-quality
 Checks: PASS
 
@@ -61,7 +61,7 @@ were unchanged. The wrapper passed inventory, whitespace, native build,
 
 ### Phase b · Configuration and captured fields
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at `30a2683f701806cfbc015a042d5681523c5f76bd`.
 Eligibility still selected 47. Rechecked the cached editions and fields
 above against the model, generic MII rights and MMD selection.
 Added the default-off `LAN925X_ENABLE_SIGNAL_QUALITY` option, public
@@ -94,9 +94,60 @@ the chip model. No signal quality bus operation is exposed yet.
   Verified all three symbols in the component archive and the existence
   of the ELF, map and binary. The example does not call the new API.
 
-Continue phase b with bounded prepare, capture and read calls on the
-shared MII path. Require a declared address, track both PHYs, handle
-partial entry and reset recovery, and add wire, fault and disabled API
-checks. Repeat package and target checks after integration. Wrapper
-checks for this slice, independent review and acceptance remain open.
-Hosted CI deferred. No Clang, ASan, Arduino rebuild or hardware evidence.
+The wrapper passed inventory, whitespace, native configure and build,
+51 tests, eligibility and both repository checks for the field changes.
+
+### Phase b · Prepare both PHYs
+
+The wrapper verified main equal to origin/main at the revision above.
+Eligibility selected 47 with both producers complete. Verified the cache
+and rechecked the preparation note and register fields on both editions.
+Table 10-12 leaves gaps but identifies no PHY_TSTWRITE address. Accept
+only an explicitly declared direct index outside the listed registers
+and control 20. The synthetic test declarations are not board guidance.
+
+Added [startSignalQualityPreparation](../../src/SignalQuality.cpp),
+[controller state and MI progress](../../include/LAN925x/Controller.h)
+and an [operation identifier](../../include/LAN925x/OperationResult.h).
+Moved the selector and readback checks from [PhyMmd.cpp](../../src/PhyMmd.cpp)
+to the [shared MI path](../../src/Mii.cpp). Generic rights are unchanged.
+One claim spans ten paired-sequence writes, ten additional PHY selections
+and eighteen indirect writes with address, index and mode readback.
+Reserve the remaining minimum wire time across checks under one deadline.
+The [bounds and recovery](../architecture.md#signal-quality) cover the
+per-controller masks maintained across workspaces, notification and
+startup in Controller.cpp, selected and chip resets in Reset.cpp and
+successful soft reset in PhyMaintenance.cpp.
+
+The [signal_quality suite](../../tests/test_signal_quality.cpp) checked
+silent refusals including LAN9252, missing declaration, collisions and
+overflow. On LAN9253 and LAN9254 with external EEPROM and 40 MHz
+compatibility FASTREAD, modes 00 and 11, compared all 8,320 exchanges
+at two MI polls and one CSR poll. Checked 82 MI writes, 54 reads, both
+latched configurations, exclusive progress, release and selected resets.
+Injected refusal, short transfer, lost reply, late return, reset and
+failed CS release at the second rising edge on A and final configuration
+launch. Checked open flags and no replay. Also lost the reply after an
+accepted PHY_TSTWRITE, checked a second controller, retained test mode
+on bus loss and prepared from scratch after external reset and startup.
+
+- Seven focused suites passed in each strict C++17 Release build with
+  defaults, MMD alone, signal quality alone and all options with trapping
+  UBSan. Ran reset_recovery, diagnostic_view, mii_management, phy_maintenance,
+  phy_mmd, signal_quality and chip_model. The preparation declaration and
+  archive symbol were absent in both disabled builds.
+- Both fresh 75-file package extractions passed enabled target and direct
+  source consumers and linked signal_quality vectors. Default native
+  PlatformIO ran the 112-byte example. The ESP32-S3 consumer compiled
+  against the extracted component with signal quality enabled. Verified
+  its preparation symbol, ELF, map and binary. The same esp-clangd
+  launcher issue required the installed SDK 6.1.1 Python and process-local
+  tool paths again. The firmware example does not exercise preparation.
+
+Continue phase b with capture and read on one prepared PHY. Check
+unprepared and stale state, data publication, wire and failure vectors,
+reset interactions and enabled and disabled consumers. Repeat package
+and target checks after integration. Wrapper checks for these changes,
+independent review and acceptance remain open. Hosted CI deferred.
+No Clang, ASan, Arduino rebuild or hardware evidence. The entire module,
+including reset as the test exit, remains bench-unverified until 75.

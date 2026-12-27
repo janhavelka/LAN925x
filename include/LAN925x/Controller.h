@@ -215,7 +215,8 @@ struct MmdSelector {
     std::uint32_t index{}; ///< Decimal register number, validated before narrowing.
 };
 
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+    (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
 enum class MmdPhase : std::uint8_t {
     CheckEnable, AddressMode, CheckAddressMode, Index, CheckIndex, DataMode, CheckDataMode, Transfer
 };
@@ -227,6 +228,17 @@ struct MmdProgress {
 #endif
 
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+/// Bit 0 is PHY A, bit 1 is B. Includes commands whose replies were lost.
+struct SignalQualityState {
+    std::uint8_t touched{}, testMode{};
+    bool prepared{};
+};
+
+struct SignalQualityProgress {
+    SignalQualityState state{};
+    unsigned completed{}; ///< Completed MI commands including selector checks.
+};
+
 /// LAN9253/54 square mode. Defaults follow the register descriptions.
 struct SignalQualitySettings {
     std::uint32_t mseFilter{14}, mseScale{}, peakFilter{5}, peakScale{};
@@ -297,11 +309,15 @@ struct MiiResult {
     CoreEffect portClear{}; ///< One CSR write can clear bits 5 and 3 across ALL ports.
     std::optional<std::uint8_t> port{}; ///< Requested single port. Empty for a whole-bank clear.
     std::array<std::optional<std::uint8_t>,3> beforeClear{};
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+    (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
     std::optional<MmdProgress> mmd{}; ///< With MMD, read/write above describe only Transfer.
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     std::optional<PhyMaintenanceProgress> maintenance{};
+#endif
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    std::optional<SignalQualityProgress> signal{};
 #endif
 };
 
@@ -815,6 +831,10 @@ public:
     /// Notify between operations. Advance generation even when busy, so the
     /// active operation detects the loss at its next observation.
     [[nodiscard]] bool notify(OwnerEvent event) noexcept;
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    /// Last known state on this binding. No bus observation.
+    [[nodiscard]] SignalQualityState signalQualityState() const noexcept;
+#endif
     class Reset;
     class FifoAbort;
     class FifoRead;
@@ -961,6 +981,10 @@ private:
     bool deviceEmulation_{true}; // Valid only in Ready, refreshed by startup.
     std::optional<FifoDirection> abortable_{};
     OpenConditions fifoOpen_{};
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    SignalQualityState signal_{};
+    void resetSignalQuality(std::uint8_t mask) noexcept;
+#endif
 };
 
 /// One explicit recovery attempt on the unresolved direction of this binding.
@@ -1420,6 +1444,12 @@ public:
                                               std::uint16_t phyPolls, std::uint16_t miPolls,
                                               std::uint16_t csrPolls) noexcept;
 #endif
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    /// Both integrated PHYs. Declare the confirmed direct PHY_TSTWRITE register explicitly.
+    [[nodiscard]] MiiResult startSignalQualityPreparation(
+        std::optional<std::uint32_t> testWriteRegister, const SignalQualitySettings& settings,
+        std::int64_t deadlineUs, std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+#endif
     [[nodiscard]] MiiResult check() noexcept;
 
 private:
@@ -1438,9 +1468,21 @@ private:
                     std::uint16_t miPolls, std::uint16_t csrPolls, MmdSelector selector = {}) noexcept;
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
     bool validExtended(Operation op, MmdSelector selector, std::uint32_t mask, std::uint32_t value) const noexcept;
-    void selectMmd(MmdPhase phase) noexcept;
     OperationCode observeExtended(std::uint16_t data) noexcept;
+#endif
+#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+    (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
+    void selectMmd(MmdPhase phase) noexcept;
+    OperationCode observeMmd(std::uint16_t data) noexcept;
     MmdPhase phase_{};
+#endif
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    std::uint8_t testWrite_{};
+    std::uint16_t enabled_{};
+    std::array<std::uint16_t,7> thresholds_{};
+    unsigned signalReads_{}, signalWrites_{};
+    void selectSignal(unsigned field) noexcept;
+    void signalEffect(CoreEffect progress) noexcept;
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     PhyMaintenanceRequest maintenance_{};

@@ -52,6 +52,11 @@ constexpr bool clearingPorts(Operation op) noexcept {
 }
 
 #if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+    (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
+#define LAN925X_MII_INDIRECT 1
+#endif
+
+#if defined(LAN925X_MII_INDIRECT) || \
     (defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE)
 // Keep one claim. After SelectPhy repeat a guarded register access for
 // each phase. Reads skip staging, writes skip the final DATA fetch.
@@ -64,8 +69,32 @@ static_assert(begin[prefix-1] == SelectPhy);
 constexpr unsigned stride = std::size(transfer);
 static_assert(transfer[stride-1] == Data && transfer[3] == SelectRegister);
 #endif
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+// Each slot uses the guarded transfer path. A change of PHY takes
+// just its first four actions (guard and selector). Alternate A/B for
+// each direct write, then configure B followed by A under the same claim.
+struct Preparation {
+    static constexpr unsigned direct = 2 * 10 - 1;
+    static constexpr unsigned perPhy = 9 * 7;
+    static constexpr unsigned change = direct + perPhy;
+    static constexpr unsigned count = change + 1 + perPhy;
+    unsigned slot;
+    constexpr bool switching() const noexcept {
+        return slot < direct ? slot % 2 == 1 : slot == change;
+    }
+    constexpr unsigned command() const noexcept {
+        return slot < change ? slot - direct : slot - change - 1;
+    }
+    constexpr unsigned field() const noexcept {
+        return slot < direct ? slot / 4 : 5 + command() / 7;
+    }
+};
+#endif
 constexpr bool indirect(Operation op) noexcept {
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (op == Operation::SignalQualityPrepare) return true;
+#endif
     return op == Operation::MmdRead || op == Operation::MmdConsume || op == Operation::EeeAdvertisement;
 }
 #endif
@@ -85,21 +114,32 @@ struct Plan {
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
         if (sequence.steps) return first + stride * sequence.count;
 #endif
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+        if (op == Operation::SignalQualityPrepare) return prefix + stride * Preparation::count;
+#endif
         if (indirect(op)) return prefix + stride * (op == Operation::EeeAdvertisement ? 8u : 7u);
 #endif
         return restore;
     }
 
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
     constexpr MmdPhase phase(unsigned i) const noexcept {
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+        if (op == Operation::SignalQualityPrepare)
+            return static_cast<MmdPhase>(1 + Preparation{(i-prefix)/stride}.command() % 7);
+#endif
         return static_cast<MmdPhase>((i-prefix)/stride + (op == Operation::EeeAdvertisement ? 0u : 1u));
     }
 
     constexpr bool writing(unsigned i) const noexcept {
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+        if (op == Operation::SignalQualityPrepare && (i-prefix)/stride < Preparation::direct) return true;
+#endif
         const auto p = phase(i);
         return p == MmdPhase::AddressMode || p == MmdPhase::Index || p == MmdPhase::DataMode ||
-               (p == MmdPhase::Transfer && op == Operation::EeeAdvertisement);
+               (p == MmdPhase::Transfer &&
+                (op == Operation::EeeAdvertisement || op == Operation::SignalQualityPrepare));
     }
 #endif
 
@@ -129,11 +169,15 @@ struct Plan {
             return a;
         }
 #endif
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
         if (indirect(op)) {
             if (i < prefix) return begin[i];
             if (i >= cleanupStart()) return cleanup[i-cleanupStart()];
             const auto a = transfer[(i-prefix)%stride];
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+            if (op == Operation::SignalQualityPrepare && a == SelectRegister &&
+                Preparation{(i-prefix)/stride}.switching()) return SelectPhy;
+#endif
             if (!writing(i) && (a == Write || a == PollWrite)) return a == Write ? Read : PollRead;
             return a;
         }
@@ -158,9 +202,13 @@ struct Plan {
             return i;
         }
 #endif
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
         if (indirect(op)) {
             if (i > prefix && i < cleanupStart()) {
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+                if (op == Operation::SignalQualityPrepare && action(i-1) == SelectPhy)
+                    return i + stride - 4;
+#endif
                 if (action(i) == Stage && !writing(i)) return i + 2;
                 if (action(i-1) == PollWrite) return i + 4;
             }
@@ -289,6 +337,52 @@ MiiResult refused(Operation op, Code code) noexcept {
 }
 } // namespace
 
+#if defined(LAN925X_MII_INDIRECT)
+// DS00001909A pp.157-158,175-176, DS00003421B pp.219-220,235-236,
+// DS00003422B pp.240-241,256-257. Read back both address fields before
+// switching to data. Never read 14 to verify the switch itself.
+void Controller::Mii::selectMmd(MmdPhase phase) noexcept {
+    phase_ = phase;
+    const auto selector = result_.mmd->selector;
+    const auto dev = static_cast<std::uint16_t>(selector.device);
+    auto& reg = result_.registerNumber;
+    switch (phase) {
+    case MmdPhase::CheckEnable: reg = 16; break;
+    case MmdPhase::AddressMode: case MmdPhase::CheckAddressMode:
+        reg = 13;
+        word_ = dev;
+        break;
+    case MmdPhase::Index: case MmdPhase::CheckIndex:
+        reg = 14;
+        word_ = static_cast<std::uint16_t>(selector.index);
+        break;
+    case MmdPhase::DataMode: case MmdPhase::CheckDataMode:
+        reg = 13;
+        word_ = static_cast<std::uint16_t>(0x4000u | dev);
+        break;
+    case MmdPhase::Transfer:
+        reg = 14;
+        word_ = value_;
+        break;
+    }
+}
+
+OperationCode Controller::Mii::observeMmd(std::uint16_t data) noexcept {
+    if (phase_ == MmdPhase::Transfer) {
+        word_ = data; // All ones is a valid saturated wake error count.
+        return Code::Success;
+    }
+    if (phase_ != MmdPhase::CheckEnable) {
+        // PHY 13 bits 13:5 have unspecified read values (all parts
+        // pp.5,7). PHY 14 in address mode uses all sixteen bits.
+        const auto mask = phase_ == MmdPhase::CheckIndex ? 0xFFFFu : 0xC01Fu;
+        return (data & mask) == word_ ? Code::Success : Code::Invalidated;
+    }
+    if (data == 0xFFFF) return Code::FloatingBus;
+    return value_ && !(data & 4) ? Code::NotReady : Code::Success;
+}
+#endif
+
 Controller::Mii::~Mii() {
     if (session_) session_->~Session();
 }
@@ -356,6 +450,12 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     if (op == Operation::PhyInterruptMode || op == Operation::PhyInterruptRecheck)
         valid = !external && number == 17;
 #endif
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (op == Operation::SignalQualityPrepare) {
+        valid = phy == MiiPhy::A;
+        signalReads_ = signalWrites_ = 0;
+    }
+#endif
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
     if (!external && validExtended(op,selector,mask,value)) valid = true;
 #endif
@@ -385,6 +485,12 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
         const auto a = plan.action(i);
         if (!allowed(p,a,number)) return refused(op,Code::InvalidRequest);
         fields += a == PollRead || a == PollWrite ? limit : 1u;
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+        if (op == Operation::SignalQualityPrepare) {
+            if (effect(a) != W::Unavailable) ++signalWrites_;
+            else signalReads_ += a == PollRead || a == PollWrite ? 2u : 1u;
+        }
+#endif
     }
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     // Each additional device poll repeats a single guarded MDIO read.
@@ -403,7 +509,11 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     result_.detail.operation = op;
     result_.generation = owner_.last_.generation;
     result_.chipMode = mode;
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (op == Operation::SignalQualityPrepare) result_.signal.emplace();
+    else
+#endif
     if (indirect(op)) result_.mmd = MmdProgress{selector};
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
@@ -535,15 +645,25 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
             break;
         }
 #endif
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
-        if (r.mmd || r.registerNumber == 16) {
-            outcome_ = observeExtended(v);
+#if defined(LAN925X_MII_INDIRECT)
+        if (r.mmd) {
+            outcome_ = observeMmd(v);
             if (outcome_ == Code::Invalidated) {
                 code = outcome_; // Stale selection. Do not write through an uncertain claim.
                 break;
             }
             if (outcome_ != Code::Success) {
                 step_ = Plan{d.operation,r.chipMode}.cleanupStart();
+                code = Code::Pending;
+            }
+            break;
+        }
+#endif
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+        if (r.registerNumber == 16) {
+            outcome_ = observeExtended(v);
+            if (outcome_ != Code::Success) {
+                step_ = plan.cleanupStart();
                 code = Code::Pending;
             }
             break;
@@ -593,7 +713,10 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
 
 void Controller::Mii::commandEffect(bool write, CoreEffect progress) noexcept {
     auto& r = result_;
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (r.signal) signalEffect(progress);
+#endif
     if (r.mmd) {
         r.mmd->commands[static_cast<unsigned>(phase_)] = progress;
         if (phase_ != MmdPhase::Transfer) return;
@@ -623,7 +746,17 @@ MiiResult Controller::Mii::check() noexcept {
     const auto a = plan.action(step_);
     const auto info = detail::fieldRule(p.device,p.pdi,field(a),index(a,r.port.value_or(0))).field;
     r.address = info.address;
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (op == Operation::SignalQualityPrepare && step_ >= prefix && (a == SelectRegister || a == SelectPhy)) {
+        const Preparation prep{(step_-prefix)/stride};
+        if (a == SelectPhy)
+            r.phyAddress = prep.slot < Preparation::direct && prep.slot % 4 == 1 ? 1 :
+                           r.chipMode == 3 ? 2 : 0;
+        else if (prep.slot < Preparation::direct || plan.phase(step_) == MmdPhase::AddressMode)
+            selectSignal(prep.field());
+    }
+#endif
     if (r.mmd && a == SelectRegister) selectMmd(plan.phase(step_));
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
@@ -649,10 +782,23 @@ MiiResult Controller::Mii::check() noexcept {
     // sample per command, even across a pause before its first poll.
     unsigned reads = (a == PollRead && !r.readPolls) || (a == PollWrite && !r.writePolls) ? 1u : 0u;
     unsigned writes = 0;
-    for (unsigned i = plan.next(step_); i < plan.size(); i = plan.next(i)) {
-        const auto later = plan.action(i);
-        if (effect(later) != W::Unavailable) ++writes;
-        else reads += later == PollRead || later == PollWrite ? 2u : 1u;
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    // Avoid rescanning the long preparation on each check. Totals include
+    // this field. An early jump to cleanup uses the short ordinary path.
+    const bool preparing = op == Operation::SignalQualityPrepare && step_ < plan.cleanupStart();
+    const unsigned readCost = effect(a) != W::Unavailable ? 0u :
+                              a == PollRead || a == PollWrite ? 2u : 1u;
+    if (preparing) {
+        reads += signalReads_ - readCost;
+        writes = signalWrites_ - unsigned(!readCost);
+    } else
+#endif
+    {
+        for (unsigned i = plan.next(step_); i < plan.size(); i = plan.next(i)) {
+            const auto later = plan.action(i);
+            if (effect(later) != W::Unavailable) ++writes;
+            else reads += later == PollRead || later == PollWrite ? 2u : 1u;
+        }
     }
     detail::CoreReply reply{};
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
@@ -692,13 +838,19 @@ MiiResult Controller::Mii::check() noexcept {
         if (reply.value) observe(static_cast<std::uint16_t>(*reply.value));
     }
     if (d.code == Code::Success) {
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+        if (preparing) {
+            signalReads_ -= readCost;
+            signalWrites_ -= unsigned(!readCost);
+        }
+#endif
         step_ = plan.next(step_);
         if (step_ < plan.size() && plan.action(step_) == Clear && outcome_ != Code::Success)
             step_ = plan.next(step_);
         d.code = step_ == plan.size() ? outcome_ : Code::Pending;
         if (d.code == Code::Success && !clearingPorts(op)) r.data = word_;
     }
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if defined(LAN925X_MII_INDIRECT)
     if (r.mmd) {
         for (auto phase : {MmdPhase::AddressMode,MmdPhase::Index,MmdPhase::DataMode})
             if (r.mmd->commands[static_cast<unsigned>(phase)] == CoreEffect::Possible)
@@ -707,6 +859,13 @@ MiiResult Controller::Mii::check() noexcept {
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     if (r.maintenance && d.code == Code::Success) publishMaintenance();
+#endif
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (r.signal) {
+        if (op == Operation::SignalQualityPrepare && d.code == Code::Success)
+            owner_.signal_.prepared = true;
+        r.signal->state = owner_.signalQualityState();
+    }
 #endif
     if (r.write == CoreEffect::Possible) d.open.writePossiblyCommitted = true;
     if (d.code != Code::Pending) {

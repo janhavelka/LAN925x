@@ -5,7 +5,6 @@ namespace lan925x {
 namespace {
 using Code = OperationCode;
 using DeviceNumber = MmdDevice;
-using Phase = MmdPhase;
 
 // Tables 11-14 and 10-15 and the individual access columns. Even the
 // named PCS control/status and vendor ID words are entirely reserved.
@@ -65,50 +64,7 @@ MiiResult Controller::Mii::startEdpdUpdate(MiiPhy phy, std::uint32_t mask, std::
     return start(Operation::EdpdWrite,phy,16,mask,value,deadline,limit,csr);
 }
 
-// DS00001909A pp.157-158,175-176, DS00003421B pp.219-220,235-236,
-// DS00003422B pp.240-241,256-257. Read back both address fields before
-// switching to data. Never read 14 to verify the switch itself.
-void Controller::Mii::selectMmd(Phase phase) noexcept {
-    phase_ = phase;
-    const auto selector = result_.mmd->selector;
-    const auto dev = static_cast<std::uint16_t>(selector.device);
-    auto& reg = result_.registerNumber;
-    switch (phase) {
-    case Phase::CheckEnable: reg = 16; break;
-    case Phase::AddressMode: case Phase::CheckAddressMode:
-        reg = 13;
-        word_ = dev;
-        break;
-    case Phase::Index: case Phase::CheckIndex:
-        reg = 14;
-        word_ = static_cast<std::uint16_t>(selector.index);
-        break;
-    case Phase::DataMode: case Phase::CheckDataMode:
-        reg = 13;
-        word_ = static_cast<std::uint16_t>(0x4000u | dev);
-        break;
-    case Phase::Transfer:
-        reg = 14;
-        word_ = value_;
-        break;
-    }
-}
-
 OperationCode Controller::Mii::observeExtended(std::uint16_t data) noexcept {
-    if (result_.mmd) {
-        if (phase_ == Phase::Transfer) {
-            word_ = data; // All ones is a valid saturated wake error count.
-            return Code::Success;
-        }
-        if (phase_ != Phase::CheckEnable) {
-            // PHY 13 bits 13:5 have unspecified read values (all parts
-            // pp.5,7). PHY 14 in address mode uses all sixteen bits.
-            const auto mask = phase_ == Phase::CheckIndex ? 0xFFFFu : 0xC01Fu;
-            return (data & mask) == word_ ? Code::Success : Code::Invalidated;
-        }
-        if (data == 0xFFFF) return Code::FloatingBus;
-        return value_ && !(data & 4) ? Code::NotReady : Code::Success;
-    }
     word_ = data;
     if (!mask_) return Code::Success;
     if (data == 0xFFFF) return Code::FloatingBus;

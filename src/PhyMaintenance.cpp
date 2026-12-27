@@ -255,6 +255,9 @@ OperationResult Controller::Mii::hardwareDefaults(bool write, unsigned reads, un
 
 void Controller::Mii::publishMaintenance() noexcept {
     auto& p = *result_.maintenance;
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (p.action == A::SoftReset) owner_.resetSignalQuality(result_.phyAddress == 1 ? 2 : 1);
+#endif
     result_.data = sample_;
     if (tdr(p.action)) {
         p.faultType = static_cast<std::uint8_t>((sample_ >> 9) & 3);

@@ -247,6 +247,12 @@ ResetResult Controller::Reset::check() noexcept {
     else recover();
     auto& d = result_.detail;
     d.operation = Operation::Reset;
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (d.code == Code::Success) {
+        if (result_.scope == Scope::Chip) owner_.resetSignalQuality(3);
+        if (phy(result_.scope)) owner_.resetSignalQuality(result_.scope == Scope::PhyA ? 1 : 2);
+    }
+#endif
     if (d.code != Code::Success) {
         // A later refusal cannot undo an earlier key or reset request.
         if (keyIndex_ || recovering ||
