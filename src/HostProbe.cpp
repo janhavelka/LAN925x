@@ -52,6 +52,9 @@ ProbeStatus detail::probeFailure(const OperationResult& d) noexcept {
 
 ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
                       std::uint16_t pollsPerPhase) noexcept {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (profile.lanes != LaneFormat::Serial) return {};
+#endif
     detail::SpiSystem system(profile, port, deadlineUs);
     return detail::Discovery{}.run(profile, system, pollsPerPhase);
 }

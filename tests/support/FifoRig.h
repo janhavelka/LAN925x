@@ -22,6 +22,7 @@ struct Part {
     Device device;
     Map map;
     RateCase rate{};
+    LaneCase lanes{};
     bool direct() const { return map.pdi == 0x82; }
     Word clock() const { return direct() ? 12000000u : 40000000u; }
     bool modern() const { return map.part != 0x9252; }
@@ -34,9 +35,12 @@ struct Rig {
     explicit Rig(Part p, Word hz, std::size_t cap = 64) : chip(p.map),
         setup(chip,p.rate,testSpi(p.device,p.map,hz),
               p.modern() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1},cap),
-        owner(setup.port,setup.spi,setup.board) {
+        owner(setup.bind(chip,p.lanes)) {
         chip.elapsed = 0;
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (p.lanes.sqi()) check(owner.setSqi(true,deadline).code == C::Success,"enter SQI");
+#endif
         chip.log.clear();
         chip.bus.sessions = 0;
         if (p.direct()) chip.hooks.observing = [this] { chip.bus.advance(1); };

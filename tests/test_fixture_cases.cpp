@@ -306,6 +306,9 @@ void refusals(Part p) {
         check(r.outcome == O::Blocked && r.reason == reason && !r.calls, "preflight");
     };
     auto s = p.setup(); s.profile.revision.reset(); refuse(s,Reason::Declaration);
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    s = p.setup(); s.profile.lanes = LaneFormat::QuadIo; refuse(s,Reason::Declaration);
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     s = p.setup(); s.profile.setConfig = true; refuse(s,Reason::Declaration);

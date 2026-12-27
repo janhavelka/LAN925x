@@ -11,6 +11,8 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Optional dual, quad and SQI transport for compatibility SPI on all
+  three devices. Includes bounded mode changes and reset recovery.
 - Added bounded clock pauses and WAIT_ACK sampling under one CS on
   LAN9253/54 direct SPI. The optional ESP32-S3 port handles a whole
   command in multiple polling transactions, including spans over 64 bytes.

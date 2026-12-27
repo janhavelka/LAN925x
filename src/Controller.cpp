@@ -66,9 +66,33 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     owner.busy_ = active_ = true;
     owner.state_ = AccessState::Validating;
     if (prior_ == AccessState::Ready) system_.resume(owner.last_);
-    if (owner.revokedGeneration_) {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    const bool checkMode = owner.profile_.lanes == LaneFormat::Sqi || owner.modeUncertain_;
+#else
+    constexpr bool checkMode = false;
+#endif
+    if (owner.revokedGeneration_ || checkMode) {
+        // Use the same observation to clear revocation, select the
+        // command width and anchor every admission before CS.
         const auto now = owner.port_.observe(owner.port_.context);
-        if (now.generation == *owner.revokedGeneration_) {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (checkMode && now.generation != owner.sqiGeneration_) {
+            owner.restoreSpi();
+            prior_ = AccessState::Closed;
+        }
+        if (owner.modeUncertain_) {
+            result_.detail.open.writePossiblyCommitted = true;
+            prior_ = AccessState::Uncertain;
+        } else if (checkMode && prior_ == AccessState::Ready && now.nowUs < owner.last_.nowUs) {
+            result_.status = ProbeStatus::ClockError;
+            result_.detail.code = OperationCode::ClockError;
+            result_.detail.attempt.invalidTime = true;
+            owner.state_ = AccessState::Closed;
+            owner.busy_ = active_ = false;
+            return;
+        }
+#endif
+        if (result_.detail.open.writePossiblyCommitted || owner.revokedGeneration_ == now.generation) {
             result_.status = ProbeStatus::Invalidated;
             result_.detail.code = OperationCode::Invalidated;
             owner.state_ = prior_;

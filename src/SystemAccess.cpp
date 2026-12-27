@@ -22,6 +22,13 @@ std::size_t hostReadBytes(const SpiProfile& p) noexcept {
         p.clockHz > detail::spiLimitHz || !registerInfo(p.device, p.pdi, SystemRegister::ByteTest)) {
         return 0;
     }
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (p.lanes != LaneFormat::Serial) {
+        const auto op = detail::instruction(p.lanes);
+        if (!op.data || p.pdi != SpiPdi::Compatibility) return 0;
+        return 7u + unsigned(p.device != Device::Lan9252) + op.dummy;
+    }
+#endif
     if (p.clockHz <= detail::readLimitHz) return 7;
     return p.device == Device::Lan9252 ? 8 : 9;
 }
@@ -48,32 +55,45 @@ HostLayout hostLayout(const SpiProfile& profile, bool configured) noexcept {
 
 namespace {
 
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+using Frame = std::array<std::uint8_t, 8 + 16 * 4>; // 53/54 SQIOR with four initial dummies.
+#else
 using Frame = std::array<std::uint8_t, 5 + 16 * 4>;
+#endif
 
 // DS00001909A figures 10-4/5/11, DS00003421B and DS00003422B figures
 // 9-6/7/13. Fixed address and no trailing dummy.
-Frame encode(Device device, std::uint16_t address, std::size_t resetReadSize, std::size_t size,
+Frame encode(const SpiProfile& profile, std::uint16_t address, std::size_t size,
              std::size_t writeGap,
              std::optional<std::uint32_t> data, const FifoBurst* burst, const std::uint8_t* source) noexcept {
     Frame tx{};
     tx[1] = static_cast<std::uint8_t>(address >> 8);
     tx[2] = static_cast<std::uint8_t>(address);
+    const auto device = profile.device;
+    std::uint8_t read = 0x0B, write = 0x02;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (profile.lanes != LaneFormat::Serial) {
+        const auto op = instruction(profile.lanes);
+        read = op.read;
+        write = op.write;
+    }
+#endif
     if (source) {
         // The aligned FIFO port takes complete DWORDs. Leave both edge
         // pads zero and touch only the caller's valid slice.
-        tx[0] = 0x02;
+        tx[0] = write;
         for (std::size_t i = 0; i < burst->imageBytes; ++i)
             tx[3 + burst->firstLane + i] = source[burst->imageOffset + i];
     } else if (data) {
-        tx[0] = 0x02;
+        tx[0] = write;
         for (unsigned i = 0; i < 4; ++i)
             tx[3 + i*(1+writeGap)] = static_cast<std::uint8_t>(*data >> (8 * i));
-    } else if (resetReadSize == 7) {
+    } else if (hostReadBytes(profile) == 7) {
         tx[0] = 0x03;
         if (device != Device::Lan9252) tx[size - 1] = 0xFF; // End READ without prefetch.
     } else {
-        tx[0] = 0x0B;
-        if (device != Device::Lan9252) tx[3] = burst ? static_cast<std::uint8_t>(size - 5) : 4;
+        tx[0] = read;
+        if (device != Device::Lan9252) tx[3] = burst ? static_cast<std::uint8_t>(4 * burst->words) : 4;
     }
     return tx;
 }
@@ -158,8 +178,7 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     if (size > port_.maxBytes || (followingReads && readSize > port_.maxBytes))
         return fail(OperationCode::FrameTooLarge);
 
-    const auto tx = encode(profile_.device, info->address, hostReadBytes(profile_), size,
-                           layout.writeGap, data, burst, source);
+    const auto tx = encode(profile_, info->address, size, layout.writeGap, data, burst, source);
     Frame rx{};
     auto reply = runFrame(info->path, info->address, tx.data(), rx.data(), size, write,
                           followingReads, followingWrites);
@@ -252,9 +271,17 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     elapsedHoldUs_ += pauses;
     SystemReply reply{d};
     reply.admittedUs = admittedUs;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    // Section 9.2.7 only offers early output with a serial address.
+    if (profile_.lanes != LaneFormat::Serial && instruction(profile_.lanes).address != 1)
+        return reply;
+#endif
     if (sample_) {
         // Section 9.2.7. These observations precede the register payload.
         reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (tx[0] == 0x3B || tx[0] == 0x6B) reply.dummySample = rx[4];
+#endif
         if (tx[0] == 0x0B) reply.dummySample = rx[(tx[3] & 0x80) ? 5 : 4];
         if (tx[0] == 0x03 && configured_) reply.dummySample = rx[3];
     }

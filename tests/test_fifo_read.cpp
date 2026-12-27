@@ -9,10 +9,10 @@ constexpr auto input = SmDirection::PdiRead;
 
 // Fixed address, zero dummy on READ, one on FASTREAD. No production helpers.
 Bytes frame(Part p, Word hz, bool status, std::size_t bytes) {
-    const bool fast = hz > 30000000;
-    Bytes tx{Byte(fast ? 11 : 3), Byte(status ? 3 : 0), Byte(status ? 12 : 0)};
+    const bool fast = p.lanes.active() || hz > 30000000;
+    Bytes tx{Byte(fast ? p.lanes.read : 3), Byte(status ? 3 : 0), Byte(status ? 12 : 0)};
     if (fast && p.modern()) tx.push_back(static_cast<Byte>(bytes));
-    if (fast) tx.push_back(0);
+    if (fast) tx.insert(tx.end(),p.lanes.dummy,0);
     tx.resize(tx.size() + bytes);
     if (!fast && p.modern()) tx.back() = 255;
     return tx;
@@ -32,7 +32,8 @@ void scratch(Part p, Word hz, std::size_t address, std::size_t length, std::size
     const auto before = chip.ram;
     const auto status = frame(p,hz,true,4);
     std::vector<Bytes> wire{status,
-        {2,3,8,Byte(address),Byte(address >> 8),Byte(length),Byte(length >> 8)}, {2,3,12,0,0,0,128}};
+        {p.lanes.write,3,8,Byte(address),Byte(address >> 8),Byte(length),Byte(length >> 8)},
+        {p.lanes.write,3,12,0,0,0,128}};
     fifo.stall = true;
     Read work(rig.owner);
     auto r = work.startScratch({address,length,input,range},
@@ -396,6 +397,10 @@ void publication(Part p, bool abandon) {
 int main() {
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
+        eachLane(p,[](Part q) {
+            scratch(q,80'000'000,0x1000,4096,72);
+            scratch(q,20'000'000,0x1F01,255,12);
+        });
         for (auto hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) {
             for (std::size_t lane = 0; lane < 4; ++lane)
                 for (auto n : {1u,2u,3u,4u,63u,64u,65u,112u,255u,256u,257u,400u})

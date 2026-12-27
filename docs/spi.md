@@ -141,6 +141,39 @@ trailing dummies. READ and byte-buffered direct writes disallow a zero
 second count paired with a nonzero third. Extra idle time cannot replace
 required dummy clocks at system registers (§9.3.1, pp. 166, 187).
 
+### Multi-lane instructions
+
+For the optional [controller binding](architecture.md#multi-lane-spi),
+the same pairs apply on LAN9252, LAN9253 and LAN9254. At reset
+counts only the read has initial dummies. The middle width covers the
+two address bytes, any transfer length and the initial dummies.
+
+| Format | Read / write hex | Command, address, data lanes | Read dummy bytes | Dummy clocks |
+| --- | --- | --- | ---: | ---: |
+| DualData | 3B / 32 | 1, 1, 2 | 1 | 8 |
+| DualIo | BB / B2 | 1, 2, 2 | 2 | 8 |
+| QuadData | 6B / 62 | 1, 1, 4 | 1 | 8 |
+| QuadIo | EB / E2 | 1, 4, 4 | 4 | 8 |
+| Sqi | 0B / 02 | 4, 4, 4 | 3 | 6 |
+
+Send the most significant group first, with bit zero of each group
+on SIO0. LAN9252 omits length. On LAN9253/54 compatibility reads the
+length is one byte counting all DWORD payload bytes including FIFO edge
+padding. Writes omit length. Drive dummy inputs low and release the
+read lanes after the last rising dummy edge, before the device drives
+the first data group on the falling edge. A write stays host-driven.
+EQIO (`38`) takes eight clocks on SIO0. RSTQIO (`FF`) takes eight
+clocks in SPI or two clocks on all four lines in SQI.
+
+The [wait calculator](../src/SystemTiming.h) checks every dependent
+read using only guaranteed inactive time plus the next opcode and
+address. The longest requirement is 180 ns. At 80 MHz the shortest
+SPI header in this table takes 12 clocks, giving 200 ns with 50 ns
+inactive. SQI gives only 125 ns under the same conditions. Declare
+and enforce at least 105 ns inactive for 80 MHz SQI. At 40 MHz SQI
+the 50 ns minimum suffices. The board and instruction limits still
+apply. See [source pages and hand calculations](reports/prompt_55.md).
+
 ## Pin and register timing
 
 | Constraint | LAN9252 | LAN9253 and LAN9254 |

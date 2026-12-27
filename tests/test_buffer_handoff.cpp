@@ -43,7 +43,7 @@ ManagerSnapshot status(Rig& rig, unsigned index) {
 
 // Compare all frames for a 64-byte port. Direct transfers restart at
 // each byte offset. FIFO data includes padding and a final idle poll.
-bool matches(const ChipModel& chip, std::size_t begin, bool sending, unsigned base,
+bool matches(LaneCase lanes, const ChipModel& chip, std::size_t begin, bool sending, unsigned base,
              const Bytes& expected, const FifoResult& r, bool longer = false) {
     const bool count = chip.map.part != 0x9252;
     const auto n = expected.size();
@@ -69,17 +69,17 @@ bool matches(const ChipModel& chip, std::size_t begin, bool sending, unsigned ba
                r.detail.attempts == calls && r.detail.sent == bytes && r.detail.received == bytes;
     }
     const Byte cmd = sending ? 20 : 12;
-    Bytes poll{11,3,cmd};
+    Bytes poll{lanes.read,3,cmd};
     if (count) poll.push_back(4);
-    poll.resize(poll.size()+5);
-    std::vector<Bytes> frames{poll,{2,3,Byte(cmd-4),Byte(base),Byte(base>>8),Byte(n),Byte(n>>8)},
-                             {2,3,cmd,0,0,0,128}};
+    poll.resize(poll.size()+lanes.dummy+4);
+    std::vector<Bytes> frames{poll,{lanes.write,3,Byte(cmd-4),Byte(base),Byte(base>>8),Byte(n),Byte(n>>8)},
+                             {lanes.write,3,cmd,0,0,0,128}};
     std::size_t pos = 0;
     unsigned skip = base%4;
     while (pos < n) {
         frames.push_back(poll);
-        Bytes frame = sending ? Bytes{2,0,32} : Bytes{11,0,0,0};
-        if (!sending && count) frame.push_back(0);
+        Bytes frame = sending ? Bytes{lanes.write,0,32} : Bytes{lanes.read,0,0};
+        if (!sending) frame.resize(3u + unsigned(count) + lanes.dummy);
         const auto header = frame.size();
         const auto dataIndex = begin + frames.size();
         if (dataIndex >= chip.log.size()) return false;
@@ -145,7 +145,7 @@ void mailbox(Part p, bool sending) {
               r.closed == (closed ? E::Completed : E::None) &&
               flags(r.detail.open,false,!closed) && r.spanValid() == !sending &&
               !r.imageValid() && (sending || received == bytes) &&
-              matches(chip,start,sending,sm.start+offset,bytes,r),"mailbox span and wire");
+              matches(p.lanes,chip,start,sending,sm.start+offset,bytes,r),"mailbox span and wire");
         const auto m = status(rig,index);
         check(m.mailboxFull == (closed == sending) && m.readOpen == (!sending && !closed) &&
               m.writeOpen == (sending && !closed) && !m.lastBuffer &&
@@ -196,7 +196,7 @@ void processImages(Part p) {
         const auto r = finish(work,work.startProcessImage(source(bytes),true,deadline,1));
         check(r.detail.code == C::Success && r.handshakePossiblyConsumed && r.next &&
               r.closed == E::Completed && r.opened == E::Completed && flags(r.detail.open,false,false) &&
-              matches(chip,start,true,0x1130,bytes,r,p.rate.longer),"one complete SM3 publication");
+              matches(p.lanes,chip,start,true,0x1130,bytes,r,p.rate.longer),"one complete SM3 publication");
     };
     check(!status(rig,3).lastBuffer,"initially unwritten");
     publish(1);
@@ -227,7 +227,7 @@ void processImages(Part p) {
         check(chip.networkAccess(2,true,0,next),"network outruns drain");
     }
     r = finish(receive,r);
-    check(r.imageValid() && out == data && matches(chip,start,false,0x1100,data,r),"prefetched image");
+    check(r.imageValid() && out == data && matches(p.lanes,chip,start,false,0x1100,data,r),"prefetched image");
     for (unsigned i = 0; i < 2; ++i) {
         r = finish(receive,receive.startProcessImage(destination(out),true,deadline,1));
         check(r.imageValid() && out == pattern(16,9),"read latest, no freshness claim");
@@ -249,7 +249,7 @@ void lostReadLaunch(Part p, bool refused) {
     const auto effect = refused ? E::None : E::Possible;
     check(d.code == (refused ? C::TransferError : C::LengthMismatch) && d.phase == P::FifoLaunch &&
           d.attempts == 3 && chip.log.size() == 3 && chip.bus.sessions == (refused ? 2u : 3u) &&
-          chip.log.back().requested == Bytes{2,3,12,0,0,0,128} && !chip.log.back().reported.received &&
+          chip.log.back().requested == Bytes{p.lanes.write,3,12,0,0,0,128} && !chip.log.back().reported.received &&
           flags(d.open,!refused,!refused,!refused) && r.handshakePossiblyConsumed == !refused &&
           r.opened == effect && r.closed == effect && !r.coreBytes && r.possibleBytes == (refused ? 0u : 16u) &&
           !r.hostBytes && !r.hostWords && !r.next && !r.spanValid() && out == Bytes(16,guard),
@@ -295,7 +295,7 @@ void slowReader(Part p, unsigned base, FifoWindow range) {
         check(chip.networkAccess(2,true,0,newer),"new image while PDI reader open");
     }
     r = finish(work,r);
-    check(r.imageValid() && out == original && matches(chip,0,false,base,original,r) &&
+    check(r.imageValid() && out == original && matches(p.lanes,chip,0,false,base,original,r) &&
           (chip.core[0x221] & 4),"reader retains first image and newer notification");
     r = finish(work,work.startProcessImage(destination(out),true,deadline,1));
     check(r.imageValid() && out == pattern(400,18) && !chip.core[0x221] &&
@@ -467,7 +467,7 @@ void scratch(Part p, unsigned base, FifoWindow range) {
     Controller::FifoWrite send(rig.owner);
     const auto w = finish(send,send.startScratch({base,400,write,range},{base,400,source(bytes)},deadline,1));
     check(w.detail.code == C::Success && !w.handshakePossiblyConsumed &&
-          matches(chip,0,true,base,bytes,w) &&
+          matches(p.lanes,chip,0,true,base,bytes,w) &&
           std::equal(bytes.begin(),bytes.end(),chip.ram.data()+(base-0x1000)),"scratch write oracle");
     Controller::FifoRead receive(rig.owner);
     Bytes out(400);
@@ -476,7 +476,7 @@ void scratch(Part p, unsigned base, FifoWindow range) {
         auto r = finish(receive,receive.startScratch({base,400,read,range},
                         {base,400,destination(out)},deadline,1));
         check(r.spanValid() && !r.handshakePossiblyConsumed && (out == bytes) != repeated &&
-              matches(chip,start,false,base,bytes,r) != repeated,"detect repeated prefix in RX and storage");
+              matches(p.lanes,chip,start,false,base,bytes,r) != repeated,"detect repeated prefix in RX and storage");
     };
     readBack(false);
     std::copy_n(bytes.data(),144,chip.ram.data()+(base-0x1000)+256);
@@ -510,7 +510,10 @@ int main() {
 #endif
     };
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
-                   Part{Device::Lan9254,compat54}}) exercise(p);
+                   Part{Device::Lan9254,compat54}}) {
+        exercise(p);
+        eachLane(p,exercise);
+    }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
         eachRate(p,processImages);

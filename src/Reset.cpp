@@ -81,6 +81,18 @@ ResetResult Controller::Reset::start(Scope scope, std::int64_t deadlineUs,
     return check();
 }
 
+// A quad I/O SPI read needs one more dummy byte than SQI. Reserve
+// that difference before issuing the reset that changes command width.
+inline std::uint16_t Controller::Reset::extraResetBytes(unsigned reads) const noexcept {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (owner_.profile_.lanes == LaneFormat::Sqi && owner_.spiFormat_ == LaneFormat::QuadIo)
+        return static_cast<std::uint16_t>(reads);
+#else
+    (void)reads;
+#endif
+    return 0;
+}
+
 void Controller::Reset::guard() noexcept {
     // An ignored write could look successful when a sleeping part wakes.
     // Require a live signature and READY before even staging a command.
@@ -94,10 +106,10 @@ void Controller::Reset::guard() noexcept {
     else
 #endif
     if (scope == Scope::Digital)
-        system.reserve(0,1,0,recoveryBytes(owner_.profile_,2));
+        system.reserve(0,1,0,static_cast<std::uint16_t>(recoveryBytes(owner_.profile_,2) + extraResetBytes(2)));
     else
         system.reserve(chip ? 8 : 2, chip ? 6 : 1,
-                       chip ? chipHoldUs : phy(scope) ? phyHoldUs : 0);
+                       chip ? chipHoldUs : phy(scope) ? phyHoldUs : 0, chip ? extraResetBytes(3) : 0);
     auto& d = result_.detail;
     for (const auto reg : {Reg::ByteTest, Reg::HwCfg}) {
         const auto reply = system.read(reg, 0, reg == Reg::ByteTest ? 1 : 0);
@@ -137,7 +149,7 @@ void Controller::Reset::advanceKey() noexcept {
         // Later keys need idle, DATA, CMD and (except the last) completion.
         const std::uint16_t reads = keyIndex_ == 0 ? 6 : final ? 3 : 4;
         const std::uint16_t writes = keyIndex_ == 0 ? 4 : final ? 0 : 2;
-        s.system_.reserve(reads, writes, chipHoldUs);
+        s.system_.reserve(reads, writes, chipHoldUs, extraResetBytes(3));
         if (step_ == Step::Key) {
             s.left_ = limit_;
             reply = s.launchCore();
@@ -163,6 +175,9 @@ void Controller::Reset::advanceKey() noexcept {
             result_.checkAfterUs = s.system_.last().nowUs + chipHoldUs;
             step_ = Step::Hold;
             s.system_.finishHold(chipHoldUs);
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+            owner_.restoreSpi();
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
             s.system_.configured(false);
@@ -214,7 +229,7 @@ void Controller::Reset::recover() noexcept {
             result_.sample.reset();
         }
         const bool digital = scope == Scope::Digital;
-        if (digital) system.reserve(0,0,0,recoveryBytes(owner_.profile_,2));
+        if (digital) system.reserve(0,0,0,static_cast<std::uint16_t>(recoveryBytes(owner_.profile_,2) + extraResetBytes(2)));
         const auto reply = system.write(Reg::ResetCtl, request(scope), 0, digital ? 0 : phy(scope) ? 1 : 2);
         d = reply.detail;
         system.reserve(0, 0);
@@ -224,6 +239,9 @@ void Controller::Reset::recover() noexcept {
             if (phy(scope)) beforePhyWriteUs_ = reply.admittedUs;
             d.code = Code::Pending;
             step_ = phy(scope) ? Step::Phy : Step::ByteTest;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+            if (digital) owner_.restoreSpi();
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
             // Table 6-1 resets SPI on DIGITAL_RST. For core-only reset

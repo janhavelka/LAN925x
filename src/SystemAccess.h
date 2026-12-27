@@ -23,6 +23,13 @@ inline DirectRequest directRequest(std::size_t address, std::size_t length, bool
 }
 #endif
 
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+struct LaneInstruction {
+    std::uint8_t read, write, command, address, data, dummy;
+};
+LaneInstruction instruction(LaneFormat format) noexcept;
+#endif
+
 struct SystemReply {
     OperationResult detail{}; // Cumulative within one bounded operation.
     std::optional<std::uint32_t> value{}; // Only a successful read.
@@ -72,6 +79,9 @@ public:
     SpiSystem(const SpiSystem&) = delete;
     SpiSystem& operator=(const SpiSystem&) = delete;
 
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    OperationResult changeMode(bool enable) noexcept;
+#endif
     void sampleInterrupts(bool enabled) noexcept { sample_ = enabled; }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES

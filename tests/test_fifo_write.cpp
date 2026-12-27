@@ -20,6 +20,12 @@ RamBuffer source(const Bytes& bytes) {
 }
 
 Bytes command(Part p, Word hz) {
+    if (p.lanes.active()) {
+        Bytes tx{p.lanes.read,3,20};
+        if (p.modern()) tx.push_back(4);
+        tx.resize(tx.size()+p.lanes.dummy+4);
+        return tx;
+    }
     if (hz <= 30000000) return {3,3,20,0,0,0,Byte(p.modern() ? 255 : 0)};
     if (p.modern()) return {11,3,20,4,0,0,0,0,0};
     return {11,3,20,0,0,0,0,0};
@@ -37,7 +43,8 @@ void scratch(Part p, Word hz, std::size_t address, std::size_t n, std::size_t ca
     auto expected = chip.ram;
     const auto status = command(p,hz);
     std::vector<Bytes> wire{status,
-        {2,3,16,Byte(address),Byte(address >> 8),Byte(n),Byte(n >> 8)}, {2,3,20,0,0,0,128}};
+        {p.lanes.write,3,16,Byte(address),Byte(address >> 8),Byte(n),Byte(n >> 8)},
+        {p.lanes.write,3,20,0,0,0,128}};
     Write work(rig.owner);
     auto r = work.startScratch({address,n,output,range},{address,n,source(bytes)},deadline,1);
     check(r.detail.code == C::Pending && r.detail.phase == P::FifoLaunch &&
@@ -45,7 +52,7 @@ void scratch(Part p, Word hz, std::size_t address, std::size_t n, std::size_t ca
     std::size_t cursor = address - address%4, valid = 0, words = 0;
     while (cursor < address+n && r.detail.code == C::Pending) {
         const auto previous = valid;
-        Bytes tx{2,0,32};
+        Bytes tx{p.lanes.write,0,32};
         for (unsigned w = 0; w < 16 && tx.size()+4 <= cap && cursor < address+n; ++w) {
             for (unsigned lane = 0; lane < 4; ++lane, ++cursor) {
                 Byte value{};
@@ -416,6 +423,10 @@ void invalid(Part p) {
 int main() {
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
+        eachLane(p,[](Part q) {
+            scratch(q,80'000'000,0x1000,4096,72);
+            scratch(q,20'000'000,0x1F01,255,12);
+        });
         for (auto hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) {
             for (std::size_t lane = 0; lane < 4; ++lane)
                 for (auto n : {1u,2u,3u,4u,5u,6u,7u,8u,63u,64u,65u,112u,255u,256u,257u,400u})

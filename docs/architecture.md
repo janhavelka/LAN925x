@@ -265,6 +265,64 @@ back to a still-referenced value, quiesce the bus, invalidate every affected
 binding and discard outstanding work first. Equality cannot detect a full
 wrap. Neither a saved probe nor an offline recipe can reopen access.
 
+## Multi-lane SPI
+
+Enable `LAN925X_ENABLE_MULTI_LANE` for the library and client. This
+checkpoint supports Microchip compatibility SPI (`0x80`) with external
+EEPROM on all three parts. The default `SpiPort` and free probe remain
+four-wire interfaces. See the [phase table](spi.md#multi-lane-instructions).
+
+```cpp
+// port is a LanePort. Leave spi.lanes at Serial for construction.
+lan925x::Controller controller(port, lan925x::LaneFormat::QuadIo, spi, board);
+auto startup = controller.startup(deadlineUs, {4, 4, 4});
+if (startup.detail.code == lan925x::OperationCode::Success) {
+    auto entry = controller.setSqi(true, deadlineUs);
+    if (entry.code != lan925x::OperationCode::Success) {
+        // Stop here and resolve entry.open before recovery.
+    }
+}
+```
+
+Choose `DualData`, `DualIo`, `QuadData` or `QuadIo` before startup.
+Begin with a known SPI reset state. Supply the actual SCK frequency,
+the board limit for **every** selected phase, the number of routed
+bidirectional SIO lines (two or four) and guaranteed CS inactive time
+in nanoseconds. Check the multiplexed pads, pulls, turnaround, mode
+0 or 3 and EEPROM route independently. A quad format or SQI needs all
+four data lines. For offline `hostReadBytes` and `planFifoBurst` only,
+set `spi.lanes` on a separate profile copy to the desired format.
+
+The controller copies the [port](../include/LAN925x/HostProbe.h).
+One exchange borrows the phase description and both arrays until
+synchronous retirement. Use one CS and the supplied absolute deadline
+including release. Return one TX and one initialized RX slot for each
+completed wire byte, including framing and dummy slots. Zero unused RX
+slots. On LAN9253/54 preserve SIO1 samples during serial address and
+initial dummy phases if enabled by PDI Configuration. These early
+observations are absent on parallel addresses. Reject an unsupported
+phase or sampling arrangement before CS. Keep the existing rules for
+native errors, cleanup and uncertain progress. The deadline calculator
+conservatively charges eight clocks per byte even on wider phases.
+Register, FIFO and whole-operation exchange limits are unchanged.
+
+`setSqi(true, deadlineUs)` sends EQIO once on a ready SPI binding.
+`setSqi(false, deadlineUs)` sends RSTQIO once at the known command
+width and selects the original SPI format. Neither call polls, retries
+or establishes readiness. A proven refusal before CS leaves the mode
+unchanged. A possible command without timely completion leaves
+`writePossiblyCommitted` open and blocks even discovery. Follow
+[recovery](#recovery). Never guess the command width from a reply.
+
+Keep the same controller through the generation. Invalidation alone
+retains a known SQI mode. Discovery takes one additional observation
+to select the width and check revocation together. Chip and digital
+reset recovery polls use the original SPI format. A core-only reset
+retains host framing during the polls. Before advancing a generation
+in SQI for a core-only reset, EEPROM reload or loss of bus ownership,
+establish SPI defaults by an independent reset. Every new generation
+starts in SPI and requires startup.
+
 ## Compatibility startup
 
 For four-wire SPI `0x80` with external EEPROM, use the declarations above
@@ -2619,6 +2677,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | --- | --- | --- |
 | `busNotReleased` | Stop every chip on the bus. Inspect saved results and restore CS inactive and exclusive control within the adapter bound. Invalidate every binding that may have seen unintended clocks or lost ownership. A known unaffected chip may resume only after bus recovery. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
+| Uncertain EQIO or RSTQIO | Restore CS and ownership. Retain the possible write. Do not send further commands in this generation, including RSTQIO. | Use independent reset or power cycle to establish SPI defaults, advance the generation and run startup. |
 | Possible SETCFG without both confirmation reads | Restore CS and exclusive ownership. No probe, retry or other command in this generation. Keep the unresolved write on record. | Restore SPI defaults by external reset or power cycle, advance the generation and run a fresh startup. |
 | Interrupted wake configuration or acknowledgement | Isolate the pad and peer. Check completed steps, the latest MI claim, consumed flags and both host write effects. Resolve CS, CSR and MI obligations. Revalidate startup and observe both ports again. A lost PHY 29 sample cannot be reconstructed. | Never replay an enable or clear. Reset externally if ownership or routing is unknown. Recheck retained events and configure explicitly before relying on wake. |
 | Possible sleep write | Restore CS and ownership. Assume sleep even after a lost reply. Only an explicit bounded wake can precede startup. Never probe for sleep or replay the command. | If wake may have started and fails or is abandoned, or clock or generation is uncertain, reset externally. Notify the controller of external reset or power loss, advance generation and validate startup. Bus loss alone keeps access blocked. |

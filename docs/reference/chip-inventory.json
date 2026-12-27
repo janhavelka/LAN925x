@@ -20718,7 +20718,7 @@
       "disposition": "operation",
       "reason": "Optional four-lane interface.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -20847,7 +20847,7 @@
       "disposition": "operation",
       "reason": "Optional four-lane interface.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -20890,7 +20890,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_write", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -20929,7 +20929,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_write", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -20968,7 +20968,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_read", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21007,7 +21007,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_read", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21087,7 +21087,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_write", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -21126,7 +21126,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_write", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -21165,7 +21165,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_read", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21204,7 +21204,7 @@
       "disposition": "operation",
       "reason": "Mode, length, lane, clock and wait requirements apply.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_read", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21331,7 +21331,7 @@
       "disposition": "operation",
       "reason": "Requires declared quad route.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_read", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21368,7 +21368,7 @@
       "disposition": "refusal",
       "reason": "Normal READ opcode is absent from the SQI instruction tables on all three devices.",
       "no_case": "Normal READ opcode is absent from the SQI instruction tables on all three devices.",
-      "test_names": [],
+      "test_names": ["lane_transport"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",
@@ -21405,7 +21405,7 @@
       "disposition": "operation",
       "reason": "Requires declared quad route.",
       "no_case": "Requires verified bidirectional data lanes and independent recovery from a framing change.",
-      "test_names": [],
+      "test_names": ["lane_transport", "field_access", "fifo_write", "buffer_handoff"],
       "variants": {
         "LAN9252": {
           "pdi_read": "no",

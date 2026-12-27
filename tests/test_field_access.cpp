@@ -29,6 +29,7 @@ struct Part {
     Device device;
     Map map;
     RateCase rate{};
+    LaneCase lanes{};
     bool first() const { return map.part == 0x9252; }
     bool direct() const { return map.pdi == 0x82; }
     StartupBoard board() const {
@@ -45,10 +46,13 @@ struct Rig {
     explicit Rig(Part p, Word hz = 40'000'000) : chip(p.map),
         setup(chip,p.rate,testSpi(p.device,p.map,hz),
               p.board()),
-        owner(setup.port,setup.spi,setup.board) {
+        owner(setup.bind(chip,p.lanes)) {
         check(owner.readField(E::Type, deadline, 1).detail.code == C::NotReady &&
               chip.log.empty(), "closed before startup");
         check(owner.startup(deadline, {1,1,1}).detail.code == C::Success, "startup");
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (p.lanes.sqi()) check(owner.setSqi(true,deadline).code == C::Success,"enter SQI");
+#endif
         chip.log.clear();
         chip.bus.sessions = 0;
     }
@@ -112,6 +116,12 @@ void success(Part part, Word hz, bool stepped) {
     auto& chip = rig.chip;
     Controller::FieldRead read(rig.owner);
     const auto frame = [&](Byte hi, Byte lo) {
+        if (part.lanes.active()) {
+            Bytes tx{part.lanes.read,hi,lo};
+            if (!part.first()) tx.push_back(4);
+            tx.resize(tx.size()+part.lanes.dummy+4);
+            return tx;
+        }
         if (part.rate.configure) return configuredRead(hi,lo);
         if (direct || hz == 20'000'000) return Bytes{3,hi,lo,0,0,0,Byte(part.first() ? 0 : 255)};
         return part.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
@@ -150,7 +160,7 @@ void success(Part part, Word hz, bool stepped) {
             }
             const auto& d = r.detail;
             const auto cmd = frame(3,4);
-            const Bytes launch{2,3,4,Byte(address),Byte(address >> 8),v.width,0xC0};
+            const Bytes launch{part.lanes.write,3,4,Byte(address),Byte(address >> 8),v.width,0xC0};
             std::vector<Bytes> expected;
             if (host) expected = {frame(direct ? 0x30 : 0,Byte(address))};
             else if (direct) {
@@ -411,6 +421,9 @@ int main() {
             success(p, 40'000'000, stepped);
             lostBinding(p, stepped);
         }
+        eachLane(p,[](Part q) {
+            for (bool stepped : {false,true}) success(q,40'000'000,stepped);
+        });
         probeAfterStartup(p, 20'000'000);
         probeAfterStartup(p, 40'000'000);
         refusals(p);

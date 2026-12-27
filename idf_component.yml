@@ -63,6 +63,7 @@ files:
     - "src/LatchCapture.cpp"
     - "src/Mappings.cpp"
     - "src/Mii.cpp"
+    - "src/MultiLane.cpp"
     - "src/PhyAlternate.cpp"
     - "src/PhyEee.cpp"
     - "src/PhyIdentity.cpp"

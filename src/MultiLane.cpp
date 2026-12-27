@@ -1,0 +1,103 @@
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+#include "ControllerSession.h"
+#include "SystemTiming.h"
+
+namespace lan925x {
+namespace detail {
+
+// DS00001909A tables 10-1/2, DS00003421B and DS00003422B tables 9-1/2/3.
+// Initial dummies and length follow the address width.
+LaneInstruction instruction(LaneFormat format) noexcept {
+    switch (format) {
+    case LaneFormat::DualData: return {0x3B,0x32,1,1,2,1};
+    case LaneFormat::DualIo:   return {0xBB,0xB2,1,2,2,2};
+    case LaneFormat::QuadData: return {0x6B,0x62,1,1,4,1};
+    case LaneFormat::QuadIo:   return {0xEB,0xE2,1,4,4,4};
+    case LaneFormat::Sqi:      return {0x0B,0x02,4,4,4,3};
+    default: return {};
+    }
+}
+
+OperationResult SpiSystem::changeMode(bool enable) noexcept {
+    const std::uint8_t command = enable ? 0x38 : 0xFF;
+    std::uint8_t rx{};
+    return runFrame(RegisterPath::System,0,&command,&rx,1,true).detail;
+}
+
+} // namespace detail
+
+namespace {
+// Cover every possible predecessor, even across operations or after
+// a missing reply. No credit for setup, length or dummy clocks.
+bool fits(const LanePort& port, LaneFormat format, const SpiProfile& profile) noexcept {
+    const auto op = detail::instruction(format);
+    if (!op.data || (port.pins != 2 && port.pins != 4) || op.data > port.pins ||
+        port.inactiveNs < 50 || !port.observe || !port.exchange) return false;
+    const auto clocks = 8u/op.command + 16u/op.address;
+    for (const auto& rule : detail::readDelays)
+        if (!detail::intervalFits(rule.ns,port.inactiveNs,clocks,profile.clockHz)) return false;
+    return detail::intervalFits(detail::defaultWriteDelayNs,port.inactiveNs,clocks,profile.clockHz);
+}
+} // namespace
+
+Controller::Controller(LanePort port, LaneFormat format, SpiProfile profile, StartupBoard board) noexcept
+    : laneContext_(port.context), laneObserve_(port.observe), laneExchange_(port.exchange),
+      profile_(profile), board_(board), spiFormat_(format) {
+    if (profile.lanes != LaneFormat::Serial || format == LaneFormat::Sqi ||
+        !fits(port,format,profile)) {
+        profile_.lanes = LaneFormat::Invalid;
+        return;
+    }
+    profile_.lanes = format;
+    profile.lanes = LaneFormat::Sqi;
+    const auto size = hostReadBytes(profile);
+    sqiAllowed_ = size && size <= port.maxBytes && fits(port,LaneFormat::Sqi,profile);
+    port_ = {this,port.maxBytes,[](void* context) {
+        const auto& owner = *static_cast<Controller*>(context);
+        return owner.laneObserve_(owner.laneContext_);
+    },exchangeLanes};
+}
+
+SpiTransfer Controller::exchangeLanes(void* context, const std::uint8_t* tx, std::uint8_t* rx,
+                                      std::size_t bytes, std::int64_t deadlineUs) noexcept {
+    const auto& owner = *static_cast<Controller*>(context);
+    const auto op = detail::instruction(owner.profile_.lanes);
+    LaneFrame frame{};
+    frame.command = {1,op.command};
+    if (bytes != 1) {
+        frame.read = tx[0] == op.read;
+        frame.address = {2,op.address};
+        if (frame.read) {
+            if (owner.profile_.device != Device::Lan9252) frame.length = {1,op.address};
+            frame.dummy = {op.dummy,op.address};
+        }
+        frame.data = {bytes - frame.wireBytes(),op.data};
+    }
+    return owner.laneExchange_(owner.laneContext_,frame,tx,rx,deadlineUs);
+}
+
+void Controller::restoreSpi() noexcept {
+    profile_.lanes = spiFormat_;
+    modeUncertain_ = false;
+}
+
+OperationResult Controller::setSqi(bool enable, std::int64_t deadlineUs) noexcept {
+    constexpr auto op = Operation::LaneMode;
+    Session session(*this,deadlineUs);
+    const auto admission = session.beginHost(op,laneExchange_ &&
+        (!enable || (sqiAllowed_ && profile_.lanes != LaneFormat::Sqi)));
+    if (admission.code != OperationCode::Success) return admission;
+
+    auto result = session.finishHost(op,session.system_.changeMode(enable),true);
+    if (result.code == OperationCode::Success && !enable) {
+        restoreSpi();
+    } else if (result.attempt.deviceEffectPossible) {
+        sqiGeneration_ = last_.generation;
+        modeUncertain_ = result.code != OperationCode::Success;
+        if (!modeUncertain_) profile_.lanes = LaneFormat::Sqi;
+    }
+    return result;
+}
+
+} // namespace lan925x
+#endif

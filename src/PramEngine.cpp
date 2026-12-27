@@ -60,7 +60,7 @@ std::size_t validBytes(const PramReply& r, std::size_t words) noexcept {
 
 // Minimum remaining clocks. Each burst needs a grant and a header.
 // At most 2048 words fit even the extended window. At one word per
-// command that is at most 18432 FIFO bytes, plus the separate polls.
+// command that is at most 24576 FIFO bytes, plus the separate polls.
 void Controller::PramEngine::reserve(std::size_t remaining, bool includePoll) noexcept {
     const auto bursts = (remaining + burstLimit_ - 1) / burstLimit_;
     const auto reads = bursts + (includePoll ? 1u : 0u);

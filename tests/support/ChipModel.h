@@ -72,6 +72,9 @@ enum class Error {
 
 struct Session {
     Bytes requested, miso;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    std::optional<lan925x::LaneFrame> phases{};
+#endif
     std::vector<std::size_t> segments, pinOffsets;
     std::vector<std::int64_t> segmentTimes;
     std::int64_t selectedUs{}, retiredUs{};
@@ -169,6 +172,7 @@ public:
     Hooks hooks{};
     std::uint16_t revision{0x1234};
     Word generation{4};
+    bool sqi{};
     Byte polarity{4}; // Synthetic HW_CFG reset straps.
     Byte errorCode{};
     std::int64_t elapsed{3};
@@ -394,6 +398,15 @@ public:
             },
             [](void* p, bool& high) { return static_cast<ChipModel*>(p)->samplePin(high); },
             [](void* p, std::int64_t) { return static_cast<ChipModel*>(p)->finishSegments(); }};
+    }
+#endif
+
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    lan925x::LanePort lanePort(Byte pins = 4, Word idle = 105, std::size_t capacity = 64) {
+        return {this,capacity,pins,idle,port().observe,
+            [](void* p, const lan925x::LaneFrame& frame, const Byte* tx, Byte* rx, std::int64_t until) {
+                return static_cast<ChipModel*>(p)->exchange(tx,rx,frame.wireBytes(),until,&frame);
+            }};
     }
 #endif
 
@@ -1274,6 +1287,7 @@ private:
         }
         if (systemRegisters) {
             counts = resetCounts;
+            sqi = false;
             polarity = 4;
             if (power & 0x10000000) readyLowReads = 0;
             disableArmed = false;
@@ -2061,7 +2075,7 @@ private:
     Error fifoRead(std::uint16_t a, std::size_t start, Session& s, const Fault& f) {
         const auto& tx = s.requested;
         const bool modern = map.part != 0x9252;
-        const bool fast = tx[0] == 11;
+        const bool fast = tx[0] != 3;
         const auto width = s.clocked - start;
         if (modern && fast && (!tx[3] || tx[3] > 64 || tx[3] % 4)) return Error::Length;
         Word data{};
@@ -2110,6 +2124,51 @@ private:
             std::fill(s.miso.begin(), s.miso.end(), 0);
             return Error::None;
         }
+        bool write = n && tx[0] == 2, fast = n && tx[0] == 11;
+        unsigned base = write ? 18u : fast ? 3u : 0u;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (s.phases) {
+            if (!n) return Error::Short;
+            // Decode from the pins selected by the command, independently
+            // of the driver's profile. Tables 10-1/2 and 9-1/2/3.
+            const auto& phases = *s.phases;
+            if (phases.command.bytes != 1 || phases.command.lanes != (sqi ? 4 : 1))
+                return Error::Opcode;
+            if (tx[0] == 0x38 || tx[0] == 0xFF) {
+                if ((sqi && tx[0] == 0x38) || n != 1 || phases.read) return Error::Opcode;
+                sqi = tx[0] == 0x38;
+                return Error::None;
+            }
+            unsigned address = 1, data = 2;
+            if (sqi) {
+                if (!fast && !write) return Error::Opcode;
+                base = fast ? 33 : 36;
+                address = data = 4;
+            } else {
+                switch (tx[0]) {
+                case 0x3B: base = 6; break;
+                case 0xBB: base = 9; address = 2; break;
+                case 0x6B: base = 12; data = 4; break;
+                case 0xEB: base = 15; address = data = 4; break;
+                case 0x32: base = 21; break;
+                case 0xB2: base = 24; address = 2; break;
+                case 0x62: base = 27; data = 4; break;
+                case 0xE2: base = 30; address = data = 4; break;
+                default: return Error::Opcode;
+                }
+                write = base >= 21;
+                fast = !write;
+            }
+            if (phases.read == write || phases.address.bytes != 2 || phases.address.lanes != address ||
+                phases.data.lanes != data) return Error::Address;
+            const auto length = unsigned(fast && map.part != 0x9252);
+            if (phases.length.bytes != length || (length && phases.length.lanes != address))
+                return Error::Length;
+            if (phases.dummy.bytes != counts[base] || (counts[base] && phases.dummy.lanes != address))
+                return Error::Dummy;
+        } else
+#endif
+        if (sqi) return Error::Opcode;
         if (n < 2) return Error::Short;
         if (tx[0] == 1 && map.pdi == 0x82) {
             if (n != 40) return Error::Length;
@@ -2117,10 +2176,9 @@ private:
             ++configurations;
             return Error::None;
         }
-        const bool write = tx[0] == 2, fast = tx[0] == 11;
         if (!write && !fast && tx[0] != 3) return Error::Opcode;
         const bool modern = map.part != 0x9252;
-        if (modern && interruptOutput) {
+        if (modern && interruptOutput && (base <= 6 || base == 12 || base == 18 || base == 21 || base == 27)) {
             s.miso[1] = core[0x220];
             if (n >= 3) s.miso[2] = core[0x221];
             if (fast && n >= 5) {
@@ -2145,7 +2203,6 @@ private:
                 ++start;
             }
         }
-        const unsigned base = write ? 18u : fast ? 3u : 0u;
         for (unsigned i = 0; i < counts[base]; ++i) {
             if (n <= start) return Error::Short;
             if (tx[start++] != 0) return Error::Dummy;
@@ -2185,10 +2242,17 @@ private:
         return Error::None;
     }
 
-    lan925x::SpiTransfer exchange(const Byte* tx, Byte* rx, std::size_t n, std::int64_t until) {
+    lan925x::SpiTransfer exchange(const Byte* tx, Byte* rx, std::size_t n, std::int64_t until
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+                                  , const lan925x::LaneFrame* phases = nullptr
+#endif
+                                  ) {
         using lan925x::ClockActivity;
         const Fault f = log.size() < script.size() ? script[log.size()] : Fault{};
         auto& s = log.emplace_back();
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (phases) s.phases = *phases;
+#endif
         if (n) s.requested.assign(tx, tx + n);
         s.deadline = until;
         if (bus.selected || f.refuse) {

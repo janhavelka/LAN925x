@@ -47,6 +47,11 @@ struct DirectPort {
 #endif
 #endif
 
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+/// Data-only or address-and-data SPI. Only setSqi can enter 4-4-4.
+enum class LaneFormat : std::uint8_t { Serial, DualData, DualIo, QuadData, QuadIo, Sqi, Invalid };
+#endif
+
 /// Explicit physical settings. The owner establishes these before calling probeHost.
 struct SpiProfile {
     Device device{}; ///< Expected part.
@@ -64,6 +69,9 @@ struct SpiProfile {
     bool setConfig{}; ///< Program and confirm planner-selected counts during direct startup.
     std::optional<DirectPort> segments{}; ///< Required only for Pause or WaitAck.
 #endif
+#endif
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    LaneFormat lanes{}; ///< Offline sizing. Leave Serial when constructing a controller.
 #endif
 };
 
@@ -96,6 +104,39 @@ struct SpiPort {
     SpiTransfer (*exchange)(void*, const std::uint8_t* tx, std::uint8_t* rx,
                             std::size_t bytes, std::int64_t deadlineUs){};
 };
+
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+/// Contiguous byte slots. A missing phase has both counts zero.
+struct LanePhase {
+    std::size_t bytes{};
+    std::uint8_t lanes{};
+};
+
+/// One active-low CS. Shift each byte most significant group first,
+/// bit zero of each group on SIO0. Release for input after the final
+/// dummy sample and before the next falling edge. No extra clocks.
+struct LaneFrame {
+    LanePhase command{}, address{}, length{}, dummy{}, data{};
+    bool read{}; ///< Only the data phase reverses direction.
+    constexpr std::size_t wireBytes() const noexcept {
+        return command.bytes + address.bytes + length.bytes + dummy.bytes + data.bytes;
+    }
+};
+
+/// One synchronous, retired attempt. TX and RX arrays cover every slot.
+/// Return counts of completed slots and initialized RX prefix respectively.
+/// Capture enabled SIO1 status on serial addresses and first serial dummy.
+/// Zero unused RX slots. Refuse unrepresentable frames before selecting CS.
+struct LanePort {
+    void* context{};
+    std::size_t maxBytes{};
+    std::uint8_t pins{}; ///< Independently verified bidirectional SIO lines, 2 or 4.
+    std::uint32_t inactiveNs{}; ///< Guaranteed CS high time before returning, including on failure.
+    SpiObservation (*observe)(void*){};
+    SpiTransfer (*exchange)(void*, const LaneFrame&, const std::uint8_t* tx,
+                            std::uint8_t* rx, std::int64_t deadlineUs){};
+};
+#endif
 
 /// Final result of a single probe. No result grants process RAM access.
 enum class ProbeStatus : std::uint8_t {

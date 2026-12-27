@@ -45,12 +45,51 @@ void eachRate(Part part, Run run) {
 // Literal system READ after SETCFG in the two parity clock bands.
 inline Bytes configuredRead(Byte hi, Byte lo) { return {3,hi,lo,0,0,0,0,255}; }
 
+// Literal read/write pairs and initial dummies. Enter SQI from quad I/O.
+struct LaneCase {
+    Byte read{11}, write{2}, dummy{1};
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    lan925x::LaneFormat format{};
+#endif
+    bool sqi() const { return read == 11 && dummy == 3; }
+    bool serialAddress() const { return (read == 11 && !sqi()) || read == 0x3B || read == 0x6B; }
+    bool active() const { return read != 11 || sqi(); }
+};
+
+template<class Part, class Run>
+void eachLane(Part part, Run run) {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    using L = lan925x::LaneFormat;
+    constexpr LaneCase cases[]{
+        {0x3B,0x32,1,L::DualData}, {0xBB,0xB2,2,L::DualIo},
+        {0x6B,0x62,1,L::QuadData}, {0xEB,0xE2,4,L::QuadIo}, {11,2,3,L::QuadIo}
+    };
+    for (auto test : cases) {
+        part.lanes = test;
+        run(part);
+    }
+#else
+    (void)part;
+    (void)run;
+#endif
+}
+
 // One set of borrowed buffers per controller, including two-owner tests.
 struct ParitySetup {
     lan925x::SpiPort port;
     lan925x::SpiProfile spi;
     lan925x::StartupBoard board;
     Bytes tx, rx;
+
+    lan925x::Controller bind(ChipModel& chip, LaneCase lanes) const {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (lanes.active()) return lan925x::Controller(chip.lanePort(4,105,port.maxBytes),lanes.format,spi,board);
+#else
+        (void)chip;
+        (void)lanes;
+#endif
+        return lan925x::Controller(port,spi,board);
+    }
 
     ParitySetup(ChipModel& chip, RateCase rate, lan925x::SpiProfile profile,
                 lan925x::StartupBoard setup, std::size_t capacity = 64)

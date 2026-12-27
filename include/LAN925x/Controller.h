@@ -827,7 +827,17 @@ struct SpanResult {
 class Controller final {
 public:
     Controller(SpiPort port, SpiProfile profile, StartupBoard board) noexcept
-        : port_(port), profile_(profile), board_(board) {}
+        : port_(port), profile_(profile), board_(board) {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (profile.lanes != LaneFormat::Serial) profile_.lanes = LaneFormat::Invalid;
+#endif
+    }
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    /// Select a dual or quad SPI format on a reset chip. No I/O.
+    Controller(LanePort port, LaneFormat format, SpiProfile profile, StartupBoard board) noexcept;
+    /// One EQIO or RSTQIO on a ready binding. Uncertain execution requires reset.
+    [[nodiscard]] OperationResult setSqi(bool enable, std::int64_t deadlineUs) noexcept;
+#endif
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
     Controller(Controller&&) = delete;
@@ -988,12 +998,30 @@ private:
         std::uint32_t elapsedHoldUs{};
     };
 
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    // Copy callbacks once. The SPI adapter holds the capacity and the
+    // declaration checks below retain only the result for SQI entry.
+    void* laneContext_{};
+    decltype(LanePort::observe) laneObserve_{};
+    decltype(LanePort::exchange) laneExchange_{};
+    void restoreSpi() noexcept;
+    static SpiTransfer exchangeLanes(void*, const std::uint8_t*, std::uint8_t*,
+                                     std::size_t, std::int64_t) noexcept;
+#endif
     SpiPort port_;
     SpiProfile profile_;
     StartupBoard board_;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    LaneFormat spiFormat_{};
+    bool sqiAllowed_{};
+    std::uint32_t sqiGeneration_{}; // Valid in SQI or after a possible mode change.
+#endif
     SpiObservation last_{};
     AccessState state_{AccessState::Closed};
     bool busy_{};
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    bool modeUncertain_{};
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     bool directPending_{}; // Re-establish the write gap after recovery, even before discovery.
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
@@ -1954,6 +1982,7 @@ private:
     bool running_{};
     void guard() noexcept;
     void advanceKey() noexcept;
+    std::uint16_t extraResetBytes(unsigned reads) const noexcept;
     void readPhyReset() noexcept;
     void recover() noexcept;
 };

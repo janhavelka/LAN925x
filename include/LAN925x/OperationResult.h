@@ -53,7 +53,11 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       SignalQualityPrepare, SignalQualityCapture, SignalQualityRead,
                                       PhyPower, PhyPowerCheck, PowerSelect, Sleep, Wake, CoreDisable, CoreEnable,
                                       WakeArm, WakeObserve, WakeAcknowledge, WakeMode, WakeRead, WakeWrite,
-                                      DirectStartup };
+                                      DirectStartup,
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+                                      LaneMode,
+#endif
+};
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,

@@ -216,6 +216,9 @@ public:
             return r;
         }
         if (bus_.stopped) return block(r, Reason::Stopped);
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (setup_.profile.lanes != LaneFormat::Serial) return block(r, Reason::Declaration);
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         // The passive startup case has no authorization to write SETCFG.

@@ -21,6 +21,7 @@ struct Part {
     Device device;
     Map map;
     RateCase rate{};
+    LaneCase lanes{};
     bool modern() const { return map.part != 0x9252; }
 };
 
@@ -35,12 +36,15 @@ struct Rig {
         : chip(p.map),
         setup(chip,p.rate,testSpi(p.device,p.map,hz),
               {0x5678,0,1,p.modern() ? std::optional<Byte>(samples ? 4 : 0) : std::nullopt}),
-        owner(setup.port,setup.spi,setup.board) {
+        owner(setup.bind(chip,p.lanes)) {
         check(owner.readIrq(deadline).detail.code == C::NotReady &&
               owner.clearIrq(irq::ready, deadline).code == C::NotReady && chip.log.empty(), "closed");
         chip.interruptOutput = p.modern() && samples;
         chip.core[0x150] = Byte((chip.interruptOutput ? 4 : 0) | chip.loadedWaitPin);
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (p.lanes.sqi()) check(owner.setSqi(true,deadline).code == C::Success,"enter SQI");
+#endif
         chip.log.clear();
         chip.bus.sessions = 0;
     }
@@ -371,7 +375,7 @@ void samples(Part p, Word hz, bool enabled) {
         m.dummyStatus = last ? 0x81 : 0xCC;
     };
     const auto result = r.owner.readIrq(deadline);
-    const bool address = p.modern() && enabled;
+    const bool address = p.modern() && enabled && p.lanes.serialAddress();
     const bool dummy = address && (hz > 30000000 || p.rate.configure);
     check(result.snapshot && result.snapshot->status == 0x40000000 && !result.snapshot->pending() &&
           result.snapshot->earlyAlEvents == (address ? std::optional<Word>(0x5953) : std::nullopt) &&
@@ -541,6 +545,9 @@ void recovery(Part p) {
 
 int main() {
     const auto exercise = [](Part p, std::initializer_list<Word> rates) {
+        if (p.map.pdi == 0x80) eachLane(p,[](Part q) {
+            for (bool enabled : {false,true}) samples(q,40'000'000,enabled);
+        });
         causes(p);
         intervals(p);
         reflectedInterval(p);
