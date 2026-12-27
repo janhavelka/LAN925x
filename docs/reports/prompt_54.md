@@ -1,7 +1,7 @@
 # Prompt 54 — Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames
 
 Status: PARTIAL
-Revision: 5535d2240f2f87c17e8e3f41d13f58494d92bfc4
+Revision: f0da70b9b6a64c7695e80674dc7ad3ff7bd87743
 Output: direct-rates
 Checks: PASS
 
@@ -120,8 +120,8 @@ the reported counts, reset domains and timing against the changes.
   keeps separate count slots, applies a complete command and restores
   defaults on chip and digital reset. A short command makes no claim
   about which slots real silicon might have changed. The driver treats
-  any possible clocks as uncertain. Table 6-1 and reset descriptions
-  on pp. 46–49 of both B editions leave SPI active on core-only reset.
+  any possible clocks as uncertain. The model retains SPI counts on
+  core-only reset based on table 6-1. See the phase c qualification below.
 - `SpiProfile::setConfig` defaults to false. On LAN9253/54 direct SPI
   [startup](../../src/CompatibilityStartup.cpp) reserves the entire
   sequence. Only a matched host ID permits the addressless SETCFG in
@@ -268,7 +268,8 @@ findings against figures 9-20, 9-21 and 9-24, table 9-4 and the diff.
 
 ### Runtime parity
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the parity base
+`5535d2240f2f87c17e8e3f41d13f58494d92bfc4`.
 The preceding receipt passed the 58 default suites, inventory, whitespace,
 eligibility and repository checks. This phase b checkpoint changes host
 tests, the model, documentation and inventory links. The library, example
@@ -347,14 +348,92 @@ fault cases under the additional profiles. The full static fault sweeps
 still run. Inventory self-tests passed for 309 rows, 132 selectors and
 21 rejection cases.
 
+### Phase c review and fixes
+
+The wrapper verified main equal to origin/main at the revision above.
+The preceding edit receipt on `5535d22` passed inventory, whitespace,
+the native build and 58 suites, eligibility and repository checks.
+The following review covers prompt 54 since `08fcaa2` and the corrections
+on top of the dispatch revision. Two fresh parallel read-only reviews
+checked source interpretation and access rights, and independent frame
+and failure vectors. Rechecked both findings against the implementation
+and reproduced them in the registered tests before applying the fixes.
+
+- [Segmented exchange](../../src/DirectRates.cpp) rechecked only the
+  current frame after CS selection and pin polling. It now subtracts
+  retired bytes from the full reservation, including later register
+  commands and RAM frames. [Delayed writes](../../tests/test_direct_segments.cpp)
+  cover both chips. At 80 MHz, 12 bytes from `1003` through a nine-byte
+  port need two commands, three internal stops and two posted holds.
+  The deadline must exceed 12 µs. With 13 µs available, spending one
+  tick on selection stops before any data clocks. Spending three on
+  the first WAIT/ACK transition stops after `02 D0 03 A6`. The first
+  byte can already be committed. Both paths release CS once and report
+  the possible write without issuing the next command.
+- The [S3 port](../../examples/esp_idf_bringup/main/Port.h) could accept
+  a malformed 137-byte completion of the first 64-byte shift as a full
+  command. It now validates each count before accumulation. The
+  [fake backend](../../tests/test_idf_port.cpp) also reports 73 RX
+  bytes on the second 64-byte shift with simultaneous native and unlock
+  errors. The result retains both errors, 128 TX and 64 RX bytes.
+  Checked polling start, end and release in the pinned SDK at
+  `051e4c4eb20346e043cdd47bc388fde75ff8af63`. The actual backend
+  reports the requested size after successful retirement. The malformed
+  counts are fault injections.
+
+Reverified the PDF cache, paired source pages above and LAN9252's
+compatibility-only selection. Reconstructed the following frames from
+figures 9-1, 9-7, 9-20/21 and 9-24 and tables 9-1 through 9-4.
+
+| Selection | Independent check |
+| --- | --- |
+| Higher clock alone | At 14.75 MHz `0B 41 40 01 00 00` allows 610.17 ns from length to the PDI Control sample. 14,754,099 Hz fails. |
+| Long FASTREAD | `0B 50 03 80 01`, one dummy, three pads and 128 payload bytes total 137. `FF 7F` encodes 16,383 but cannot authorize a contiguous span past RAM. |
+| SETCFG at 80 MHz | `01` then 39 bytes with `06 00 03` at data index 3 and `00 02 04` at 18. Retain all other defaults. The first read has 49 clocks and the one-byte write tail has 40. |
+| WAIT_ACK or timed pauses | Six bytes from `1003` at reset counts use read slices 5/4/4/1 or write slices 4/4/1. Sample only under CS after the PME and loaded pin checks. |
+
+Reviewed configuration quarantine, abandonment, the external EEPROM
+reload path, all eight parity profiles and the configured 80 MHz cycle.
+Both B editions p. 49 describe temporary host disable during core reset.
+Table 6-1 supports expecting retained counts when access resumes.
+This remains a bench assumption. The [recovery contract](../architecture.md#direct-rate-options)
+requires known defaults before the next generation. The passive fixture
+still rejects SETCFG and segmented transfers.
+
+### Phase c checks
+
+- Both new regressions failed before correction and passed afterwards.
+  GCC Release passed all 58 suites in each of four feature settings
+  with direct alone, rates alone, both and all options. All 58 passed
+  in Debug with trapping UBSan, libstdc++ assertions and all options.
+  Both all-option runs included CLI maintenance. After clarifying the
+  reset comment, rebuilt and reran `direct_rates`, `direct_segments`,
+  `idf_port` and `reset_recovery` in the all-option Release build.
+- Verified 86 files per PlatformIO and ESP-IDF extraction. Passed
+  standalone headers, archive audits, the omitted client and both
+  consumer settings. Checked for absent direct symbols by default.
+  Built each extracted library with both direct options in strict
+  C++17 Release and linked and ran `direct_rates`, `direct_segments`,
+  `idf_port` and `stack_access` against each.
+- The pinned launcher still lacked esp-clangd. Used the process-local
+  6.1.1 environment helper and SDK Python with GNU 15.2.0. Rebuilt the
+  ESP32-S3 example against the fresh component with the LAN9254
+  segmented and LAN9253 static direct declarations. Both map and
+  binary checks passed. The other seven SDK configurations retain
+  phase b evidence only.
+- Inventory self-tests passed for 309 rows, 132 selectors and 21
+  rejection cases. Whitespace and eligibility passed. Prompt 54
+  remains selected. The wrapper owns the default native and repository
+  checks, commit and synchronization for this edit.
+
 ### Remaining work
 
-Ready for independent phase c review of the entire prompt. The synthetic
-segmented board compiles the port and retains the read-only probe.
+The synthetic segmented board compiles the port and retains the
+read-only probe.
 No live rate case or console command until pin timing, routing and
 framing recovery are verified on a fixture.
 
-Clean phase d acceptance remains after review.
+Clean phase d acceptance remains on the corrected checkpoint.
 Hosted CI is deferred. No Clang or AddressSanitizer result, hardware,
 interoperability or conformance evidence. Physical qualification of
 these options belongs to [79](../prompts/79_rates-capture.md).

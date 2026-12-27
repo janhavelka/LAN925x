@@ -161,7 +161,7 @@ private:
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     bool configured_{};
     bool pinVerified_{};
-    SpiTransfer exchangeSegments(const DirectPlan& plan, const std::uint8_t* tx,
+    SpiTransfer exchangeSegments(const DirectPlan& plan, std::int64_t pending, const std::uint8_t* tx,
                                  std::uint8_t* rx, OperationCode& status) noexcept;
 #else
     static constexpr bool configured_ = false;

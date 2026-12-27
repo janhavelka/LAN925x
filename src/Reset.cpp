@@ -226,8 +226,8 @@ void Controller::Reset::recover() noexcept {
             step_ = phy(scope) ? Step::Phy : Step::ByteTest;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-            // Table 6-1 resets SPI on DIGITAL_RST. A core-only reset
-            // keeps the host interface alive during recovery.
+            // Table 6-1 resets SPI on DIGITAL_RST. For core-only reset
+            // expect retained counts when host access resumes (p. 49).
             if (scope == Scope::Digital) system.configured(false);
 #endif
         }

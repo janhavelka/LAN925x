@@ -100,7 +100,7 @@ public:
                 }};
     }
 
-    static constexpr int refused = -1001, wrongClock = -1002;
+    static constexpr int refused = -1001, wrongClock = -1002, invalidCount = -1003;
 
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
@@ -189,6 +189,13 @@ private:
         // Even a late start needs retirement before CS rises.
         r = sdk.finish();
         if (r.received <= n) std::memcpy(destination+pos,incoming,r.received);
+        // Only a prefix of this FIFO transaction can contribute to
+        // the command totals. Keep valid progress in the other direction.
+        if (r.sent > n || r.received > n) {
+            if (!r.nativeError) r.nativeError = invalidCount;
+            if (r.sent > n) r.sent = 0;
+            if (r.received > n) r.received = 0;
+        }
         if (r.clocks == ClockActivity::NotStarted && (r.sent || r.received)) return r;
         r.clocks = ClockActivity::Possible;
         if (!r.nativeError && !r.cleanupError && r.sent == n && r.received == n) {

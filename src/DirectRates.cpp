@@ -40,7 +40,8 @@ std::size_t DirectPlan::segmentBytes(std::size_t index) const noexcept {
 
 // DS00003421B pp. 173-178 and DS00003422B pp. 194-199. Keep ownership
 // through the final release, including a failed wait or late segment.
-SpiTransfer detail::SpiSystem::exchangeSegments(const DirectPlan& plan, const std::uint8_t* tx,
+SpiTransfer detail::SpiSystem::exchangeSegments(const DirectPlan& plan, std::int64_t pending,
+                                                const std::uint8_t* tx,
                                                 std::uint8_t* rx, OperationCode& status) noexcept {
     using Code = OperationCode;
     const auto& io = *profile_.segments;
@@ -87,7 +88,10 @@ SpiTransfer detail::SpiSystem::exchangeSegments(const DirectPlan& plan, const st
             break;
         }
         if (!initial) remaining -= 2;
-        const auto wire = (std::int64_t(left)*8'000'000 + profile_.clockHz-1) / profile_.clockHz;
+        // Selection and pin polling can consume the margin for later
+        // commands. Keep their clocks reserved through every slice.
+        const auto bytesLeft = pending - static_cast<std::int64_t>(result.sent);
+        const auto wire = (bytesLeft*8'000'000 + profile_.clockHz-1) / profile_.clockHz;
         if (deadline_ - previous_.nowUs <= wire + remaining + reservedHoldUs_) {
             status = Code::Deadline;
             break;

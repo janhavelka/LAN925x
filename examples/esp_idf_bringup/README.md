@@ -192,6 +192,9 @@ segmented profiles, SETCFG and long frames.
   at most 64 bytes. One acquisition and manual CS assertion cover
   the entire command. Each successful polling start must retire before
   the next shift or CS release. A failed prefix closes the port.
+  If a backend reports more bytes than a shift requested, the port
+  discards that count and reports `invalidCount` unless the backend
+  already supplied an error. Valid counts and cleanup errors survive.
 
 The direct example accepts 10, 20 and 40 MHz in mode 0, with actual
 divider verification. The planner also checks the selected timing

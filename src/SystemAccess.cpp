@@ -233,7 +233,7 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     const auto op =
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-        plan && plan->wait != DirectWait::Continuous ? exchangeSegments(*plan,tx,rx,status) :
+        plan && plan->wait != DirectWait::Continuous ? exchangeSegments(*plan,pending,tx,rx,status) :
 #endif
         port_.exchange(port_.context, tx, rx, size, deadline_);
     recordTransfer(d, op, size);

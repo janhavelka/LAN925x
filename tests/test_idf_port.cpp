@@ -33,6 +33,8 @@ struct Fake {
     const Byte* pendingTx{};
     Byte* pendingRx{};
     std::size_t count{};
+    std::size_t malformedAt{};
+    SpiTransfer malformed{};
     std::uintptr_t callerTx{}, callerRx{};
 
     SpiObservation observe() const { return {chip.bus.nowUs, chip.generation}; }
@@ -84,6 +86,7 @@ struct Fake {
         else result = chip.port().exchange(&chip, pendingTx, pendingRx, count, 1000);
         pendingTx = nullptr;
         pendingRx = nullptr;
+        if (malformedAt && --malformedAt == 0) return malformed;
         return result;
     }
     int release() {
@@ -366,6 +369,33 @@ void segments() {
     b.profile.directWait = DirectWait::Continuous;
     b.profile.segments.reset();
     b.waitAck = -1;
+    Fake malformed;
+    malformed.echo = true;
+    malformed.malformedAt = 1;
+    malformed.malformed = {tx.size(),tx.size()};
+    Owner bad(malformed);
+    check(!bad.open(b),"invalid FIFO count setup");
+    auto port = bad.port();
+    rx.assign(tx.size(),0xCC);
+    const auto invalid = port.exchange(port.context,tx.data(),rx.data(),tx.size(),1000);
+    check(!invalid.sent && !invalid.received && invalid.nativeError == Owner::invalidCount &&
+          !invalid.cleanupError &&
+          invalid.clocks == ClockActivity::Possible && rx == Bytes(tx.size(),0xCC) &&
+          !malformed.pendingRx && malformed.trace == "BFAL.SE.H.U",
+          "a single oversized completion cannot prove a whole long frame");
+    Fake partial;
+    partial.echo = true;
+    partial.malformedAt = 2;
+    partial.malformed = {64,73,28};
+    partial.unlockError = 29;
+    Owner second(partial);
+    check(!second.open(b),"invalid second FIFO count setup");
+    port = second.port();
+    const auto cut = port.exchange(port.context,tx.data(),rx.data(),tx.size(),1000);
+    check(cut.sent == 128 && cut.received == 64 && cut.nativeError == 28 && cut.cleanupError == 29 &&
+          std::equal(rx.begin(),rx.begin()+64,tx.begin()) && rx[64] == 0xCC &&
+          !partial.pendingTx && partial.trace == "BFAL.SESE.H.U",
+          "keep the retired prefix and valid TX count alongside native and cleanup errors");
     Fake sdk;
     sdk.echo = true;
     Owner owner(sdk);

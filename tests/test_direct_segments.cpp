@@ -249,6 +249,33 @@ void deadlines(Map map, Pin pin) {
           "stalled clock cannot validate a missing pulse or a pause");
 }
 
+void delayedWrite(Map map, Pin pin, bool duringWait) {
+    ChipModel chip(map);
+    auto spi = held(chip,pin);
+    Controller owner(chip.port(9),spi,wired(chip,pin));
+    check(owner.startup(deadline,once).detail.code == Code::Success,"delayed write setup");
+    chip.log.clear();
+    chip.hooks.observing = {};
+    // At 80 MHz two 9-byte frames take two ticks in aggregate. The
+    // first needs two stops, the second one, plus two posted holds.
+    // Leave exactly the remaining minimum after selection or the first ACK.
+    if (duringWait) {
+        chip.hooks.observing = [&] {
+            if (chip.bus.selected && chip.log.back().pinOffsets.size() == 3)
+                chip.bus.advance(3);
+        };
+    } else chip.hooks.selected = [&] { chip.bus.advance(1); };
+    Bytes data(12,0xA6);
+    const auto r = scratch(owner,true,data,chip.bus.nowUs+13);
+    const auto sent = duringWait ? 4u : 0u;
+    check(r.detail.code == Code::Deadline && r.detail.attempts == 1 &&
+          r.detail.sent == sent && r.detail.received == sent && clear(r.detail.open,true) &&
+          !r.hostBytes && r.possibleBytes == 6 && chip.log.size() == 1 &&
+          chip.log.front().clocked == sent && chip.log.front().released &&
+          chip.log.front().coreBytesWritten == unsigned(duringWait) && !chip.bus.selected,
+          "keep the second frame reserved after selection and WAIT_ACK");
+}
+
 void combined(Map map, Pin pin) {
     ChipModel chip(map);
     auto spi = held(chip,pin);
@@ -365,6 +392,8 @@ int main() {
         mailbox(map);
         for (auto pin : {Pin::None,low,high}) {
             deadlines(map,pin);
+            delayedWrite(map,pin,false);
+            if (pin != Pin::None) delayedWrite(map,pin,true);
             combined(map,pin);
             if (pin != Pin::None)
                 for (bool write : {false,true})
