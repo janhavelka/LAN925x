@@ -22,12 +22,14 @@ Send one request per line on standard input. For example,
 ```
 
 The first argument selects the simulation, `9252` (default), `9253`
-or `9254`. The optional second argument selects `normal`, `busy` (another
+or `9254` for 80h. Configure with `-DLAN925X_ENABLE_DIRECT_SPI=ON`
+to add `9253-82` and `9254-82` for 82h. This option defaults off.
+The optional second argument selects `normal`, `busy` (another
 owner), `unwired` (unverified pins), `release` (first CS release fails)
-or `late` (late sixth exchange, the first CSR launch for a cold
-`validate`). The model starts in generation 5 with synthetic revisions
-1234h and 5678h, four-wire SPI 80h mode 3 at 40 MHz and a 64-word
-external EEPROM. The bytes of the synthetic image equal their offsets.
+or `late` (first PDI read on a cold `validate`, exchange six for CSR
+launch or five for direct FASTREAD). The model starts in generation 5
+with synthetic revisions 1234h and 5678h, four-wire SPI mode 3 at 40 MHz
+(80h) or 10 MHz (82h) and a 64-word external EEPROM. The bytes of the synthetic image equal their offsets.
 The host declares an isolated peer, assigned interfaces, reserved
 scratch and reset isolation only for the simulation.
 
@@ -48,20 +50,23 @@ print as -1. `selftest` checks the declaration, cached capacity and case
 metadata, then reports pass, fail and skip counts. Every live case counts
 as skipped. These commands and `case resources` use no port callbacks.
 
-| Live command | Observation or effect | Maximum exchanges |
+| Live command | Observation or effect | Maximum exchanges (80h / 82h) |
 | --- | --- | --- |
 | `probe` | Read-only host ID and revision. Leaves a cold controller closed. | 5 |
-| `validate` | Run compatibility startup and report EEPROM status. | 57 |
-| `field I` | Masked SM Status, I from 0 to 3 on 52 or 0 to 7 on 53/54. | 4 |
-| `diagnostics` | Complete passive snapshot, returning its AL request. | 130 |
-| `phy I` | Claim MI, read identifier MSB of integrated A (0) or B (1), restore selectors and data, release. | 284 |
-| `events` | Read AL mask and request, return raw request without acknowledgement. | 8 |
-| `clock` | Read and latch both halves of System Time in ns. | 8 |
-| `eeprom W` | Claim, read and release at word W. Return the little-endian window of 4 bytes on 52 or 8 on 53/54. | 1,112 |
-| `consume-al` | Read AL Control once. Can release a pending state request. | 4 |
+| `validate` | Run startup and report EEPROM status. | 57 / 18 |
+| `field I` | Masked SM Status, I from 0 to 3 on 52 or 0 to 7 on 53/54. | 4 / 1 |
+| `diagnostics` | Complete passive snapshot, returning its AL request. | 130 / 34 |
+| `phy I` | Claim MI, read identifier MSB of integrated A (0) or B (1), restore selectors and data, release. | 284 / 71 |
+| `events` | Read AL mask and request, return raw request without acknowledgement. | 8 / 2 |
+| `clock` | Read and latch both halves of System Time in ns. | 8 / 2 |
+| `eeprom W` | Claim, read and release at word W. Return the little-endian window of 4 bytes on 52 or 8 on 53/54. | 1,112 / 278 |
+| `consume-al` | Read AL Control once. Can release a pending state request. | 4 / 1 |
 | `watch N` | N consecutive free-running counter samples, in ticks. | N |
-| `stress N` | N consecutive SM0 Status reads. | 4 × N |
+| `stress N` | N consecutive SM0 Status reads. | 4 × N / N |
 | `case NAME` | Run a [named case](../common/README.md) with index zero where applicable. | See `help` |
+
+Where only one number appears, it applies to both maps. Direct `link` and
+`scratch` take five exchanges each and `pdi-error` shares the diagnostics limit.
 
 Validate before live operations other than probe and startup. Passive
 reads may wake the chip, write CSR commands and reload the PDI watchdog.
@@ -72,8 +77,9 @@ deadline and publish only after all samples succeed. Other cases use
 the single budget in `help`, including cleanup.
 
 The 4 ms limit for managed reads includes up to 32 MI status polls or
-256 EEPROM status polls. Each poll uses four SPI exchanges. Both reads
-require an observed busy command followed by idle. Exhaustion while busy
+256 EEPROM status polls. Each poll uses four SPI exchanges on 80h
+or one on 82h. Both reads require an observed busy command followed by
+idle. Exhaustion while busy
 leaves the claim and command unresolved. Stop and follow the recovery
 table before any further access. These limits need fixture verification.
 
@@ -139,6 +145,7 @@ From the checkout root with Python 3.10 or later, try
 ```sh
 python3 tools/lan925x_hil.py --list
 python3 tools/lan925x_hil.py --dry-run --part 9253 --case eeprom
+python3 tools/lan925x_hil.py --dry-run --part 9254 --direct --case events
 python3 tools/lan925x_hil.py --part 9253 --case eeprom --output build/eeprom.jsonl
 ctest --test-dir build -R "^fixture_runner$" --no-tests=error --output-on-failure
 ```
@@ -160,7 +167,9 @@ then checks version again after each success. For a live result it checks
 the case and index, sample width, terminal register, exchange count,
 wire totals and reported effects. For indirect reads it also checks the
 last ESC target and completed command. For example, `consume-al` needs
-four exchanges and a two-byte read at `0120h`. Scratch must report the
+four exchanges for a two-byte CSR read at `0120h`. On 82h it takes one
+seven-byte FASTREAD. The final direct core read reports phase 21, the
+ESC offset and `cmd=-1`. Scratch must report the
 inverse of the saved DWORD and a verified restore. A clock sample needs a
 completed latch.
 
@@ -192,6 +201,8 @@ and no pending input, echo or unrelated logging.
 
 The optional pySerial backend needs `--port DEVICE --profile FILE --case NAME`
 and uses 115200 baud, 8N1. No discovery, fallback or automatic reset.
+`--direct` selects only the host model. A serial profile declares
+`pdi` as 128 or 130. The latter requires LAN9253/54 at 10 to 12 MHz.
 Prepare the private JSON file from independent declarations. Supply each
 field once. The [host profile](../../docs/host-probe.md) excludes design
 revision `FFFF` even for cached lookups through this runner.

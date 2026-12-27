@@ -24,7 +24,8 @@ external configuration EEPROM with reset dummy counts and no pending write.
 Then supply SCK, MOSI, MISO and active-low CS GPIO numbers in that order.
 
 The app accepts 20 MHz READ and 40 MHz FASTREAD on the five supported
-[host maps](../../docs/host-probe.md#profile-matrix). Missing headers in
+[host maps](../../docs/host-probe.md#profile-matrix). With direct SPI
+enabled it also accepts 10 MHz on the two 82h maps. Missing headers in
 the default configuration, invalid profiles, duplicate pins and invalid
 S3 pad numbers leave SPI offline. A malformed explicit header fails the
 build. The board owner must verify the fitted package, pin mux, CS pull-up,
@@ -59,7 +60,10 @@ With the exerciser selected, the private header defines one
 `constexpr bringup::Fixture fixtureConfig`. See the [20 MHz READ](../../tests/boards/read20.h)
 and [40 MHz FASTREAD](../../tests/boards/exerciser.h) declarations and
 [admission checks](main/Exerciser.h). Supply the four-wire mode 0 board
-above with compatibility PDI 80h, [startup expectations](../../docs/architecture.md#compatibility-startup),
+above with 80h or select [82h at 10 MHz](../../tests/boards/direct10.h)
+on LAN9253/54 with `-D LAN925X_ENABLE_DIRECT_SPI=ON`. The faster
+host-only probes on 82h do not authorize startup. Include
+[startup expectations](../../docs/architecture.md#compatibility-startup),
 a nonzero firmware ID unique to the build, external EEPROM capacity in
 words and two distinct inputs. Each input names a GPIO and whether high
 means asserted. Wire IRQ and one selected SYNC channel. Check the
@@ -99,7 +103,7 @@ session. No monitor runs during a console case.
 
 ### IRQ and SYNC
 
-Select `monitor` for one compatibility startup followed by immediate
+Select `monitor` for one startup on the declared PDI followed by immediate
 and periodic service. This leaves IRQ routing unchanged. At cold reset
 the IRQ output and source enables are off. Polling still works. A peer
 must provide the chosen SYNC routing and pulse stimulus.
@@ -119,8 +123,8 @@ status, clears only an explicitly allowed pending timer, samples and
 rechecks AL events, then rechecks host status and input levels. AL
 Control, SYNC status, watchdogs and other sources stay with their owners.
 These reads can refresh the PDI watchdog. Each dispatch allows two passes,
-46 exchanges and one 4 ms deadline. Pending work at exhaustion gets another
-dispatch on notification or timeout. The wait requests 50 ms rounded down
+up to 46 exchanges on 80h or 22 on 82h and one 4 ms deadline.
+Pending work at exhaustion gets another dispatch on notification or timeout. The wait requests 50 ms rounded down
 to ticks, at least one tick. After four consecutive notification wakes
 the owner delays one tick so the idle task can run. Edges during that
 pause join the pending batch. Include the pause, service and serial

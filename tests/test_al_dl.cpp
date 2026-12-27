@@ -91,6 +91,8 @@ Frames wire(Op op, Part p, Word hz, unsigned polls) {
 
 bool flags(const OpenConditions& o, bool outstanding = false, bool write = false, bool cs = false) {
     return !o.transferNotRetired && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
+           !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
+           !o.miiClaimUnresolved && !o.miiCommandOutstanding &&
            o.csrCommandOutstanding == outstanding && o.writePossiblyCommitted == write &&
            o.busNotReleased == cs;
 }
@@ -274,7 +276,8 @@ void refusals(Part p) {
 }
 
 void faults(Part p, Op op) {
-    const auto expected = wire(op,p,40'000'000,1);
+    const bool direct = p.map.pdi == 0x82;
+    const auto expected = wire(op,p,direct ? 12000000 : 40000000,1);
     for (std::size_t n = 1; n <= expected.size(); ++n) {
         for (unsigned fault = 0; fault < 7; ++fault) {
             Rig rig(p);
@@ -292,27 +295,21 @@ void faults(Part p, Op op) {
             const auto& d = r.detail;
             constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                                 C::Invalidated,C::CleanupError,C::TransferError};
-            const bool write = op == Op::StationAliasWrite || (op == Op::AlStatusWrite && n > 4);
-            const auto step = (n-1) % 4;
-            const bool launch = step == (write ? 2u : 1u);
-            const bool poll = step == (write ? 3u : 2u);
-            const bool outstanding = poll || (launch && fault != 0);
-            const bool possible = (write && outstanding) ||
-                ((launch || (write && step == 1)) && fault != 0) || (op == Op::AlStatusWrite && n > 8);
+            const ServiceFault point(direct,expected,n,fault);
+            const bool outstanding = point.outstanding;
+            const bool possible = point.uncertainWrite || (!direct && (n-1)%4 == 1 && fault) ||
+                (op == Op::AlStatusWrite && point.index > 1);
             check(d.code == codes[fault] && d.attempts == n && m.log.size() == n &&
                   m.bus.sessions == n - (fault == 0 ? 1u : 0u) && !r.control && !r.link &&
                   flags(d.open,outstanding,possible,fault >= 5) &&
                   d.nativeError == (fault == 6 ? -12 : fault == 0 ? -9 : 0) &&
                   d.cleanupError == (fault >= 5 ? -6 : 0), "fault location, flags and progress");
-            const auto progress = [&](std::size_t cmd) {
-                if (n < cmd || (n == cmd && !fault)) return F::None;
-                return n > cmd + 1 ? F::Completed : F::Possible;
-            };
+            const auto read = !direct && n == 4 ? F::Completed : point.effect(0);
             if (op == Op::AlStatusWrite)
-                check(r.codeWrite == progress(7) && r.statusWrite == progress(11),
+                check(r.codeWrite == point.effect(1) && r.statusWrite == point.effect(2),
                       "independent commit progress");
-            if (op == Op::StationAliasWrite) check(r.aliasWrite == progress(3), "alias progress");
-            if (op == Op::AlControlConsume) check(r.controlRead == progress(2), "consume progress");
+            if (op == Op::StationAliasWrite) check(r.aliasWrite == point.effect(0), "alias progress");
+            if (op == Op::AlControlConsume) check(r.controlRead == read, "consume progress");
             if (n == 1 && !fault) {
                 check(rig.owner.state() == A::Ready, "refusal before first CS");
                 continue;
@@ -324,9 +321,9 @@ void faults(Part p, Op op) {
                 Session completion{};
                 m.advanceCsr(completion);
             }
-            if (op == Op::AlStatusWrite && n > 8 && fault != 4)
+            if (op == Op::AlStatusWrite && point.index == 2 && fault != 4)
                 check(m.core[0x134] == 0xCD && m.core[0x135] == 0xAB &&
-                      m.core[0x130] == ((n == 12 || (n == 11 && fault >= 2)) ? 0x13 : 1),
+                      m.core[0x130] == (point.committed(2) ? 0x13 : 1),
                       "code survives second write failure");
             check(rig.owner.startup(m.bus.nowUs + deadline,{2,1,1}).detail.code == C::Success,
                   "restart after bus and engine recovery");
@@ -415,6 +412,7 @@ int main() {
         for (Word hz : {10000000u,12000000u})
             for (Byte mode = 0; mode < 4; ++mode)
                 for (bool stepped : {false,true}) success(p,hz,stepped,mode);
+        for (auto op : operations) faults(p,op);
     }
 #endif
     for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},

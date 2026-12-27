@@ -55,7 +55,7 @@ struct Rig {
     IrqModel chip;
     Controller owner;
     Work work{owner};
-    explicit Rig(Part p, Word hz = 40000000) : chip(p.map),
+    explicit Rig(Part p, Word hz = 0) : chip(p.map),
         owner(chip.port(), testSpi(p.device,p.map,hz),
               p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
         chip.elapsed = 0;
@@ -139,6 +139,8 @@ std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
 
 bool flags(const OpenConditions& o, bool outstanding = false, bool write = false, bool cs = false) {
     return !o.transferNotRetired && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
+           !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
+           !o.miiClaimUnresolved && !o.miiCommandOutstanding &&
            o.csrCommandOutstanding == outstanding && o.writePossiblyCommitted == write &&
            o.busNotReleased == cs;
 }
@@ -185,7 +187,8 @@ void transcript(Part p, Word hz, Case v) {
 }
 
 void faults(Part p, Case v) {
-    const auto frames = wire(p,40000000,v,1);
+    const bool direct = p.map.pdi == 0x82;
+    const auto frames = wire(p,direct ? 12000000 : 40000000,v,1);
     const auto count = frames.size();
     for (std::size_t n = 1; n <= count; ++n) for (unsigned k = 0; k < 7; ++k) {
         Rig rig(p);
@@ -204,12 +207,13 @@ void faults(Part p, Case v) {
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
         const auto left = count-n;
-        const bool write = v.writes() && left < 4;
+        const bool write = v.writes() && left < (direct ? 1u : 4u);
         const bool pm = n == 1 && v.power(p);
-        const bool launch = !pm && k && (write ? left == 1 : left%4 == 2);
-        const bool poll = !pm && (write ? !left : left%4 == 1);
-        const bool stage = write && left == 2 && k;
-        const auto effect = left >= 4 ? Effect::None : launch || poll ? Effect::Possible :
+        const bool launch = !direct && !pm && k && (write ? left == 1 : left%4 == 2);
+        const bool poll = !direct && !pm && (write ? !left : left%4 == 1);
+        const bool stage = write && k && (direct || left == 2);
+        const auto effect = direct ? (!left && k ? Effect::Possible : Effect::None) :
+                            left >= 4 ? Effect::None : launch || poll ? Effect::Possible :
                             !left && !write ? Effect::Completed : Effect::None;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.snapshot &&
               !r.next && !r.wasAsserted && r.statusRead == (v.op == Op::SyncAcknowledge ? effect : Effect::None) &&
@@ -230,7 +234,11 @@ void faults(Part p, Case v) {
             m.advanceCsr(completion);
         }
         const unsigned cmd = v.writes() ? 1 : 2;
-        const bool accepted = left < cmd || (left == cmd && k >= 2);
+        // The modeled status fetch precedes the last RX byte. The
+        // cycle register model only accepts a complete DWORD. Keep
+        // the driver's possible write even for a rejected prefix.
+        const bool accepted = direct ? !left && k && (k != 1 || !v.writes()) :
+                              left < cmd || (left == cmd && k >= 2);
         check(rig.owner.startup(m.bus.nowUs + deadline,{2,1,1}).detail.code == C::Success,
               "bounded revalidation");
         if (k == 4) continue;
@@ -241,6 +249,9 @@ void faults(Part p, Case v) {
         }
         if (v.op == Op::SyncActivationWrite)
             check(m.pulses[0] == 1u + accepted && m.pulses[1] == 1u + accepted, "no second ping");
+        if (direct && v.op == Op::SyncCycleWrite && !left && k == 1)
+            check(m.log[n-1].error == Error::Rights && d.open.writePossiblyCommitted,
+                  "short cycle write requires reconciliation");
         if (v.op == Op::SyncCycleWrite)
             check(v.channel == zero ? m.core[0x9A0] == (accepted ? 0 : 22) :
                   m.core[0x9A4] == (accepted ? 0x67 : 0), "uncertain cycle");
@@ -463,8 +474,10 @@ int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : {parts[1],parts[2]}) {
         p.map = p.device == Device::Lan9253 ? direct53 : direct54;
-        for (auto v : cases)
+        for (auto v : cases) {
             for (Word hz : {10000000u,12000000u}) transcript(p,hz,v);
+            faults(p,v);
+        }
     }
 #endif
     for (auto p : parts) {

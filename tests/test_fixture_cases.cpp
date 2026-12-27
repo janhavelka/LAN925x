@@ -1,5 +1,6 @@
 #include "FixtureCases.h"
 #include "support/IrqModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <vector>
@@ -25,8 +26,10 @@ struct Part {
     Device part;
     fixture::Map map;
     bool first() const { return part == Device::Lan9252; }
-    Setup setup(unsigned hz = 40'000'000) const {
-        return {{part, SpiPdi::Compatibility, 0x1234, 3, hz, 40'000'000, true},
+    bool direct() const { return map.pdi == 0x82; }
+    Setup setup(unsigned hz = 0) const {
+        if (!hz) hz = direct() ? 10'000'000u : 40'000'000u;
+        return {{part, SpiPdi(map.pdi), 0x1234, 3, hz, 40'000'000, true},
                 first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0},
                 true, false, true, true, true, true, 64};
     }
@@ -36,12 +39,14 @@ constexpr Part parts[]{{Device::Lan9252,fixture::compat52}, {Device::Lan9253,fix
 
 // Independent commands in wire order for a cold board.
 struct Wire {
-    bool first, fast;
+    bool first, fast, direct{};
     Bytes read(Byte hi, Byte lo) const {
+        if (direct) return {3,0x30,lo,0,0,0,255};
         if (!fast) return {3,hi,lo,0,0,0,Byte(first ? 0 : 255)};
         return first ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
     }
     void core(Frames& frames, unsigned address, Byte width) const {
+        if (direct) return frames.push_back(fixture::directFrame(address,width));
         frames.insert(frames.end(), {read(3,4), {2,3,4,Byte(address),Byte(address >> 8),width,192},
                                      read(3,4), read(3,0)});
     }
@@ -71,7 +76,8 @@ struct Wire {
         Frames f;
         core(f,0xFFC,4);
         for (const Bytes& data : {Bytes{2,3,0,0x5A,0xED,0xCB,0xA9}, Bytes{2,3,0,0xA5,0x12,0x34,0x56}}) {
-            f.insert(f.end(), {read(3,4), data, {2,3,4,252,15,4,128}, read(3,4)});
+            if (direct) f.push_back(fixture::directFrame(0xFFC,4,data.data()+3));
+            else f.insert(f.end(), {read(3,4), data, {2,3,4,252,15,4,128}, read(3,4)});
             core(f,0xFFC,4);
         }
         return f;
@@ -102,9 +108,12 @@ void baseline(Part p, unsigned hz, bool third = false) {
     m.reset();
     CaseBus bus;
     unsigned observations{};
-    m.hooks.observing = [&] { ++observations; };
+    m.hooks.observing = [&] {
+        ++observations;
+        if (p.direct() && !m.log.empty() && m.log.back().requested[0] == 2) m.bus.advance(1);
+    };
     FixtureCases runner(bus,Source::Model,m.port(),setup);
-    const Wire w{p.first(), hz > 30'000'000};
+    const Wire w{p.first(), hz > 30'000'000, p.direct()};
     for (const auto& c : cases)
         check(findCase(c.name) == &c && !c.expected.empty() && c.pdi == SpiPdi::Compatibility,
               "unique named case with observation and PDI");
@@ -120,6 +129,7 @@ void baseline(Part p, unsigned hz, bool third = false) {
         check(r.outcome == O::Simulated && r.reason == Reason::None && r.test &&
               r.detail.code == OperationCode::Success && clear(r.detail.open) &&
               r.generation == m.generation && r.calls == wire.size() && r.calls <= r.test->maxCalls &&
+              r.test->pdi == setup.profile.pdi && (!p.direct() || !r.lastCommand) &&
               r.deadlineUs == start + r.test->budgetUs && m.bus.nowUs < r.deadlineUs &&
               m.log.size() == wire.size() && m.bus.sessions == sessions + wire.size() &&
               !bus.stopped && !bus.active, name.data());
@@ -143,7 +153,7 @@ void baseline(Part p, unsigned hz, bool third = false) {
     w.core(link,7,1); w.core(link,16,2); w.core(link,18,2); w.core(link,256,4); w.core(link,272,2);
     check(run("link",E::Passive,link).value == 1, "loaded link status");
     check(m.requestAl(0x13), "peer AL request");
-    m.pdiError(0x28);
+    m.pdiError(p.direct() ? 4 : 0x28);
     const auto snapshot = w.diagnostics(third);
     check(run("diagnostics",E::Passive,snapshot).value == 1, "pending AL request");
     if (p.first()) {
@@ -151,28 +161,28 @@ void baseline(Part p, unsigned hz, bool third = false) {
         const auto skipped = runner.run("pdi-error",E::Passive);
         check(skipped.outcome == O::Skipped && skipped.reason == Reason::Unsupported &&
               prior == observations && !skipped.calls, "030E reserved on LAN9252");
-    } else check(run("pdi-error",E::Passive,snapshot).value == 0x28, "53/54 error detail");
+    } else check(run("pdi-error",E::Passive,snapshot).value == (p.direct() ? 4u : 0x28u), "53/54 error detail");
     check(m.core[0x220] == 1, "no passive event loss");
     Frames consume;
     w.core(consume,0x120,2);
     const auto al = run("consume-al",E::Consuming,consume);
     check(al.value == 0x13 && al.controlRead == CoreEffect::Completed && !m.core[0x220] &&
-          m.log.size() == 4 && m.log[2].acknowledged == 1, "one AL acknowledgement");
+          m.log.size() == consume.size() && m.log[p.direct() ? 0 : 2].acknowledged == 1, "one AL acknowledgement");
     const auto idle = run("consume-al",E::Consuming,consume);
     check(idle.value == 0x13 && idle.controlRead == CoreEffect::Completed &&
-          m.log.size() == 4 && !m.log[2].acknowledged, "read completes even without a request");
+          m.log.size() == consume.size() && !m.log[p.direct() ? 0 : 2].acknowledged, "read completes even without a request");
     const auto reserved = initializeScratch(m);
     const auto before = m.core;
     const auto ram = run("scratch",E::Reversible,w.scratch(),reserved);
     check(ram.value == 0xA9CBED5A && ram.original == 0x563412A5 &&
           ram.restore == Restore::Verified && m.core == before, "restore including adjacent bytes");
-    Frames resetWire{w.read(0,100),w.read(0,116),{2,1,248,1,0,0,0},w.read(0,100),w.read(0,100),w.read(0,116)};
+    Frames resetWire{w.read(0,100),w.read(0,116),{2,Byte(p.direct() ? 0x31 : 1),248,1,0,0,0},w.read(0,100),w.read(0,100),w.read(0,116)};
     if (third) {
         m.fault(6).corruptReply = 0; // READY still low on the first recovery poll.
         resetWire.push_back(w.read(0,116));
     }
     const auto reset = run("digital-reset",E::Disruptive,resetWire);
-    check(reset.advanceGeneration && !m.freeRun && m.core[0x140] == 0x80, "digital reset reload");
+    check(reset.advanceGeneration && !m.freeRun && m.core[0x140] == p.map.pdi, "digital reset reload");
     ++m.generation;
     m.log.clear();
     if (third) m.fault(6) = {};
@@ -299,7 +309,15 @@ void refusals(Part p) {
     s = p.setup(); s.board.siliconRevision.reset(); refuse(s,Reason::Declaration);
     s = p.setup(); s.profile.device = {}; refuse(s,Reason::Declaration);
     s = p.setup(); s.profile.externalEepromDefaults = false; refuse(s,Reason::Declaration);
-    s = p.setup(); s.profile.pdi = SpiPdi::Direct; refuse(s,Reason::Declaration);
+    s = p.setup(); s.profile.pdi = SpiPdi::Direct; s.profile.clockHz = 20'000'000;
+    refuse(s,Reason::Declaration);
+    s.profile.clockHz = 10'000'000;
+    s.profile.device = Device::Lan9252;
+    refuse(s,Reason::Declaration);
+#if !defined(LAN925X_ENABLE_DIRECT_SPI) || !LAN925X_ENABLE_DIRECT_SPI
+    s.profile.device = Device::Lan9253;
+    refuse(s,Reason::Declaration);
+#endif
     s = p.setup(); s.pinConflict = true; refuse(s,Reason::Pins);
     s = p.setup(); s.pinsVerified = false; refuse(s,Reason::Pins);
     for (Range range : {Range{}, Range{0xFFC,5}, Range{0xFFFFFFFCu,4}, Range{0x1000,4}}) {
@@ -321,33 +339,36 @@ void faults(Part p) {
         CaseBus bus;
         FixtureCases runner(bus,Source::Model,m.port(),p.setup());
         FixtureCases peer(bus,Source::Model,other.port(),parts[0].setup());
+        if (p.direct()) m.hooks.observing = [&] { m.bus.advance(1); };
         check(runner.run("startup",E::Passive).outcome == O::Simulated, "fault setup");
         m.log.clear();
         m.hooks.selected = [&] {
             check(peer.run("startup",E::Passive).reason == Reason::Busy &&
                   runner.run("irq",E::Passive).reason == Reason::Busy, "one active case");
-            if (fault == 0 && m.log.size() == 8) runner.cancel();
+            if (fault == 0 && m.log.size() == (p.direct() ? 2u : 8u)) runner.cancel();
         };
         const bool al = fault >= 7;
+        constexpr unsigned csrCounts[]{16,1,7,8,15,20,9,4,2,3};
+        constexpr unsigned directCounts[]{4,1,2,2,4,5,3,1,1,1};
+        const auto at = p.direct() ? directCounts[fault] : csrCounts[fault];
         const auto range = al ? Range{} : initializeScratch(m);
         const auto original = m.core;
         if (al) check(m.requestAl(0x12), "seed consuming case");
         switch (fault) {
         case 0: break;
-        case 1: m.fault(1).refuse = true; break;
-        case 2: m.fault(7).loseAfter = 0; break; // Write CMD accepted.
-        case 3: m.fault(8).lateAfter = 1; break;
-        case 4: m.fault(15).releaseAfter = 1; break; // Restore CMD.
-        case 5: m.fault(20).corruptReply = 42; break;
-        case 6: m.fault(9).resetAfter = 1; break;
-        case 7: m.fault(4).loseAfter = 0; break; // AL already released.
-        case 8: m.fault(2).stopAfter = 3; break;
-        case 9: m.fault(3).releaseAfter = 1; break;
+        case 1: m.fault(at).refuse = true; break;
+        case 2: m.fault(at).loseAfter = 0; break; // Write CMD accepted.
+        case 3: m.fault(at).lateAfter = 1; break;
+        case 4: m.fault(at).releaseAfter = 1; break; // Restore CMD.
+        case 5: m.fault(at).corruptReply = 42; break;
+        case 6: m.fault(at).resetAfter = 1; break;
+        case 7: m.fault(at).loseAfter = 0; break; // AL already released.
+        case 8: m.fault(at).stopAfter = 3; break;
+        case 9: m.fault(at).releaseAfter = 1; break;
         }
         const auto r = al ? runner.run("consume-al",E::Consuming) :
                             runner.run("scratch",E::Reversible,range);
-        constexpr unsigned counts[]{16,1,7,8,15,20,9,4,2,3};
-        check(r.calls == counts[fault] && m.log.size() == r.calls && !bus.active, "stop at fault");
+        check(r.calls == at && m.log.size() == r.calls && !bus.active, "stop at fault");
         if (!fault) {
             check(r.outcome == O::Cancelled && r.restore == Restore::Verified && m.core == original &&
                   !bus.stopped && !r.value, "cancel after write, only restore and verify");
@@ -364,14 +385,16 @@ void faults(Part p) {
               peer.run("startup",E::Passive).reason == Reason::Stopped &&
               other.log.empty() && m.log.size() == r.calls, "uncertain bus stops without replay");
         if (!al && fault > 1) check(r.restore == Restore::Unverified, "unresolved scratch");
-        if (fault == 2) check(r.detail.open.csrCommandOutstanding && r.detail.open.writePossiblyCommitted &&
-                              m.busy(), "lost command reply");
+        if (fault == 2) check(r.detail.open.csrCommandOutstanding == !p.direct() &&
+                              r.detail.open.writePossiblyCommitted && m.busy() == !p.direct() &&
+                              (!p.direct() || m.core[0xFFC] == 0x5A), "lost command reply");
         if (fault == 3) check(r.detail.attempt.lateReturn() && r.reason == Reason::Clock, "late");
         if (fault == 4 || fault == 9)
             check(r.detail.cleanupError == -6 && r.detail.open.busNotReleased, "cleanup retained");
         if (fault == 5) check(r.reason == Reason::Mismatch, "failed restoration readback");
         if (fault == 6) check(r.reason == Reason::Generation, "reset invalidation");
-        if (fault == 7) check(r.controlRead == CoreEffect::Completed && !m.core[0x220], "lost AL");
+        if (fault == 7) check(r.controlRead == (p.direct() ? CoreEffect::Possible : CoreEffect::Completed) &&
+                              !m.core[0x220], "lost AL");
         if (fault == 8) check(r.detail.attempt.lengthMismatch, "short");
     }
 }
@@ -391,11 +414,11 @@ void interruptions(Part p) {
             m.bus.sessions = 0;
             unsigned at = 1;
             if (fault) {
-                if (c.id == CaseId::Scratch) at = 7;
+                if (c.id == CaseId::Scratch) at = p.direct() ? 2 : 7;
                 if (c.id == CaseId::DigitalReset) at = 3;
-                if (c.id == CaseId::ConsumeAl || c.id == CaseId::Link) at = 2;
+                if (!p.direct() && (c.id == CaseId::ConsumeAl || c.id == CaseId::Link)) at = 2;
                 if (c.id == CaseId::Startup) at = 5;
-                if (c.id == CaseId::Diagnostics || c.id == CaseId::PdiError) at = 4;
+                if (c.id == CaseId::Diagnostics || c.id == CaseId::PdiError) at = p.direct() ? 3 : 4;
             }
             auto& f = m.fault(at);
             switch (fault) {
@@ -433,5 +456,24 @@ int main() {
         faults(part);
         interruptions(part);
     }
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto part : fixture::directParts<Part>) {
+        baseline(part,10'000'000);
+        baseline(part,12'000'000,true);
+        refusals(part);
+        faults(part);
+        interruptions(part);
+        IrqModel m(part.map);
+        CaseBus bus;
+        FixtureCases runner(bus,Source::Model,m.port(),part.setup());
+        check(runner.run("startup",E::Passive).outcome == O::Simulated,"direct scratch setup");
+        m.log.clear();
+        // Exactly 30 us remain at 10 MHz for 32 bytes and four wait ticks.
+        m.elapsed = 1970;
+        const auto r = runner.run("scratch",E::Reversible,initializeScratch(m));
+        check(r.reason == Reason::Clock && r.calls == 1 && r.original == 0x563412A5 &&
+              r.restore == Restore::None && m.core[0xFFC] == 0xA5,"refuse before direct modification");
+    }
+#endif
     return failures ? 1 : 0;
 }

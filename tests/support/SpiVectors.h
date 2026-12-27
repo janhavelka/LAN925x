@@ -1,5 +1,6 @@
 #pragma once
 
+#include <LAN925x/Controller.h>
 #include "ChipModel.h"
 
 namespace fixture {

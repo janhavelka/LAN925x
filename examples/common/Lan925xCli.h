@@ -109,7 +109,9 @@ private:
         const auto cached = owner_.run("resources", Effect::Cached);
         test(cached.outcome == Outcome::Cached && cached.value && *cached.value && !cached.calls);
         for (const auto& c : cases) {
-            test(findCase(c.name) == &c && c.name.size() <= maxToken && !c.expected.empty());
+            const auto* selected = findCase(c.name, s.profile.pdi);
+            test(selected && selected->pdi == s.profile.pdi && selected->id == c.id &&
+                 c.name.size() <= maxToken && !c.expected.empty());
             if (c.effect != Effect::Cached) ++skip; // Never auto-run live cases.
         }
         emit("selftest pass=%u fail=%u skip=%u\n", pass, fail, skip);
@@ -185,9 +187,11 @@ private:
                  "events clock eeprom WORD consume-al watch N stress N case NAME [CONFIRM] N=1..%u "
                  "progress=case,index\n",
                  unsigned(Samples{}.size()));
-            for (const auto& c : cases)
-                emit("case %s effect=%u max=%u us=%lld\n", c.name.data(), unsigned(c.effect),
-                     c.maxCalls, static_cast<long long>(c.budgetUs));
+            for (const auto& c : cases) {
+                const auto* selected = findCase(c.name, owner_.setup().profile.pdi);
+                if (selected) emit("case %s effect=%u max=%u us=%lld\n", c.name.data(), unsigned(c.effect),
+                                   selected->maxCalls, static_cast<long long>(c.budgetUs));
+            }
             return end("ok");
         }
         if (n == 2 && cmd == "version") return version();
@@ -196,7 +200,7 @@ private:
         std::string_view name;
         std::uint32_t index{}, count = 1;
         if (cmd == "case") {
-            const auto* c = findCase(tokens[2]);
+            const auto* c = findCase(tokens[2], owner_.setup().profile.pdi);
             if (!c || c->effect == Effect::Consuming) return end("invalid");
             if (c->effect == Effect::Disruptive || c->effect == Effect::Reversible) {
                 if (!maintenance || n != 4 || tokens[3] != "CONFIRM") return end("denied");
@@ -214,7 +218,7 @@ private:
             name = cmd == "validate" ? "startup" : cmd;
         } else return end("invalid");
 
-        const auto* c = findCase(name);
+        const auto* c = findCase(name, owner_.setup().profile.pdi);
         if (!c) return end("invalid");
         Samples samples{};
         const auto r = owner_.run(name, c->effect, scratch, index, count, &samples);

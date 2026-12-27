@@ -300,7 +300,8 @@ void race(Part p) {
 }
 
 void faults(Part p) {
-    const auto frames = wire(p,3,40000000,1);
+    const bool direct = p.map.pdi == 0x82;
+    const auto frames = wire(p,3,direct ? 12000000 : 40000000,1);
     using Phase = OperationPhase;
     constexpr Phase csr[]{Phase::CsrIdle,Phase::CsrLaunch,Phase::CsrWait,Phase::CsrData};
     for (unsigned n = 1; n <= frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
@@ -320,18 +321,19 @@ void faults(Part p) {
         const auto& d = r.detail;
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
-        const bool launch = n > 2 && n%4 == 0 && k;
-        const bool poll = n > 2 && n%4 == 1;
-        const unsigned slot = n <= 2 ? n-1 : 2+(n-3)/4;
+        const bool launch = !direct && n > 2 && n%4 == 0 && k;
+        const bool poll = !direct && n > 2 && n%4 == 1;
+        const unsigned slot = direct || n <= 2 ? n-1 : 2+(n-3)/4;
         const unsigned failed = slot + unsigned(p.first() && slot >= 23);
-        const auto phase = n <= 2 ? Phase::SystemRead : csr[(n-3)%4];
+        const auto phase = n <= 2 ? Phase::SystemRead : direct ? Phase::DirectRead : csr[(n-3)%4];
         const auto& frame = frames[n-1];
         std::size_t prior{};
         for (unsigned i = 0; i < n-1; ++i) prior += frames[i].size();
         const auto sent = !k || k == 6 ? 0u : frame.size() - unsigned(k == 1);
         const auto received = k == 2 ? 0u : sent;
         check(d.operation == Operation::DiagnosticRead && d.phase == phase &&
-              d.space == RegisterPath::System && d.offset == 256u*frame[1] + frame[2] &&
+              d.space == (direct && n > 2 ? RegisterPath::EscDirect : RegisterPath::System) &&
+              d.offset == 256u*(frame[1] & 0x3Fu) + frame[2] &&
               d.attempt.requested == frame.size() && d.attempt.sent == sent &&
               d.attempt.received == received && d.sent == prior + sent && d.received == prior + received &&
               d.attempt.deviceEffectPossible == (k != 0) && d.deviceEffectPossible == (n > 1 || k != 0),
@@ -343,7 +345,7 @@ void faults(Part p) {
               d.attempt.lateReturn() == (k == 3) && d.attempt.generationChanged == (k == 4),
               "exact fault, progress and recovery flags");
         if (k == 2 && launch) check(!m.log.empty() && m.log.back().launched,"accepted command with lost reply");
-        if (k == 2 && n == 5)
+        if (k == 2 && n == (direct ? 3u : 5u))
             check(!m.log.empty() && m.log.back().coreRead && (m.core[0x110] & 2) &&
                   r.snapshot.samples[2].state == State::Failed,"lost first poll after watchdog reload");
         for (unsigned i = 0; i < std::size(reads); ++i) {
@@ -464,6 +466,7 @@ int main() {
         for (Byte mode = 0; mode < 4; ++mode)
             for (Word hz : {10000000u,12000000u}) exact(p,mode,hz);
         arbitration(p);
+        faults(p);
     }
 #endif
     for (auto p : parts) {

@@ -89,6 +89,8 @@ Frames wire(Op op, Part p, Word hz, unsigned polls) {
 
 bool flags(const OpenConditions& o, bool outstanding = false, bool write = false, bool cs = false) {
     return !o.transferNotRetired && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
+           !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
+           !o.miiClaimUnresolved && !o.miiCommandOutstanding &&
            o.csrCommandOutstanding == outstanding && o.writePossiblyCommitted == write &&
            o.busNotReleased == cs;
 }
@@ -457,7 +459,8 @@ void publication(Part p, Op op) {
 }
 
 void faults(Part p, Op op) {
-    const auto expected = wire(op,p,40'000'000,1);
+    const bool direct = p.map.pdi == 0x82;
+    const auto expected = wire(op,p,direct ? 12000000 : 40000000,1);
     for (std::size_t n = 1; n <= expected.size(); ++n) {
         for (unsigned fault = 0; fault < 7; ++fault) {
             Rig rig(p);
@@ -475,25 +478,18 @@ void faults(Part p, Op op) {
             const auto& d = r.detail;
             constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                                 C::Invalidated,C::CleanupError,C::TransferError};
-            const bool write = op == Op::ManagerControl && n > 4;
-            const auto step = (n-1) % 4;
-            const bool launch = step == (write ? 2u : 1u);
-            const bool poll = step == (write ? 3u : 2u);
-            const bool outstanding = poll || (launch && fault != 0);
-            const bool possible = (write && outstanding) ||
-                ((launch || (write && step == 1)) && fault != 0);
+            const ServiceFault point(direct,expected,n,fault);
+            const bool outstanding = point.outstanding;
+            const bool possible = point.uncertainWrite || (!direct && (n-1)%4 == 1 && fault);
             check(d.code == codes[fault] && d.attempts == n && m.log.size() == n &&
                   m.bus.sessions == n - (fault == 0 ? 1u : 0u) && !r.activation && !r.manager && !r.fmmu &&
                   flags(d.open,outstanding,possible,fault >= 5) &&
                   d.nativeError == (fault == 6 ? -12 : fault == 0 ? -9 : 0) &&
                   d.cleanupError == (fault >= 5 ? -6 : 0), "fault location, flags and progress");
-            const auto progress = [&](std::size_t cmd) {
-                if (n < cmd || (n == cmd && !fault)) return F::None;
-                return n > cmd + 1 ? F::Completed : F::Possible;
-            };
-            if (op == Op::ActivationConsume) check(r.activationRead == progress(2), "consume progress");
-            if (op == Op::ManagerControl) check(r.pdiWrite == progress(7), "write progress");
-            if (write && n == 5)
+            const auto read = !direct && n == 4 ? F::Completed : point.effect(0);
+            if (op == Op::ActivationConsume) check(r.activationRead == read, "consume progress");
+            if (op == Op::ManagerControl) check(r.pdiWrite == point.effect(1), "write progress");
+            if (op == Op::ManagerControl && !direct && n == 5)
                 check(r.lastCommand == 0x40010807u + p.lastSm()*8,
                       "failed second idle retains trustworthy read completion");
             if (n == 1 && !fault) {
@@ -508,8 +504,8 @@ void faults(Part p, Op op) {
                 m.advanceCsr(completion);
             }
             if (fault != 4) {
-                const bool committed = write && (n == 8 || (n == 7 && fault >= 2));
-                const bool consumed = op == Op::ActivationConsume && (n > 2 || (n == 2 && fault >= 2));
+                const bool committed = op == Op::ManagerControl && point.committed(1);
+                const bool consumed = op == Op::ActivationConsume && point.committed(0);
                 check(m.core[0x807 + p.lastSm()*8] == (committed ? 3 : 0xFE) &&
                       m.core[0x220] == (consumed ? 0x41 : 0x51), "model effects after recovery");
             }
@@ -532,6 +528,7 @@ int main() {
         for (Word hz : {10000000u,12000000u})
             for (bool stepped : {false,true}) success(p,hz,stepped);
         managerFlags(p);
+        for (auto op : operations) faults(p,op);
     }
 #endif
     for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},

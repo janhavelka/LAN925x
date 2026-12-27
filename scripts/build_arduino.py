@@ -35,11 +35,11 @@ def main():
 
     pio = ROOT / "scripts/pio.cmd" if os.name == "nt" else "pio"
     app = output / project
-    for env in ("offline", "compile_only"):
+    for env in ("offline", "compile_only", "direct_compile_only"):
         subprocess.run([pio, "run", "-e", env], cwd=app, check=True)
         image = (app / ".pio/build" / env / "firmware.bin").read_bytes()
         for marker in (b"version firmware=", b"commands help version", b"generation=%lu calls="):
-            if (marker in image) != (env == "compile_only"):
+            if (marker in image) != (env != "offline"):
                 raise ValueError(f"Unexpected console selection in {env}: {marker}")
         print(f"Verified {env} console selection", flush=True)
 

@@ -36,15 +36,17 @@ def command(name):
     return f"case {name}" + (" CONFIRM" if name in MAINTENANCE else "")
 
 
-def model_profile(part):
+def model_profile(part, direct=False):
+    require(not direct or part in (9253, 9254), "direct SPI needs LAN9253 or LAN9254")
     library = json.loads((ROOT / "library.json").read_text(encoding="utf-8"))
     return dict(firmware=1, library=library["version"], source="model", part=part,
-                design=4660, silicon=22136, pdi=128, mode=3, hz=40000000, limit=40000000,
+                design=4660, silicon=22136, pdi=130 if direct else 128, mode=3,
+                hz=10000000 if direct else 40000000, limit=40000000,
                 external=1, addressBytes=1, words=64, chipMode=0, spiConfig=-1 if part == 9252 else 0)
 
 
 def fixture_profile(args, count):
-    require(args.port and args.case and args.profile and args.part is None,
+    require(args.port and args.case and args.profile and args.part is None and not args.direct,
             "serial needs --port, --case and --profile with the part declared inside")
 
     def unique_fields(pairs):
@@ -66,7 +68,8 @@ def fixture_profile(args, count):
             and 0 < v["firmware"] <= UINT32 and v["part"] in (9252, 9253, 9254)
             and 0 <= v["design"] < 0xFFFF and 0 <= v["silicon"] <= 0xFFFF
             and v["maintenance"] in (0, 1), "incomplete fixture identity")
-    require(v["pdi"] == 128 and v["mode"] in (0, 3) and 0 < v["hz"] <= v["limit"] <= UINT32
+    direct = v["pdi"] == 130 and v["part"] in (9253, 9254) and 10000000 <= v["hz"] <= 12000000
+    require((v["pdi"] == 128 or direct) and v["mode"] in (0, 3) and 0 < v["hz"] <= v["limit"] <= UINT32
             and v["hz"] <= 80000000 and v["chipMode"] in range(4)
             and (v["spiConfig"] == -1 and v["chipMode"] != 1 if v["part"] == 9252
                  else v["spiConfig"] in range(8)), "unsupported SPI declaration")
@@ -89,7 +92,7 @@ def plan(args):
         require(args.profile is None, "--profile requires --port")
         part = args.part or 9252
         exe = args.exe or ROOT / "build" / ("lan925x_cli.exe" if sys.platform == "win32" else "lan925x_cli")
-        target = dict(executable=str(exe.absolute()), version=model_profile(part),
+        target = dict(executable=str(exe.absolute()), version=model_profile(part, args.direct),
                       first=1 + secrets.randbelow(UINT32 - len(commands)), boot=None, generation=5)
     else:
         target = fixture_profile(args, len(commands))
@@ -139,7 +142,7 @@ async def connect(config):
             yield SerialLines(port)
         return
     child = await asyncio.create_subprocess_exec(
-        config["executable"], str(config["version"]["part"]),
+        config["executable"], str(config["version"]["part"]) + ("-82" if config["version"]["pdi"] == 130 else ""),
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=LINE)
     try:
         yield HostLines(child)
@@ -248,6 +251,10 @@ class Run:
                        "free-run": 1, "field": 4, "link": 20, "events": 8, "clock": 8,
                        "diagnostics": 130, "pdi-error": 130, "consume-al": 4, "scratch": 20,
                        "digital-reset": 7, "phy": 284, "eeprom": 1112}.get(name)
+            if self.identity["pdi"] == 130:
+                maximum = {"startup": 18, "link": 5, "field": 1, "events": 2, "clock": 2,
+                           "diagnostics": 34, "pdi-error": 34, "consume-al": 1, "scratch": 5,
+                           "phy": 71, "eeprom": 278}.get(name, maximum)
             effect = {"resources": 0, "consume-al": 2, "scratch": 3, "digital-reset": 4,
                       "phy": 5, "eeprom": 5}.get(name, 1)
             long_case = name in ("diagnostics", "pdi-error", "digital-reset", "phy", "eeprom")
@@ -262,33 +269,35 @@ class Run:
     def check_transfer(self, name, calls, operation, progress):
         first = self.identity["part"] == 9252
         startup_fields = 12 if first else 13
-        # One CSR poll per command. Only discovery, reset and the two
-        # management status loops vary the work for a given profile.
+        direct = self.identity["pdi"] == 130
+        stride = 1 if direct else 4  # One FASTREAD or one complete single-poll CSR transaction.
+        extra_port = self.identity["chipMode"] >= 2
         if name == "startup":
-            valid = 3 <= calls - 4 * startup_fields <= 5
+            valid = 3 <= calls - stride * startup_fields <= 5
         elif name == "probe":
             valid = 3 <= calls <= 5
         elif name == "digital-reset":
             valid = 5 <= calls <= 7
         elif name in ("diagnostics", "pdi-error"):
-            extra_port = self.identity["chipMode"] >= 2
-            valid = calls == (114 if first else 118) + (12 if extra_port else 0)
+            fields = (28 if first else 29) + (3 if extra_port else 0)
+            valid = calls == 2 + stride * fields
         elif name in ("phy", "eeprom"):
             # One BUSY observation and one idle observation at minimum.
             fixed, polls = (39, 32) if name == "phy" else (21 if first else 22, 256)
-            valid = calls % 4 == 0 and 2 <= calls // 4 - fixed <= polls
+            valid = calls % stride == 0 and 2 <= calls // stride - fixed <= polls
         else:
             valid = calls == operation["maxCalls"]
         require(valid, f"invalid {name} exchange count")
 
-        # The operation describes the final public call. Scratch ends with
-        # one four-exchange readback. Each CSR access writes CMD, and each
-        # indirect write also stages DATA. Direct host reads need neither.
-        frames = 4 if name == "scratch" else calls
-        direct = {"probe": (3, 0x50), "digital-reset": (2, 0x74),
-                  "irq": (8, 0x58), "timer": (8, 0x58), "free-run": (8, 0x9C)}
-        if name in direct:
-            phase, offset = direct[name]
+        # The operation describes the final public call, just the last
+        # readback for scratch. Host words move to the upper window on 82h.
+        frames = stride if name == "scratch" else calls
+        host = {"probe": (3, 0x50), "digital-reset": (2, 0x74),
+                "irq": (8, 0x58), "timer": (8, 0x58), "free-run": (8, 0x9C)}
+        if name in host:
+            phase, offset = host[name]
+            if direct:
+                offset += 0x3000
             require(progress["esc"] == progress["cmd"] == -1, "unexpected indirect access")
             writes = int(name == "digital-reset")
         else:
@@ -300,6 +309,19 @@ class Run:
                 "link": (0x110, 2), "diagnostics": (0x110, 2), "pdi-error": (0x110, 2),
                 "phy": (0x517, 1), "eeprom": (0x501, 1),
             }[name]
+            if direct:
+                # FASTREAD costs five bytes plus starting lane and valid
+                # bytes. Count both split halves and any later status polls.
+                diagnostic = 252 if extra_port else 229
+                size = {"startup": 92 + (calls - 13) * 7, "field": 7, "consume-al": 7,
+                        "scratch": 9, "events": 18, "clock": 18, "link": 41,
+                        "diagnostics": diagnostic, "pdi-error": diagnostic,
+                        "phy": 297 + (calls - 41) * 7, "eeprom": 171 + (calls - 24) * 9}[name]
+                require(progress["esc"] == address and progress["cmd"] == -1 and
+                        (operation["phase"], operation["offset"]) == (21, address),
+                        "wrong direct target or command")
+                require(operation["tx"] == operation["rx"] == size, "inconsistent direct wire totals")
+                return
             # Same defined bits as CoreAccess, with BUSY clear.
             cmd = progress["cmd"]
             expected = 0x40000000 | (width << 16) | address
@@ -412,6 +434,7 @@ def main(argv=None):
     backend.add_argument("--port", help="explicit serial device for an admitted fixture")
     parser.add_argument("--profile", type=Path, help="expected serial identity JSON")
     parser.add_argument("--part", type=int, choices=(9252, 9253, 9254), help="model part (default 9252)")
+    parser.add_argument("--direct", action="store_true", help="select the 10 MHz 82h model")
     parser.add_argument("--case", help="one named case (model default startup)")
     parser.add_argument("--confirm", choices=["CONFIRM"], help="required for scratch or digital-reset")
     parser.add_argument("--timeout-ms", type=int, default=3000, help="per console request")

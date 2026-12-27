@@ -8,8 +8,10 @@ The [test](../../tests/test_fixture_cases.cpp) uses an in-memory model.
 
 Use one `FixtureCases` per chip and one `CaseBus` per bus. A single
 owner serializes synchronous calls and keeps the port context alive.
-Construction and lookup call neither port callback. Inspect the
-`cases` array for the accepted part group, PDI, effect, equipment,
+Construction and lookup call neither port callback. Use
+`findCase(name, pdi)` to select `cases` (80h, the default) or
+`directCases` (82h with `LAN925X_ENABLE_DIRECT_SPI`). Check the result
+for the accepted part group, PDI, effect, equipment,
 startup requirement, scratch extent, maximum exchanges, time budget
 and expected observation. Select one name and the intended effect.
 Never iterate the list to run live tests.
@@ -27,7 +29,9 @@ if (result.outcome == Outcome::Simulated) {
 ```
 
 Declare both revisions, external EEPROM, CHIP_MODE, four-wire SPI
-0x80 settings and verified, uncontested wiring. Passive cases can
+and verified, uncontested wiring. Select 80h on any part or 82h on
+LAN9253/54 with [direct timing](../../docs/spi.md#direct-timing),
+10 to 12 MHz and at least nine bytes per exchange. Passive cases can
 wake the part, issue CSR read commands and refresh the PDI watchdog.
 Only the cached lookup needs no live board declarations beyond part
 and PDI. It returns capacity in bytes. Startup checks the loaded KiB
@@ -42,8 +46,10 @@ request. Its PDI error variant skips LAN9252 before callbacks.
 - Supply `{0x0FFC, 4}` as the third argument to the reversible case only
   after initializing and reserving that User RAM word against other
   writers in the current generation. Each run needs a fresh declaration.
-  The runner budgets each exchange at the host read frame length and
-  checks the remaining wire time again before writing the pattern.
+  On 80h the runner reserves a host read frame per exchange. On 82h
+  it reserves three nine-byte reads, two seven-byte writes and four
+  microseconds for posted writes. It rechecks the remaining wire time
+  before writing the pattern.
   Leave margin for scheduling and transport overhead on the actual port.
   The owner can signal `cancel()` from a synchronous callback. The runner
   finishes the current public operation. After a confirmed write it
@@ -61,6 +67,8 @@ keeps the total exchange count and the last operation's details, including
 native errors and open conditions. On indirect access, inspect
 `escAddress` and `lastCommand` for the core target and last reliable
 command sample. The physical host offset stays in `detail.offset`.
+For a direct core operation `escAddress` identifies the ESC target and
+`lastCommand` is absent. A lost read can still acknowledge a source.
 Only a confirmed first refusal before CS leaves the bus usable after
 a failed transfer. When stopped, follow
 the [recovery table](../../docs/architecture.md#recovery) for every affected

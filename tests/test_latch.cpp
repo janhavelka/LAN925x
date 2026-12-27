@@ -53,7 +53,7 @@ struct Rig {
     IrqModel m;
     Controller owner;
     Work work{owner};
-    explicit Rig(Part p, Word hz = 40000000) : m(p.map),
+    explicit Rig(Part p, Word hz = 0) : m(p.map),
         owner(m.port(),testSpi(p.device,p.map,hz),
               p.extra() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1}) {
         m.elapsed = 0;
@@ -128,6 +128,8 @@ std::vector<Bytes> wire(Part p, Word hz, Op op, Vector v, unsigned polls) {
 
 bool flags(const OpenConditions& o, bool outstanding = false, bool write = false, bool cs = false) {
     return !o.transferNotRetired && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
+           !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
+           !o.miiClaimUnresolved && !o.miiCommandOutstanding &&
            o.csrCommandOutstanding == outstanding && o.writePossiblyCommitted == write &&
            o.busNotReleased == cs;
 }
@@ -173,7 +175,8 @@ void transcript(Part p, Word hz, Op op, Vector v) {
 }
 
 void faults(Part p, Op op, Vector v) {
-    const auto frames = wire(p,40000000,op,v,1);
+    const bool direct = p.map.pdi == 0x82;
+    const auto frames = wire(p,direct ? 12000000 : 40000000,op,v,1);
     const auto count = frames.size();
     for (std::size_t n = 1; n <= count; ++n) for (unsigned k = 0; k < 7; ++k) {
         Rig rig(p);
@@ -192,14 +195,16 @@ void faults(Part p, Op op, Vector v) {
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
         const auto left = count-n;
-        const bool write = op == Op::LatchConfigure && left < 4;
+        const bool write = op == Op::LatchConfigure && left < (direct ? 1u : 4u);
         const bool pm = n == 1 && p.extra();
-        const bool launch = !pm && k && (write ? left == 1 : left%4 == 2);
-        const bool poll = !pm && (write ? !left : left%4 == 1);
-        const bool stage = write && left == 2 && k;
-        const auto low = op != Op::LatchConsume || left > 6 ? Effect::None :
+        const bool launch = !direct && !pm && k && (write ? left == 1 : left%4 == 2);
+        const bool poll = !direct && !pm && (write ? !left : left%4 == 1);
+        const bool stage = write && k && (direct || left == 2);
+        const auto low = op != Op::LatchConsume ? Effect::None :
+                         direct ? (!left ? Effect::Completed : left == 1 && k ? Effect::Possible : Effect::None) :
+                         left > 6 ? Effect::None :
                          left <= 4 ? Effect::Completed : left == 5 || k ? Effect::Possible : Effect::None;
-        const auto control = write && (launch || poll) ? Effect::Possible : Effect::None;
+        const auto control = write && (launch || poll || (direct && k)) ? Effect::Possible : Effect::None;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.status && !r.time &&
               r.timeRead == low && r.possibleEventMask == (low == Effect::None ? 0 : v.mask) &&
               r.controlWrite == control && m.bus.sessions == n - (k ? 0u : 1u) &&
@@ -222,10 +227,11 @@ void faults(Part p, Op op, Vector v) {
               "bounded revalidation");
         if (k == 4) continue;
         if (op == Op::LatchConfigure) {
-            const bool accepted = !left || (left == 1 && k >= 2);
+            const bool accepted = direct ? !left && k >= 2 : !left || (left == 1 && k >= 2);
             check(m.core[0x900 + v.control] == (accepted ? v.mask : 0),"uncertain write");
         } else {
-            const bool consumed = op == Op::LatchConsume && (left < 6 || (left == 6 && k >= 2));
+            const bool consumed = op == Op::LatchConsume &&
+                                  (direct ? !left || (left == 1 && k) : left < 6 || (left == 6 && k >= 2));
             const unsigned index = (v.low - 0xB0u)/8;
             check(m.core[0x900 + v.status] == (consumed ? 3-v.mask : 3) && m.core[0x220] == 14 &&
                   m.core[v.status == 0xAE ? 0x9AF : 0x9AE] == 3 && m.edgeReads[index] == unsigned(consumed),
@@ -478,8 +484,10 @@ int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>)
         for (auto v : vectors)
-            for (auto op : ops)
+            for (auto op : ops) {
                 for (Word hz : {10000000u,12000000u}) transcript(p,hz,op,v);
+                faults(p,op,v);
+            }
 #endif
     for (auto p : parts) {
         limits(p);

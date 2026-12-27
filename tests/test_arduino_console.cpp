@@ -1,5 +1,6 @@
 #include "Console.h"
 #include "IrqModel.h"
+#include "SpiVectors.h"
 
 #include <cstdio>
 #include <string>
@@ -13,12 +14,17 @@ void check(bool good, const char* message) {
     if (!good && ++failures < 20) std::fprintf(stderr, "FAIL %s\n", message);
 }
 
-struct Part { Device device; fixture::Map map; };
+struct Part {
+    Device device;
+    fixture::Map map;
+    bool direct() const { return map.pdi == 0x82; }
+};
 constexpr Part parts[]{{Device::Lan9252,fixture::compat52}, {Device::Lan9253,fixture::compat53},
                        {Device::Lan9254,fixture::compat54}};
 
 arduino_cli::Declaration declaration(Part p, bool fast) {
-    return {{{p.device,SpiPdi::Compatibility,0x1234,0,fast ? 40'000'000u : 20'000'000u,
+    return {{{p.device,SpiPdi(p.map.pdi),0x1234,0,
+              p.direct() ? 10'000'000u : fast ? 40'000'000u : 20'000'000u,
               40'000'000,true},12,11,13,10},
             p.device == Device::Lan9252 ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0},
             64,41,true};
@@ -139,7 +145,7 @@ void run(Part p, bool fast) {
     const bool first = p.device == Device::Lan9252;
     for (std::size_t i = 0; i < log.size(); ++i) {
         const Byte offset = i == 0 ? 0x64 : i == 1 ? 0x74 : 0x50;
-        Bytes frame{3,0,offset,0,0,0,0};
+        Bytes frame{3,Byte(p.direct() ? 0x30 : 0),offset,0,0,0,0};
         if (fast) {
             frame = {11,0,offset,0,0,0,0,0};
             if (!first) frame.insert(frame.begin()+3,4);
@@ -149,7 +155,7 @@ void run(Part p, bool fast) {
     }
     log.clear();
     r.send("4 validate\n");
-    check(r.has("end console") && log.size() == (first ? 51u : 55u), "validate controller");
+    check(r.has("end console") && log.size() == (p.direct() ? 16u : first ? 51u : 55u), "validate controller");
     log.clear();
     r.send("5 case scratch CONFIRM\n6 consume-al\n7 phy 0\n8 eeprom 0\n9 case digital-reset CONFIRM\n");
     check(log.empty() && r.io.input.empty(), "no maintenance or peer grants");
@@ -190,5 +196,8 @@ void run(Part p, bool fast) {
 int main() {
     silent();
     for (auto part : parts) for (bool fast : {false,true}) run(part,fast);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto part : fixture::directParts<Part>) run(part,false);
+#endif
     return failures ? 1 : 0;
 }

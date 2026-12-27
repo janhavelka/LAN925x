@@ -1,5 +1,6 @@
 #include "Exerciser.h"
 #include "IrqModel.h"
+#include "SpiVectors.h"
 
 #include <cstdio>
 #include <string>
@@ -17,12 +18,17 @@ void check(bool good, const char* what) {
     if (!good && ++failures < 20) std::fprintf(stderr, "FAIL: %s\n", what);
 }
 
-struct Part { Device device; fixture::Map map; };
+struct Part {
+    Device device;
+    fixture::Map map;
+    bool direct() const { return map.pdi == 0x82; }
+};
 constexpr Part parts[]{{Device::Lan9252,fixture::compat52}, {Device::Lan9253,fixture::compat53},
                        {Device::Lan9254,fixture::compat54}};
 
 Fixture declaration(Part p, bool fast) {
-    return {{{p.device,SpiPdi::Compatibility,0x1234,0,fast ? 40'000'000u : 20'000'000u,
+    return {{{p.device,SpiPdi(p.map.pdi),0x1234,0,
+              p.direct() ? 10'000'000u : fast ? 40'000'000u : 20'000'000u,
               40'000'000,true},12,11,13,10},
             p.device == Device::Lan9252 ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0},
             17,64,{8,false},{9,true},true,true,true,false,false,true,IrqPin::OpenDrainLow,3};
@@ -129,8 +135,8 @@ void arming(Part part, bool fast) {
     const auto result = r.monitor.arm();
     check(result.sources.code == OperationCode::Success && result.gate.code == OperationCode::Success &&
           m.asserted() && m.log.size() == 3 &&
-          m.log[1].requested == Bytes{2,0,92,1,0,8,0} &&
-          m.log[2].requested == Bytes{2,0,84,0,1,0,3} && r.poll().timerCleared,
+          m.log[1].requested == Bytes{2,Byte(part.direct() ? 0x30 : 0),92,1,0,8,0} &&
+          m.log[2].requested == Bytes{2,Byte(part.direct() ? 0x30 : 0),84,0,1,0,3} && r.poll().timerCleared,
           "arm from cold configuration then service");
     for (unsigned index : {2u,3u}) {
         Rig lost(part,fast);
@@ -195,8 +201,8 @@ void inputFaults(Part part, bool fast) {
         check(!d.complete() && d.last.code == OperationCode::Success && d.timerCleared &&
               d.inputs.deadlineReached == (fault == 0 || fault == 3) &&
               d.inputs.generationChanged == (fault == 1 || fault == 3) &&
-              d.inputs.invalidTime == (fault == 2) && d.passes == 1 && d.calls == 23 &&
-              r.m.log.size() == 23, "failed input sample retains clear and stops before next pass");
+              d.inputs.invalidTime == (fault == 2) && d.passes == 1 && d.calls == (part.direct() ? 11u : 23u) &&
+              r.m.log.size() == d.calls, "failed input sample retains clear and stops before next pass");
     }
 }
 
@@ -207,18 +213,22 @@ void notifications(Part part, bool fast) {
     check(m.asserted(), "already asserted");
     const auto d = r.poll();
     check(d.complete() && d.passes == 1 && d.timerCleared &&
-          !d.edges.count && d.calls == 23 && d.initialIrq == 0x40080000 &&
+          !d.edges.count && d.calls == (part.direct() ? 11u : 23u) && d.initialIrq == 0x40080000 &&
           d.residualIrq == 0x40000000 && !m.asserted(), "initial level serviced without edge");
     check(d.firstCsUs == r.sdk.first && d.firstCsUs > d.ownerUs && !d.exhausted, "first CS sample");
     const bool first = part.device == Device::Lan9252;
     const auto read = [&](Byte hi, Byte lo) -> Bytes {
+        if (part.direct()) return {3,0x30,lo,0,0,0,255};
         if (!fast) return {3,hi,lo,0,0,0,Byte(first ? 0 : 255)};
         if (first) return {11,hi,lo,0,0,0,0,0};
         return {11,hi,lo,4,0,0,0,0,0};
     };
-    std::vector<Bytes> frames{read(0,84), read(0,92), read(0,88), {2,0,88,0,0,8,0}};
-    for (Byte low : {Byte{4},Byte{32},Byte{4},Byte{32}})
-        frames.insert(frames.end(), {read(3,4), {2,3,4,low,2,4,192}, read(3,4), read(3,0)});
+    std::vector<Bytes> frames{read(0,84), read(0,92), read(0,88),
+                              {2,Byte(part.direct() ? 0x30 : 0),88,0,0,8,0}};
+    for (Byte low : {Byte{4},Byte{32},Byte{4},Byte{32}}) {
+        if (part.direct()) frames.push_back(fixture::directFrame(0x200u+low,4));
+        else frames.insert(frames.end(), {read(3,4), {2,3,4,low,2,4,192}, read(3,4), read(3,0)});
+    }
     frames.insert(frames.end(), {read(0,84), read(0,92), read(0,88)});
     check(m.log.size() == frames.size() && r.sdk.selects == frames.size() &&
           r.sdk.selects == r.sdk.releases, "CS per frame");
@@ -236,7 +246,7 @@ void notifications(Part part, bool fast) {
     m.hooks.selected = [&] { if (!pending.count) pending.signal(true,m.bus.nowUs); };
     const auto wake = r.poll(batch);
     check(wake.edges.count == 3 && wake.edges.irqUs == time && wake.edges.syncUs == time+1 &&
-          wake.ownerUs == time+5 && wake.firstCsUs == time+6 && wake.calls == 22 &&
+          wake.ownerUs == time+5 && wake.firstCsUs == time+6 && wake.calls == frames.size()-1 &&
           pending.take().count == 1 && !pending.count, "coalescing and edge during service");
     m.hooks.selected = {};
     r.raise();
@@ -249,14 +259,14 @@ void notifications(Part part, bool fast) {
     m.log.clear();
     m.hooks.selected = [&] { if (m.log.size() == 5) m.latched |= irq::timer; };
     const auto again = r.poll();
-    check(again.passes == 2 && !again.exhausted && again.calls == 46 &&
-          m.log.size() == 46 && m.log[3].requested == frames[3] && m.log[26].requested == frames[3] &&
+    check(again.passes == 2 && !again.exhausted && again.calls == 2*frames.size() &&
+          m.log.size() == again.calls && m.log[3].requested == frames[3] && m.log[frames.size()+3].requested == frames[3] &&
           m.latched == irq::ready, "repeat only on newly observed timer cause");
     m.hooks.selected = {};
     m.core[0x220] = 4;
     m.core[0x204] = 0;
     const auto residual = r.poll();
-    check(residual.passes == 2 && residual.calls == 44 && residual.exhausted &&
+    check(residual.passes == 2 && residual.calls == 2*(frames.size()-1) && residual.exhausted &&
           residual.initialAl == 4 && residual.residualAl == 4 && m.core[0x220] == 4,
           "masked SYNC retained through pass exhaustion");
     m.core[0x220] = 0;
@@ -373,6 +383,18 @@ int main() {
         notifications(part,fast);
         interrupted(part,fast);
         console(part,fast);
+    }
+    for (auto part : fixture::directParts<Part>) {
+        auto f = declaration(part,false);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        arming(part,false);
+        inputFaults(part,false);
+        notifications(part,false);
+        interrupted(part,false);
+        console(part,false);
+        f.board.profile.clockHz = 10'000'001; // Do not truncate to the same kHz.
+#endif
+        check(!admitted(&f),"disabled or unrepresentable direct clock");
     }
     return failures ? 1 : 0;
 }

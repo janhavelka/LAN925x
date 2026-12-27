@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -35,7 +36,7 @@ struct Case {
 };
 
 // Allow multiple busy observations before idle. Each additional status
-// poll costs one CSR read (four exchanges with a single CMD poll).
+// poll costs one direct frame or four exchanges with a single CMD poll.
 inline constexpr std::uint16_t miPolls = 32, eepromPolls = 256;
 
 // All live cases need verified four-wire routing and external EEPROM.
@@ -79,8 +80,39 @@ inline constexpr Case cases[]{
      "External EEPROM window at a word address after verified release"}
 };
 
-inline const Case* findCase(std::string_view name) noexcept {
-    for (const auto& c : cases) if (name == c.name) return &c;
+// Keep the names, ownership and budgets shared. On 82h each core
+// field takes one frame. Discovery and diagnostics also read host words.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+inline constexpr auto directCases = [] {
+    std::array<Case, std::size(cases)> result{};
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        auto& c = result[i];
+        c = cases[i];
+        c.parts = Parts::Lan9253And54;
+        c.pdi = SpiPdi::Direct;
+        switch (c.id) {
+        case CaseId::Startup: c.maxCalls = 5 + 13; break;
+        case CaseId::Diagnostics:
+        case CaseId::PdiError: c.maxCalls = 2 + 32; break;
+        case CaseId::Link: case CaseId::ConsumeAl: case CaseId::Scratch:
+        case CaseId::Field: case CaseId::Phy: case CaseId::Events:
+        case CaseId::Clock: case CaseId::Eeprom: c.maxCalls /= 4; break;
+        case CaseId::Resources: case CaseId::Probe: case CaseId::Irq:
+        case CaseId::Timer: case CaseId::FreeRun: case CaseId::DigitalReset: break;
+        }
+    }
+    return result;
+}();
+#endif
+
+inline const Case* findCase(std::string_view name, SpiPdi pdi = SpiPdi::Compatibility) noexcept {
+    for (std::size_t i = 0; i < std::size(cases); ++i) {
+        if (cases[i].name != name) continue;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        if (pdi == SpiPdi::Direct) return &directCases[i];
+#endif
+        if (pdi == SpiPdi::Compatibility) return &cases[i];
+    }
     return nullptr;
 }
 
@@ -117,7 +149,7 @@ struct Record {
     std::uint32_t generation{}, calls{};
     std::int64_t deadlineUs{};
     OperationResult detail{}; // Terminal operation, including native errors and all open flags.
-    std::optional<std::uint16_t> escAddress{}; // Indirect target, distinct from CMD/DATA.
+    std::optional<std::uint16_t> escAddress{}; // Core target, distinct from host registers.
     std::optional<std::uint32_t> lastCommand{};
     CoreEffect controlRead{};
     Restore restore{};
@@ -146,16 +178,17 @@ public:
                              std::uint32_t index = 0, unsigned count = 1, Samples* samples = nullptr) noexcept {
         Record r{};
         r.index = index;
-        r.test = findCase(name);
+        r.test = findCase(name, setup_.profile.pdi);
         r.part = setup_.profile.device;
-        if (!r.test) return skip(r, Reason::UnknownCase);
+        if (!r.test) return findCase(name) ? block(r, Reason::Declaration) : skip(r, Reason::UnknownCase);
         if (bus_.active) return block(r, Reason::Busy);
         if (source_ != Source::Model && source_ != Source::Fixture && source_ != Source::Console)
             return block(r, Reason::Declaration);
         const auto& c = *r.test;
         if (requested != c.effect) return block(r, Reason::EffectMismatch);
         const auto* part = capabilities(r.part);
-        if (!part || setup_.profile.pdi != c.pdi) return block(r, Reason::Declaration);
+        if (!part || (c.pdi == SpiPdi::Direct && r.part == Device::Lan9252))
+            return block(r, Reason::Declaration);
         if (!count || count > Samples{}.size() ||
             (count > 1 && (c.id != CaseId::FreeRun && c.id != CaseId::Field)))
             return block(r, Reason::Range);
@@ -183,7 +216,7 @@ public:
             return r;
         }
         if (bus_.stopped) return block(r, Reason::Stopped);
-        if (!port_.observe || !port_.exchange || port_.maxBytes < hostReadBytes(setup_.profile) ||
+        if (!port_.observe || !port_.exchange || port_.maxBytes < (c.pdi == SpiPdi::Direct ? 9u : hostReadBytes(setup_.profile)) ||
             !StartupRecipe(setup_.profile, setup_.board, 1).next())
             return block(r, Reason::Declaration);
         if (!setup_.pinsVerified || setup_.pinConflict) return block(r, Reason::Pins);
@@ -411,14 +444,15 @@ private:
             auto result = work.startSnapshot(until, 1);
             while (result.detail.code == OperationCode::Pending) result = work.check();
             const auto& target = result.snapshot.samples[result.index];
-            if (target.path == RegisterPath::EscCsr) r.escAddress = target.address;
+            const auto path = c.pdi == SpiPdi::Direct ? RegisterPath::EscDirect : RegisterPath::EscCsr;
+            if (target.path == path) r.escAddress = target.address;
             r.lastCommand = result.lastCommand;
             if (!record(r, result.detail)) return;
             if (c.id == CaseId::PdiError) {
                 if (auto error = result.snapshot.pdiError()) r.value = error->raw;
             } else {
                 for (const auto& sample : result.snapshot.samples)
-                    if (sample.path == RegisterPath::EscCsr && sample.address == 0x220 &&
+                    if (sample.path == path && sample.address == 0x220 &&
                         sample.state == DiagnosticState::Observed) r.value = sample.raw;
             }
             break;
@@ -451,12 +485,15 @@ private:
     }
 
     void scratch(Record& r, std::size_t index) noexcept {
-        // All writes fit in one host read frame. Reserve wire time for the
-        // full sequence, then check again before risking a modified word.
+        // Reserve all remaining clocks before modifying RAM. On 82h
+        // allow nine bytes per read, seven per write and two ticks per
+        // posted write. Both checks precede both writes.
         const auto room = [&](unsigned frames) {
             const auto hz = setup_.profile.clockHz;
-            const auto bytes = static_cast<std::int64_t>(hostReadBytes(setup_.profile)) * frames;
-            const auto wireUs = (bytes * 8'000'000 + hz - 1) / hz;
+            const bool direct = r.test->pdi == SpiPdi::Direct;
+            const auto bytes = direct ? 9 * (frames - 2) + 2 * 7 :
+                static_cast<std::int64_t>(hostReadBytes(setup_.profile)) * frames;
+            const auto wireUs = (bytes * 8'000'000 + hz - 1) / hz + (direct ? 4 : 0);
             if (r.deadlineUs - last_.nowUs > wireUs) return true;
             r.reason = Reason::Clock;
             return false;

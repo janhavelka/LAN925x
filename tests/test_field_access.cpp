@@ -97,6 +97,8 @@ std::vector<Vector> vectors(Part p) {
 
 bool flags(const OpenConditions& o, bool outstanding = false, bool write = false, bool cs = false) {
     return !o.transferNotRetired && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
+           !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
+           !o.miiClaimUnresolved && !o.miiCommandOutstanding &&
            o.csrCommandOutstanding == outstanding && o.writePossiblyCommitted == write &&
            o.busNotReleased == cs;
 }
@@ -298,10 +300,13 @@ void refusals(Part p) {
 
 void faults(Part p, bool host) {
     const FieldSelector reg = host ? FieldSelector{S::IdRev} : FieldSelector{E::SmStatus};
-    const unsigned n = host ? 1 : 4;
+    const bool direct = p.direct();
+    const unsigned n = host || direct ? 1 : 4;
+    const auto path = host ? R::System : direct ? R::EscDirect : R::EscCsr;
+    const auto target = host ? (direct ? 0x3050u : 0x50u) : 0x805u;
     for (unsigned call = 1; call <= n; ++call) {
         for (unsigned fault = 0; fault <= 7; ++fault) {
-            Rig rig(p);
+            Rig rig(p,direct ? 12000000 : 40000000);
             auto& chip = rig.chip;
             auto& f = chip.fault(call);
             constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
@@ -317,7 +322,7 @@ void faults(Part p, bool host) {
                 f.report = SpiTransfer{0,0,-12,-6,ClockActivity::Possible};
                 f.releaseAfter = f.lateAfter = 1;
                 break;
-            case 7: f.resetAfter = call == 2 ? 7u : p.first() ? 8u : 9u; break;
+            case 7: f.resetAfter = direct || call == 2 ? 7u : p.first() ? 8u : 9u; break;
             }
             const auto r = rig.owner.readField(reg, deadline, 1);
             const auto& d = r.detail;
@@ -330,10 +335,10 @@ void faults(Part p, bool host) {
             constexpr Phase steps[]{Phase::CsrIdle,Phase::CsrLaunch,Phase::CsrWait,Phase::CsrData};
             // Idle sees the last completed startup read. Only a successful
             // completion poll can replace it with the SM status command.
-            check(d.phase == (host ? Phase::SystemRead : steps[call - 1]) &&
-                  d.space == R::System && d.offset == (host ? 0x50u : call == 4 ? 0x300u : 0x304u) &&
-                  r.target && r.target->path == (host ? R::System : R::EscCsr) &&
-                  r.target->address == (host ? 0x50 : 0x805) &&
+            check(d.phase == (host ? Phase::SystemRead : direct ? Phase::DirectRead : steps[call - 1]) &&
+                  d.space == (direct ? path : R::System) &&
+                  d.offset == (direct || host ? target : call == 4 ? 0x300 : 0x304) &&
+                  r.target && r.target->path == path && r.target->address == target &&
                   (call == 1 ? !r.lastCommand :
                       r.lastCommand == (call == 4 ? 0x40010805u : 0x40020E04u)),
                   "physical failure, logical target and last reliable CMD");
@@ -417,6 +422,8 @@ int main() {
             lostBinding(p, stepped);
         }
         probeAfterStartup(p, 12'000'000);
+        faults(p, true);
+        faults(p, false);
         refusals(p);
     }
 #endif

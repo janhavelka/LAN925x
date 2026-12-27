@@ -29,8 +29,13 @@ inline bool valid(const Board& board) {
         for (unsigned j = 0; j < i; ++j)
             if (pins[i] == pins[j]) return false;
     }
-    return p.mode == 0 && (p.clockHz == 20'000'000 || p.clockHz == 40'000'000) &&
-           lan925x::hostReadBytes(p) != 0;
+    if (p.mode != 0 || !lan925x::hostReadBytes(p)) return false;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (p.pdi == lan925x::SpiPdi::Direct && p.clockHz == 10'000'000) return true;
+#endif
+    // Existing host-only probes on either map. The exerciser also
+    // requires an admitted startup recipe before touching any GPIO.
+    return p.clockHz == 20'000'000 || p.clockHz == 40'000'000;
 }
 
 inline constexpr std::size_t capacity = 64;

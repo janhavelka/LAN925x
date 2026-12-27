@@ -17,14 +17,14 @@ pio run -d examples/02_arduino_bringup_cli
 
 By default the application starts no console, configures no pins and
 issues no SPI commands. The Arduino runtime can assign UART0 pins before
-`setup()` and the bootloader can print. The separate `compile_only`
-environment uses a [synthetic declaration](../../tests/boards/arduino/BoardConfig.h).
-Never flash that build.
+`setup()` and the bootloader can print. The `compile_only` and
+`direct_compile_only` environments use [synthetic declarations](../../tests/boards/arduino/BoardConfig.h).
+Never flash either build.
 
-To check both images outside the checkout, choose two new external
+To check all three images outside the checkout, choose two new external
 directories. The [builder](../../scripts/build_arduino.py) verifies the
 library inputs, adds only the example files and checks the console
-strings in both binaries. It uses the managed wrapper on Windows.
+strings in all three binaries. It uses the managed wrapper on Windows.
 
 ```sh
 python scripts/check_package.py platformio ../verified-library
@@ -48,8 +48,10 @@ build_flags =
 Define `constexpr arduino_cli::Declaration boardConfig` in the order
 shown by the synthetic header. Check each value independently.
 
-- Use LAN9252, LAN9253 or LAN9254, four-wire Microchip SPI 0x80,
-  exact ID_REV design revision, mode 0, 20 MHz READ or 40 MHz FASTREAD,
+- Use four-wire Microchip SPI mode 0. Select 80h at 20 MHz READ or
+  40 MHz FASTREAD on all three parts. For 82h on LAN9253/54 select
+  10 MHz and add `-DLAN925X_ENABLE_DIRECT_SPI=1` to the build flags.
+  Declare the exact ID_REV design revision,
   board ceiling in Hz and external EEPROM with reset dummy settings
   and no pending write. Verify [sampling margin](../../docs/spi.md#pin-and-register-timing)
   at that rate with the actual routing and load.

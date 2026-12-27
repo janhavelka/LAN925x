@@ -1,3 +1,4 @@
+#include "support/SpiVectors.h"
 #include "support/FifoRig.h"
 
 namespace {
@@ -35,17 +36,37 @@ FifoResult finish(Work& work, FifoResult r) {
 
 ManagerSnapshot status(Rig& rig, unsigned index) {
     const auto r = rig.owner.readManager(index,deadline,1);
-    check(r.detail.code == C::Success && r.manager && r.detail.attempts == 16 &&
+    check(r.detail.code == C::Success && r.manager && r.detail.attempts == (rig.chip.map.pdi == 0x82 ? 4u : 16u) &&
           flags(r.detail.open,false,false),"passive status");
     return r.manager.value_or(ManagerSnapshot{});
 }
 
-// For a 64-byte port at 40 MHz, walk aligned addresses one lane at a
-// time. Compare all frames, including padding and the final idle sample.
+// Compare all frames for a 64-byte port. Direct transfers restart at
+// each byte offset. FIFO data includes padding and a final idle poll.
 bool matches(const ChipModel& chip, std::size_t begin, bool sending, unsigned base,
              const Bytes& expected, const FifoResult& r) {
     const bool count = chip.map.part != 0x9252;
     const auto n = expected.size();
+    if (chip.map.pdi == 0x82) {
+        std::size_t pos{}, bytes{}, calls{};
+        while (pos < n) {
+            if (begin >= chip.log.size()) return false;
+            const auto address = base + static_cast<unsigned>(pos);
+            const auto countBytes = (std::min)(static_cast<unsigned>(n-pos), sending ? 61u : 59u-address%4);
+            const auto f = directFrame(address,countBytes,sending ? expected.data()+pos : nullptr);
+            const auto& s = chip.log[begin++];
+            if (s.requested != f || s.clocked != f.size() || s.miso.size() != f.size() ||
+                s.reported.received != f.size() || !s.released || s.error != Error::None ||
+                s.deadline != deadline || s.launched || s.staged) return false;
+            if (!sending && !std::equal(expected.data()+pos,expected.data()+pos+countBytes,
+                                        s.miso.data()+f.size()-countBytes)) return false;
+            pos += countBytes;
+            bytes += f.size();
+            ++calls;
+        }
+        return !r.hostWords && begin == chip.log.size() && chip.bus.sessions == begin &&
+               r.detail.attempts == calls && r.detail.sent == bytes && r.detail.received == bytes;
+    }
     const Byte cmd = sending ? 20 : 12;
     Bytes poll{11,3,cmd};
     if (count) poll.push_back(4);
@@ -90,7 +111,7 @@ bool matches(const ChipModel& chip, std::size_t begin, bool sending, unsigned ba
 }
 
 void mailbox(Part p, bool sending) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     const unsigned index = sending ? 1 : 0;
     const auto sm = sending ? outgoing : incoming;
@@ -160,7 +181,7 @@ void mailbox(Part p, bool sending) {
 }
 
 void processImages(Part p) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     check(chip.configureBuffer(3,0x1130,112,false,false),"SM3");
     Transfer work(rig.owner,bind(rig,inputs),inputs);
@@ -197,8 +218,9 @@ void processImages(Part p) {
     check(chip.networkAccess(2,true,0,data),"network producer");
     const auto start = chip.log.size();
     auto r = receive.startProcessImage(destination(out),true,deadline,1);
-    check(r.detail.code == C::Pending && r.handshakePossiblyConsumed && r.closed == E::Possible &&
-          !r.hostBytes && chip.buffers[2].reads == 1,"prefetch can close at launch");
+    check(r.detail.code == (p.direct() ? C::Success : C::Pending) && r.handshakePossiblyConsumed &&
+          r.closed == (p.direct() ? E::Completed : E::Possible) &&
+          r.hostBytes == (p.direct() ? 16u : 0u) && chip.buffers[2].reads == 1,"first frame can close");
     for (unsigned tag = 6; tag <= 9; ++tag) {
         auto next = pattern(16,tag);
         check(chip.networkAccess(2,true,0,next),"network outruns drain");
@@ -212,7 +234,7 @@ void processImages(Part p) {
 }
 
 void lostReadLaunch(Part p, bool refused) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     auto data = pattern(16,5);
     Bytes out(16,guard);
@@ -256,7 +278,7 @@ void lostReadLaunch(Part p, bool refused) {
 }
 
 void slowReader(Part p, unsigned base, FifoWindow range) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     const ManagerSpan sm{2,read,SmMode::Buffered,base,400};
     check(chip.configureBuffer(2,base,400,false,true),"large buffered SM2");
@@ -265,8 +287,8 @@ void slowReader(Part p, unsigned base, FifoWindow range) {
     Bytes out(400,guard);
     check(chip.networkAccess(2,true,0,original),"network image");
     auto r = work.startProcessImage(destination(out),true,deadline,1);
-    check(!r.hostBytes && r.handshakePossiblyConsumed && r.closed == E::None &&
-          (chip.core[0x815] & 64) && !(chip.core[0x221] & 4),"open before first pop");
+    check(r.hostBytes == (p.direct() ? 58u : 0u) && r.handshakePossiblyConsumed && r.closed == E::None &&
+          (chip.core[0x815] & 64) && !(chip.core[0x221] & 4),"open before second step");
     for (unsigned tag = 11; tag <= 18; ++tag) {
         auto newer = pattern(400,tag);
         check(chip.networkAccess(2,true,0,newer),"new image while PDI reader open");
@@ -280,7 +302,7 @@ void slowReader(Part p, unsigned base, FifoWindow range) {
 }
 
 void boundary(Part p, unsigned cut) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     check(chip.configureBuffer(3,0x1130,112,false,false),"SM3 boundary");
     Transfer work(rig.owner,bind(rig,inputs),inputs);
@@ -319,7 +341,7 @@ void boundary(Part p, unsigned cut) {
 }
 
 void revoke(Part p) {
-    Rig rig(p,40000000), other(p,40000000);
+    Rig rig(p,p.clock()), other(p,p.clock());
     auto& chip = rig.chip;
     check(chip.configureBuffer(1,0x1080,128,true,false),"mailbox revoke");
     const auto token = bind(rig,outgoing);
@@ -352,7 +374,7 @@ void revoke(Part p) {
 enum class Stop { Refused, Short, Lost, Late, Reset, Release };
 
 void interrupted(Part p, bool sending, Stop stop) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     const auto sm = sending ? outgoing : incoming;
     const unsigned i = sending ? 1 : 0;
@@ -367,29 +389,34 @@ void interrupted(Part p, bool sending, Stop stop) {
     const auto begin = chip.log.size();
     const RamSpan tail{sm.start+127,1,{sending ? nullptr : out.data()+127,
                                       sending ? bytes.data()+127 : nullptr,1}};
-    const auto call = begin + (sending ? 5 : 3);
+    const auto call = begin + (p.direct() ? 1 : sending ? 5 : 3);
+    const unsigned size = p.direct() ? (sending ? 4u : 9u) : 7u;
     auto& f = chip.fault(call);
     C code = C::LengthMismatch;
     switch (stop) {
     case Stop::Refused: f.refuse = true; code = C::TransferError; break;
-    case Stop::Short: f.stopAfter = 6; break;
+    case Stop::Short: f.stopAfter = size-1; break;
     case Stop::Lost: f.loseAfter = 0; break;
-    case Stop::Late: f.lateAfter = 7; code = C::Deadline; break;
-    case Stop::Reset: f.resetAfter = 7; code = C::Invalidated; break;
-    case Stop::Release: f.releaseAfter = 7; code = C::CleanupError; break;
+    case Stop::Late: f.lateAfter = size; code = C::Deadline; break;
+    case Stop::Reset: f.resetAfter = size; code = C::Invalidated; break;
+    case Stop::Release: f.releaseAfter = size; code = C::CleanupError; break;
     }
     const auto r = finish(work,work.startMailbox(tail,true,deadline,1));
     const auto& d = r.detail;
     const bool refused = stop == Stop::Refused;
-    check(d.code == code && d.phase == (sending ? P::FifoData : P::FifoLaunch) &&
+    const auto phase = p.direct() ? (sending ? P::DirectWrite : P::DirectRead)
+                                  : (sending ? P::FifoData : P::FifoLaunch);
+    check(d.code == code && d.phase == phase &&
           d.attempt.generationChanged == (stop == Stop::Reset) && d.attempt.lateReturn() == (stop == Stop::Late) &&
           d.cleanupError == (stop == Stop::Release ? -6 : 0) && d.nativeError == (refused ? -9 : 0) &&
-          flags(d.open,sending || !refused,true,!refused,stop == Stop::Release) &&
+          flags(d.open,!p.direct() && (sending || !refused),true,
+                !refused && (sending || !p.direct()),stop == Stop::Release) &&
           !r.spanValid() && !r.next && r.handshakePossiblyConsumed && r.opened == E::None &&
           r.closed == (refused ? E::None : E::Possible) && !r.hostBytes && out.back() == guard &&
           chip.bus.sessions == call-(refused ? 1u : 0u),"failed last byte retains header and uncertainty");
     if (stop != Stop::Reset) {
-        const bool closed = !refused && stop != Stop::Short;
+        // FASTREAD fetches the last byte before it appears on MISO.
+        const bool closed = !refused && (stop != Stop::Short || (p.direct() && !sending));
         const auto& bank = chip.buffers[i];
         check((sending ? bank.writes : bank.reads) == (closed ? 1u : 0u) &&
               bool(chip.core[0x805+8*i] & 8) == (sending == closed),"actual mailbox closure");
@@ -400,7 +427,7 @@ void interrupted(Part p, bool sending, Stop stop) {
 }
 
 void deactivate(Part p) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     check(chip.configureBuffer(1,0x1080,128,true,false) &&
           chip.configureBuffer(0,0x1000,128,true,true),"configure two mailboxes");
@@ -433,7 +460,7 @@ void deactivate(Part p) {
 }
 
 void scratch(Part p, unsigned base, FifoWindow range) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& chip = rig.chip;
     const auto bytes = pattern(400,12);
     Controller::FifoWrite send(rig.owner);
@@ -457,26 +484,34 @@ void scratch(Part p, unsigned base, FifoWindow range) {
 } // namespace
 
 int main() {
-    for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
-                   Part{Device::Lan9254,compat54}}) {
+    const auto exercise = [](Part p) {
         for (bool sending : {false,true}) {
             mailbox(p,sending);
             for (auto stop : {Stop::Refused,Stop::Short,Stop::Lost,Stop::Late,Stop::Reset,Stop::Release})
                 interrupted(p,sending,stop);
         }
         processImages(p);
-        for (bool refused : {false,true}) lostReadLaunch(p,refused);
+        if (!p.direct()) for (bool refused : {false,true}) lostReadLaunch(p,refused);
         slowReader(p,0x1101,FifoWindow::Lower);
-        for (unsigned cut : {0u,1u,111u,112u}) boundary(p,cut);
+        if (!p.direct()) for (unsigned cut : {0u,1u,111u,112u}) boundary(p,cut);
+        if (p.direct()) {
+            scratch(p,0x1F01,FifoWindow::Lower);
+            slowReader(p,0x1F01,FifoWindow::Lower);
+        }
         revoke(p);
         deactivate(p);
         for (unsigned lane = 0; lane < 4; ++lane) scratch(p,0x1300+lane,FifoWindow::Lower);
 #if defined(LAN925X_ENABLE_UPPER_FIFO_WINDOW) && LAN925X_ENABLE_UPPER_FIFO_WINDOW
-        if (p.modern()) {
+        if (!p.direct() && p.modern()) {
             scratch(p,0x1F01,FifoWindow::ExtendedUnverified);
             slowReader(p,0x1F01,FifoWindow::ExtendedUnverified);
         }
 #endif
-    }
+    };
+    for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
+                   Part{Device::Lan9254,compat54}}) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
     return failures ? 1 : 0;
 }

@@ -14,9 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import lan925x_hil as hil
 
 
-def transcript(commands, scenario="normal"):
+def transcript(commands, scenario="normal", part="9252"):
     wire = "".join(f"{n} {cmd}\n" for n, cmd in enumerate(commands, 1))
-    result = subprocess.run([EXE, "9252", scenario], input=wire.encode(), capture_output=True,
+    result = subprocess.run([EXE, part, scenario], input=wire.encode(), capture_output=True,
                             timeout=5, check=True)
     return result.stdout.splitlines(keepends=True)
 
@@ -92,13 +92,18 @@ class Runner(unittest.TestCase):
                 self.assertEqual([r["event"] for r in rows], ["start", "error"])
 
     def test_all_cases(self):
-        for part in (9252, 9253, 9254):
+        profiles = [(9252, False), (9253, False), (9254, False)]
+        if DIRECT:
+            profiles.extend([(9253, True), (9254, True)])
+        for part, direct in profiles:
             for name in hil.names():
-                with self.subTest(part=part, case=name):
+                with self.subTest(part=part, direct=direct, case=name):
                     maintenance = name in ("scratch", "digital-reset")
                     skipped = part == 9252 and name == "pdi-error"
                     disabled = maintenance and not MAINTENANCE
                     extra = ["--confirm", "CONFIRM"] if maintenance else []
+                    if direct:
+                        extra.append("--direct")
                     rows = self.invoke("--exe", EXE, "--part", str(part), "--case", name, *extra,
                                        success=not (disabled or skipped))
                     if skipped:
@@ -130,6 +135,25 @@ class Runner(unittest.TestCase):
                             self.assertEqual(rows[-2]["value"], 0x03020100 if part == 9252 else 0x0706050403020100)
                         if name == "digital-reset":
                             self.assertEqual(requests[-1]["generation"], 6)
+
+    def test_direct(self):
+        rows = self.invoke("--direct", "--part", "9252")
+        self.assertEqual([r["event"] for r in rows], ["start", "error"])
+        for part in (["9252-82"] if DIRECT else ["9252-82", "9253-82", "9254-82"]):
+            result = subprocess.run([EXE, part], input=b"1 validate\n", capture_output=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout), (2, b""))
+        if not DIRECT:
+            return
+        commands = ["version", "help", "case startup", "version", "case events", "version"]
+        lines = transcript(commands, part="9254-82")
+        for old, new in [(b"pdi=130", b"pdi=128"), (b"max=18 ", b"max=57 "),
+                         (b"phase=21 offset=544", b"phase=7 offset=768"),
+                         (b"esc=544 cmd=-1", b"esc=544 cmd=1074004512"),
+                         (b"tx=18 rx=18", b"tx=16 rx=16")]:
+            altered = [line.replace(old, new) for line in lines]
+            self.assertNotEqual(altered, lines)
+            sent, _ = self.replay(altered, "--part", "9254", "--direct", "--case", "events")
+            self.assertLess(len(sent), len(commands))
 
     def test_identical_version_reordered(self):
         lines = transcript(["version", "help", "case resources", "version"])
@@ -300,6 +324,16 @@ class Runner(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "exchange"):
                     runner.check_transfer(name, calls + 1, op, progress)
 
+        runner.identity = dict(hil.model_profile(9253, True), chipMode=2)
+        for name, calls, address, size in (("diagnostics", 34, 0x110, 252), ("startup", 18, 0xE04, 127),
+                                           ("phy", 71, 0x517, 507), ("eeprom", 278, 0x501, 2457)):
+            with self.subTest(case=name, direct=True):
+                progress = dict(esc=address, cmd=-1)
+                op = dict(phase=21, offset=address, tx=size, rx=size)
+                runner.check_transfer(name, calls, op, progress)
+                with self.assertRaisesRegex(ValueError, "exchange"):
+                    runner.check_transfer(name, calls + 1, op, progress)
+
     def test_invalid_limits_before_startup(self):
         lines = transcript(["version", "help", "case startup", "version", "consume-al", "version"])
         for old, new in [(b"startup effect=1 max=57 us=2000", b"startup effect=1 max=57 us=20000000"),
@@ -367,6 +401,15 @@ class Runner(unittest.TestCase):
                     target = dict(profile, version=dict(version, **change))
                     path.write_text(json.dumps(target), encoding="utf-8")
                     self.assertEqual([r["event"] for r in self.invoke(*args)], ["start", "error"])
+            direct = dict(hil.model_profile(9254, True), source="fixture", maintenance=0, firmware=32)
+            for hz in (9999999, 10000000, 12000000, 12000001):
+                path.write_text(json.dumps(dict(profile, version=dict(direct, hz=hz))), encoding="utf-8")
+                if hz in (10000000, 12000000):
+                    with redirect_stdout(io.StringIO()):
+                        self.assertEqual(hil.main(["--dry-run", *args]), 0)
+                    self.assertEqual([r["event"] for r in self.invoke(*args, "--direct")], ["start", "error"])
+                else:
+                    self.assertEqual([r["event"] for r in self.invoke(*args)], ["start", "error"])
             for bad in (json.dumps(dict(profile, first=2**32-5)),
                         json.dumps(profile).replace('"firmware":', '"firmware": 9, "firmware":')):
                 path.write_text(bad, encoding="utf-8")
@@ -411,6 +454,7 @@ class Runner(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    EXE, setting = sys.argv[1:]
+    EXE, setting, direct = sys.argv[1:]
+    DIRECT = direct == "1"
     MAINTENANCE = setting == "1"
     unittest.main(argv=sys.argv[:1])

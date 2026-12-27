@@ -386,7 +386,9 @@ the conservative compatibility limits on counter size. An EEPROM read
 with two status polls takes 24 direct frames. With two MI polls per
 command, a basic PHY read takes 41 and a masked update takes 54.
 Wire time and posted write waits accumulate across nested claims.
-Keep the fixture console on compatibility SPI until its profile is updated.
+The [fixture console](../examples/common/README.md) selects the case
+limits from the declared PDI. The 82h profile requires an enabled build,
+LAN9253 or LAN9254 and a port that holds a nine-byte FASTREAD.
 
 ## Private core reads
 

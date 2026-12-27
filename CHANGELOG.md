@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added optional direct SPI profiles for the LAN9253/54 fixture cases,
+  host simulator and ESP32-S3 console builds. Checked both maps against
+  independent wire vectors, buffer effects and interrupted operations.
 - Extended LAN9253/54 direct SPI to external EEPROM, MII, PHY services,
   wake, power and reset. Direct chip reset sends three separate keys
   and waits for recovery before revalidation.

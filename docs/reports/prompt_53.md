@@ -1,7 +1,7 @@
 # Prompt 53 — Run the existing suites on both SPI modes
 
 Status: PARTIAL
-Revision: 879a538ffce94055d7be839c73039db30a51bdb9
+Revision: 1283fae8afa8ab5948e86f0fd78bee88892b5202
 Output: direct-parity
 Checks: PASS
 
@@ -105,7 +105,7 @@ public selectors. Whitespace checks passed. Eligibility still selects 53.
 
 ### Phase b, services and reset
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at `879a538ffce94055d7be839c73039db30a51bdb9`.
 Its receipt for the first checkpoint on `0331017` passed inventory,
 whitespace, native configure, build and all 56 tests, eligibility,
 repository and metadata checks. The following changes are on top of
@@ -168,11 +168,75 @@ audits and consumer builds with both source settings. The 82h inventory
 row now links all ten service and reset suites. Inventory self-tests,
 whitespace and eligibility passed. Prompt 53 remains selected.
 
+### Phase b, console and interrupted operations
+
+The wrapper verified main equal to origin/main at the revision above.
+Its receipt for the service changes on `879a538` passed inventory,
+whitespace, native configure, build and all 56 tests, eligibility,
+repository and metadata checks. This checkpoint adds the following
+changes on top of that tested work.
+
+Two fresh parallel read-only reviews checked profile admission and
+rights, and independently derived expected transfers. Rechecked the
+[direct limits](../spi.md#direct-timing), event ownership and cached
+Microchip references. DS00003421B pp. 166-167, 171-175 and DS00003422B
+pp. 187-188, 192-196 distinguish early read fetch, final write lanes
+and CS release. WAIT_ACK stays unused. The host-only 20 and 40 MHz
+probes on 82h give no authority to run the exerciser at those rates.
+
+- Added the 82h profile to all 17 [cases](../../examples/common/README.md),
+  the [console](../../examples/01_bringup_cli/README.md), runner and
+  [inventory](../reference/chip-inventory.json). The direct option
+  defaults off. Keep the same ownership, isolated peer, explicit
+  maintenance, cancellation and reset gates. Check both direct parts
+  at 10 and 12 MHz and reject 52 before CS. Serial profile tests use
+  stubs and offline validation only.
+- Verified two assumptions in the common case runner. The diagnostic
+  filter selected only CSR observations, hiding direct AL requests.
+  It now matches the declared path. The old scratch estimate based
+  on host reads omitted direct pads and posted write waits. Reserve
+  41 wire bytes and four wait ticks. At 10 MHz, exactly 30 us left
+  after the first read blocks the write. Tests check restoration,
+  lost replies and retained open flags.
+- Check independent runner limits, terminal addresses, wire totals
+  and absence of a CSR command. Two monitor passes take at most 22
+  direct or 46 compatibility exchanges. Verify pending AL sources,
+  timer-only acknowledgement and bounded service polls. Check a
+  corrupted profile, command, phase, limit or byte total stops the run.
+- Extended failure sweeps for field access, AL, mappings, diagnostics,
+  SYNC and latch capture. The model rejects a three-byte cycle register
+  write on width grounds. The driver still reports a possible write.
+  [Buffer handoff](../../tests/test_buffer_handoff.cpp) checks exact
+  frames, reader pinning, repeated data, mapping revocation, manager
+  deactivation and interrupted mailbox tails. A short FASTREAD missing
+  the final data byte can close the modeled mailbox during prefetch.
+  Keep closure uncertain and inhibit replay. Check image planning on
+  both maps and direct RAM transfers crossing `2000h` without FIFO access.
+
+### Console checkpoint checks
+
+Passed 15 focused suites in each strict C++17 Release build (all options
+off, direct only, all options with CLI maintenance) and in Debug with
+all options, CLI maintenance, trapping UBSan and libstdc++ assertions.
+Fixed strict integer comparisons and made the vector header include
+its effect declaration. Corrected initial test expectations for the
+short SYNC write and mailbox prefetch against the model above.
+Inventory self-tests passed for 309 rows and 132 public selectors.
+
+Both isolated package checks verified 85 files each, the omitted
+client, archive audits and consumer builds with both source settings.
+The pinned 6.1.1 launcher lacked esp-clangd and could not invoke idf.py.
+Used the side-by-side environment helper and SDK Python in the build
+process. All eight ESP32-S3 map and binary checks passed including
+the [LAN9253 direct image](../../tests/boards/direct10.h). The managed
+PlatformIO wrapper built offline, compatibility and LAN9254 direct
+Arduino images using installed packages. Only the direct image linked
+the direct planner in each matrix. Synthetic inputs are compile-only.
+
 ### Remaining work
 
 | Refused or pending | Owner |
 | --- | --- |
-| Direct example build, cases and console commands | Continue 53 with profile gating and inventory links. |
 | SETCFG, WAIT_ACK, higher rates and longer frames | 54 |
 | Multiple SPI data lanes and ESP32-S3 port | 55 and 56 |
 | Parallel interfaces and target port | 57 through 60 |
@@ -180,10 +244,9 @@ whitespace and eligibility passed. Prompt 53 remains selected.
 | EEPROM emulation | 62 and 63 |
 | LAN9252 direct SPI, indirect engines on 82h | Unsupported by silicon. No enabling prompt. |
 
-Continue phase b. Complete direct fault coverage for remaining operations,
-including the named groups currently exercised only by success vectors
-or through stack spans. Repeat extracted consumers and target builds with
-the example changes. Wrapper checks on this checkpoint, independent
-phase c review and clean phase d acceptance remain pending. Hosted CI is
-deferred. No fixture, electrical timing, interoperability or conformance
-evidence. Direct timing remains preliminary until [78](../prompts/78_direct-capture.md).
+Continue with independent phase c review across all three checkpoints.
+Wrapper checks on this checkpoint and clean phase d acceptance remain
+pending. Whitespace and eligibility checks passed. The ledger remains
+PARTIAL and selects 53. Hosted CI is deferred. Clang and AddressSanitizer
+jobs remain unverified. No fixture, electrical timing, interoperability
+or conformance evidence. Direct timing remains preliminary until [78](../prompts/78_direct-capture.md).

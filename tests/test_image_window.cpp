@@ -1,5 +1,5 @@
 #include <LAN925x/LAN925x.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <limits>
@@ -28,8 +28,9 @@ struct Part {
     Device device;
     Map map;
     bool first() const { return map.part == 0x9252; }
+    bool direct() const { return map.pdi == 0x82; }
     SpiProfile profile() const {
-        return {device, SpiPdi::Compatibility, 0x1234, 3, 40'000'000, 40'000'000, true};
+        return {device, SpiPdi(map.pdi), 0x1234, 3, direct() ? 12000000u : 40000000u, 40'000'000, true};
     }
     StartupBoard board() const {
         StartupBoard b{0x5678, 0, 1};
@@ -206,9 +207,9 @@ void upperMailbox(Part p, D direction) {
     Byte bytes[4096]{};
     const auto b = direction == D::PdiRead ? RamBuffer{bytes,nullptr,sizeof bytes}
                                           : RamBuffer{nullptr,bytes,sizeof bytes};
-    check(!c.planImage({*token,sm},b), "legal budget cannot extend the default mapped window");
+    check(c.planImage({*token,sm},b).has_value() == p.direct(), "only direct reaches upper RAM by default");
     const auto full = c.planImage({*token,sm,extended},b);
-    check(option ? full && full->closed() == E::Completed : !full, "explicit upper mailbox");
+    check(option && !p.direct() ? full && full->closed() == E::Completed : !full, "explicit upper mailbox");
 }
 
 void boundary(Part p) {
@@ -262,15 +263,19 @@ void boundary(Part p) {
 } // namespace
 
 int main() {
-    for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
-                   Part{Device::Lan9254,compat54}}) {
+    const auto exercise = [](Part p) {
         scratch(p);
         mailbox(p,D::PdiRead);
         mailbox(p,D::PdiWrite);
         upperMailbox(p,D::PdiRead);
         upperMailbox(p,D::PdiWrite);
         ownership(p);
-        boundary(p);
-    }
+        if (!p.direct()) boundary(p);
+    };
+    for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
+                   Part{Device::Lan9254,compat54}}) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
     return failures ? 1 : 0;
 }
