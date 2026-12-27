@@ -1,6 +1,6 @@
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES && \
     defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-#include "SystemAccess.h"
+#include "ControllerSession.h"
 #include "SystemTiming.h"
 
 namespace lan925x {
@@ -24,7 +24,9 @@ std::uint8_t extra(DirectInterval wait, std::uint32_t hz) noexcept {
     return static_cast<std::uint8_t>((required - wait.clocks + 7) / 8);
 }
 
-DirectCounts choose(std::uint32_t hz) noexcept {
+} // namespace
+
+DirectCounts detail::directCounts(std::uint32_t hz) noexcept {
     DirectCounts counts{};
     if (hz <= detail::readLimitHz) {
         const auto gaps = extra({8,370}, hz);
@@ -40,6 +42,7 @@ DirectCounts choose(std::uint32_t hz) noexcept {
     return counts;
 }
 
+namespace {
 bool valid(const DirectCounts& c, std::uint32_t hz) noexcept {
     // Application notes pp. 151-152,160 and 172-173,181. The third
     // count replaces the second at the boundary. READ and byte WRITE
@@ -68,7 +71,7 @@ std::optional<DirectConfig> planDirectConfig(const SpiProfile& profile, std::siz
     if (profile.pdi != SpiPdi::Direct || !hostReadBytes(profile) || profile.clockHz < 10'000'000 ||
         (!profile.higherDirectClock && profile.clockHz > 12'000'000) ||
         maxWireBytes < plan.frame.size()) return std::nullopt;
-    plan.counts = proposed ? *proposed : choose(profile.clockHz);
+    plan.counts = proposed ? *proposed : detail::directCounts(profile.clockHz);
     if (!valid(plan.counts, profile.clockHz)) return std::nullopt;
     // Tables 9-1 to 9-3, pp. 142-147 and 163-168. Preserve the dual,
     // quad and SQI reset counts. Table indices exclude the opcode.
@@ -87,6 +90,48 @@ std::optional<DirectConfig> planDirectConfig(const SpiProfile& profile, std::siz
     put(18,plan.counts.write);
     put(33,{3,0,0});
     return plan;
+}
+
+detail::SystemReply detail::SpiSystem::setConfig() noexcept {
+    const auto plan = planDirectConfig(profile_,port_.maxBytes);
+    if (!plan || !profile_.setConfig || configured_) return fail(OperationCode::InvalidRequest);
+    std::array<std::uint8_t,40> rx{};
+    // SETCFG has no address. Use the Invalid path and a dedicated phase.
+    auto reply = runFrame(RegisterPath::Invalid,0,plan->frame.data(),rx.data(),rx.size(),true);
+    reply.detail.phase = OperationPhase::SetConfig;
+    publish(reply.detail);
+    return reply;
+}
+
+CompatibilityResult Controller::Session::advanceConfig(std::uint16_t remaining) noexcept {
+    CompatibilityResult result{};
+    result.validation = recipe_.result();
+    auto& d = result.detail;
+    if (!owner_.configGeneration_) {
+        const auto generation = system_.last().generation;
+        remaining += static_cast<std::uint16_t>(detail::hostLayout(owner_.profile_,true).read);
+        system_.reserve(0,0,0,remaining);
+        d = system_.setConfig().detail;
+        // The completion observation can already belong to a new generation.
+        if (d.attempt.deviceEffectPossible) owner_.configGeneration_ = generation;
+        if (d.code == OperationCode::Success) system_.configured(true);
+    } else {
+        system_.reserve(0,0,0,remaining);
+        const auto reply = system_.read(SystemRegister::ByteTest);
+        d = reply.detail;
+        d.phase = OperationPhase::ByteTest;
+        system_.publish(d);
+        if (d.code == OperationCode::Success) {
+            result.hostValue = reply.value;
+            d.code = detail::checkHostSample(owner_.profile_,SystemRegister::ByteTest,*reply.value);
+            validating_ = d.code == OperationCode::Success;
+        }
+    }
+    d.operation = Operation::DirectStartup;
+    d.open.writePossiblyCommitted = owner_.configGeneration_.has_value();
+    if (d.code == OperationCode::Success) d.code = OperationCode::Pending;
+    else releaseDiscovery(d);
+    return result;
 }
 
 bool detail::validDirectBuffers(const DirectBuffers& buffers, const std::uint8_t* payload,

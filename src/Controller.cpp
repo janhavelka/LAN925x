@@ -94,6 +94,34 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
         }
         owner.directPending_ = false;
     }
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (owner.configGeneration_) {
+        // Anchor discovery before choosing the layout, even on a closed
+        // binding. A reset between this sample and CS must stop admission.
+        const auto now = owner.port_.observe(owner.port_.context);
+        if (now.generation != *owner.configGeneration_) {
+            owner.configGeneration_.reset();
+            owner.configConfirmed_ = false;
+            prior_ = AccessState::Closed;
+        } else if (!owner.configConfirmed_) {
+            result_.status = ProbeStatus::Invalidated;
+            result_.detail.code = OperationCode::Invalidated;
+            result_.detail.open.writePossiblyCommitted = true;
+            owner.state_ = AccessState::Uncertain;
+            owner.busy_ = active_ = false;
+            return;
+        } else if (prior_ == AccessState::Ready && now.nowUs < owner.last_.nowUs) {
+            result_.status = ProbeStatus::ClockError;
+            result_.detail.code = OperationCode::ClockError;
+            result_.detail.attempt.invalidTime = true;
+            owner.state_ = AccessState::Closed;
+            owner.busy_ = active_ = false;
+            return;
+        }
+        system_.configured(owner.configConfirmed_);
+        system_.resume(now);
+    }
+#endif
 #endif
 }
 
@@ -162,6 +190,10 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
         }
     } else if (prior_ == AccessState::Ready && discovery_.repolled)
         next = AccessState::Closed;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (owner_.configGeneration_ && !owner_.configConfirmed_) next = AccessState::Uncertain;
+#endif
     owner_.state_ = next;
     owner_.busy_ = active_ = false;
     step_ = Step::Ended;

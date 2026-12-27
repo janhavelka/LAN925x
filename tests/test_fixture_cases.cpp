@@ -306,6 +306,10 @@ void refusals(Part p) {
         check(r.outcome == O::Blocked && r.reason == reason && !r.calls, "preflight");
     };
     auto s = p.setup(); s.profile.revision.reset(); refuse(s,Reason::Declaration);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    s = p.setup(); s.profile.setConfig = true; refuse(s,Reason::Declaration);
+#endif
     s = p.setup(); s.board.siliconRevision.reset(); refuse(s,Reason::Declaration);
     s = p.setup(); s.profile.device = {}; refuse(s,Reason::Declaration);
     s = p.setup(); s.profile.externalEepromDefaults = false; refuse(s,Reason::Declaration);

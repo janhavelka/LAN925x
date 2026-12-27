@@ -37,7 +37,7 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
     auto* rx = localRx.data();
     auto capacity = localTx.size();
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-    if (length > 127) {
+    if (length > 127 || plan.wireBytes > localTx.size()) {
         // planDirect checked both capacity limits. Never expose a failed
         // read or destroy an overlapping source while clearing dummy clocks.
         if (!profile_.longFrames || !validDirectBuffers(*profile_.longFrames,
@@ -53,8 +53,23 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     if (plan.lengthHigh) tx[plan.headerBytes] = plan.lengthHigh;
 #endif
-    const auto first = plan.wireBytes - length;
-    if (source) std::copy_n(source, length, tx + first);
+    auto first = plan.headerBytes + plan.dummyBytes + plan.padBytes;
+    DirectDummies counts{};
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (plan.lengthHigh) ++first;
+    counts = plan.counts;
+#endif
+    // The automatic FASTREAD triple has no gaps within a word, including
+    // leading pads. For both directions use the actual preceding lane.
+    const auto move = [&](bool write) {
+        std::size_t pos = first;
+        for (std::size_t i = 0; i < length; ++i) {
+            if (write) tx[pos] = source[i];
+            else destination[i] = rx[pos];
+            pos += 1u + (((address+i) & 3) == 3 ? counts.betweenDwords : counts.withinDword);
+        }
+    };
+    if (source) move(true);
     auto reply = runFrame(RegisterPath::EscDirect, static_cast<std::uint16_t>(address),
                           tx, rx, plan.wireBytes, source != nullptr);
     auto& d = reply.detail;
@@ -65,7 +80,7 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
         if (d.code != OperationCode::Success) d.open.writePossiblyCommitted = true;
         else elapsedHoldUs_ += directHoldUs;
     } else {
-        std::copy_n(rx + first, length, destination);
+        move(false);
     }
     return reply;
 }

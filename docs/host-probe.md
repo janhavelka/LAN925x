@@ -33,8 +33,11 @@ Require SPI mode 0 or 3, MSB first, separate MOSI and MISO, active-low
 manual or continuous hardware CS, a known actual SCK frequency and a
 board-specific ceiling. The caller must establish external EEPROM startup,
 reset dummy counts and no outstanding write before declaring
-`externalEepromDefaults`. Keep SQI, `0x05`, emulation, changed dummy counts,
-LAN9252 direct mode and fallback scans outside this operation. Recheck
+`externalEepromDefaults`. Keep SQI, `0x05`, emulation, LAN9252 direct mode
+and fallback scans outside this operation. The free probe assumes reset
+counts. After [SETCFG startup](architecture.md#direct-rate-options), use
+only the controller's member probe. It tracks confirmed framing and
+refuses a generation with uncertain counts. Recheck
 [reset and strap conditions](hardware.md) after every invalidation.
 
 ## Calling the library
@@ -159,7 +162,8 @@ ignored MISO bytes. Payload words arrive low byte first.
 
 For each row in the profile matrix substitute the low address byte for
 `aa` and the high byte for `hh` below. Ignore all received bytes except
-the final four. All counts use the [reset dummy configuration](spi.md#instructions).
+the final four. These examples use the [reset dummy configuration](spi.md#instructions).
+With SETCFG, [configured gaps](spi.md#direct-timing) can also separate the data bytes.
 
 | Part | Through 30 MHz, 7 bytes | Above 30 through 80 MHz |
 | --- | --- | --- |

@@ -10,7 +10,7 @@ std::size_t hostReadBytes(const SpiProfile& p) noexcept {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (p.directWait != DirectWait::Continuous) return 0;
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-    if ((p.higherDirectClock || p.longFrames) && p.pdi != SpiPdi::Direct) return 0;
+    if ((p.higherDirectClock || p.longFrames || p.setConfig) && p.pdi != SpiPdi::Direct) return 0;
     if (p.longFrames && !detail::validDirectBuffers(*p.longFrames)) return 0;
 #endif
 #endif
@@ -24,13 +24,33 @@ std::size_t hostReadBytes(const SpiProfile& p) noexcept {
 }
 
 namespace detail {
+HostLayout hostLayout(const SpiProfile& profile, bool configured) noexcept {
+    const auto reset = hostReadBytes(profile);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (reset && configured) {
+        // Section 9.3.1. System commands each carry one aligned DWORD,
+        // so only initial and intra-DWORD gaps contribute.
+        const auto counts = directCounts(profile.clockHz);
+        const auto read = reset == 7 ? counts.read : counts.fastRead;
+        const auto header = reset == 7 ? 3u : 4u;
+        return {header + read.initial + 4u + 3u*read.withinDword,
+                7u + 3u*counts.write.withinDword, read.withinDword, counts.write.withinDword};
+    }
+#else
+    (void)configured;
+#endif
+    return {reset,7};
+}
+
 namespace {
 
 using Frame = std::array<std::uint8_t, 5 + 16 * 4>;
 
 // DS00001909A figures 10-4/5/11, DS00003421B and DS00003422B figures
-// 9-6/7/13. Fixed address, reset dummy counts and no trailing dummy.
-Frame encode(Device device, std::uint16_t address, std::size_t readSize, std::size_t size,
+// 9-6/7/13. Fixed address and no trailing dummy.
+Frame encode(Device device, std::uint16_t address, std::size_t resetReadSize, std::size_t size,
+             std::size_t writeGap,
              std::optional<std::uint32_t> data, const FifoBurst* burst, const std::uint8_t* source) noexcept {
     Frame tx{};
     tx[1] = static_cast<std::uint8_t>(address >> 8);
@@ -44,20 +64,20 @@ Frame encode(Device device, std::uint16_t address, std::size_t readSize, std::si
     } else if (data) {
         tx[0] = 0x02;
         for (unsigned i = 0; i < 4; ++i)
-            tx[3 + i] = static_cast<std::uint8_t>(*data >> (8 * i));
-    } else if (readSize == 7) {
+            tx[3 + i*(1+writeGap)] = static_cast<std::uint8_t>(*data >> (8 * i));
+    } else if (resetReadSize == 7) {
         tx[0] = 0x03;
         if (device != Device::Lan9252) tx[size - 1] = 0xFF; // End READ without prefetch.
     } else {
         tx[0] = 0x0B;
-        if (device != Device::Lan9252) tx[3] = static_cast<std::uint8_t>(size - 5);
+        if (device != Device::Lan9252) tx[3] = burst ? static_cast<std::uint8_t>(size - 5) : 4;
     }
     return tx;
 }
 
-std::uint32_t payload(const std::uint8_t* bytes) noexcept {
-    return std::uint32_t{bytes[0]} | (std::uint32_t{bytes[1]} << 8) |
-           (std::uint32_t{bytes[2]} << 16) | (std::uint32_t{bytes[3]} << 24);
+std::uint32_t payload(const std::uint8_t* bytes, std::size_t stride) noexcept {
+    return std::uint32_t{bytes[0]} | (std::uint32_t{bytes[stride]} << 8) |
+           (std::uint32_t{bytes[2*stride]} << 16) | (std::uint32_t{bytes[3*stride]} << 24);
 }
 
 void recordTransfer(OperationResult& detail, const SpiTransfer& transfer, std::size_t size) noexcept {
@@ -114,7 +134,8 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     d.attempt = {};
     d.space = RegisterPath::Invalid;
     d.offset = 0;
-    const auto readSize = hostReadBytes(profile_);
+    const auto layout = hostLayout(profile_,configured_);
+    const auto readSize = layout.read;
     const bool write = data || source;
     const auto info = registerInfo(profile_.device, profile_.pdi, reg, index);
     if (!readSize || (sample_ && profile_.device == Device::Lan9252) ||
@@ -124,7 +145,7 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
               : info->readEffect == ReadEffect::Unavailable))
         return fail(OperationCode::InvalidRequest);
     if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
-    constexpr std::size_t writeSize = 7;
+    const auto writeSize = layout.write;
     const auto header = write ? 3 : readSize - 4;
     if (burst && ((!destination && !source) || profile_.pdi != SpiPdi::Compatibility ||
                   !burst->words || burst->words > 16 || burst->wireBytes != header + 4 * burst->words ||
@@ -134,7 +155,8 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     if (size > port_.maxBytes || (followingReads && readSize > port_.maxBytes))
         return fail(OperationCode::FrameTooLarge);
 
-    const auto tx = encode(profile_.device, info->address, readSize, size, data, burst, source);
+    const auto tx = encode(profile_.device, info->address, hostReadBytes(profile_), size,
+                           layout.writeGap, data, burst, source);
     Frame rx{};
     auto reply = runFrame(info->path, info->address, tx.data(), rx.data(), size, write,
                           followingReads, followingWrites);
@@ -143,7 +165,7 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         const auto start = readSize - 4 + burst->firstLane;
         for (std::size_t i = 0; i < burst->imageBytes; ++i)
             destination[burst->imageOffset + i] = rx[start + i];
-    } else if (!write) reply.value = payload(rx.data() + size - 4);
+    } else if (!write) reply.value = payload(rx.data() + size - 4 - 3*layout.readGap, 1+layout.readGap);
     return reply;
 }
 
@@ -155,8 +177,9 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     d.attempt = {};
     d.space = space;
     d.offset = address;
-    const auto readSize = hostReadBytes(profile_);
-    constexpr std::size_t writeSize = 7;
+    const auto layout = hostLayout(profile_,configured_);
+    const auto readSize = layout.read;
+    const auto writeSize = layout.write;
     if (!d.attempts) {
         if (anchored_) {
             const auto entry = checkpoint(d.attempt);
@@ -214,6 +237,7 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
         // Section 9.2.7. These observations precede the register payload.
         reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));
         if (tx[0] == 0x0B) reply.dummySample = rx[(tx[3] & 0x80) ? 5 : 4];
+        if (tx[0] == 0x03 && configured_) reply.dummySample = rx[3];
     }
     return reply;
 }

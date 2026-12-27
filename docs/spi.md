@@ -367,7 +367,7 @@ use this profile. For every core or RAM write the controller reserves
 two microseconds and checks for two observed ticks after retirement.
 That covers 490 ns even when the first tick arrives immediately.
 
-With the [long frame option](architecture.md#direct-rate-options),
+With the [long frame option](architecture.md#direct-rate-options) at reset counts,
 `encodeDirectLength` covers 1 through 16,383. For 128 bytes from
 `1003`, send the four `headerBytes` (`0B 50 03 80`), then the nonzero
 `lengthHigh` (`01`), one dummy, three pads and 128 data bytes.
@@ -377,7 +377,7 @@ the first dummy at zero-based index 5. A WRITE uses `02 D0 03` and
 fit the requested window. A fixed FASTREAD can repeat an aligned DWORD
 up to 4095 times. Consecutive RAM addresses cover at most 8192 bytes.
 
-Discovery uses upper-window system READ, starting at
+Static discovery uses upper-window system READ, starting at
 `3064`. The first core request is `0B 41 40 01 00 00`. It requests one
 PDI Control byte with incrementing address and one reset dummy. At
 12 MHz the nine clocks after length allow 750 ns. No WAIT_ACK level,
@@ -391,8 +391,8 @@ decoding the word.
 `OutsideStaticProfile` means the checked intervals fit but the rate or
 instruction lies outside the supported profile. READ is diagnostic only.
 Check the `first`, `following` and `finalPartial` intervals separately.
-Absent intervals are zero. Nondefault dummy counts, WAIT_ACK and pauses
-are refused before timing calculations.
+Absent intervals are zero. Explicit dummy counts must match the selected
+profile. WAIT_ACK and pauses are refused before timing calculations.
 
 Microchip labels the §9.3.2.3 timing values **preliminary** (53 pp. 172–175,
 54 pp. 193–196). A host can wait or use a sufficiently slow clock, add dummy
@@ -457,9 +457,20 @@ At 80 MHz the first FASTREAD sample has 49 clocks and the next
 DWORD has 56. WRITE shares one triple across both buffering modes.
 Allow for CS rising after just one byte of a following DWORD. Four
 boundary dummies and that byte give 40 clocks for the 490 ns wait.
-The controller still uses reset counts. Sending SETCFG outside the
-binding invalidates that assumption. Verify the new framing and pin
-margins before relying on any changed counts.
+The boundary count replaces the within-DWORD count after lane 3.
+Insert no gap after the last byte. The same triples apply to system
+registers. For example, at 25 MHz a system READ uses two initial
+dummies, then four data bytes separated by one dummy each. Drive
+SI high only during the last data byte. The idle gaps count toward
+wire time and stay outside the FASTREAD length.
+
+With [SETCFG startup](architecture.md#direct-rate-options) at 80 MHz,
+first check BYTE_TEST, HW_CFG and ID_REV using nine-byte FASTREADs.
+Send `01` and the 39 counts under one CS. Then send `0B 30 64 04`,
+six dummy bytes and four data bytes with SI low. Expect
+`21 43 65 87` in the last four bytes. Next send `0B 41 40 01`, six
+zeros and one more byte for `82`. A failure at either check leaves
+framing uncertain. Verify pin margins separately on a fixture.
 
 | Interval | Timing requirement |
 | --- | --- |

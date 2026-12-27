@@ -1,7 +1,7 @@
 # Prompt 54 — Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames
 
 Status: PARTIAL
-Revision: 08fcaa2ebf1f5ffb96a8b3a2e0b23cd3a2b1979f
+Revision: 78f21bbe118f31a61b1ce8b6f69c1287c0cf8755
 Output: direct-rates
 Checks: PASS
 
@@ -9,7 +9,7 @@ Checks: PASS
 
 ### Phase b, long spans and offline SETCFG
 
-The wrapper verified main equal to origin/main at the revision above.
+The first checkpoint started from `08fcaa2ebf1f5ffb96a8b3a2e0b23cd3a2b1979f`.
 Eligibility selected [54](../prompts/54_direct-rates.md) with 53 complete.
 Checked [direct parity](prompt_53.md) against the current startup recipe,
 system and core framing, direct span planning, model and tests. Results
@@ -37,8 +37,8 @@ below cover working changes on that base.
 - `planDirectConfig` chooses or checks the three single-lane triples
   and returns a 40-byte SETCFG frame without issuing traffic. It checks
   first and following reads and both write modes including a one-byte
-  tail. READ remains unavailable above 30 MHz. The controller still
-  rejects nondefault dummy counts and segmented waits.
+  tail. READ remains unavailable above 30 MHz. This first checkpoint
+  left live configuration and segmented waits open.
 
 ### Source and wire review
 
@@ -106,17 +106,91 @@ in Release. These results cover this checkpoint only.
   remains next. The wrapper owns the default native and repository
   checks, commit and synchronization.
 
+### Phase b, SETCFG startup and recovery
+
+The wrapper verified main equal to origin/main at the revision above.
+Its preceding checkpoint receipt passed 57 native suites, inventory,
+whitespace, eligibility and repository checks. The results here cover
+changes on top of that revision. Rechecked the cached editions and the
+paired SPI pages above. Two fresh parallel reviews checked source
+interpretation and independent wire and failure vectors. Verified
+the reported counts, reset domains and timing against the changes.
+
+- Extended [ChipModel](../../tests/support/ChipModel.h) first. It
+  keeps separate count slots, applies a complete command and restores
+  defaults on chip and digital reset. A short command makes no claim
+  about which slots real silicon might have changed. The driver treats
+  any possible clocks as uncertain. Table 6-1 and reset descriptions
+  on pp. 46–49 of both B editions leave SPI active on core-only reset.
+- `SpiProfile::setConfig` defaults to false. On LAN9253/54 direct SPI
+  [startup](../../src/CompatibilityStartup.cpp) reserves the entire
+  sequence. Only a matched host ID permits the addressless SETCFG in
+  [DirectRates](../../src/DirectRates.cpp). Confirm BYTE_TEST and
+  PDI Control through the new framing (53 pp. 376, 311 and 54 pp. 398,
+  332). Continue the existing external EEPROM checks. Neither read
+  establishes individual count values or board timing.
+- Controller tracks the attempted generation and confirmation.
+  A lost reply, abandoned confirmation or mismatch blocks further CS
+  in that generation, including after invalidation. Retain
+  `writePossiblyCommitted`, resolve `busNotReleased` first and follow
+  [recovery](../architecture.md#recovery). The member probe reuses
+  confirmed counts. A new generation requires known SPI defaults.
+  [Reset](../../src/Reset.cpp) budgets the recovery reads by reset domain.
+  The passive fixture case refuses profiles that would write SETCFG.
+- SystemAccess, DirectPlan, CoreAccess, DirectWrite and DirectRam
+  account for gaps in transfers and reservations. Short commands can
+  use caller storage if wire bytes exceed 135. Without long frames
+  the driver chooses a fitting chunk before opening the span.
+  At 80 MHz a 64-byte port fits 18 aligned write bytes
+  (`3 + 18 + 13×2 + 4×4`) or 32 aligned read bytes
+  (`4 + 6 + 32 + 7×3`). Each command uses 63 wire bytes.
+
+The [wire reconstruction](../spi.md#direct-timing) at 80 MHz gives
+three initial nine-byte reads, 40 bytes of SETCFG, 14 for BYTE_TEST
+and 157 for 13 core reads including the 11-byte PDI Control check.
+With no extra polls this is 18 exchanges and 238 bytes per direction.
+At 23.8 µs wire time a 24 µs exclusive budget fails and 25 µs passes
+on the stalled model clock. The 59-byte digital reset minimum assumes
+an accepted first recovery read. The initial test failed because the
+model ignores that CS. Separate cases now check the immediate response
+and the extra poll.
+
+### SETCFG checks
+
+- [Rate tests](../../tests/test_direct_rates.cpp) passed on both direct
+  maps around 14.75, 20, 40 and 80 MHz, including rejection above
+  80 MHz. Checked 12 MHz without the high-clock option, 25 MHz READ
+  gaps, timer writes, masked writes, chunked RAM, single-command
+  127/128-byte spans at all lanes and 8192 bytes at 80 MHz. Also checked
+  fixed and descending byte-write plans, including an 81,914-byte wire
+  size for the fixed 16,383-byte request.
+- At SETCFG and each confirmation injected pre-CS refusal, short
+  transfer, lost RX, late return, failed release, unknown clocks,
+  reset at retirement and reset before publication. Also corrupted
+  both samples and abandoned each pending check. Asserted attempts,
+  native and cleanup errors, open flags, no replay, generation
+  recovery and isolation on a shared bus. LAN9252 stays on compatibility
+  SPI. No configured traffic is enabled by the build flags alone.
+- Passed strict GCC C++17 Release header builds and the six suites
+  above plus `reset_recovery` and `fixture_cases` with direct alone,
+  rates alone and both. All 57 passed with all options and maintenance
+  in Release and Debug with trapping UBSan and libstdc++ assertions.
+  The parity suites still use their static runtime profiles.
+- Verified 86 files in each ESP-IDF and PlatformIO package. Standalone
+  checks and both consumer settings passed for each extraction. Checked
+  default archives for absent rate symbols and ran `direct_rates` linked
+  against each extracted library built with both options. Inventory
+  self-tests passed for 309 rows, 132 selectors and 21 rejection cases.
+
 ### Remaining work
 
-Continue phase b. Implement model and controller SETCFG transitions,
-indirect confirmation with BYTE_TEST and a known core register, lost
-reply quarantine and reset generation handling. Add bounded held-CS
+Continue phase b. Add bounded held-CS
 segments, WAIT_ACK wiring and loaded configuration checks, stuck levels,
 late segment and pause tests. Exercise changed framing throughout the
 direct parity suites individually and together. Extend and build the
 ESP32-S3 port with pinned 6.1.1 in both settings. A live case or
 console command needs a port that can hold CS, verified board timing
-and safe framing recovery. Keep existing static cases unchanged for now.
+and safe framing recovery. Keep the existing passive case read-only.
 
 Full independent phase c review and clean phase d acceptance remain.
 Hosted CI is deferred. No Clang or AddressSanitizer result, hardware,

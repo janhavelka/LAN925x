@@ -14,7 +14,9 @@ EtherCAT cycle has been qualified.
 - Added opt-in single-command direct RAM spans and continuous clocks
   through 14,754,098 Hz at reset dummy counts on LAN9253/54. With
   `LAN925X_ENABLE_DIRECT_SPI` and `LAN925X_ENABLE_DIRECT_RATES` the caller
-  selects each extension separately. Added offline SETCFG planning.
+  selects each extension separately. Optional SETCFG programs dummy
+  counts for the declared clock and checks BYTE_TEST and PDI Control.
+  Uncertain configuration blocks traffic until reset and a new generation.
 - Added optional direct SPI profiles for the LAN9253/54 fixture cases,
   host simulator and ESP32-S3 console builds. Checked both maps against
   independent wire vectors, buffer effects and interrupted operations.

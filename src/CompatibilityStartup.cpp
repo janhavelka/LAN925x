@@ -63,6 +63,7 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
     if (!active_) {
         // The post-write recovery wait can fail before the first exchange.
         result.detail.attempt = result_.detail.attempt;
+        result.detail.open = result_.detail.open;
         return result;
     }
     auto& d = result.detail;
@@ -80,7 +81,20 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
             releaseDiscovery(result.detail);
             return result;
         }
-        system_.reserve(0, 0, 0, *bytes);
+        auto remaining = *bytes;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        if (owner_.profile_.setConfig && !owner_.configConfirmed_ && !validating_) {
+            if (owner_.port_.maxBytes < 40) {
+                d.code = Code::FrameTooLarge;
+                result.validation.directStatus = DirectStatus::FrameTooLarge;
+                releaseDiscovery(d);
+                return result;
+            }
+            if (result_.matched()) return advanceConfig(remaining);
+            remaining += static_cast<std::uint16_t>(40 + detail::hostLayout(owner_.profile_,true).read);
+        }
+#endif
+        system_.reserve(0, 0, 0, remaining);
     } else
 #endif
     {
@@ -95,6 +109,10 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
         result.hostValue = result_.value;
         if (result_.matched()) {
             validating_ = true;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+            if (owner_.profile_.setConfig && !owner_.configConfirmed_) validating_ = false;
+#endif
             d.code = Code::Pending;
         } else if (d.code != Code::Pending) {
             releaseDiscovery(d);
@@ -104,6 +122,16 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
             : startCore({result.target->address, result.target->widthBytes}, limits_.csr);
         d = reply.detail;
         result.lastCommand = reply.lastCommand;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        // The first mandatory recipe field is the read-only PDI Control
+        // byte. A mismatch or a lost sample leaves this generation locked.
+        if (owner_.configGeneration_ && !owner_.configConfirmed_) {
+            owner_.configConfirmed_ = d.code == Code::Success && d.offset == 0x140 &&
+                                      recipe_.result().status == StartupStatus::Pending;
+            d.open.writePossiblyCommitted = !owner_.configConfirmed_;
+        }
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
         if (direct && d.code == Code::Success && d.offset == 0x150 &&
             recipe_.result().status == StartupStatus::Pending)

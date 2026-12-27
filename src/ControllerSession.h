@@ -120,6 +120,9 @@ private:
     detail::CoreReply launchCore(std::optional<std::uint32_t> expectedIdle = {}) noexcept;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     detail::CoreReply writeDirect() noexcept;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    CompatibilityResult advanceConfig(std::uint16_t remaining) noexcept;
+#endif
 #endif
     void checkpoint() noexcept;
     void releaseDiscovery(const OperationResult& detail) noexcept;

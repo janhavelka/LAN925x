@@ -57,7 +57,7 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,
-    FifoData, FifoComplete, FifoAbort, SystemWrite, DirectRead, DirectWrite
+    FifoData, FifoComplete, FifoAbort, SystemWrite, DirectRead, DirectWrite, SetConfig
 };
 
 /// Only a positive refusal before CS rules out both clocks and a wake cycle.

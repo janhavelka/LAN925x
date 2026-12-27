@@ -1,5 +1,5 @@
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-#include "LAN925x/DirectPlan.h"
+#include "SystemAccess.h"
 #include "SystemTiming.h"
 
 namespace lan925x {
@@ -25,35 +25,54 @@ bool inWindow(const DirectRequest& r) noexcept {
 
 // Preliminary section 9.3.2.3 and figures 9-19 through 9-21, pp. 168-175
 // and 189-196. No credit for CS hold, output delay or host sampling delay.
-void intervals(DirectPlan& plan, const DirectRequest& r, unsigned initial) noexcept {
+void intervals(DirectPlan& plan, const DirectRequest& r, DirectDummies counts) noexcept {
+    const unsigned initial = counts.initial;
+    const unsigned within = counts.withinDword, between = counts.betweenDwords;
     const auto firstRoom = 4 - (r.address & 3u);
     plan.idleNs = 50; // Table 9-4
     switch (r.command) {
     case Command::Read:
         plan.first = {1 + 8 * initial, 370};
-        if (r.length > 1) plan.following = {8, 370};
+        if (r.length > 1) plan.following = {8 + 8*within, 370};
         break;
     case Command::FastRead:
         plan.first = {1 + 8 * initial, 610};
         // Padding starts the next fetch. It cannot extend the initial wait.
-        if (r.length > firstRoom) plan.following = {32, 610};
+        if (r.length > firstRoom) plan.following = {32 + 24*within + 8*between, 610};
         break;
     case Command::ByteWrite:
-        if (r.length > 1) plan.following = {8, 250};
+        // The selected boundary count is never less than the within-word count.
+        if (r.length > 1) plan.following = {8 + 8*within, 250};
         plan.idleNs = 250;
         break;
     case Command::DwordWrite: {
         auto last = r.length;
         if (r.length > firstRoom) {
             const auto remaining = r.length - firstRoom;
-            if (remaining >= 4) plan.following = {32, 490};
+            if (remaining >= 4) plan.following = {32 + 24*within + 8*between, 490};
             last = 1 + (remaining - 1) % 4;
-            if (last < 4) plan.finalPartial = {8 * std::uint32_t(last), 490};
+            if (last < 4) plan.finalPartial = {
+                8 * (std::uint32_t(last) + between + (std::uint32_t(last)-1)*within), 490};
         }
         plan.idleNs = 250 + 80 * std::uint32_t(last - 1);
         break;
     }
     }
+}
+
+// Count the gaps following lane 3, excluding the last data byte.
+// FASTREAD shifts the leading pads as part of the first aligned DWORD.
+std::uint32_t gaps(const DirectRequest& r, DirectDummies counts, std::size_t pads) noexcept {
+    // A fixed lane-3 byte write can exceed 65535 wire bytes. Both
+    // the 14-bit length and the address have already been checked.
+    const auto spaces = static_cast<std::uint32_t>(r.length + pads - 1);
+    const auto lane = static_cast<std::uint32_t>(r.address & 3u);
+    std::uint32_t boundaries{};
+    if (r.command == Command::FastRead) boundaries = spaces / 4;
+    else if (r.progression == Address::Increment) boundaries = (lane + spaces) / 4;
+    else if (r.progression == Address::Fixed) boundaries = lane == 3 ? spaces : 0;
+    else boundaries = (3 - ((lane + 1) & 3u) + spaces) / 4;
+    return boundaries * counts.betweenDwords + (spaces - boundaries) * counts.withinDword;
 }
 } // namespace
 
@@ -80,12 +99,19 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
 
     // SPI reset values in table 9-3, not the SQI row.
     const bool fast = r.command == Command::FastRead;
-    const unsigned initial = fast ? 1u : 0u;
-    if (r.dummies && (r.dummies->initial != initial || r.dummies->withinDword ||
-                      r.dummies->betweenDwords)) return {Status::UnsupportedDummies};
+    DirectDummies counts{static_cast<std::uint8_t>(fast),0,0};
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (profile.setConfig) {
+        const auto c = detail::directCounts(profile.clockHz);
+        counts = fast ? c.fastRead : r.command == Command::Read ? c.read : c.write;
+    }
+#endif
+    if (r.dummies && (r.dummies->initial != counts.initial ||
+                      r.dummies->withinDword != counts.withinDword ||
+                      r.dummies->betweenDwords != counts.betweenDwords)) return {Status::UnsupportedDummies};
 
     DirectPlan plan{};
-    intervals(plan, r, initial);
+    intervals(plan, r, counts);
     const auto hz = profile.clockHz;
     if (!plan.first.fits(hz) || !plan.following.fits(hz) || !plan.finalPartial.fits(hz)) {
         plan.status = Status::InsufficientClocks;
@@ -94,15 +120,20 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
     } else {
         const auto pad = fast ? r.address & 3u : 0u;
         const auto header = fast ? 4u : 3u;
-        const auto total = header + unsigned(fast && r.length > 127) + initial + pad + r.length;
+        const auto total = header + unsigned(fast && r.length > 127) + counts.initial + pad +
+                           r.length + gaps(r, counts, pad);
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-        if (r.length > 127 && profile.longFrames->capacity < maxWireBytes)
+        if (profile.longFrames && (r.length > 127 || total > 135) &&
+            profile.longFrames->capacity < maxWireBytes)
             maxWireBytes = profile.longFrames->capacity;
 #endif
         if (total > maxWireBytes) {
             plan.status = Status::FrameTooLarge;
             return plan;
         }
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        plan.counts = counts;
+#endif
         const unsigned mode = r.command == Command::DwordWrite ? 3u : unsigned(r.progression);
         plan.header[0] = fast ? 0x0B : 0x02;
         plan.header[1] = std::uint8_t((mode << 6) | (r.address >> 8));
@@ -118,9 +149,9 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
 #endif
         }
         plan.headerBytes = header;
-        plan.dummyBytes = initial;
+        plan.dummyBytes = counts.initial;
         plan.padBytes = pad;
-        plan.wireBytes = total;
+        plan.wireBytes = static_cast<std::size_t>(total);
         plan.status = Status::Ready;
     }
     return plan;

@@ -224,6 +224,7 @@ For N exchanges the member probe normally samples time and generation
 2N + 2 times, once at entry, around each exchange and before publication.
 An admission failure can add a sample before an unstarted frame.
 Discovery after revocation takes one extra generation sample before CS.
+Remembered SETCFG state adds one sample to select the framing.
 After a failed direct write that may have reached the chip, restore CS
 first. The member probe and startup take one initial clock sample and
 up to 64 more for the
@@ -315,7 +316,8 @@ Enable `LAN925X_ENABLE_DIRECT_SPI` consistently in the library and client.
 On LAN9253/54 use the same `Startup`, `startup` and `readField` calls with
 `SpiPdi::Direct`, mode 0 or 3, external EEPROM and 10 to 12 MHz actual SCK.
 Declare both revisions, chip mode, address size and `spiConfiguration`.
-The caller guarantees reset dummy counts and no pending write. Allow at
+The caller guarantees reset dummy counts and no pending write at the
+start of a generation. For the static profile allow at
 least nine bytes per exchange. Keep all three poll limits positive.
 The CSR limit is unused on this map.
 
@@ -327,7 +329,7 @@ wait. `OutsideStaticProfile` rejects rates outside the supported band even
 when that wait fits. `Ready` here describes the plan alone. Only a
 successful startup opens the binding.
 
-The three upper-window system reads precede the
+With the static profile the three upper-window system reads precede the
 [ordered fields](reference/registers.md#offline-read-order). Each core
 step uses one [FASTREAD](spi.md#direct-access-on-0x82) with
 `RegisterPath::EscDirect` and `OperationPhase::DirectRead`.
@@ -339,7 +341,7 @@ all remaining mandatory frames under the same deadline and generation.
 
 After the loaded `0150` matches with bit 2 set, subsequent successful
 reads can supply `earlyAlEvents` during address and `earlyStatus` during
-the first dummy. The latter is absent on system READ. Each startup step
+the first dummy. Static system READ has no dummy. Each startup step
 reports only its own samples. These [interrupt observations](#host-interrupts)
 precede the payload and cannot validate it. A timely transfer alone
 cannot detect a wrong bit that happens to pass all comparisons.
@@ -367,7 +369,8 @@ to compatibility SPI. Direct mode uses one exchange per core access
 (including each half of a 64-bit field) or host word, without a CSR poll.
 For example, a manager snapshot takes four exchanges. Group admission
 allows nine wire bytes per later core read, seven per later core write,
-and two ticks per posted write. No direct command returns a CSR
+and two ticks per posted write at reset counts. With SETCFG, admission
+includes the [selected gaps](spi.md#direct-timing). No direct command returns a CSR
 `lastCommand`. Core diagnostics at `0300` and above remain core addresses.
 
 A short direct read can already have acknowledged its target. A partial
@@ -664,22 +667,26 @@ Build the library and client with `LAN925X_ENABLE_DIRECT_SPI` and
 `LAN925X_ENABLE_DIRECT_RATES`. Both default to off. Construction still
 copies the profile and uses the same synchronous four-wire `SpiPort`.
 On a declared LAN9253/54 with external EEPROM and reset framing, select
-either extension or both before constructing the controller.
+the extensions independently before constructing the controller.
 
 - Set `spi.higherDirectClock = true` to allow a clock above 12 MHz when
-  every interval fits. The first core fetch during startup limits the
-  current continuous profile to **14,754,098 Hz**. The board ceiling and
-  all [internal waits](spi.md#direct-timing) still apply.
+  every interval fits. The first core fetch limits reset counts to
+  **14,754,098 Hz**. The board ceiling and all
+  [internal waits](spi.md#direct-timing) still apply.
+- Set `spi.setConfig = true` to program the dummy counts during startup.
+  Allow at least 40 bytes per exchange. With higher clocks also selected,
+  the planner covers continuous transfers up to 80 MHz. No automatic
+  clock change occurs.
 - Set `spi.longFrames = DirectBuffers{tx, rx, capacity}` to require one
   CS per RAM span. Supply two exclusive, disjoint byte arrays, each at
   least `capacity` bytes long. Keep them alive for the binding and
   separate from all payloads. Treat their contents as scratch, including
-  on failure. Commands with more than 127 valid bytes use those arrays.
-  Shorter commands still use internal storage. If a whole command cannot
+  on failure. Commands with more than 127 valid bytes or more than 135
+  wire bytes use those arrays. If a whole command cannot
   fit, span planning fails before CS. Omit the option for automatic
   chunking.
 
-A long FASTREAD needs six bytes plus the starting address modulo four
+At reset counts a long FASTREAD needs six bytes plus the starting address modulo four
 in addition to the payload. A WRITE needs three extra bytes. For a single
 8 KiB read starting at `1000`, allow 8198 bytes per direction and one
 retired exchange of that size. The same address checks, mapping,
@@ -687,8 +694,28 @@ deadline, write hold and [recovery rules](#recovery) apply. Do not retry
 after a short length or lost response. The second length byte can already
 launch the first fetch. Check `possibleBytes` and the buffer effects.
 
-[SETCFG planning](spi.md#direct-timing) is offline. The controller still
-requires reset counts. Higher clocks, pin timing and long frames await
+For configured transfers use `planDirect` to include all gaps in
+`wireBytes`. [SETCFG planning](spi.md#direct-timing) also works offline.
+Startup uses the automatic counts. The first three host checks run at
+reset counts. Only after matching ID_REV does startup send SETCFG, then
+read BYTE_TEST once and check PDI Control (`0140` = `82`) as the first
+recipe field. This adds two exchanges. The two reads confirm framing
+indirectly. They cannot verify every slot or the electrical margin.
+
+Keep the same controller for the entire generation. Member probes and
+repeated startups reuse confirmed counts even after `invalidate()`.
+Never interleave a free probe or an external SETCFG. From possible
+SETCFG execution until both reads pass, `writePossiblyCommitted` stays
+set. A failed or abandoned confirmation blocks even member probes.
+Restore CS, establish reset defaults and advance the generation before
+restarting. A proven refusal before CS permits another explicit startup.
+The passive fixture runner rejects SETCFG.
+
+Each new generation starts at reset counts. Chip and digital reset
+restore SPI defaults during recovery. A core-only reset retains SPI
+settings. After a core-only reset or bus loss, arrange a reset that
+also clears SPI before starting a new generation with this option.
+Higher clocks, pin timing and long frames await
 [physical qualification](prompts/79_rates-capture.md).
 
 ### Compatibility FIFO control
@@ -2537,6 +2564,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | --- | --- | --- |
 | `busNotReleased` | Stop every chip on the bus. Inspect saved results and restore CS inactive and exclusive control within the adapter bound. Invalidate every binding that may have seen unintended clocks or lost ownership. A known unaffected chip may resume only after bus recovery. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
+| Possible SETCFG without both confirmation reads | Restore CS and exclusive ownership. No probe, retry or other command in this generation. Keep the unresolved write on record. | Restore SPI defaults by external reset or power cycle, advance the generation and run a fresh startup. |
 | Interrupted wake configuration or acknowledgement | Isolate the pad and peer. Check completed steps, the latest MI claim, consumed flags and both host write effects. Resolve CS, CSR and MI obligations. Revalidate startup and observe both ports again. A lost PHY 29 sample cannot be reconstructed. | Never replay an enable or clear. Reset externally if ownership or routing is unknown. Recheck retained events and configure explicitly before relying on wake. |
 | Possible sleep write | Restore CS and ownership. Assume sleep even after a lost reply. Only an explicit bounded wake can precede startup. Never probe for sleep or replay the command. | If wake may have started and fails or is abandoned, or clock or generation is uncertain, reset externally. Notify the controller of external reset or power loss, advance generation and validate startup. Bus loss alone keeps access blocked. |
 | Possible ECAT_DIS write | Account for a partial pair. After bus recovery, only an explicit verified enable can clear the counter or restore clocks. Revalidate startup before accessing the core. | Reset externally if block state cannot safely resume or enable cannot be confirmed. Notify and advance generation before startup. |

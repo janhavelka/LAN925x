@@ -21044,7 +21044,7 @@
       "effect": "Available in SPI and SQI on 53/54; changes future dummy counts and wait timing.",
       "owner_prompt": 54,
       "disposition": "operation",
-      "reason": "Offline single-lane 40-byte planner and dummy-count checks on 53/54. Sending and confirming the configuration remain open.",
+      "reason": "Opt-in 40-byte SPI command on 53/54 direct startup. Check BYTE_TEST and PDI Control with the new counts. Block that generation on uncertain configuration.",
       "no_case": "Requires independent timing capture and a verified configuration recovery path.",
       "test_names": ["direct_rates"],
       "variants": {

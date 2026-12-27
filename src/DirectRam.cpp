@@ -13,6 +13,18 @@ std::size_t chunk(const SpiProfile& profile, std::size_t capacity, std::size_t a
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     // The owner selected one CS per span. Never silently split a long command.
     if (profile.longFrames) return left;
+    if (profile.setConfig) {
+        // The size grows monotonically, including the boundary gaps.
+        // At most seven probes for the largest short frame that fits.
+        const auto limit = (std::min)(capacity,std::size_t{135});
+        std::size_t lo = 0, hi = (std::min)(left,std::size_t{127});
+        while (lo < hi) {
+            const auto n = (lo + hi + 1) / 2;
+            if (planDirect(profile,detail::directRequest(address,n,write),limit).ready()) lo = n;
+            else hi = n - 1;
+        }
+        return lo;
+    }
 #else
     (void)profile;
 #endif

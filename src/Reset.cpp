@@ -30,6 +30,11 @@ bool phy(Scope scope) noexcept {
     return scope == Scope::PhyA || scope == Scope::PhyB;
 }
 
+// Chip and digital reset restore the SPI counts before recovery.
+std::uint16_t recoveryBytes(const SpiProfile& profile, unsigned reads, unsigned keys = 0) noexcept {
+    return static_cast<std::uint16_t>(reads * hostReadBytes(profile) + keys * 4);
+}
+
 ResetResult refused(Scope scope, Code code) noexcept {
     ResetResult result{};
     result.detail.operation = Operation::Reset;
@@ -85,9 +90,12 @@ void Controller::Reset::guard() noexcept {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     // Three direct byte writes, then the ignored CS, signature and READY.
     if (chip && owner_.profile_.pdi == SpiPdi::Direct)
-        system.reserve(3,0,chipHoldUs + 3*detail::directHoldUs,12);
+        system.reserve(0,0,chipHoldUs + 3*detail::directHoldUs,recoveryBytes(owner_.profile_,3,3));
     else
 #endif
+    if (scope == Scope::Digital)
+        system.reserve(0,1,0,recoveryBytes(owner_.profile_,2));
+    else
         system.reserve(chip ? 8 : 2, chip ? 6 : 1,
                        chip ? chipHoldUs : phy(scope) ? phyHoldUs : 0);
     auto& d = result_.detail;
@@ -119,8 +127,8 @@ void Controller::Reset::advanceKey() noexcept {
         // Consecutive commands to 0041. Wait after each posted write,
         // with no intervening bus traffic or CMD completion on this map.
         const unsigned later = 2u - keyIndex_;
-        s.system_.reserve(3,0,chipHoldUs + (later+1)*detail::directHoldUs,
-                          static_cast<std::uint16_t>(4*later));
+        s.system_.reserve(0,0,chipHoldUs + (later+1)*detail::directHoldUs,
+                          recoveryBytes(owner_.profile_,3,later));
         reply = s.writeDirect();
         if (final && reply.detail.code == Code::Success) reply.detail.code = Code::Pending;
     } else
@@ -155,6 +163,10 @@ void Controller::Reset::advanceKey() noexcept {
             result_.checkAfterUs = s.system_.last().nowUs + chipHoldUs;
             step_ = Step::Hold;
             s.system_.finishHold(chipHoldUs);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+            s.system_.configured(false);
+#endif
         }
     }
 }
@@ -201,7 +213,9 @@ void Controller::Reset::recover() noexcept {
             if (d.code != Code::Success) return;
             result_.sample.reset();
         }
-        const auto reply = system.write(Reg::ResetCtl, request(scope), 0, phy(scope) ? 1 : 2);
+        const bool digital = scope == Scope::Digital;
+        if (digital) system.reserve(0,0,0,recoveryBytes(owner_.profile_,2));
+        const auto reply = system.write(Reg::ResetCtl, request(scope), 0, digital ? 0 : phy(scope) ? 1 : 2);
         d = reply.detail;
         system.reserve(0, 0);
         d.phase = Phase::ResetRequest;
@@ -210,6 +224,12 @@ void Controller::Reset::recover() noexcept {
             if (phy(scope)) beforePhyWriteUs_ = reply.admittedUs;
             d.code = Code::Pending;
             step_ = phy(scope) ? Step::Phy : Step::ByteTest;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+            // Table 6-1 resets SPI on DIGITAL_RST. A core-only reset
+            // keeps the host interface alive during recovery.
+            if (scope == Scope::Digital) system.configured(false);
+#endif
         }
         return;
     }

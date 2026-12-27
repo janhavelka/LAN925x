@@ -13,6 +13,7 @@ inline constexpr std::uint32_t directHoldUs = 2;
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
 bool validDirectBuffers(const DirectBuffers& buffers, const std::uint8_t* payload = nullptr,
                         std::size_t length = 0) noexcept;
+DirectCounts directCounts(std::uint32_t hz) noexcept;
 #endif
 inline DirectRequest directRequest(std::size_t address, std::size_t length, bool write) noexcept {
     const auto mode = length == 1 ? DirectCommand::ByteWrite : DirectCommand::DwordWrite;
@@ -27,6 +28,11 @@ struct SystemReply {
     std::optional<std::uint8_t> dummySample{};
     std::int64_t admittedUs{}; // Last clock sample before a successful exchange.
 };
+
+struct HostLayout {
+    std::size_t read{}, write{}, readGap{}, writeGap{};
+};
+HostLayout hostLayout(const SpiProfile& profile, bool configured) noexcept;
 
 // Borrowed for one operation. Each call transfers at most one typed DWORD.
 // The enclosing operation owns field masks, engine state and recovery.
@@ -65,6 +71,11 @@ public:
     SpiSystem& operator=(const SpiSystem&) = delete;
 
     void sampleInterrupts(bool enabled) noexcept { sample_ = enabled; }
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    void configured(bool enabled) noexcept { configured_ = enabled; }
+    [[nodiscard]] SystemReply setConfig() noexcept;
+#endif
 
     // Continue a validated generation across calls. Check again at publication.
     void resume(SpiObservation last) noexcept { previous_ = last; anchored_ = true; }
@@ -142,6 +153,12 @@ private:
     bool sample_;
     bool failed_{};
     bool anchored_{};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    bool configured_{};
+#else
+    static constexpr bool configured_ = false;
+#endif
     std::uint16_t reservedReads_{};
     std::uint16_t reservedWrites_{};
     std::uint16_t reservedWireBytes_{};

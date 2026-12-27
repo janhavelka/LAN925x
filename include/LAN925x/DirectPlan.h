@@ -23,7 +23,7 @@ struct DirectRequest {
     std::size_t length{}; ///< Valid payload bytes only.
     DirectAddress progression{DirectAddress::Increment};
     DirectWait wait{DirectWait::Continuous};
-    std::optional<DirectDummies> dummies{}; ///< Omit for the instruction's reset counts.
+    std::optional<DirectDummies> dummies{}; ///< If supplied, must match the selected profile.
 };
 
 enum class DirectStatus : std::uint8_t {
@@ -46,6 +46,7 @@ struct DirectPlan {
     [[nodiscard]] bool ready() const noexcept { return status == DirectStatus::Ready; }
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     std::uint8_t lengthHigh{}; ///< If nonzero, send immediately after the headerBytes in header.
+    DirectDummies counts{}; ///< Initial (also dummyBytes), within and between DWORDs.
 #endif
 };
 

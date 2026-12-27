@@ -38,6 +38,7 @@ struct SpiProfile {
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     bool higherDirectClock{}; ///< Permit rates above 12 MHz only if every interval fits.
     std::optional<DirectBuffers> longFrames{}; ///< Require one command per direct RAM span.
+    bool setConfig{}; ///< Program and confirm planner-selected counts during direct startup.
 #endif
 #endif
 };

@@ -109,8 +109,8 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
     const bool first = device_ == Device::Lan9252;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (pdi_ == SpiPdi::Direct) {
-        // Admission uses only the declared clock and reset framing. No pin or loaded bit.
-        const auto firstRead = planDirect(profile, {DirectCommand::FastRead, 0x140, 1}, 9);
+        // Validate the post-discovery format. Startup checks actual port capacity.
+        const auto firstRead = planDirect(profile, {DirectCommand::FastRead, 0x140, 1}, 40);
         result_.directStatus = firstRead.status;
         if (!firstRead.ready()) return;
     }
@@ -142,7 +142,7 @@ std::optional<std::uint16_t> StartupRecipe::directBytes(const SpiProfile& profil
         if (!plan.ready()) return std::nullopt;
         total += plan.wireBytes;
     }
-    return static_cast<std::uint16_t>(total); // At most 13 nine-byte frames.
+    return static_cast<std::uint16_t>(total); // At most 13 fourteen-byte frames.
 }
 #endif
 

@@ -147,6 +147,17 @@ void lengths(Map map) {
     const auto fixed = planDirect(spi,{Cmd::FastRead,0x2FFC,16'380,DirectAddress::Fixed},tx.size());
     check(fixed.ready() && fixed.header == std::array<Byte,4>{11,0x2F,0xFC,0xFC} &&
           fixed.lengthHigh == 0x7F && fixed.wireBytes == 16'386, "largest aligned fixed repeat");
+    spi.higherDirectClock = spi.setConfig = true;
+    spi.clockHz = 80'000'000;
+    tx.resize(81'914);
+    rx.resize(tx.size());
+    spi.longFrames = DirectBuffers{tx.data(),rx.data(),tx.size()};
+    const DirectRequest repeat{Cmd::ByteWrite,0x1003,16'383,DirectAddress::Fixed};
+    check(planDirect(spi,repeat,81'913).status == Status::FrameTooLarge &&
+          planDirect(spi,repeat,81'914).wireBytes == 81'914, "four gaps per repeated lane 3");
+    // 1005, 1004, 1003, 1002, 1001. Only the gap after 1003 costs four.
+    check(planDirect(spi,{Cmd::ByteWrite,0x1005,5,DirectAddress::Decrement},18).wireBytes == 18,
+          "descending byte addresses use the preceding lane");
 }
 
 void clocks(Map map) {
@@ -267,6 +278,298 @@ void refusals(Map map) {
     }
 }
 
+SpiProfile configured(Map map, unsigned hz = 80'000'000) {
+    auto spi = profile(map);
+    spi.higherDirectClock = hz > 12'000'000;
+    spi.setConfig = true;
+    spi.clockHz = hz;
+    return spi;
+}
+
+// Literal triples from tables 9-1 to 9-3 and integer cycle budgets.
+struct Timing {
+    unsigned hz;
+    Byte initial, readGap, fast, boundary, withinWrite, betweenWrite;
+};
+constexpr Timing timings[]{
+    {12'000'000,1,0,1,0,0,0}, {14'750'000,1,0,1,0,0,0}, {20'000'000,1,0,2,0,1,1},
+    {25'000'000,2,1,2,0,1,1}, {40'000'000,0,0,3,0,1,2}, {80'000'000,0,0,6,3,2,4}};
+
+Bytes command(Timing t) {
+    return {1, t.initial,t.readGap,t.readGap, t.fast,0,t.boundary,
+            1,0,0, 2,0,0, 1,0,0, 4,0,0, 0,t.withinWrite,t.betweenWrite,
+            0,0,0, 0,0,0, 0,0,0, 0,0,0, 3,0,0, 0,0,0};
+}
+
+void startup(Map map, Timing t) {
+    auto spi = configured(map,t.hz);
+    ChipModel chip(map);
+    chip.elapsed = 0;
+    Controller small(chip.port(39),spi,board);
+    check(small.startup(deadline,once).detail.code == Code::FrameTooLarge &&
+          chip.log.empty(), "reserve SETCFG before discovery");
+    const bool fast = t.hz > 30'000'000;
+    const Bytes initial = fast ? Bytes{11,0x30,0x64,4,0,0,0,0,0} : Bytes{3,0x30,0x64,0,0,0,255};
+    Bytes signature = initial;
+    signature.resize(fast ? 8u+t.fast : 7u+t.initial+3u*t.readGap);
+    if (!fast) { signature[6] = 0; signature.back() = 255; }
+    Bytes pdi{11,0x41,0x40,1};
+    pdi.resize(5u+t.fast);
+    const auto total = 3*initial.size()+40+signature.size()+92+13u*(t.fast-1u);
+    const auto minimum = static_cast<std::int64_t>((total*8'000'000 + t.hz-1)/t.hz);
+    Controller owner(chip.port(40),spi,board);
+    check(owner.startup(chip.bus.nowUs+minimum,once).detail.code == Code::Deadline &&
+          chip.log.empty(), "reserve discovery, SETCFG and confirmation before CS");
+    Controller::Startup op(owner);
+    const auto until = chip.bus.nowUs+minimum+1;
+    auto r = op.start(until,once);
+    for (unsigned i = 1; i <= 18; ++i) {
+        if (i > 1) r = op.check();
+        const auto& d = r.detail;
+        check(d.attempts == i && d.operation == Operation::DirectStartup &&
+              d.code == (i == 18 ? Code::Success : Code::Pending) &&
+              flags(d.open,i == 4 || i == 5) && chip.log.size() == i &&
+              chip.log.back().released && chip.log.back().deadline == until &&
+              chip.log.back().miso.size() == d.attempt.received &&
+              !d.attempt.lengthMismatch, "one session per startup step");
+        if (i == 4) check(d.phase == OperationPhase::SetConfig && d.attempt.sent == 40 &&
+                          !r.hostValue && !r.target, "addressless SETCFG");
+        if (i == 5) check(d.phase == OperationPhase::ByteTest && r.hostValue == 0x87654321,
+                          "single signature check");
+        if (i == 6) check(d.phase == OperationPhase::DirectRead && d.offset == 0x140 &&
+                          r.validation.value == 0x82, "core confirmation");
+    }
+    if (chip.log.size() != 18) return;
+    check(chip.configurations == 1 && chip.log[0].requested == initial &&
+          chip.log[3].requested == command(t) && chip.log[4].requested == signature &&
+          chip.log[5].requested == pdi && chip.log[5].miso.back() == 0x82 &&
+          r.detail.sent == total && r.detail.received == total &&
+          owner.state() == AccessState::Ready, "exact startup and counts");
+    chip.log.clear();
+    check(owner.probeHost(deadline,1).matched() && owner.invalidate() &&
+          owner.startup(deadline,once).detail.code == Code::Success &&
+          chip.log.size() == 19 && chip.log[0].requested == signature &&
+          chip.log[3].requested == signature && chip.configurations == 1,
+          "reuse verified framing without replay");
+
+    Word timer = 0x20000000;
+    chip.hooks.system = [&](std::uint16_t a, std::size_t n, bool write, Word& word) {
+        if (a != 0x308C || n != 4) return false;
+        if (write) timer = word;
+        else word = timer;
+        return true;
+    };
+    chip.log.clear();
+    Bytes load{2,0x30,0x8C,0xCD};
+    for (Byte b : Bytes{0xAB,0,32}) {
+        load.resize(load.size()+t.withinWrite);
+        load.push_back(b);
+    }
+    const auto cost = static_cast<std::int64_t>(((load.size()+signature.size())*8'000'000+t.hz-1)/t.hz);
+    check(owner.loadTimer(0xABCD,chip.bus.nowUs+cost).code == Code::Deadline && chip.log.empty() &&
+          owner.loadTimer(0xABCD,chip.bus.nowUs+cost+1).code == Code::Success &&
+          chip.log.size() == 2 && chip.log.back().requested == load && timer == 0x2000ABCD,
+          "configured system read and write with exact reservation");
+    chip.hooks.observing = [&] { chip.bus.advance(1); };
+    check(owner.writeUserRam(0,4,0x78563412,deadline,1).detail.code == Code::Success &&
+          owner.writeUserRam(0,4,0xAB00,deadline,1,0xFF00).detail.code == Code::Success &&
+          owner.readUserRam(0,4,deadline,1).value == 0x7856AB12, "configured masked writes");
+}
+
+void quarantined(Controller& owner, ChipModel& chip) {
+    const auto sessions = chip.log.size();
+    const auto probe = owner.probeHost(deadline,1);
+    check(probe.detail.code == Code::Invalidated && flags(probe.detail.open,true) &&
+          owner.invalidate(), "probe cannot guess framing");
+    const auto r = owner.startup(deadline,once);
+    check(r.detail.code == Code::Invalidated && flags(r.detail.open,true) &&
+          !r.detail.attempts && owner.state() == AccessState::Uncertain &&
+          owner.readUserRam(0,1,deadline,1).detail.code != Code::Success &&
+          chip.log.size() == sessions, "quarantine survives invalidation and restart");
+}
+
+void interrupted(Map map, unsigned step, unsigned fault) {
+    ChipModel chip(map);
+    Controller owner(chip.port(40),configured(map),board);
+    auto& f = chip.fault(step);
+    const auto bytes = step == 4 ? 40u : step == 5 ? 14u : 11u;
+    unsigned observations{};
+    switch (fault) {
+    case 0: f.refuse = true; break;
+    case 1: f.stopAfter = bytes-1; break;
+    case 2: f.loseAfter = 0; break;
+    case 3: f.lateAfter = 1; break;
+    case 4: f.releaseAfter = 1; break;
+    case 5: f.resetAfter = bytes; break;
+    case 6: f.report = SpiTransfer{0,0,-13,0,ClockActivity::Unknown}; break;
+    case 7:
+        chip.hooks.observing = [&] {
+            if (chip.log.size() == step && ++observations == 2) chip.reset();
+        };
+        break;
+    case 8: f.corruptReply = 0; break;
+    }
+    const Code codes[]{Code::TransferError,Code::LengthMismatch,Code::LengthMismatch,
+                       Code::Deadline,Code::CleanupError,Code::Invalidated,Code::TransferError,
+                       Code::Invalidated,step == 5 ? Code::ByteOrder : Code::ConfigurationMismatch};
+    const auto r = owner.startup(deadline,once);
+    const auto& d = r.detail;
+    const bool reset = fault == 5 || fault == 7;
+    const bool effect = step != 4 || fault != 0;
+    check(d.code == codes[fault] && d.attempts == step && chip.log.size() == step &&
+          d.phase == (step == 4 ? OperationPhase::SetConfig : step == 5 ? OperationPhase::ByteTest :
+                      OperationPhase::DirectRead) && d.attempt.requested == bytes &&
+          flags(d.open,effect,false,fault == 4) && d.attempt.generationChanged == reset &&
+          d.nativeError == (fault == 0 ? -9 : fault == 6 ? -13 : 0) &&
+          d.cleanupError == (fault == 4 ? -6 : 0) && d.attempt.lateReturn() == (fault == 3) &&
+          owner.state() != AccessState::Ready, "SETCFG and confirmation faults");
+    if (fault == 4) chip.release();
+    if (!reset && effect) {
+        quarantined(owner,chip);
+        chip.reset();
+    }
+    const auto prior = chip.configurations;
+    const auto again = owner.startup(2*deadline,{2,1,1});
+    check(again.detail.code == Code::Success && chip.configurations == prior+1 &&
+          chip.log.size() > step && chip.log[step].requested == Bytes{11,0x30,0x64,4,0,0,0,0,0},
+          "known reset defaults or untouched chip allow explicit restart");
+}
+
+void abandon(Map map) {
+    ChipModel wrong(map);
+    auto invalid = configured(map,80'000'001);
+    invalid.boardLimitHz = invalid.clockHz;
+    Controller excessive(wrong.port(),invalid,board);
+    check(excessive.startup(deadline,once).detail.code == Code::InvalidRequest &&
+          wrong.log.empty(), "SETCFG cannot exceed the pin limit");
+    wrong.revision = 42;
+    Controller mismatch(wrong.port(),configured(map),board);
+    check(mismatch.startup(deadline,once).detail.code == Code::WrongRevision &&
+          wrong.log.size() == 3 && !wrong.configurations, "identity gates SETCFG");
+    for (unsigned step : {4u,5u}) {
+        Bus bus;
+        ChipModel a(map,bus), b(map,bus);
+        Controller owner(a.port(),configured(map),board), other(b.port(),configured(map),board);
+        {
+            Controller::Startup op(owner);
+            auto r = op.start(deadline,once);
+            for (unsigned i = 1; i < step; ++i) r = op.check();
+            check(r.detail.code == Code::Pending && flags(r.detail.open,true), "abandon confirmation");
+        }
+        quarantined(owner,a);
+        check(other.startup(deadline,once).detail.code == Code::Success && b.configurations == 1,
+              "isolated SETCFG on a shared bus");
+    }
+}
+
+void pacedRam(Map map, unsigned n, unsigned lane, bool whole) {
+    ChipModel chip(map);
+    auto spi = configured(map);
+    const unsigned address = 0x1000 + lane;
+    Bytes tx(32768), rx(tx.size()), source(n), target(n);
+    if (whole) spi.longFrames = DirectBuffers{tx.data(),rx.data(),tx.size()};
+    Controller owner(chip.port(whole ? tx.size() : 64),spi,board);
+    check(owner.startup(deadline,once).detail.code == Code::Success, "paced RAM setup");
+    chip.log.clear();
+    chip.hooks.observing = [&] { chip.bus.advance(1); };
+    for (unsigned i = 0; i < n; ++i) source[i] = Byte(i*31 + i/256 + 1);
+    Controller::FifoWrite write(owner);
+    auto w = write.startScratch({address,n,Direction::PdiWrite},
+                                {address,n,{nullptr,source.data(),n}},deadline,1);
+    if (!whole) check(w.hostBytes == 18, "18 aligned write bytes fit a 64-byte port");
+    for (unsigned i = 0; i < n && w.detail.code == Code::Pending; ++i) w = write.check();
+    const auto writes = chip.log.size();
+    Controller::FifoRead read(owner);
+    auto r = read.startScratch({address,n,Direction::PdiRead},
+                               {address,n,{target.data(),nullptr,n}},deadline,1);
+    if (!whole) check(r.hostBytes == 32, "32 aligned reads fit a 64-byte port");
+    for (unsigned i = 0; i < n && r.detail.code == Code::Pending; ++i) r = read.check();
+    check(w.detail.code == Code::Success && r.detail.code == Code::Success &&
+          w.coreBytes == n && r.spanValid() && source == target &&
+          (!whole || (writes == 1 && chip.log.size() == 2)), "paced RAM progress");
+    unsigned offset{};
+    for (std::size_t i = 0; i < chip.log.size(); ++i) {
+        const auto& s = chip.log[i];
+        if (i == writes) offset = 0;
+        const auto a = address+offset;
+        const bool input = i < writes;
+        Bytes expected{Byte(input ? 2 : 11),Byte((input ? 0xC0 : 0x40) + a/256),Byte(a)};
+        const auto length = s.directAddresses.size();
+        if (length > n-offset) { check(false,"RAM overrun"); return; }
+        if (!input) {
+            expected.push_back(Byte(length%128 + (length >= 128 ? 128 : 0)));
+            if (length >= 128) expected.push_back(Byte(length/128));
+            expected.resize(expected.size()+6+a%4);
+        }
+        for (unsigned j = 0; j < length; ++j) {
+            if (j) {
+                const bool boundary = (a+j)%4 == 0;
+                const auto gap = input ? (boundary ? 4u : 2u) : (boundary ? 3u : 0u);
+                expected.resize(expected.size()+gap);
+            }
+            expected.push_back(input ? source[offset] : 0);
+            ++offset;
+        }
+        check(s.released && s.requested == expected && (whole || expected.size() <= 64),
+              "interleaved dummy bytes with no trailing gap");
+    }
+}
+
+void recovery(Map map, ResetScope scope) {
+    ChipModel chip(map);
+    Controller owner(chip.port(),configured(map),board);
+    check(owner.startup(deadline,once).detail.code == Code::Success, "configured reset setup");
+    chip.log.clear();
+    chip.hooks.observing = [&] { chip.bus.advance(1); };
+    Controller::Reset op(owner);
+    auto r = op.start(scope,deadline,3);
+    for (unsigned i = 0; i < 16 && r.detail.code == Code::Pending; ++i) {
+        if (r.checkAfterUs) chip.bus.nowUs = *r.checkAfterUs;
+        r = op.check();
+    }
+    const bool retained = scope == ResetScope::EtherCatCore;
+    check(r.detail.code == Code::Success && flags(r.detail.open) && chip.log.size() >= 5 &&
+          chip.log.front().requested.size() == 14 &&
+          chip.log.back().requested.size() == (retained ? 14u : 9u) &&
+          owner.startup(deadline,once).detail.code == Code::Invalidated,
+          "SPI block follows reset scope and admission requires a new generation");
+    chip.reset();
+    check(owner.startup(deadline,{2,1,1}).detail.code == Code::Success &&
+          chip.configurations == 2, "fresh defaults after external reset");
+}
+
+void rediscovery(Map map) {
+    ChipModel chip(map);
+    Controller owner(chip.port(),configured(map),board);
+    check(owner.startup(deadline,once).detail.code == Code::Success, "rediscovery setup");
+    chip.log.clear();
+    chip.bus.nowUs = 0;
+    check(owner.probeHost(deadline,1).detail.code == Code::ClockError && chip.log.empty(),
+          "reject clock regression before configured discovery");
+    chip.bus.advance(1000);
+    check(owner.startup(deadline,once).detail.code == Code::Success && chip.configurations == 1,
+          "clock fault leaves verified counts intact");
+    chip.reset();
+    chip.log.clear();
+    check(owner.startup(deadline,{2,1,1}).detail.code == Code::Success &&
+          chip.configurations == 2 && chip.log.front().requested.size() == 9,
+          "generation change while Ready forgets confirmed counts");
+    // Two 14-byte guards, 13-byte RESET_CTL and two 9-byte recovery reads.
+    chip.log.clear();
+    chip.elapsed = 0;
+    Controller::Reset op(owner);
+    const auto now = chip.bus.nowUs;
+    check(op.start(ResetScope::Digital,now+6,1).detail.code == Code::Deadline &&
+          chip.log.empty(), "budget all 59 digital reset bytes");
+    auto r = op.start(ResetScope::Digital,now+7,1);
+    if (r.detail.code == Code::Pending) r = op.check();
+    // Exercise the minimum budget with the first recovery CS accepted.
+    // recovery() also covers the extra poll when that CS is ignored.
+    chip.waitingForRise = false;
+    for (unsigned i = 0; i < 2 && r.detail.code == Code::Pending; ++i) r = op.check();
+    check(r.detail.code == Code::Success && r.detail.sent == 59, "exact digital reset reservation");
+}
+
 void isolation() {
     Bus bus;
     ChipModel a(direct53,bus), b(direct54,bus);
@@ -369,6 +672,25 @@ int main() {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         configuration(map);
+        for (auto timing : timings) {
+            const auto base = timing.hz;
+            for (auto hz : {base-1,base,base+1}) {
+                if (hz > 80'000'000) continue;
+                timing.hz = hz;
+                startup(map,timing);
+            }
+        }
+        abandon(map);
+        rediscovery(map);
+        for (auto scope : {ResetScope::Chip,ResetScope::Digital,ResetScope::EtherCatCore})
+            recovery(map,scope);
+        pacedRam(map,128,0,false);
+        for (unsigned lane = 0; lane < 4; ++lane)
+            for (unsigned n : {127u,128u}) pacedRam(map,n,lane,true);
+        pacedRam(map,8192,0,true);
+        for (unsigned step = 4; step <= 6; ++step)
+            for (unsigned fault = 0; fault < (step == 4 ? 8u : 9u); ++fault)
+                interrupted(map,step,fault);
         if (map.part == 0x9253) isolation();
         lengths(map);
         clocks(map);

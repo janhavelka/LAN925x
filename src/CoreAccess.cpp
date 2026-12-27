@@ -41,7 +41,12 @@ std::uint32_t commandWord(CoreRequest field) noexcept {
 
 Controller::Session::Session(Controller& owner, std::int64_t deadlineUs) noexcept
     : owner_(owner), prior_(owner.state_), system_(owner.profile_, owner.port_, deadlineUs),
-      recipe_(owner.profile_, owner.board_, 1), standalone_(true) {}
+      recipe_(owner.profile_, owner.board_, 1), standalone_(true) {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    system_.configured(owner.configConfirmed_);
+#endif
+}
 
 CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
                                           std::uint32_t writeMask) noexcept {
@@ -77,7 +82,9 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
         if (field.data) {
             if (writeMask == detail::csrMask(field.width)) return writeDirect();
             // The merged write uses the same validated width and address.
-            system_.reserve(0, 0, detail::directHoldUs, static_cast<std::uint16_t>(3 + field.width));
+            const auto frame = planDirect(profile, detail::directRequest(field.address,field.width,true),
+                                          owner_.port_.maxBytes);
+            system_.reserve(0, 0, detail::directHoldUs, static_cast<std::uint16_t>(frame.wireBytes));
             mergeMask_ = writeMask;
             mergeValue_ = *field.data;
             field_.data.reset();
@@ -110,9 +117,12 @@ void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned
     if (owner_.profile_.pdi == SpiPdi::Direct) {
         // Later widths can depend on live values. Allow a full aligned
         // DWORD (including any leading pads) and every posted write wait.
+        const auto& profile = owner_.profile_;
+        const auto read = planDirect(profile,detail::directRequest(0,4,false),40);
+        const auto write = planDirect(profile,detail::directRequest(0,4,true),40);
         system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites),
                         detail::directHoldUs * (writes + unsigned(currentWrite)),
-                        static_cast<std::uint16_t>(9 * reads + 7 * writes));
+                        static_cast<std::uint16_t>(read.wireBytes * reads + write.wireBytes * writes));
         return;
     }
 #else

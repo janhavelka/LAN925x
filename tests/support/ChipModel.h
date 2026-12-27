@@ -185,6 +185,13 @@ public:
     // Independent stimulus, including the already packed INT_STS sample.
     bool interruptOutput{};
     Byte dummyStatus{};
+    // DS00003421B pp. 146-147 and DS00003422B pp. 167-168.
+    // Emulate the full configuration independently of the planner.
+    static constexpr std::array<Byte,39> resetCounts{
+        0,0,0, 1,0,0, 1,0,0, 2,0,0, 1,0,0, 4,0,0, 0,0,0,
+        0,0,0, 0,0,0, 0,0,0, 0,0,0, 3,0,0, 0,0,0};
+    std::array<Byte,39> counts{resetCounts};
+    unsigned configurations{};
     std::size_t readyLowReads{}, busyReads{}, eepromBusyReads{};
     Bytes eeprom; // Fitted image in byte order. Survives reset.
     unsigned readDelay{1}, eepromReads{};
@@ -1163,6 +1170,7 @@ private:
             if (!drivingReset()) latchStraps();
         }
         if (systemRegisters) {
+            counts = resetCounts;
             polarity = 4;
             if (power & 0x10000000) readyLowReads = 0;
             disableArmed = false;
@@ -1868,7 +1876,8 @@ private:
             }
             if (!left) return Error::Length;
             if (mode != 1 && ((left & 3) || (a & 3))) return Error::Address;
-            std::size_t pos = dummy + 1;
+            const auto first = dummy + counts[3];
+            std::size_t pos = first;
             while (left) {
                 if (a >= 0x3000) return Error::Address;
                 const unsigned pad = a & 3u;
@@ -1878,30 +1887,33 @@ private:
                 if (error != Error::None) return error;
                 // A prefetch alone does not clock the next output unit.
                 if (n > pos && fault.busyAtOutput == s.directUnits.size()) pdiError(2);
-                if (pos == dummy + 1 && fault.corruptReply) data = *fault.corruptReply;
-                if (pos == dummy + 1 && n <= pos) return Error::Short;
-                for (unsigned i = 0; i < width && pos + pad + i < n; ++i)
-                    s.miso[pos + pad + i] = Byte(data >> (8*i));
+                if (pos == first && fault.corruptReply) data = *fault.corruptReply;
+                if (pos == first && n <= pos) return Error::Short;
+                const auto stride = 1u + counts[4];
+                for (unsigned i = 0; i < width && pos + stride*(pad+i) < n; ++i)
+                    s.miso[pos + stride*(pad+i)] = Byte(data >> (8*i));
                 left -= width;
                 if (left && n <= pos) return Error::Length;
-                pos += pad + width;
+                pos += (pad + width - 1)*stride + 1;
+                if (left) pos += counts[5];
                 if (mode == 1) a = std::uint16_t(a + width);
                 if (mode == 2) a = std::uint16_t(a - 4);
             }
-            if (tx[dummy] != 0) return Error::Dummy;
+            for (auto i = dummy; i < first; ++i) if (tx[i]) return Error::Dummy;
             return n == pos ? Error::None : Error::Length;
         }
         // READ fetches a byte at address completion and another when
         // the current shift starts with SI low.
-        for (std::size_t i = 3; ; ++i) {
+        for (std::size_t i = 3u + counts[0]; ; ++i) {
             if (a >= 0x3000) return Error::Address;
             const auto error = access(a, 1, false, data, s);
             if (i < n && fault.busyAtOutput == i-2) pdiError(2);
-            if (i == n) return n == 3 ? Error::Short : Error::Si;
+            if (i >= n) return n == 3 ? Error::Short : Error::Si;
             if (error != Error::None) return error;
             s.miso[i] = static_cast<Byte>(data);
             if (tx[i] == 255) return i == n - 1 ? Error::None : Error::Si;
             if (tx[i]) return Error::Si;
+            i += counts[(a & 3) == 3 ? 2 : 1];
             if (mode == 1) ++a;
             if (mode == 2) --a;
         }
@@ -1911,14 +1923,19 @@ private:
     // flush on lane 3 or at CS release, with no wire padding.
     Error directWrite(std::uint16_t a, int mode, Session& s, const Fault& fault) {
         incompleteWrite = fault.incompleteWriteByte && s.clocked < s.requested.size();
-        if (s.clocked == 3) return Error::Short;
-        for (std::size_t i = 3; i < s.clocked;) {
+        if (s.clocked <= 3u + counts[18]) return Error::Short;
+        for (std::size_t i = 3u + counts[18]; i < s.clocked;) {
             if (a >= 0x3000) return Error::Address;
             unsigned width = 0;
             Word data = 0;
             do {
                 data |= Word{s.requested[i++]} << (8*width);
                 ++width;
+                if (i < s.clocked) {
+                    const auto gap = counts[(a + width) % 4 ? 19 : 20];
+                    for (unsigned j = 0; j < gap && i < s.clocked; ++j)
+                        if (s.requested[i++]) return Error::Dummy;
+                }
             } while (mode == 3 && ((a + width) & 3) && i < s.clocked);
             const bool busyAtCommit = fault.busyAtCommit == s.directUnits.size()+1;
             if (mode == 3 && ((a + width) & 3)) {
@@ -1976,7 +1993,7 @@ private:
         return pos == s.requested.size() ? Error::None : Error::Short;
     }
 
-    // One system DWORD or a fixed FIFO burst, reset dummy counts. See DS00001909A
+    // One system DWORD or a fixed FIFO burst. See DS00001909A
     // figures 10-4/5/11 and DS00003421B / DS00003422B figures 9-6/7/13.
     Error decode(Session& s, const Fault& f) {
         const auto& tx = s.requested;
@@ -1990,6 +2007,12 @@ private:
             return Error::None;
         }
         if (n < 2) return Error::Short;
+        if (tx[0] == 1 && map.pdi == 0x82) {
+            if (n != 40) return Error::Length;
+            std::copy_n(tx.data()+1,39,counts.begin());
+            ++configurations;
+            return Error::None;
+        }
         const bool write = tx[0] == 2, fast = tx[0] == 11;
         if (!write && !fast && tx[0] != 3) return Error::Opcode;
         const bool modern = map.part != 0x9252;
@@ -2000,6 +2023,7 @@ private:
                 const unsigned dummy = tx[3] >= 128 ? 5 : 4;
                 if (n > dummy) s.miso[dummy] = dummyStatus;
             }
+            if (!fast && counts[write ? 18 : 0] && n > 3) s.miso[3] = dummyStatus;
         }
         if (n < 3) return Error::Short;
         const auto mode = tx[1] >> 6;
@@ -2016,13 +2040,17 @@ private:
                 if (!tx[start] || (!fifo && tx[start] > 4)) return Error::Length;
                 ++start;
             }
+        }
+        const unsigned base = write ? 18u : fast ? 3u : 0u;
+        for (unsigned i = 0; i < counts[base]; ++i) {
             if (n <= start) return Error::Short;
             if (tx[start++] != 0) return Error::Dummy;
         }
         if (n <= start) return Error::Short;
         if (fifo) return fifoRead(a, start, s, f);
         if (map.pdi == 0x80 && write && a >= 0x20 && a < 0x40) return fifoWrite(a, s);
-        const auto width = n - start;
+        const auto stride = 1u + counts[base+1];
+        const auto width = 1 + (n - start - 1) / stride;
         constexpr std::size_t count = 4;
         Word data{};
         if (write) {
@@ -2032,19 +2060,19 @@ private:
             s.systemWriteUncertain = map.pdi == 0x82 && width % count != 0;
             if (width < count) return Error::Short;
             for (std::size_t i = 0; i < count; ++i)
-                data |= Word{tx[start + i]} << (8 * i);
+                data |= Word{tx[start + i*stride]} << (8 * i);
         }
         // A CMD poll steps the engine at output start. The last reset
         // command can execute as soon as the full DWORD arrives.
-        if (f.stickAfter && *f.stickAfter <= (write ? start + count - 1 : start)) stuck = true;
+        if (f.stickAfter && *f.stickAfter <= (write ? start + (count-1)*stride : start)) stuck = true;
         const auto error = access(a, count, write, data, s);
         if (error != Error::None) return error;
-        if (write) return width == count ? Error::None : Error::Length;
+        if (write) return n == start+3*stride+1 ? Error::None : Error::Length;
         if (f.corruptReply) data = *f.corruptReply;
         for (std::size_t i = 0; i < (std::min)(width, count); ++i)
-            s.miso[start + i] = static_cast<Byte>(data >> (8 * i));
+            s.miso[start + i*stride] = static_cast<Byte>(data >> (8 * i));
         if (width < count) return Error::Short;
-        if (width > count || (fast && modern && tx[3] != width)) return Error::Length;
+        if (n != start+3*stride+1 || (fast && modern && tx[3] != width)) return Error::Length;
         // A bad termination does not undo a read already consumed.
         if (modern && !fast) {
             for (std::size_t i = start; i < n; ++i)

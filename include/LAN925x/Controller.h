@@ -996,6 +996,11 @@ private:
     bool busy_{};
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     bool directPending_{}; // Re-establish the write gap after recovery, even before discovery.
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    // A possible SETCFG locks this generation until both checks succeed.
+    std::optional<std::uint32_t> configGeneration_{};
+    bool configConfirmed_{};
+#endif
 #endif
     std::optional<std::uint32_t> revokedGeneration_{};
     std::uint64_t mappingEpoch_{};
