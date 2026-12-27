@@ -1,7 +1,7 @@
 # Prompt 49 — Configure PHY wake sources and PME
 
-Status: PARTIAL
-Revision: bf7c65188ed4a777d4c906946d1f938d46a890aa
+Status: COMPLETE
+Revision: b926c6d7050890b2c372a706848adb60adf642b0
 Output: wake-sources
 Checks: PASS
 
@@ -110,7 +110,8 @@ mode writes invalidate both captures and preserve test masks.
 
 ### Phase c independent review and fixes
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at
+`bf7c65188ed4a777d4c906946d1f938d46a890aa`.
 The native receipt for the phase b edits on `99d4dc98` passed both
 inventory checks, whitespace, configure, build, 53 tests, eligibility,
 reports and both repository checks. Eligibility still selects 49.
@@ -175,7 +176,41 @@ cover the working changes on top of the revision above.
   definitions, 11 component start symbols, ELF, map and binary.
   The example does not exercise those operations.
 
-Wrapper checks on these edits and phase d clean acceptance remain pending.
-Hosted CI deferred. No Clang, ASan, Arduino, physical, interoperability
-or conformance result. Verify pin drive, reset retention, packet ordering,
-interrupt races and timing on an authorized fixture in prompt 77.
+### Phase d final acceptance
+
+The wrapper passed both inventory checks, whitespace, native configure
+and build, 53 tests, eligibility, reports and repository checks on the
+phase c edits over `bf7c6518`. It verified main equal to origin/main
+at the revision above. Clean acceptance on that revision passed strict
+GCC C++17 Release configure and build, all 53 CTest suites, the offline
+LAN9253 budget example (592 B and 640 B used), whitespace, eligibility,
+reports, repository integrity and all 17 repository tests.
+
+Two fresh parallel read-only reviews found no blocker. Reverified 32
+cached PDFs and compared the three editions on the pages above. Page 7
+of each defines LAN9252 WC and LAN9253/54 W1C as write one to clear.
+Rebuilt the mask and MAC words from the register bit ranges. All three
+sets of byte equations yielded `ECD2` for the outside check above,
+with filter A `870E`. Independent exchange counts agreed for both poll
+limits, including 2,512 and 3,294 for full acknowledgement. Rechecked
+the single PHY 29 read, INT7 mask, selective PHY and PMT clears, late
+events, pad conflicts, reset invalidation and all three phase c fixes.
+
+The 13 focused suites and public headers passed again with defaults,
+wake alone and all options, the last with trapping UBSan and libstdc++
+assertions. Verified the three wake starts in both enabled archives
+and none by default. Inventory self-test passed 309 rows, 132 selectors
+and 21 rejection cases.
+
+All 80 files in each phase c extraction matched the accepted tree,
+comparing the repacked component manifest as YAML. Both CMake consumer
+modes, newly linked wake and signal quality tests against each archive
+and the managed PlatformIO native example passed. Verified the existing
+ESP-IDF 6.1.1 ESP32-S3 build inputs, three feature definitions, 11 start
+symbols, ELF, map and binary without rebuilding the firmware.
+
+Closure changes only this report, the index and the ledger. Hosted CI
+deferred. No Clang, ASan, Arduino, physical, interoperability or
+conformance result in this phase. Verify pin drive, reset retention,
+packet ordering, interrupt races and timing on an authorized fixture
+in [77](../prompts/77_wake-capture.md).
