@@ -348,6 +348,17 @@ void directWrites(Map map) {
     chip.ram[4] = 0;
     chip.release();
     check(chip.ram[4] == 0, "already flushed tail cannot repeat");
+
+    chip.fault(chip.log.size()+1).releaseAfter = 5;
+    const auto pending = send(chip, {2,0xD0,4,0xAA,0xBB});
+    check(pending.reported.cleanupError && !pending.released && pending.directUnits.empty() &&
+          !pending.coreBytesWritten, "partial DWORD waits for CS rise");
+    chip.reset();
+    const auto afterReset = chip.ram;
+    check(chip.bus.selected == &chip, "reset leaves CS asserted");
+    chip.release();
+    check(!chip.bus.selected && chip.ram == afterReset && chip.log.back().directUnits.empty() &&
+          !chip.log.back().coreBytesWritten, "release after reset discards the old partial DWORD");
 }
 
 void systemWrites(Map map, Byte high, bool direct) {

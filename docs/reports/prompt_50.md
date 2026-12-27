@@ -1,7 +1,7 @@
 # Prompt 50 — Plan direct SPI commands and their internal waits
 
 Status: PARTIAL
-Revision: cc93ebaedd9b2a7fc0e9b6da1ebdc653d49b71f9
+Revision: a4fd2493e870d72c8b0045b8ab226ac15e8f9d59
 Output: direct-timing
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+Phase b began with main equal to origin/main at
+`cc93ebaedd9b2a7fc0e9b6da1ebdc653d49b71f9`.
 Eligibility selected [50](../prompts/50_direct-timing.md) with 49 complete.
 Checked [6](prompt_6.md) against SystemAccess.cpp, SystemTiming.h and
 system_frames, [8](prompt_8.md) against StartupRecipe.cpp and startup_recipe,
@@ -108,8 +109,55 @@ write before any new instruction. Byte buffering always ends with one.
   with direct enabled. Verified ELF, map, binary and planner symbol in
   the component archive. The consumer does not call the planner.
 
-Wrapper native and repository receipt, phase c independent review and
-phase d acceptance remain pending. Hosted CI deferred. No Clang, ASan,
-Arduino, hardware, interoperability or conformance evidence. Internal
-waits remain preliminary. Verify pin margins, actual framing, CS release
-and posted write completion on an authorized fixture in 78.
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+Its native receipt on the phase b edits over `cc93ebae` passed both
+inventory checks, whitespace, configure and build, all 54 tests,
+eligibility, reports and both repository checks. Reviewed the full
+20-file diff through `a4fd2493`. Two fresh parallel reviews covered
+sources and access rights, and independent vectors and fault handling.
+Neither found a planner defect. Compatibility startup stays closed on
+`0x82` even with the option enabled.
+
+Reverified 32 cached PDFs, compared the paired sections above and
+inspected figures 9-19 to 9-21 on both parts. Recalculated each table
+limit and checked one hertz above it. For FASTREAD, §9.3.2.1 and
+figure 9-20 notes 2 and 5–7 put the initial wait after the length and
+start the next fetch on the first pad or data byte. At 12 MHz, nine
+clocks give 750 ns. Figure 9-21 notes 4 and 8–9 show when the chip
+posts a write. Reaching lane 3 posts it immediately. A partial tail
+that stops earlier posts on CS rise. Even a one-byte tail gives 666
+whole ns before release against 490 ns required, then needs 250 ns idle.
+
+- Corrected the [timing guide](../spi.md#direct-timing) to separate
+  the 12 MHz profile ceiling from the 14,754,098 Hz internal limit,
+  include clock pauses and count idle by the last internal write.
+- Added a [chip_model regression](../../tests/test_chip_model.cpp) for
+  reset with CS stuck low after `02 D0 04 AA BB`. Releasing CS leaves
+  the new RAM image untouched. Omitting the reset of the pending write
+  in a disposable model copy failed the new check on both direct maps.
+
+### Phase c checks
+
+- The same eight focused suites and public header targets passed in
+  strict GCC 15.1 C++17 Release with defaults, direct alone and all
+  options, the last with trapping UBSan and libstdc++ assertions.
+  GNU nm confirmed both public planner symbols only in enabled builds.
+  Inventory self-test passed all 21 rejection cases.
+- A separate byte walk checked 31,459,840 plans against the all-options
+  archive at 12 MHz. Covered both parts, every start from `0000` through
+  `3000`, lengths 1–128 and all ten legal command and progression pairs.
+  Window, length, READ timing and frame availability results agreed.
+- All 82 inputs matched each phase b extraction, comparing the repacked
+  component manifest as YAML. Both CMake consumer modes, newly linked
+  planner vectors against both archives and the PlatformIO native
+  example passed. Verified the existing ESP-IDF 6.1.1 ESP32-S3 compile
+  entry, direct feature definition, component planner symbol, ELF, map
+  and binary. No packaged input changed, so firmware was not rebuilt.
+
+The wrapper check on the phase c edits and clean phase d acceptance
+remain pending. Hosted CI deferred. No Clang, ASan, Arduino, hardware,
+interoperability or conformance evidence. Internal waits remain
+preliminary. Verify pin margins, actual framing, CS release and posted
+write completion on an authorized fixture in [78](../prompts/78_direct-capture.md).

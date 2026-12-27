@@ -396,11 +396,19 @@ first pad starts prefetch, so the pad belongs to the 32-clock interval.
 A lone partial write has no preceding wait. Count only complete clocks
 before CS rises for a following partial write.
 
-FASTREAD at 10 to 12 MHz therefore needs only ordinary complete frames and
-no loaded WAIT_ACK setting. It is the first `0x82` profile. After a core
-write keep CS inactive for at least 250 ns plus 80 ns per further byte.
-Higher clocks need more dummy bytes through SETCFG or a port that handles
-WAIT_ACK. The SETCFG payload has 39 bytes. Tables 9-1, 9-2 and 9-3 agree
+The first `0x82` profile stops at 12 MHz. At that clock FASTREAD has
+750 ns for the initial 610 ns wait. The nine clocks cover this internal
+wait through 14,754,098 Hz. Electrical margins remain unverified. If a
+clock exceeds an applicable limit in the table, meeting the wait requires
+extra dummy bytes through SETCFG, a clock pause or WAIT_ACK.
+
+After a core or RAM write, keep CS inactive for at least 250 ns plus
+80 ns per additional byte in the **last internal write**. Byte buffering
+always needs 250 ns, regardless of the total payload length. With DWORD
+buffering, a final group of one to four bytes needs 250, 330, 410 or
+490 ns respectively.
+
+The SETCFG payload has 39 bytes. Tables 9-1, 9-2 and 9-3 agree
 on indices 0 to 38. Only the last index printed in the command figures
 differs. No instruction reads the settings back. Confirm them on a fixture by
 counting the dummy bytes the chip expects.
