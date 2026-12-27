@@ -149,10 +149,15 @@ OperationCode Controller::Mii::observeMaintenance(std::uint16_t v) noexcept {
         !((phyStep_ == S::Setting || phyStep_ == S::VerifySetting) && a == A::TdrPattern))
         return Code::FloatingBus;
     switch (phyStep_) {
-    case S::Modes:
-        if ((v & 31) != result_.phyAddress || (first && bool(v & 0x400) != (maintenance_.medium == Medium::Fiber)))
+    case S::Modes: {
+        // PHY 18 tables 11-12 and 10-13. Check MODE independently of Basic Control.
+        const unsigned mode = (v >> 5) & 7;
+        if ((v & 31) != result_.phyAddress || mode == 5 ||
+            (first && bool(v & 0x400) != (maintenance_.medium == Medium::Fiber)))
             return Code::ConfigurationMismatch;
+        if (mode == 6) return Code::NotReady;
         break;
+    }
     case S::Control:
         if (v & 0x8200) return Code::Busy;
         if (v & 0x4880) return Code::NotReady; // Loop, power down or collision test.
@@ -202,6 +207,9 @@ OperationCode Controller::Mii::observeMaintenance(std::uint16_t v) noexcept {
         [[fallthrough]];
     case S::VerifyOldPair:
         if (phyStep_ == S::VerifyOldPair && (v & pairMask) != word_) return Code::CleanupError;
+        // Check the filter in the completed sample after restoring 0 and 27.
+        // Never issue a second write to the trigger register to repair it.
+        if (tdr(a) && ((sample_ ^ *p.originalSetting) & 0x4000)) return Code::CleanupError;
         p.settingsRestored = true;
         p.restoreRequired = false;
         // An unchanged sticky completion with no observed restart is ambiguous.

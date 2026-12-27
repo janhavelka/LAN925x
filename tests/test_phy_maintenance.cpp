@@ -62,11 +62,11 @@ struct Trace {
         csr(0x510,data ? 512 : 256); csr(0x510); csr(0x510);
         if (!data) { guard(); csr(0x514); }
     }
-    void cable(bool rx) {
+    void cable(bool rx, Word originalControl = 0x3100) {
         mi(17); mi(27); mi(27,rx ? 0xA800 : 0x8800); mi(27);
         mi(0,0x2100); mi(0); guard(); csr(0x110);
         mi(25,0xC000); mi(25); mi(25);
-        mi(0,0x3100); mi(0); mi(27,0xC800); mi(27);
+        mi(0,originalControl); mi(0); mi(27,0xC800); mi(27);
     }
     void finish() {
         guard(); csr(0x512,17); csr(0x513,31); csr(0x514,0x1234);
@@ -106,11 +106,13 @@ void cables(Part p) {
         const Byte target = phy == P::A ? 2 : 1;
         auto& m = rig.m;
         seed(rig,target);
+        const std::uint16_t original = rx ? 0x0100 : 0x3100;
+        m.phys[target][0] = original;
         const auto other = m.phys[3u-target];
         auto& c = m.cables[target];
         c.result[rx ? 1 : 0] = std::uint16_t(type*512+49);
         Trace trace(p,target);
-        trace.cable(rx);
+        trace.cable(rx,original);
         check(trace.updates == std::vector<std::size_t>{431,551,687,871,991},"independent launch indices");
         const auto r = run(rig,down(rx ? A::TdrRx : A::TdrTx,phy));
         trace.verify(rig,r);
@@ -118,7 +120,8 @@ void cables(Part p) {
               r.maintenance->distance == (type == 1 || type == 2 ? std::optional<Byte>{49} : std::nullopt) &&
               r.maintenance->trigger == Effect::Completed && r.maintenance->polls == 2 &&
               r.maintenance->settingsRestored && !r.maintenance->restoreRequired &&
-              c.starts == 1 && m.phys[target][27] == 0xC810 && m.phys[target][0] == 0x3100 &&
+              r.maintenance->originalControl == original &&
+              c.starts == 1 && m.phys[target][27] == 0xC810 && m.phys[target][0] == original &&
               m.phys[3u-target] == other,"TDR type, valid distance, pair and restoration");
     }
 }
@@ -275,6 +278,16 @@ void invalid(Part p) {
         check(result.detail.code == code && !result.data && !m.miWrites && !m.cables[2].starts &&
               (i >= 4 || (!m.miReads && !m.core[0x517])),"device refusal, no PHY write");
     }
+    for (auto phy : {P::A,P::B}) for (unsigned mode : {5u,6u}) {
+        Rig r(p,3);
+        const unsigned target = phy == P::A ? 2u : 1u;
+        r.m.phys[target][18] = std::uint16_t((mode << 5) | target);
+        const auto result = run(r,down(A::TdrTx,phy));
+        check(result.detail.code == (mode == 5 ? C::ConfigurationMismatch : C::NotReady) &&
+              !result.data && result.restored && flags(result.detail.open) &&
+              r.m.miReads == 1 && !r.m.miWrites && !r.m.cables[target].starts,
+              "reserved or powered-down MODE blocks a normal-looking Basic Control");
+    }
     Rig independent(p,3);
     independent.m.core[0x141] |= 16;
     check(run(independent,req).detail.code == C::Success,"other port only");
@@ -345,7 +358,7 @@ void interrupted(Part p) {
               !r.maintenance->faultType && r.maintenance->settingsRestored && !r.data,
               "unobserved restart and identical sticky result cannot prove freshness");
     }
-    for (unsigned phase : {1u,2u,3u,4u,5u}) {
+    for (unsigned phase : {1u,2u,3u,4u,5u,6u}) {
         Rig rig(p);
         seed(rig,0);
         auto& m = rig.m;
@@ -356,6 +369,7 @@ void interrupted(Part p) {
             if (phase == 3 && m.miWrites == 2) m.core[0x110] |= 16;
             if (phase == 4 && m.miWrites == 4) m.phys[0][0] = 0x2100;
             if (phase == 5 && m.miWrites == 5) m.phys[0][27] = 0;
+            if (phase == 6 && m.miWrites == 3) m.phys[0][25] &= 0xBFFF;
             r = rig.work.check();
         }
         check(r.detail.code == (phase >= 4 ? C::CleanupError : phase == 3 ? C::NotReady :
@@ -363,6 +377,12 @@ void interrupted(Part p) {
               !r.maintenance->settingsRestored && !r.maintenance->faultType && !r.data && r.restored &&
               m.cables[0].starts == unsigned(phase >= 4) && flags(r.detail.open),
               "setup, returning link or failed restore stops without relaunch");
+        if (phase == 6)
+            check(m.miWrites == 5 && m.phys[0][0] == 0x3100 && m.phys[0][27] == 0xC810 &&
+                  r.maintenance && r.maintenance->originalSetting == 0x47FF &&
+                  r.maintenance->restoreControl == Effect::Completed &&
+                  r.maintenance->restoreCrossover == Effect::Completed && !r.maintenance->distance,
+                  "changed filter still restores mode and pair without rewriting register 25");
     }
     {
         Rig first(p), second(p);

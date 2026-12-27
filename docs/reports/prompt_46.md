@@ -1,7 +1,7 @@
 # Prompt 46 — Run loopback, cable tests and PHY mode changes
 
 Status: PARTIAL
-Revision: 274d38ab36e7873eb0841d4f75b2042b27d1c1b3
+Revision: dc43771836b8739230266b4b2c4ac4bd75e73931
 Output: phy-maintenance
 Checks: PASS
 
@@ -9,7 +9,7 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above
+The wrapper verified main equal to origin/main at `274d38ab36e7873eb0841d4f75b2042b27d1c1b3`
 after 45 closed. Eligibility selected [46](../prompts/46_phy-maintenance.md).
 Checked [14](prompt_14.md), [30](prompt_30.md) and [39](prompt_39.md)
 against reset recovery, MII ownership, the chip model, registered tests
@@ -114,10 +114,47 @@ prior completed TDR result now withholds data after restoring settings.
   Xtensa GCC 15.2. The extracted ESP32-S3 consumer built with maintenance
   enabled. Checked the definition, component symbol, ELF, map and binary.
 
+### Phase c independent review and fixes
+
+The wrapper passed inventory, whitespace, native configure and build,
+50 tests and repository checks on the phase b changes over `274d38a`.
+It verified main equal to origin/main at the revision above. Two fresh
+parallel read-only reviews covered source rights and independent wire
+vectors. Checked the full phase b diff, verified all 32 cached PDFs and
+compared the cited A and B register tables with the commands, detection
+guards, interrupted writes, cleanup and disabled paths. The two-poll
+TDR trace still takes 280 CSR accesses and 1,120 CS sessions.
+
+Reproduced both defects in the maintenance-only Release build before
+fixing them in [PhyMaintenance.cpp](../../src/PhyMaintenance.cpp).
+
+- PHY 18 MODE 101 is reserved and 110 means power down. See table
+  11-12 on 52 pp. 162–163 and table 10-13 on 53 p. 224 and 54 p. 245.
+  Both banks now refuse either mode after one PHY read even when Basic
+  Control looks normal. No PHY write or test follows.
+- PHY 25 bit 14 selects the filter on 52 p. 165, 53 p. 226 and 54 p. 247.
+  A changed bit in the completed sample previously allowed a false
+  restoration claim. Verify it against the saved setting after restoring
+  0 and 27. The new fault case checks a single trigger, both completed
+  restores, `CleanupError`, `restoreRequired` and no published data.
+  RX vectors now verify the exact restore of 0x0100 on both banks.
+  TX retains the 0x3100 case.
+
+On these changes all five configurations above passed the eight focused
+suites each, including both trapping UBSan runs. Inventory self-test
+passed all 21 rejection cases. Both fresh 74-file package extractions
+passed header, standalone, CMake target and source consumer checks and
+the updated enabled vectors. Native PlatformIO ran the 112-byte example.
+The 6.1.1 launcher again failed activation on esp-clangd. The installed
+SDK helper and process-local paths at pin 051e4c4e built the extracted
+ESP32-S3 example with maintenance enabled. Verified the component
+symbol, ELF, map and binary.
+
 ### Remaining work
 
-Wrapper checkpoint checks and publication are pending. Phase c must
-review the complete change independently before phase d acceptance.
+The wrapper still needs to check and publish the corrections. Phase d
+requires acceptance on the exact clean revision. Recheck the two
+KB 000014918 images before release.
 Hosted CI is deferred. No hosted Clang or ASan result, hardware access,
 physical timing, interoperability or conformance evidence. Bench 75
 retains link transitions, loop traffic, BUSY visibility, core rewrites,

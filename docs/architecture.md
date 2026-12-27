@@ -1616,9 +1616,10 @@ link at 0110 before claiming MI. It rejects active detection for that
 port even with fixed-mode straps. In mode 11 PHY A uses port 2.
 PHY B always uses port 1. Exclude changes between samples. First-load
 detection settings can survive a manual EEPROM reload. The driver
-checks PHY 18 for address and LAN9252 fiber mode, leaves MODE untouched,
-and refuses busy control or TDR, power-down, collision test and existing
-loopback. Loopback and TDR also require energy detect power-down off.
+checks PHY 18 for address and LAN9252 fiber mode. It leaves MODE untouched
+and rejects reserved MODE 101 and power-down MODE 110 before any PHY
+write. It also refuses busy control or TDR, power-down, collision test and
+existing loopback. Loopback and TDR require energy detect power-down off.
 LAN9252 fiber allows only soft reset, forced 100 full and near-end 100.
 
 | Action | Behavior |
@@ -1654,6 +1655,9 @@ the sampled control, TDR or length register, or the verified setting
 
 Loopback restores Basic Control. TDR restores Basic Control and the
 indication settings, leaving the new diagnostic status in 25.
+If the completed sample shows a changed filter bit, the driver still
+restores 0 and 27. It returns `CleanupError` with `restoreRequired` set
+and withholds the result. It never writes 25 again to repair the filter.
 `settingsRestored` confirms PHY readback. `result.restored` independently
 confirms ESC staging. Keep the saved fields and individual write effects
 on failure. A timeout, conflicting state or interrupted command can
