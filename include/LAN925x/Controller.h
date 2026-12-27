@@ -226,6 +226,32 @@ struct MmdProgress {
 };
 #endif
 
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+/// LAN9253/54 square mode. Defaults follow the register descriptions.
+struct SignalQualitySettings {
+    std::uint32_t mseFilter{14}, mseScale{}, peakFilter{5}, peakScale{};
+    std::array<std::uint32_t,7> thresholds{163,130,103,82,65,52,41}; ///< SQI 1 through 7.
+    /// Validate every field before narrowing. Returns the final enabled PHY_DCQ_CFG word.
+    [[nodiscard]] std::optional<std::uint16_t> enabledWord() const noexcept;
+};
+
+enum class PeakStatus : std::uint8_t { Valid, Invalid, NotReady };
+struct SignalQualityReading {
+    std::uint16_t mse{}; ///< Nine data bits even when invalid.
+    bool mseValid{};
+    std::uint8_t index{}; ///< SQI has no validity indication.
+    std::uint8_t peak{}; ///< Raw code, including invalid and not-ready values.
+    PeakStatus peakStatus{PeakStatus::NotReady};
+};
+
+/// One captured channel, raw MMD 30 words 16 through 20 in decimal order.
+struct SignalQuality {
+    std::uint16_t meanError{}, mseWord{}, worstMseWord{}, indexWord{}, peakWord{};
+    [[nodiscard]] SignalQualityReading current() const noexcept;
+    [[nodiscard]] SignalQualityReading worst() const noexcept;
+};
+#endif
+
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
 enum class PhyAction : std::uint8_t {
     None, SoftReset, Restart, Force10Half, Force10Full, Force100Half, Force100Full,

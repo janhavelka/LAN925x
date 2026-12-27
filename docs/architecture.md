@@ -1733,6 +1733,29 @@ of each direction. `restored` verifies ESC 0x0512 through 0x0515 only. Never reu
 the PHY selection, including after success. No data is published until
 verified release.
 
+## Signal quality
+
+Enable `LAN925X_ENABLE_SIGNAL_QUALITY` consistently for the library and
+consumer to work with LAN9253/54 signal quality fields. It defaults to
+off. This checkpoint supports offline configuration and decoding only.
+The [test register address and reset behavior](hardware.md#documentation-conflicts-and-errata)
+remain unconfirmed. The entire feature is bench-unverified until
+[prompt 75](prompts/75_phy-capture.md).
+
+`SignalQualitySettings::enabledWord()` checks both filters, both scales
+and all seven thresholds before returning the final square-mode
+configuration word. An empty result means at least one field exceeds
+its width. Thresholds are in SQI 1 through 7 order. They occupy separate
+registers and take effect with the filter and scale settings when
+enable rises from zero. The reset default already has enable high.
+
+`SignalQuality` preserves the five captured words at MMD 30 indices
+16 through 20, including the mean slicer error. Use `current()` and
+`worst()` to decode each set. Check `mseValid` before using the nine-bit
+MSE and `peakStatus` before using the peak code. The SQI index has no
+validity flag. The worst fields cover the interval since the preceding
+capture under the [register interpretation](reports/prompt_47.md).
+
 ## PHY observations
 
 Start with `Controller::PhyPorts ports(controller)` after startup. Call

@@ -135,6 +135,7 @@ void exact(Part p, Byte mode, Word hz) {
     m.phys[1][13] = 0x4003;
     m.phys[1][14] = 22;
     m.extended[1].errors = 9;
+    m.testWriteRegister = 21; // Synthetic address for both integrated PHYs.
     const auto phys = m.phys;
     const auto pending = m.status();
     auto expected = m.core;
@@ -163,6 +164,10 @@ void exact(Part p, Byte mode, Word hz) {
           m.extended[1].errors == 9 && !m.extended[1].consumed &&
           !m.miReads && !m.miWrites && m.phys == phys && m.primaryInterrupts[1] == 0x12,
           "only PDI watchdog reload");
+    for (unsigned address : {mode == 3 ? 2u : 0u,1u}) {
+        const auto& dcq = m.extended[address].dcq;
+        check(!dcq.step && !dcq.captures,"passive snapshot never prepares or captures signal quality");
+    }
     for (unsigned i = 0; i < std::size(reads); ++i) {
         const auto& v = s.samples[i];
         if (absent(p,mode,i)) {

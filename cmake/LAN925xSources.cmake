@@ -46,6 +46,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/PramEngine.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/RamBudget.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Reset.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/SignalQuality.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SpanAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/StartupRecipe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SyncPulses.cpp"

@@ -1,7 +1,7 @@
 # Prompt 47 — Measure the PHY signal quality on LAN9253 and LAN9254
 
 Status: PARTIAL
-Revision: 1299df0988430186120ce2b78e511656d576d9bf
+Revision: 30a2683f701806cfbc015a042d5681523c5f76bd
 Output: signal-quality
 Checks: PASS
 
@@ -9,7 +9,7 @@ Checks: PASS
 
 ### Phase b · Chip model
 
-The wrapper verified main equal to origin/main at the revision above
+The wrapper verified main equal to origin/main at `1299df0988430186120ce2b78e511656d576d9bf`
 after [46](prompt_46.md) closed. Eligibility selected [47](../prompts/47_signal-quality.md).
 Checked [14](prompt_14.md) against Reset.cpp and test_reset.cpp and
 [45](prompt_45.md) against Mii.cpp, PhyMmd.cpp and test_mmd.cpp.
@@ -50,17 +50,53 @@ remains bench-unverified until [75](../prompts/75_phy-capture.md).
 No console command or fixture case is safe without a confirmed address,
 isolated links and verified recovery for both PHYs.
 
-### Checks and remaining work
+### Model checks
 
 GCC 15.1 strict C++17 builds of test_chip_model.cpp passed directly
 with O2 and NDEBUG and with O1, trapping UBSan and libstdc++ assertions.
 The inventory self-test passed 309 rows and all 21 rejection cases.
 These results cover the model changes only. Public and package inputs
-are unchanged. Wrapper checks are pending. Hosted CI deferred.
+were unchanged. The wrapper passed inventory, whitespace, native build,
+50 tests, eligibility and both repository checks on the model changes.
 
-Continue phase b with the default-off option, separate implementation,
-bounded prepare, capture and read calls, declaration checks, per-field
-validity and reset recovery. Add public wire and fault vectors, passive
-snapshot and disabled-build checks, update exports and API documentation,
-then verify option combinations, sanitizers, packages and target builds.
-Independent review and acceptance remain open. No hardware evidence.
+### Phase b · Configuration and captured fields
+
+The wrapper verified main equal to origin/main at the revision above.
+Eligibility still selected 47. Rechecked the cached editions and fields
+above against the model, generic MII rights and MMD selection.
+Added the default-off `LAN925X_ENABLE_SIGNAL_QUALITY` option, public
+[settings and capture types](../../include/LAN925x/Controller.h),
+[field checks and decoding](../../src/SignalQuality.cpp), source list and
+both exports. The [API](../architecture.md#signal-quality) performs no I/O.
+
+The new [signal_quality suite](../../tests/test_signal_quality.cpp) checks
+8,192 filter and scale combinations, all threshold widths and overflow
+before narrowing. Each MSE, SQI and peak word visits all 65,536 bit
+patterns. The suite also checks silent generic PHY refusals on all three
+parts and MMD refusals when enabled. The [diagnostic_view suite](../../tests/test_diagnostics.cpp)
+checks both PHYs for test entry and capture across supported chip modes
+and five SPI speeds. Inventory entries distinguish this coverage from
+the chip model. No signal quality bus operation is exposed yet.
+
+- Strict C++17 Release passed signal_quality, diagnostic_view, phy_mmd and
+  chip_model in three configurations. Tested defaults, signal quality
+  alone and all options with trapping UBSan and libstdc++ assertions.
+  GNU nm found zero signal quality definitions by default and three in
+  each enabled archive.
+- PlatformIO and ESP-IDF extractions verified 75 files each. Both passed
+  enabled CMake target and source consumers and the signal_quality vectors
+  linked against each extracted archive. Native PlatformIO ran the default
+  112-byte example.
+- The pinned ESP-IDF 6.1.1 launcher could not activate because esp-clangd
+  was unavailable. Used the installed side-by-side helper, SDK Python
+  and process-local paths to Xtensa GCC 15.2 at SDK commit 051e4c4e.
+  Built the extracted ESP32-S3 consumer with signal quality enabled.
+  Verified all three symbols in the component archive and the existence
+  of the ELF, map and binary. The example does not call the new API.
+
+Continue phase b with bounded prepare, capture and read calls on the
+shared MII path. Require a declared address, track both PHYs, handle
+partial entry and reset recovery, and add wire, fault and disabled API
+checks. Repeat package and target checks after integration. Wrapper
+checks for this slice, independent review and acceptance remain open.
+Hosted CI deferred. No Clang, ASan, Arduino rebuild or hardware evidence.
