@@ -1,7 +1,7 @@
 # Prompt 45 — Access reviewed extended PHY registers
 
-Status: PARTIAL
-Revision: b13c2678a906b4f7d09eb2ff2cd82ec31b2ad292
+Status: COMPLETE
+Revision: 77971e7c7dc9d9da45d6dfc01265f25715abf524
 Output: phy-mmd
 Checks: PASS
 
@@ -122,7 +122,8 @@ poll as evidence for that command.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase c base
+`b13c2678a906b4f7d09eb2ff2cd82ec31b2ad292`.
 The phase b edit receipt on `60f3b3e` passed both inventory checks,
 whitespace, native configure and build, 49/49 tests, eligibility,
 reports, repository integrity and 17 repository tests. Reviewed the
@@ -165,9 +166,44 @@ authorize advertisement on A. No driver or package input changed.
   Verified each command's progress, cleanup, no replay and eventual
   counter or advertisement effect even after a timeout.
 
-Phase c review is complete. Keep 45 PARTIAL for the wrapper's edit
-checks and fresh phase d acceptance. Device 30, address readback,
-EEE and post-wake defaults need
+### Phase d acceptance
+
+The wrapper passed both inventory checks, whitespace, the native build,
+49 tests and repository checks on the phase c edits at `b13c267`.
+It verified clean main equal to origin/main at the revision above.
+Clean acceptance there passed whitespace, strict C++17 Release configure
+and build, 49/49 tests, the LAN9253 budget example (592 B and 640 B
+used), eligibility, reports, repository integrity and 17 repository tests.
+
+Two fresh parallel read-only reviews found no blocker. Rechecked the
+diff, all 32 cached PDFs and the source tables above. The inventory
+accounts for all 25 MMD selectors on LAN9252 and 45 each on LAN9253
+and LAN9254. Across the family, 45 owns 17 distinct selectors including
+six reserved refusals. Prompts 47 and 49 own 14 each. The independent
+vectors confirmed the 15,400 injected faults and the following bounds
+at two MI polls and one CSR poll. Launch positions count exchanges from one.
+
+| Operation | CSR accesses | Exchanges | Final MI launch |
+| --- | ---: | ---: | ---: |
+| Observation or wake error consumption | 134 | 536 | 455 |
+| Advertisement change | 148 | 592 | 527 |
+| EDPD read | 41 | 164 | 83 |
+| EDPD update or EEE enable change | 54 | 216 | 151 |
+
+Reran the five phase c configurations, each passing all eight focused
+suites. The inventory self-test passed all 21 rejection cases. Rechecked
+the 72 inputs in each extraction, consumer dependencies, option symbols
+and existing ESP32-S3 artifacts. Reran both CMake modes, standalone
+clients, native PlatformIO example, enabled MMD suites and the 1,576
+additional vectors per package. No target rebuild.
+
+An additional temporary O3 UBSan test called `startMmdRead` for all
+32 device numbers and 65,536 indices on both PHYs of all three models.
+Each extraction returned 54 successful reads and 12,582,858 silent
+refusals. Neither PHY consumed the preselected wake counter.
+
+Closure changes only the ledger, index and this report. Device 30,
+address readback, EEE and post-wake defaults need
 [bench 77](../prompts/77_wake-capture.md). Hosted CI deferred. No local
 Clang, ASan, Arduino rebuild, hardware, programming, interoperability or
 conformance evidence.
