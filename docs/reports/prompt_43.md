@@ -1,7 +1,7 @@
 # Prompt 43 — Write one EEPROM word and request a reload
 
-Status: PARTIAL
-Revision: 7498fef8d63c8c6cb306a59ff2ca44063fcb41f0
+Status: COMPLETE
+Revision: c6ef0883def04da95f907affd0b69445022a47c6
 Output: eeprom-maintenance
 Checks: PASS
 
@@ -119,7 +119,8 @@ with the former expected word stops at comparison. No replay.
 
 ### Phase c independent review
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase c base
+`7498fef8d63c8c6cb306a59ff2ca44063fcb41f0`.
 The phase b edit receipt on `91ad0e7` passed both inventory checks,
 whitespace, native configure and build, 47 tests, eligibility, reports,
 repository integrity and the repository tests. Reviewed the full
@@ -185,7 +186,49 @@ changing the [driver](../../src/EepromWrite.cpp) and
   built the extracted ESP32-S3 consumer. Verified enabled compiler
   definitions, both Xtensa component symbols, ELF and binary.
 
-The wrapper's correction receipt and clean phase d acceptance are pending.
+### Phase d acceptance
+
+The wrapper verified clean main equal to origin/main at the accepted
+revision above. The edit receipt on `7498fef` passed both inventory
+checks, 47 native suites and repository checks. Clean acceptance on
+`c6ef088` passed whitespace, strict C++17 Release configure and build
+with all options and console maintenance off, 47/47 native suites,
+the budget example, eligibility, reports, repository integrity and
+17 repository tests. The two LAN9253 layouts used 592 and 640 bytes
+with four SyncManagers.
+
+Two fresh parallel read-only reviews covered sources and rights and
+independently derived vectors for the 24-file change from `91ad0e7`.
+Neither found a blocker. Reverified 32 cached PDFs and rechecked the
+EEPROM tables, command notes and first-load exceptions cited above.
+Confirmed a single possible WRITE or RELOAD per operation. The old
+generation stays revoked after a possible reload, and a failed release
+preserves the original refusal.
+
+- Isolated headers and all six phase c suites passed again in enabled
+  Release and both trapping UBSan configurations. The inventory self-test
+  passed 309 rows, 132 selectors and 21 rejection cases.
+- All 67 files in each fresh extraction matched the final phase c
+  package byte for byte. Reran the standalone clients, both CMake
+  consumer modes and the managed PlatformIO native example. GNU nm
+  found neither maintenance operation in the accepted default archive
+  or either default package archive. Enabled Release contained both.
+  All four host archives imported only abort and had no writable objects.
+- Rebuilt the enabled maintenance suite with O3 and trapping UBSan
+  against each fresh export. Both passed the registered vectors and
+  the phase c deadline, unknown progress and combined fault tests.
+  In 768 additional model cases per export, wrote 0000h, FFFFh, 55AAh
+  and AA55h at every word of a 64-word EEPROM on all three parts.
+  Each changed only the requested word. Losing the reply at each
+  exchange from 35 through 60 gave 78 reload cases per export. Probe
+  and startup issued no CS with the old generation. Startup passed
+  after independent recovery and generation advance without replay.
+- Rechecked the pinned ESP-IDF revision, ESP32-S3 build log, compiler
+  definitions, both component symbols, ELF and binary. Reused the
+  phase c build without running firmware. Only the changelog differed
+  between that extraction and the accepted package.
+
+Only the ledger, index and this report changed at closure.
 Hosted CI deferred. No local Clang or ASan run, hardware access, programming,
 interoperability or conformance evidence. Confirm
 actual PDI command rights, enable timing, busy visibility and independent

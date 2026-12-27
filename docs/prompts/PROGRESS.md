@@ -47,7 +47,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [40](40_idf-exerciser.md) | Run the console and cases on ESP32-S3 | COMPLETE [report](../reports/prompt_40.md) |
 | [41](41_arduino-console.md) | Run the console on Arduino-hosted ESP32-S3 | COMPLETE [report](../reports/prompt_41.md) |
 | [42](42_config-area.md) | Encode and check the ESC configuration area for every PDI | COMPLETE [report](../reports/prompt_42.md) |
-| [43](43_eeprom-maintenance.md) | Write one EEPROM word and request a reload | PARTIAL [report](../reports/prompt_43.md) |
+| [43](43_eeprom-maintenance.md) | Write one EEPROM word and request a reload | COMPLETE [report](../reports/prompt_43.md) |
 | [44](44_clock-controls.md) | Expose the remaining PDI-owned clock settings | NOT_STARTED |
 | [45](45_phy-mmd.md) | Access reviewed extended PHY registers | NOT_STARTED |
 | [46](46_phy-maintenance.md) | Run loopback, cable tests and PHY mode changes | NOT_STARTED |
