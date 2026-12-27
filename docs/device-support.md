@@ -12,7 +12,9 @@ On LAN9253/54, `LAN925X_ENABLE_DIRECT_SPI` adds
 at 10 to 12 MHz with external EEPROM. The same option enables
 [User RAM](architecture.md#user-ram) and [direct RAM transfers](architecture.md#direct-ram-transfers)
 across the 8 KiB map. [Grouped direct operations](architecture.md#grouped-direct-operations)
-include stack spans, mapping, events, diagnostics, clocks, pins, IRQ and timers.
+include stack spans, mapping, events, diagnostics, clocks, pins, IRQ,
+timers, EEPROM, MII, PHY services, wake, power and reset. The same
+service-specific build options apply to both SPI modes.
 Direct timing remains preliminary.
 
 Compatibility startup opens [passive field reads](reference/register-catalog.md#passive-reads)

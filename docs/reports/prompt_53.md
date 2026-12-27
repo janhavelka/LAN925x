@@ -1,7 +1,7 @@
 # Prompt 53 — Run the existing suites on both SPI modes
 
 Status: PARTIAL
-Revision: 033101783a43f7c79d77459e12b6396f662f947f
+Revision: 879a538ffce94055d7be839c73039db30a51bdb9
 Output: direct-parity
 Checks: PASS
 
@@ -9,7 +9,7 @@ Checks: PASS
 
 ### Phase b, grouped operations
 
-The wrapper reported main equal to origin/main at the revision above.
+The first checkpoint started from `033101783a43f7c79d77459e12b6396f662f947f`.
 [53](../prompts/53_direct-parity.md) followed completed producers
 [40](prompt_40.md) and [52](prompt_52.md). Checked the example and case
 profile gates against 40 and the SPI session, User RAM, window and
@@ -88,7 +88,7 @@ bytes and exclude startup and mapping setup.
   counts, latest reason and network clear. Timing collisions are injected,
   with no assumption that a clean transport result excludes an error.
 
-### Checks and remaining work
+### Grouped operation checks
 
 Passed 17 focused CTest suites in each strict C++17 Release configuration
 with direct SPI alone and with all optional features off. The optimized
@@ -103,9 +103,75 @@ including MII management in 8.69 seconds with the original timeout.
 The inventory and all rejection checks passed for 309 rows and 132
 public selectors. Whitespace checks passed. Eligibility still selects 53.
 
+### Phase b, services and reset
+
+The wrapper verified main equal to origin/main at the revision above.
+Its receipt for the first checkpoint on `0331017` passed inventory,
+whitespace, native configure, build and all 56 tests, eligibility,
+repository and metadata checks. The following changes are on top of
+that checkpoint. Two fresh parallel read-only reviews covered service
+rights and independent vectors. Checked the findings against the code,
+the diff and the verified primary cache. These scope checks leave the
+whole-prompt review for phase c.
+
+| DS00003421B | DS00003422B | Checks |
+| --- | --- | --- |
+| 13, 24, 40-42, 46-50 | 13, 24, 40-42, 46-50 | WAIT_ACK and PME mux, table 5-1 system map, reset scope and hold. |
+| 55-57, 166, 171-175 | 55-57, 187, 192-196 | PMT_CTRL, two clock-disable writes, ignored wake cycle and posted writes. |
+| 304, 311, 331-339 | 325, 332, 353-361 | PDI reset byte, 82h selection, EEPROM and MI claims, status and release. |
+
+- Rechecked notes 24-28 and 30-32 on ownership and command effects.
+  Keep external EEPROM assignment stable and enforce verified release.
+  The emulation event rule does not grant ordinary command rights.
+  Retain the conservative busy-to-idle requirement, first-load limits
+  on MI detection and the existing bench qualifications.
+- [EEPROM read](../../tests/test_eeprom.cpp) takes 24 direct exchanges
+  and 171 bytes with two status polls. [Maintenance](../../tests/test_eeprom_maintenance.cpp)
+  checks both synthetic 82h images, readback and a lost reload reply.
+  [MII](../../tests/test_mii.cpp) needs 41 exchanges and 297 bytes
+  for a basic read, 54 and 393 for a masked write with two polls per
+  command. Check commands at CS 21 and 38 against actual delayed effects.
+  The fault sweeps compare literal frames, claim and release, possible
+  effects, poll progress and recovery, including lost consuming reads.
+  Only the compatibility path reports an outstanding CSR command.
+- PHY observations, maintenance, MMD and signal quality now exercise
+  both maps. Checked HW_CFG at `3074` and direct TDR launches. Fixed
+  shared accounting across grouped sessions so earlier posted write
+  waits stay in the aggregate deadline. Checked time left for cleanup
+  after the MI launch and the full two-claim D3 admission boundary.
+- [Wake](../../tests/test_wake.cpp) covers retained causes, IRQ ordering,
+  filter configuration and interrupted acknowledgement. [Power](../../tests/test_power.cpp)
+  checks PMT_CTRL at `3084`, two consecutive disable writes, no indirect
+  engine probes and a lost command on the second PHY. Corrected the
+  model's FIFO guard on direct sleep, the simulated clock at admission
+  and the accepted command count when reset follows the last byte.
+- [Reset](../../tests/test_reset.cpp) checks `31F8` or consecutive
+  `0041` writes with separate CS and two ticks per posted write.
+  Reserve the 80 ms hold and ignored CS before signature and READY.
+  Check all three key failures without replay, reset domains, retained
+  IRQ sources and timer state. See [limits](../architecture.md#grouped-direct-operations)
+  and [recovery](../architecture.md#recovery).
+
+### Service checkpoint checks
+
+Passed 20 focused CTest suites in each strict C++17 Release build
+(all options with CLI maintenance, direct only, all options off) and
+in Debug with all options, CLI maintenance, trapping UBSan and libstdc++
+assertions. An earlier Debug PHY observation timeout passed on isolated
+retry and again in the final set in 8.36 seconds. The final Debug set
+took 64.62 seconds with unchanged timeouts. Fixed strict conversion
+diagnostics in the test vectors before the final runs.
+
+`scripts/check_standalone.py packages` passed the omitted client, public
+header checks, both isolated PlatformIO and ESP-IDF extractions, archive
+audits and consumer builds with both source settings. The 82h inventory
+row now links all ten service and reset suites. Inventory self-tests,
+whitespace and eligibility passed. Prompt 53 remains selected.
+
+### Remaining work
+
 | Refused or pending | Owner |
 | --- | --- |
-| Direct EEPROM services, MII, PHY, wake, power and reset | Continue 53 with service ownership, failure and reset tests. |
 | Direct example build, cases and console commands | Continue 53 with profile gating and inventory links. |
 | SETCFG, WAIT_ACK, higher rates and longer frames | 54 |
 | Multiple SPI data lanes and ESP32-S3 port | 55 and 56 |
@@ -116,7 +182,7 @@ public selectors. Whitespace checks passed. Eligibility still selects 53.
 
 Continue phase b. Complete direct fault coverage for remaining operations,
 including the named groups currently exercised only by success vectors
-or through stack spans. Run extracted consumers and target builds with
+or through stack spans. Repeat extracted consumers and target builds with
 the example changes. Wrapper checks on this checkpoint, independent
 phase c review and clean phase d acceptance remain pending. Hosted CI is
 deferred. No fixture, electrical timing, interoperability or conformance

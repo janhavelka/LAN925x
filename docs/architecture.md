@@ -377,8 +377,15 @@ the low three bits of `030E` report command during write (bit 2),
 data unavailable at readout (bit 1) and write overrun (bit 0).
 A later error replaces the code. Consult the counter as well.
 
-Direct EEPROM services, MII and PHY management, wake, power and reset
-remain closed pending the rest of [prompt 53](prompts/53_direct-parity.md).
+The same rules apply to external EEPROM access, MII, PHY management,
+wake, power and reset. Enable each optional service separately. Direct
+mode still checks claims, command status, restoration and release. In
+the service bounds below substitute one exchange for each factor
+`(3 + C)` on direct SPI. Supply C >= 1 in either mode. Admission keeps
+the conservative compatibility limits on counter size. An EEPROM read
+with two status polls takes 24 direct frames. With two MI polls per
+command, a basic PHY read takes 41 and a masked update takes 54.
+Wire time and posted write waits accumulate across nested claims.
 Keep the fixture console on compatibility SPI until its profile is updated.
 
 ## Private core reads
@@ -1520,7 +1527,7 @@ cleared. Recheck status and AL requests under the caller's own limit.
 
 ## External EEPROM read
 
-After compatibility startup, have the master assign the external EEPROM
+After startup on the declared SPI map, have the master assign the external EEPROM
 to the PDI and keep the assignment stable. Exclude other PDI users and
 reloads through the final check. The observations below cannot detect a
 change that is reversed between samples. Command and claim rights are
@@ -1565,7 +1572,7 @@ In that case, or on idle command errors, it checks ownership, releases
 and returns `NotReady` if cleanup succeeds.
 
 Only a verified release permits publication. The four `CoreEffect`
-values describe CSR writes. A completed command write alone cannot
+values describe core register writes. A completed command write alone cannot
 confirm that the EEPROM started. A completed release write alone cannot
 confirm that the claim cleared. On uncertain access, stop and retain the
 [recovery obligations](#recovery). Destruction never issues cleanup I/O.
@@ -1592,7 +1599,7 @@ permission, coordination with the master and restoration belong to the caller.
   the address and staged payload, issues one WRITE, then reads the word
   again. The two READs use the nearest complete window starting at or
   below the requested word. Only the DWORD containing that word crosses
-  the CSR port. WRITE always uses the exact word address and two bytes at
+  the SPI port. WRITE always uses the exact word address and two bytes at
   `0508`. A successful write leaves the loaded configuration alone.
 - `startReload(deadlineUs, eepromPolls, csrPolls)` requests a separate
   reload without staging data or requiring write enable. A successful
@@ -1623,13 +1630,13 @@ and cleanup errors, cumulative counts and open flags remain in `detail`.
 
 `before` and `after` retain observed words. Check `detail.code` for success
 including release readback. The `preRead`, `change` and `verifyRead` launch
-effects describe CSR delivery only. A WRITE can finish after a timeout.
-Treat any possible change without success as unresolved, even if the CSR
+effects describe command register delivery only. A WRITE can finish after a timeout.
+Treat any possible change without success as unresolved, even if the register write
 completed or the EEPROM is idle. Follow [recovery](#recovery) before reuse.
 
 ## MII management
 
-After compatibility startup use one `Controller::Mii` workspace. Keep
+After startup on the declared SPI map use one `Controller::Mii` workspace. Keep
 the bus and PDI exclusive through the last check. Coordinate with the
 master to keep assignment stable and exclude other writers. A forced
 takeover can occur between samples. Report any observed reset, reload
@@ -1795,7 +1802,7 @@ wire time. See [source review and vectors](reports/prompt_49.md).
 ## Power states
 
 Build both the library and client with `LAN925X_ENABLE_POWER=1` for
-four-wire compatibility SPI and an external EEPROM. It defaults to off.
+four-wire SPI and an external EEPROM. It defaults to off.
 The [source comparison](reports/prompt_48.md) covers all three chips.
 This path is bench-unverified. The caller owns rails, reset, clocks,
 network coordination, isolation and the decision to sleep. Keep the port
@@ -1820,8 +1827,9 @@ selection, PHY command or wake never initiates sleep.
 3. Call `power.startSleep(request, deadlineUs, miPolls, csrPolls)` with
    the same selection. For D3 the driver reads Basic Control on A and B
    under separate [MI claims](#mii-management). It then checks PMT_CTRL
-   including READY and the selected mode and wake bit, CSR idle and both
-   FIFO directions. D1/D2 use the same host checks. The final write sets
+   including READY and the selected mode and wake bit. On compatibility
+   SPI it also checks CSR idle and both FIFO directions. Direct SPI has
+   no indirect engines to poll. D1/D2 use the same host checks. The final write sets
    PM_SLEEP_EN without changing PM_MODE. There is no confirming read.
    Keep the controller closed even if an event may have woken the chip.
 4. Call `power.startWake(deadlineUs, pollsPerPhase)` to return to D0.
@@ -1846,7 +1854,7 @@ the desired state and skips the write preserves the captures.
 
 To stop only the EtherCAT core, first establish a quiescent state
 that can safely resume. `power.startCoreDisable(true, deadlineUs)`
-checks readiness and engines, sends two consecutive ECAT_DIS writes
+checks readiness and any indirect engines, sends two consecutive ECAT_DIS writes
 and verifies the result. The block retains state. Use
 `power.startCoreDisable(false, deadlineUs)` to clear the bit and the
 sequence counter, verify and close for fresh startup. The controller
@@ -1862,6 +1870,10 @@ READY and reserved bits.
 | D3 entry | `2 * (40 + M) * (3 + C) + 5` |
 | Wake | `1 + 2 * pollsPerPhase` |
 | Core disable or enable | 7 or 3 |
+
+On direct SPI, D1 and D2 entry take two exchanges, D3 entry takes
+at most `2 * (40 + M) + 2` and core disable takes four. The other
+bounds follow the [group rules](#grouped-direct-operations).
 
 M is at least two MI polls and C at least one CSR poll. Start takes at
 most two exchanges, check at most four at the D3 claim boundary, three
@@ -2333,7 +2345,8 @@ verifying RAM. Never replay a possible write automatically.
 
 ## Resets
 
-After [compatibility startup](#compatibility-startup), check the
+After [compatibility startup](#compatibility-startup) or
+[direct startup](#direct-startup), check the
 [reset net and straps](hardware.md#oscillator-and-reset) before requesting
 a reset. A chip reset drives RST# low for **at least 80 ms**. It can reset
 the MCU as well. Keep outputs inhibited as required by the product.
@@ -2358,18 +2371,22 @@ wire time, reset, scheduling and cleanup. No call sleeps.
 
 | `ResetScope` | Request and completion | Maximum exchanges |
 | --- | --- | --- |
-| `Chip` | Three separate core byte writes to PDI 0041. Wait for host recovery as described below. | 12 + 4N |
+| `Chip` | Three separate core byte writes to PDI 0041. Wait for host recovery as described below. | 12 + 4N on compatibility SPI, 6 + 2N on direct SPI |
 | `Digital`, `EtherCatCore` | One RESET_CTL write with bit 0 or 6. Poll BYTE_TEST then HW_CFG.READY. Allow for an ignored first read. | 3 + 2N |
 | `PhyA`, `PhyB` | Read RESET_CTL, write bit 1 or 2 once if idle, then poll that bit until clear. Allow at least 102 µs for the PHY hold. | 4 + N |
 | `Network`, unknown values | Refused before CS. Only EtherCAT may write 0040. | 0 |
 
-For `Chip`, each of `52 45 53` (hex) gets a separate idle check, DATA
-stage and CMD launch. Only the first two get matching completion polls.
+For `Chip`, send `52 45 53` (hex) in three consecutive core commands.
+On compatibility SPI each gets a separate idle check, DATA stage and
+CMD launch. Only the first two get matching completion polls. Direct
+SPI uses three separate four-byte frames with a posted write wait after
+each. It uses `31F8` for RESET_CTL in the other scopes.
 After the third launch use `checkAfterUs` to schedule the first recovery
 read. Calling early takes no CS and the Nth early call ends with
 `NotReady`. The first BYTE_TEST transaction supplies a CS rise. A live
 signature on that very first read could mean the last command stalled,
-so the operation ends with `Invalidated` and an outstanding command.
+so the operation ends with `Invalidated`. Only compatibility SPI reports
+an outstanding CSR command.
 Otherwise poll BYTE_TEST then READY. This conservative test needs
 [bench verification](prompts/73_load-recovery.md). Successful recovery
 shows host responsiveness. It cannot prove the pulse width, strap levels

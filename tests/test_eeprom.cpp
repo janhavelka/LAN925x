@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -21,6 +21,7 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    bool direct() const { return map.pdi == 0x82; }
     bool first() const { return map.part == 0x9252; }
     unsigned bytes() const { return first() ? 4u : 8u; }
 };
@@ -30,8 +31,8 @@ struct Rig {
     ChipModel m;
     Controller owner;
     Work work{owner};
-    explicit Rig(Part p, Word capacity = 64, Word hz = 40000000) : m(p.map),
-        owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
+    explicit Rig(Part p, Word capacity = 64, Word hz = 0) : m(p.map),
+        owner(m.port(),testSpi(p.device,p.map,hz),
               {0x5678,0,Byte(capacity <= 1024 ? 1 : 2),p.first() ? std::nullopt : std::optional<Byte>{0}}) {
         m.elapsed = 0;
         if (capacity > 1024) {
@@ -42,6 +43,7 @@ struct Rig {
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success,"startup");
         m.log.clear();
         m.bus.sessions = 0;
+        if (p.direct()) m.hooks.observing = [this] { m.bus.advance(1); };
         m.core[0x500] = 1;
         m.core[0x502] |= 1; // ECAT write enable is independent.
         m.core[0x220] = 0x20;
@@ -70,7 +72,7 @@ struct Rig {
     }
 };
 
-// Independent CSR sequences. The only commanded EEPROM action is 001.
+// Independent field sequences. The only commanded EEPROM action is 001.
 std::vector<Bytes> wire(Part p, Word hz, Word word, unsigned polls) {
     std::vector<Bytes> frames;
     auto read = [&](Byte lo) {
@@ -78,6 +80,10 @@ std::vector<Bytes> wire(Part p, Word hz, Word word, unsigned polls) {
         return p.first() ? Bytes{11,3,lo,0,0,0,0,0} : Bytes{11,3,lo,4,0,0,0,0,0};
     };
     auto csr = [&](Byte lo, Byte width, std::optional<Word> data = {}) {
+        if (p.direct()) {
+            frames.push_back(directWord(lo == 16 ? 0x110u : 0x500u+lo,width,data));
+            return;
+        }
         frames.push_back(read(4));
         if (data) frames.push_back({2,3,0,Byte(*data),Byte(*data>>8),Byte(*data>>16),0});
         frames.push_back({2,3,4,lo,Byte(lo == 16 ? 1 : 5),width,Byte(data ? 128 : 192)});
@@ -125,7 +131,7 @@ void transcript(Part p, Word capacity, Word hz) {
     const auto& d = r.detail;
     check(d.operation == Operation::EepromRead && d.code == C::Success && d.attempts == frames.size() &&
           m.bus.sessions == frames.size() && m.log.size() == frames.size() && flags(d.open) &&
-          r.generation == m.generation && r.address == 0x501 && r.lastCommand == 0x40010501 &&
+          r.generation == m.generation && r.address == 0x501 && (p.direct() ? !r.lastCommand : r.lastCommand == 0x40010501) &&
           r.dlStatus == 1 && r.initialStatus == m.core[0x502] && r.lastStatus == r.initialStatus &&
           r.access == 0 && r.configuration == 1 && r.polls == 2 && r.sawReadBusy,"status and CS bound");
     std::size_t n{}, bytes{};
@@ -137,6 +143,7 @@ void transcript(Part p, Word capacity, Word hz) {
               s.reported.received == frame.size() && s.released && s.deadline == deadline &&
               s.error == Error::None,"exact MOSI, CS and RX");
     }
+    if (p.direct()) check(n == 24 && bytes == 171,"direct EEPROM window cost");
     check(r.data && r.windowBytes == p.bytes() && r.wordAddress == word &&
           d.sent == bytes && d.received == bytes && r.claim == Effect::Completed &&
           r.addressWrite == Effect::Completed && r.command == Effect::Completed &&
@@ -163,22 +170,15 @@ void faults(Part p) {
         const auto& d = r.detail;
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
-        const auto index = (n-1)/4, offset = (n-1)%4;
-        const auto release = frames.size()/4-2;
-        const bool write = index == 4 || index == 8 || index == 13 || index == release;
-        const bool launch = k && offset == (write ? 2u : 1u);
-        const bool poll = offset == (write ? 3u : 2u);
-        const bool stage = write && offset == 1 && k;
-        auto effect = [&](std::size_t field) {
-            if (index > field) return Effect::Completed;
-            return index == field && (launch || poll) ? Effect::Possible : Effect::None;
-        };
-        const bool claim = effect(4) != Effect::None;
-        const bool command = effect(13) != Effect::None && n <= 64;
+        const ServiceFault fault(p.direct(),frames,n,k);
+        const auto release = frames.size()/(p.direct() ? 1u : 4u)-2;
+
+        const bool claim = fault.effect(4) != Effect::None;
+        const bool command = fault.effect(13) != Effect::None && fault.index <= 15;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.data &&
-              r.claim == effect(4) && r.addressWrite == effect(8) && r.command == effect(13) &&
-              r.release == effect(release) && m.bus.sessions == n - (k ? 0u : 1u) &&
-              flags(d.open,claim,command,launch || poll,launch || stage || (write && poll),k >= 5) &&
+              r.claim == fault.effect(4) && r.addressWrite == fault.effect(8) && r.command == fault.effect(13) &&
+              r.release == fault.effect(release) && m.bus.sessions == n - (k ? 0u : 1u) &&
+              flags(d.open,claim,command,fault.outstanding,fault.uncertainWrite,k >= 5) &&
               d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9) &&
               d.attempt.lateReturn() == (k == 3) && rig.work.check().detail.code == C::InvalidRequest,
               "failure and obligations");
@@ -194,13 +194,10 @@ void faults(Part p) {
             m.advanceCsr(completion);
         }
         if (k != 4) {
-            const auto accepted = [&](std::size_t launchFrame) {
-                return n > launchFrame || (n == launchFrame && k >= 2);
-            };
-            check(m.core[0x501] == unsigned(accepted(19) && !accepted(frames.size()-5)),
-                  "actual claim and release after delayed CSR completion");
-            check(m.eepromReads == unsigned(accepted(55)),"possible command accepted once");
-            if (n > 8) check(r.initialStatus == m.core[0x502],"initial status survives faults");
+            check(m.core[0x501] == unsigned(fault.committed(4) && !fault.committed(release)),
+                  "actual claim and release after delayed completion");
+            check(m.eepromReads == unsigned(fault.committed(13)),"possible command accepted once");
+            if (fault.index > 1) check(r.initialStatus == m.core[0x502],"initial status survives faults");
         }
         // External recovery, including possible lingering claim or command.
         m.reset();
@@ -230,7 +227,7 @@ void refusals(Part p) {
     const auto load = loading.run();
     check(load.detail.code == C::NotReady && load.dlStatus == 0 &&
           load.initialStatus == (0x9000u | loading.m.core[0x502]) && load.lastStatus == load.initialStatus &&
-          load.detail.attempts == 8 && load.claim == Effect::None,"loading status pair survives refusal");
+          load.detail.attempts == (p.direct() ? 2u : 8u) && load.claim == Effect::None,"loading status pair survives refusal");
     for (unsigned value : {0u,2u,3u,255u,257u}) {
         Rig foreign(p);
         foreign.m.core[0x500] = Byte(value);
@@ -246,7 +243,7 @@ void refusals(Part p) {
         bad.m.core[0x502] = Byte(status);
         bad.m.core[0x503] = Byte(status>>8);
         const auto r = bad.run();
-        check(r.initialStatus == status && r.lastStatus == status && r.detail.attempts == 8 &&
+        check(r.initialStatus == status && r.lastStatus == status && r.detail.attempts == (p.direct() ? 2u : 8u) &&
               r.detail.code != C::Success && flags(r.detail.open) && !r.data &&
               r.claim == Effect::None && !bad.m.eepromReads,"raw preexisting error or busy");
     }
@@ -268,7 +265,7 @@ void completion(Part p) {
               r.sawReadBusy == (k >= 2) && r.polls == (k < 2 ? 1 : 2) &&
               flags(r.detail.open,k == 2 || k == 5,k == 2) && m.eepromReads == unsigned(k != 0) &&
               r.release == (k == 2 ? Effect::None : Effect::Completed),"idle errors, ignored or stuck command");
-        for (const auto& s : m.log) check(!s.coreRead || s.csrAddress < 0x508,"no stale data");
+        for (const auto& s : m.log) check(!s.coreRead || (p.direct() ? s.directAddresses.front() : s.csrAddress) < 0x508,"no stale data");
     }
     Rig denied(p);
     denied.m.ignoreClaim = true;
@@ -282,18 +279,18 @@ void completion(Part p) {
           failed.release == Effect::Completed && !failed.data && failed.access == 1,"verify release");
     Rig lost(p);
     lost.m.readError = 32;
-    lost.m.fault(75).loseAfter = 0; // Error path skips owner/data and goes straight to release.
+    lost.m.fault(p.direct() ? 19 : 75).loseAfter = 0; // Error path skips owner/data and goes straight to release.
     const auto error = lost.run();
-    check(error.detail.code == C::LengthMismatch && flags(error.detail.open,true,false,true,true) &&
+    check(error.detail.code == C::LengthMismatch && flags(error.detail.open,true,false,!p.direct(),true) &&
           error.initialStatus == lost.m.core[0x502] && error.lastStatus == (0x2000u | lost.m.core[0x502]) &&
           error.release == Effect::Possible && !error.data,"command error survives lost release");
     Rig address(p);
-    address.m.fault(40).corruptReply = 1;
+    address.m.fault(p.direct() ? 10 : 40).corruptReply = 1;
     const auto invalid = address.run();
     check(invalid.detail.code == C::Invalidated && invalid.address == 0x504 &&
           flags(invalid.detail.open,true) && invalid.command == Effect::None,"verify staged word");
     Rig conflict(p);
-    conflict.m.fault(60).corruptReply = 0x8400u | conflict.m.core[0x502];
+    conflict.m.fault(p.direct() ? 15 : 60).corruptReply = 0x8400u | conflict.m.core[0x502];
     const auto other = conflict.run();
     check(other.detail.code == C::Invalidated && flags(other.detail.open,true,true) &&
           !other.sawReadBusy && other.release == Effect::None && !other.data,"unexpected active command");
@@ -301,11 +298,11 @@ void completion(Part p) {
     delayed.m.readDelay = 4;
     const auto last = delayed.run(0,64,5);
     check(last.detail.code == C::Success && last.polls == 5 && last.data &&
-          last.detail.attempts == (p.first() ? 104u : 108u),"completion on final poll");
+          last.detail.attempts == (p.direct() ? 27u : p.first() ? 104u : 108u),"completion on final poll");
     for (unsigned after : {20u,40u,64u,72u + (p.first() ? 4u : 8u)}) {
         Rig changed(p);
         auto r = changed.work.start(0,64,deadline,2,1);
-        while (r.detail.code == C::Pending && r.detail.attempts < after) r = changed.work.check();
+        while (r.detail.code == C::Pending && r.detail.attempts < (p.direct() ? after/4 : after)) r = changed.work.check();
         changed.m.core[0x500] = 3;
         r = changed.finish(r);
         check(r.detail.code == C::ConfigurationMismatch && flags(r.detail.open,true) &&
@@ -367,6 +364,15 @@ void lifecycle(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (auto capacity : {64u,1024u,2048u,262144u})
+            for (auto hz : {10000000u,12000000u}) transcript(p,capacity,hz);
+        refusals(p);
+        completion(p);
+        faults(p);
+    }
+#endif
     for (auto p : parts) {
         for (auto capacity : {64u,1024u,2048u,262144u})
             for (auto hz : {20000000u,40000000u,80000000u}) transcript(p,capacity,hz);

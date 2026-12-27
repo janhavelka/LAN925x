@@ -63,11 +63,13 @@ public:
     // Continue a validated generation across calls. Check again at publication.
     void resume(SpiObservation last) noexcept { previous_ = last; anchored_ = true; }
     // Account for earlier sessions without changing this session's progress.
-    void continueWire(std::int64_t startUs, std::uint32_t sent) noexcept {
+    void continueWire(std::int64_t startUs, std::uint32_t sent, std::uint32_t elapsedHoldUs) noexcept {
         start_ = startUs;
         wireBytes_ = sent;
+        elapsedHoldUs_ = elapsedHoldUs;
     }
     std::int64_t startUs() const noexcept { return start_; }
+    std::uint32_t elapsedHoldUs() const noexcept { return elapsedHoldUs_; }
     std::uint32_t wireBytes() const noexcept { return wireBytes_; }
     // Borrow the controller's epoch for the lifetime of a RAM operation.
     void watchMapping(const std::uint64_t& epoch) noexcept { mapping_ = &epoch; epoch_ = epoch; }
@@ -89,8 +91,8 @@ public:
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
     // After an enforced wait, keep its cost in the full operation budget
     // but no longer charge it against the time remaining at each read.
-    void finishHold() noexcept {
-        elapsedHoldUs_ = reservedHoldUs_;
+    void finishHold(std::uint32_t holdUs) noexcept {
+        elapsedHoldUs_ += holdUs;
         reserve(0, 0);
     }
     bool canWait(std::uint32_t us) const noexcept {

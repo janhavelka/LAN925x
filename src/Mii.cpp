@@ -312,7 +312,7 @@ bool allowed(const SpiProfile& p, Action a, unsigned target) noexcept {
     const auto rule = detail::fieldRule(p.device, p.pdi, reg, index(a,target));
     const auto& info = rule.field;
     const unsigned width = reg == E::MiiControlStatus || reg == E::MiiData || reg == E::DlStatus ? 2u : 1u;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != width ||
+    if (!detail::corePath(info.path) || info.widthBytes != width ||
         info.address % width || info.address > 0x1000u - width) return false;
     if (a == Configuration || a == Link)
         return rule.permits(Owner::Passive,detail::Direction::Read,info.path,width,a == Link ? 0x3F77 : 0x7F);
@@ -528,7 +528,7 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
         } else if (external_->medium != ExternalPhy::Medium::Copper)
             return refused(op,Code::InvalidRequest);
     }
-    if (p.pdi != SpiPdi::Compatibility || !p.externalEepromDefaults ||
+    if (!p.externalEepromDefaults ||
         mode > 3 || (p.device == Device::Lan9252 && mode == 1) ||
         (phy != MiiPhy::A && phy != MiiPhy::B && !external) ||
         (external && (!external_ || (op == Operation::MiiWrite && !external_->pauseAdvertisement))) ||
@@ -923,7 +923,7 @@ MiiResult Controller::Mii::check() noexcept {
     if (op == Operation::PhyPowerCheck) {
         // Reserve the host guards and sleep write, plus the same minimum
         // MDIO read on B (two polls) while checking A.
-        hostReads = 4;
+        hostReads = p.pdi == SpiPdi::Direct ? 1 : 4;
         if (r.phyAddress != 1) {
             reads += 34;
             writes += 8;
@@ -933,7 +933,7 @@ MiiResult Controller::Mii::check() noexcept {
     detail::CoreReply reply{};
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     if (a == HardwareRead || a == HardwareWrite) {
-        r.address = 0x74;
+        r.address = detail::fieldRule(p.device,p.pdi,SystemRegister::HwCfg,0).field.address;
         reply.detail = hardwareDefaults(a == HardwareWrite,reads,writes);
         reply.lastCommand = r.lastCommand;
     } else
@@ -954,7 +954,7 @@ MiiResult Controller::Mii::check() noexcept {
     d.open.miiClaimUnresolved = prior.miiClaimUnresolved;
     d.open.miiCommandOutstanding = prior.miiCommandOutstanding;
     r.lastCommand = reply.lastCommand;
-    if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible) {
+    if (detail::coreIssued(d)) {
         if (a == Claim) {
             r.claim = CoreEffect::Possible;
             d.open.miiClaimUnresolved = true;

@@ -42,10 +42,18 @@ struct Trace {
         mi(18); mi(0); mi(25);
     }
     void read(Byte lo, Byte hi = 3) {
+        if (part.direct()) {
+            frames.push_back({3,0x30,lo,0,0,0,255});
+            return;
+        }
         frames.push_back(part.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0});
     }
     void csr(unsigned offset, std::optional<Word> data = {}) {
         const Byte width = offset == 0x510 || offset == 0x514 || offset == 0x110 ? 2 : 1;
+        if (part.direct()) {
+            frames.push_back(directWord(offset,width,data));
+            return;
+        }
         read(4);
         if (data) frames.push_back({2,3,0,Byte(*data),Byte(*data>>8),0,0});
         frames.push_back({2,3,4,Byte(offset),Byte(offset>>8),width,Byte(data ? 128 : 192)});
@@ -57,7 +65,7 @@ struct Trace {
         guard(); csr(0x513,number);
         if (data) { csr(0x514,data); csr(0x514); }
         csr(0x512); csr(0x513); guard();
-        launches.push_back(frames.size()+3);
+        launches.push_back(frames.size()+(part.direct() ? 1 : 3));
         if (data) updates.push_back(launches.back());
         csr(0x510,data ? 512 : 256); csr(0x510); csr(0x510);
         if (!data) { guard(); csr(0x514); }
@@ -113,10 +121,11 @@ void cables(Part p) {
         c.result[rx ? 1 : 0] = std::uint16_t(type*512+49);
         Trace trace(p,target);
         trace.cable(rx,original);
-        check(trace.updates == std::vector<std::size_t>{431,551,687,871,991},"independent launch indices");
+        check(trace.updates == (p.direct() ? std::vector<std::size_t>{108,138,172,218,248} :
+                                             std::vector<std::size_t>{431,551,687,871,991}),"independent launch indices");
         const auto r = run(rig,down(rx ? A::TdrRx : A::TdrTx,phy));
         trace.verify(rig,r);
-        check(r.detail.attempts == 1120 && r.maintenance && r.maintenance->faultType == type &&
+        check(r.detail.attempts == (p.direct() ? 280u : 1120u) && r.maintenance && r.maintenance->faultType == type &&
               r.maintenance->distance == (type == 1 || type == 2 ? std::optional<Byte>{49} : std::nullopt) &&
               r.maintenance->trigger == Effect::Completed && r.maintenance->polls == 2 &&
               r.maintenance->settingsRestored && !r.maintenance->restoreRequired &&
@@ -207,7 +216,7 @@ void settings(Part p) {
             (bits & 2 ? (b ? 0x4000000u : 0x2000000u) : 0u);
         Trace trace(p,b ? 1 : 0);
         trace.guard(); trace.read(0x74,0); trace.guard();
-        trace.frames.push_back({2,0,0x74,4,0,Byte(expected>>16),Byte(expected>>24)});
+        trace.frames.push_back({2,Byte(p.direct() ? 0x30 : 0),0x74,4,0,Byte(expected>>16),Byte(expected>>24)});
         trace.guard(); trace.read(0x74,0);
         const auto r = run(rig,down(A::LinkDefaults,phy,bits));
         trace.verify(rig,r);
@@ -301,7 +310,7 @@ void limits(Part p) {
     auto r = slow.work.startMaintenance(down(A::TdrRx),deadline,2,3,2);
     r = slow.finish(r,950);
     // 280 fields plus a third MI poll on each of 16 commands. Two CSR polls.
-    check(r.detail.code == C::Success && r.detail.attempts == 1480 && m.cables[0].starts == 1 &&
+    check(r.detail.code == C::Success && r.detail.attempts == (p.direct() ? 296u : 1480u) && m.cables[0].starts == 1 &&
           r.readPolls == 3 && r.writePolls == 3,"fresh limits on nested polls");
 
     Rig shortTime(p);
@@ -415,7 +424,7 @@ void faults(Part p, A action) {
         trace.guard(); trace.read(0x74,0); trace.guard();
         hostLaunch = trace.frames.size()+1;
         trace.launches.push_back(hostLaunch);
-        trace.frames.push_back({2,0,0x74,4,0,128,2});
+        trace.frames.push_back({2,Byte(p.direct() ? 0x30 : 0),0x74,4,0,128,2});
     } else if (setting) { trace.mi(7); trace.mi(7,1); trace.mi(7); }
     else {
         if (loopback) trace.mi(17);
@@ -437,10 +446,10 @@ void faults(Part p, A action) {
         }
         auto& f = m.fault(n);
         if (k == 0) f.refuse = true;
-        if (k == 1) f.stopAfter = 6;
+        if (k == 1) f.stopAfter = trace.frames[n-1].size()-1;
         if (k == 2) f.loseAfter = 0;
         if (k == 3) f.lateAfter = 1;
-        if (k == 4) f.resetAfter = 7;
+        if (k == 4) f.resetAfter = trace.frames[n-1].size();
         if (k >= 5) f.releaseAfter = 1;
         if (k == 6) f.report = SpiTransfer{0,0,-12,-6,ClockActivity::Possible};
         auto r = run(rig,req);
@@ -452,7 +461,7 @@ void faults(Part p, A action) {
         const bool accepted = k >= 2 && k != 4;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.data &&
               r.maintenance && !r.maintenance->faultType && r.claim == Effect::Completed &&
-              r.release == Effect::None && flags(d.open,true,possible && !hw,possible && !hw,possible,k >= 5) &&
+              r.release == Effect::None && flags(d.open,true,possible && !hw,possible && !hw && !p.direct(),possible,k >= 5) &&
               d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9) &&
               d.attempt.lateReturn() == (k == 3) && m.bus.sessions == n - (possible ? 0u : 1u) &&
               rig.owner.state() == (k == 4 ? AccessState::Closed : AccessState::Uncertain) &&
@@ -474,7 +483,7 @@ void faults(Part p, A action) {
                   m.cables[0].starts == unsigned(n > u[2] || (n == u[2] && accepted)),
                   "per-write evidence through failed restore");
         }
-        if (hw) check(r.maintenance && r.maintenance->setting == progress(n) &&
+        if (hw) check(r.address == (p.direct() ? 0x3074 : 0x74) && r.maintenance && r.maintenance->setting == progress(n) &&
                       m.linkDefaults() == (accepted ? 0x2800000u : 0u),"lost HW_CFG delivered once");
         if (k != 4) {
             unsigned updates{};
@@ -490,7 +499,7 @@ static_assert(!enabled<Work>);
 } // namespace
 
 int main() {
-    for (auto p : mii_test::parts) {
+    const auto exercise = [](Part p) {
         closed(p);
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
         cables(p);
@@ -504,6 +513,10 @@ int main() {
                        A::NextPage,A::MatchedLength,A::TdrTx}) faults(p,a);
         if (!p.first()) faults(p,A::LinkDefaults);
 #endif
-    }
+    };
+    for (auto p : mii_test::parts) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
     return mii_test::failures ? 1 : 0;
 }

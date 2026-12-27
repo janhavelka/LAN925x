@@ -70,9 +70,10 @@ struct Expected {
         append(MmdTrace(p,40000000,phy,{MmdDevice::Pcs,index},v).frames);
     }
     void power() {
-        frames.push_back(p.first() ? Bytes{11,0,132,0,0,0,0,0} : Bytes{11,0,132,4,0,0,0,0,0});
+        if (p.direct()) frames.push_back({3,0x30,132,0,0,0,255});
+        else frames.push_back(p.first() ? Bytes{11,0,132,0,0,0,0,0} : Bytes{11,0,132,4,0,0,0,0,0});
     }
-    void write(Byte enables, Byte clear) { frames.push_back({2,0,132,0,enables,clear,44}); }
+    void write(Byte enables, Byte clear) { frames.push_back({2,Byte(p.direct() ? 0x30 : 0),132,0,enables,clear,44}); }
     void compare(ChipModel& m, const WakeResult& r) {
         const auto& d = r.detail;
         check(d.code == C::Success && d.attempts == frames.size() && flags(d.open) &&
@@ -134,7 +135,7 @@ void transcript(Part p, P target) {
     check(e.wol == 0x1CF && e.filter == 0xC70E && m.power == 0x2C03C000u,"simultaneous causes");
     // A deliberately wrong-order raw model write cannot dismiss a live interrupt.
     auto port = m.port();
-    Byte tx[]{2,0,132,0,192,status,44}, rx[7]{};
+    Byte tx[]{2,Byte(p.direct() ? 0x30 : 0),132,0,192,status,44}, rx[7]{};
     (void)port.exchange(port.context,tx,rx,7,deadline);
     check(m.log.back().error == Error::None && m.power == 0x2C03C000u,"PHY first");
     m.log.clear();
@@ -261,7 +262,7 @@ void guards(Part p) {
     Wake w(rig.owner);
     auto& m = rig.m;
     unsigned samples{};
-    m.hooks.observing = [&] { ++samples; };
+    m.hooks.observing = [&] { ++samples; if (p.direct()) m.bus.advance(1); };
     for (unsigned i = 0; i < 12; ++i) {
         auto q = request(p,wake::filter);
         if (!i) q.filter.length = 129;
@@ -344,9 +345,10 @@ void saved(Part p) {
 
 void notification(Part p) {
     IrqModel chip(p.map);
-    Controller owner(chip.port(),{p.device,SpiPdi::Compatibility,0x1234,3,40000000,80000000,true},
+    Controller owner(chip.port(),testSpi(p.device,p.map,0),
                      {0x5678,0,1,p.first() ? std::nullopt : std::optional<Byte>(0)});
     chip.elapsed = 0;
+    if (p.direct()) chip.hooks.observing = [&] { chip.bus.advance(1); };
     chip.reset();
     check(owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
           owner.configureIrq(IrqPin::OpenDrainLow,true,0,false,deadline).code == C::Success &&
@@ -477,14 +479,14 @@ void delayedAndReset(Part p) {
     m.busyReads = 1;
     m.miReadDelay = m.miWriteDelay = 2;
     auto r = finish(rig,w,w.startArm(request(p,127),deadline,3,2));
-    check(r.detail.code == C::Success && r.detail.attempts == 12175 &&
-          m.bus.sessions == 12175 && flags(r.detail.open),"three MI polls and two CSR polls at every step");
+    check(r.detail.code == C::Success && r.detail.attempts == (p.direct() ? 2439u : 12175u) &&
+          m.bus.sessions == r.detail.attempts && flags(r.detail.open),"three MI polls, two CSR polls where applicable");
     m.packet(0,packet());
     r = finish(rig,w,w.startObserve(P::A,deadline,3,2));
-    check(r.detail.code == C::Success && r.control == 0x1CF && r.detail.attempts == 2041,
+    check(r.detail.code == C::Success && r.control == 0x1CF && r.detail.attempts == (p.direct() ? 409u : 2041u),
           "delayed observation");
     r = finish(rig,w,w.startAcknowledge(deadline,3,2));
-    check(r.detail.code == C::Success && r.detail.attempts == 3294 && flags(r.detail.open),
+    check(r.detail.code == C::Success && r.detail.attempts == (p.direct() ? 662u : 3294u) && flags(r.detail.open),
           "delayed acknowledgement with INT7 mask, both W1C words and PMT clear");
     m.packet(0,packet());
     check(finish(rig,w,w.startObserve(P::A,deadline,3,2)).control == 0x1CF,"saved before PHY reset");
@@ -533,9 +535,9 @@ void faults(Part p) {
                         C::Invalidated,C::CleanupError};
     // Broadcast arm. Three direct updates, one direct read, three PCS writes,
     // five host frames. Observe consumes PHY 29 after two direct and two PCS reads.
-    constexpr unsigned arm = 3*216+164+3*528+5;
-    constexpr unsigned consume = 1+2*164+2*536+83;
-    constexpr unsigned ack = 1+164+528+2*536+2;
+    const unsigned arm = p.direct() ? 3*54+41+3*132+5 : 3*216+164+3*528+5;
+    const unsigned consume = p.direct() ? 1+2*41+2*134+21 : 1+2*164+2*536+83;
+    const unsigned ack = p.direct() ? 1+41+132+2*134+2 : 1+164+528+2*536+2;
     for (unsigned path = 0; path < 4; ++path) for (unsigned k = 0; k < 6; ++k) {
         Rig rig(p);
         auto& m = rig.m;
@@ -550,27 +552,29 @@ void faults(Part p) {
             m.log.clear();
             m.bus.sessions = 0;
         }
-        const unsigned n = !path ? arm-1 : path == 1 ? 1+164+1+216+4*115+3 :
+        const bool mi = path == 1 || path == 2;
+        const unsigned launch = p.direct() ? 1+41+1+54+115+1 : 1+164+1+216+4*115+3;
+        const unsigned n = !path ? arm-1 : path == 1 ? launch :
                            path == 2 ? consume : ack;
         auto& f = m.fault(n);
         if (!k) f.refuse = true;
-        if (k == 1) f.stopAfter = 6;
+        if (k == 1) f.stopAfter = mi && p.direct() ? 4 : 6;
         if (k == 2) f.loseAfter = 0;
         if (k == 3) f.lateAfter = 1;
-        if (k == 4) f.resetAfter = 7;
+        if (k == 4) f.resetAfter = mi && p.direct() ? 5 : 7;
         if (k == 5) f.releaseAfter = 1;
         auto r = finish(rig,w,path == 3 ? w.startAcknowledge(deadline,2,1) :
             path == 2 ? w.startObserve(P::A,deadline,2,1) : w.startArm(request(p,1),deadline,2,1));
         const auto& d = r.detail;
-        const bool mi = path == 1 || path == 2;
         const bool possible = mi && k;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n &&
-              flags(d.open,mi,possible,possible,path != 2 || possible,k == 5) &&
+              flags(d.open,mi,possible,possible && !p.direct(),path != 2 || possible,k == 5) &&
               d.nativeError == (k ? 0 : -9) && d.cleanupError == (k == 5 ? -6 : 0) &&
               d.attempt.lateReturn() == (k == 3) && m.bus.sessions == n-(k ? 0u : 1u),
               "fault and open obligations");
         if (mi) {
-            check(m.log.back().requested == Bytes{2,3,4,16,5,2,128} && r.access &&
+            check(m.log.back().requested == (p.direct() ? Bytes{2,0xC5,16,0,Byte(path == 1 ? 2 : 1)} :
+                                                        Bytes{2,3,4,16,5,2,128}) && r.access &&
                   (path == 1 ? r.access->write : r.consumed) == (k ? Effect::Possible : Effect::None),
                   "command progress at launch");
         } else {
@@ -592,13 +596,13 @@ static_assert(!enabled<Controller>);
 } // namespace
 
 int main() {
-    for (auto p : parts) {
+    const auto exercise = [](Part p) {
         ordinary(p);
 #if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
         transcript(p,P::A);
         transcript(p,P::B);
         matches(p);
-        wireLimits(p);
+        if (!p.direct()) wireLimits(p);
         guards(p);
         saved(p);
         duringArm(p);
@@ -609,6 +613,10 @@ int main() {
         delayedAndReset(p);
         faults(p);
 #endif
-    }
+    };
+    for (auto p : parts) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
     return failures ? 1 : 0;
 }

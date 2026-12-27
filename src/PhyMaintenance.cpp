@@ -230,7 +230,7 @@ OperationCode Controller::Mii::observeMaintenance(std::uint16_t v) noexcept {
 OperationResult Controller::Mii::hardwareDefaults(bool write, unsigned reads, unsigned writes) noexcept {
     auto& p = *result_.maintenance;
     auto& bus = session_->system_;
-    bus.reserve(static_cast<std::uint16_t>(3*reads+2*writes),static_cast<std::uint16_t>(reads+2*writes));
+    session_->reserveGroup(reads,writes);
     const unsigned shift = maintenance_.phy == MiiPhy::A ? 23u : 24u;
     const auto bits = ((maintenance_.value & 1) | ((maintenance_.value & 2) << 1)) << shift;
     const auto expected = (p.originalHardware.value_or(0) & 0x0780001Fu & ~(std::uint32_t{5} << shift)) | bits;

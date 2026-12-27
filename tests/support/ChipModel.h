@@ -1398,7 +1398,7 @@ private:
         const bool first = map.part == 0x9252;
         // pp. 235/304/325. Count consecutive ESC commands, not the
         // intervening SPI accesses to system DATA and CMD.
-        if (map.pdi == 0x80) {
+        if (map.pdi == 0x80 || map.pdi == 0x82) {
             const Byte progress = core[0x41];
             core[0x41] = 0;
             if (a == 0x41 && n == 1) {
@@ -1771,7 +1771,7 @@ private:
         const bool sleep = (data & 0x10000000) != 0;
         if (mode > 3 || (data & ~(fields | 0x10230000u))) return Error::Rights;
         if (sleep && mode != power >> 29) return Error::None; // Both changes ignored.
-        if (sleep && (!mode || reader.busy || writer.busy || busy() ||
+        if (sleep && (!mode || (map.pdi == 0x80 && (reader.busy || writer.busy || busy())) ||
             (mode == 3 && ((data & 0x08000000) || !(phys[phyA()][0] & phys[1][0] & 0x800)))))
             return Error::Command;
         const bool disable = (data & 0x200000) != 0;
@@ -1792,7 +1792,7 @@ private:
         if (!readyLowReads) moduleReset = 0;
         const bool powerRegister = a == (map.pdi == 0x82 ? 0x3084 : 0x84);
         if (powerRegister && hooks.powerAccess) hooks.powerAccess();
-        if (map.pdi == 0x80 && a == 0x1F8) return resetControl(write, data, s);
+        if (a == (map.pdi == 0x82 ? 0x31F8 : 0x1F8)) return resetControl(write, data, s);
         if (!write && a == map.byteTest) data = 0x87654321;
         else if (!write && a == map.hwCfg) {
             data = readyLowReads ? 0u : 0x08000000u | polarity;
@@ -1805,8 +1805,8 @@ private:
             sampleReady();
         } else if (readyLowReads) return Error::NotReady;
         else if (write && powerRegister) return writePower(data);
-        else if ((power & 0x200000) && map.pdi == 0x80 &&
-                 (a < 0x40 || (a >= 0x300 && a <= 0x314))) return Error::NotReady;
+        else if ((power & 0x200000) &&
+                 (map.pdi == 0x82 ? a < 0x3000 : a < 0x40 || (a >= 0x300 && a <= 0x314))) return Error::NotReady;
         else if (write && a == map.hwCfg && map.part != 0x9252) {
             if (data & ~0x0780001Fu) return Error::Rights;
             phyDefaults = data & 0x07800000u;

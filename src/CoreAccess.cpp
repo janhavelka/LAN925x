@@ -100,7 +100,7 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
 void Controller::Session::beginGroup(WireBudget* budget) noexcept {
     system_.resume(owner_.last_);
     budget_ = budget;
-    if (budget_) system_.continueWire(budget_->startUs, budget_->sent);
+    if (budget_) system_.continueWire(budget_->startUs, budget_->sent, budget_->elapsedHoldUs);
     owner_.busy_ = active_ = grouped_ = true;
 }
 
@@ -273,6 +273,7 @@ void Controller::Session::releaseField(const OperationResult& d) noexcept {
     if (budget_ && d.code == Code::Success) {
         budget_->startUs = system_.startUs();
         budget_->sent = system_.wireBytes();
+        budget_->elapsedHoldUs = system_.elapsedHoldUs();
     }
     if ((d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) && !d.attempt.invalidTime)
         owner_.last_ = system_.last();

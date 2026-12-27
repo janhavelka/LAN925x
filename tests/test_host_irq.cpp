@@ -403,7 +403,7 @@ void lostReadiness(Part p, Word hz) {
 
 void coreResetInterval(Part p) {
     for (bool phyHeld : {false,true}) {
-        Rig r(p,40000000,false);
+        Rig r(p,0,false);
         auto& m = r.chip;
         auto& c = r.owner;
         m.elapsed = 0;
@@ -432,7 +432,8 @@ void coreResetInterval(Part p) {
 
 void resetScopes(Part p) {
     for (auto scope : {ResetScope::Digital, ResetScope::Chip, ResetScope::EtherCatCore}) {
-        Rig r(p,40000000,false);
+        Rig r(p,0,false);
+        if (p.map.pdi == 0x82) r.chip.hooks.observing = [&] { r.chip.bus.advance(1); };
         r.chip.config = 0xFF000113;
         if (p.modern()) r.chip.power = 0x1C6; // PME on SYNC0, push-pull, high, enabled.
         r.chip.enabled = 0x40000000;
@@ -539,8 +540,8 @@ int main() {
         intervals(p);
         reflectedInterval(p);
         recovery(p);
-        if (p.map.pdi == 0x80) coreResetInterval(p);
-        if (p.map.pdi == 0x80) resetScopes(p);
+        coreResetInterval(p);
+        resetScopes(p);
         for (Word hz : rates) {
             lostReadiness(p,hz);
             samples(p,hz,true);

@@ -19,7 +19,7 @@ inline bool eepromField(const SpiProfile& p, EscRegister reg, WriteEffect effect
     const auto& info = rule.field;
     const unsigned width = reg == E::EepromData ? window : reg == E::EepromAddress ? 4u :
                            reg == E::EepromControlStatus || reg == E::DlStatus ? 2u : 1u;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != width ||
+    if (!corePath(info.path) || info.widthBytes != width ||
         info.address % width || info.address > 0x1000u - width) return false;
     if (effect != Write::Unavailable)
         return rule.writer == FieldOwner::Eeprom && info.writeEffect == effect;

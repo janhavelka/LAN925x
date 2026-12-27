@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Extended LAN9253/54 direct SPI to external EEPROM, MII, PHY services,
+  wake, power and reset. Direct chip reset sends three separate keys
+  and waits for recovery before revalidation.
+
 - Enabled grouped register and stack access on LAN9253/54 direct SPI,
   including events, timers, pins and clock controls. After a lost binding,
   supported operations such as station alias writes now return `NotReady`.

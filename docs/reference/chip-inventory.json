@@ -19634,7 +19634,7 @@
       "effect": "Select host interface via configuration; no auto-detection.",
       "owner_prompt": 50,
       "disposition": "operation",
-      "reason": "The declared direct map supports static FASTREAD startup, grouped fields, stack spans, process transfers, diagnostics and host controls on LAN9253/54.",
+      "reason": "The declared direct map supports static FASTREAD startup, grouped fields, stack spans, process transfers, diagnostics, host controls, EEPROM, MII, PHY services, wake, power and reset on LAN9253/54.",
       "no_case": "The console still assumes compatibility commands. A direct fixture profile in prompt 53 precedes capture in 78.",
       "test_names": [
         "direct_timing",
@@ -19653,7 +19653,17 @@
         "latch_capture",
         "host_irq",
         "host_timers",
-        "pin_functions"
+        "pin_functions",
+        "eeprom_read",
+        "eeprom_maintenance",
+        "mii_management",
+        "phy_observations",
+        "phy_maintenance",
+        "phy_mmd",
+        "signal_quality",
+        "wake_sources",
+        "power_states",
+        "reset_recovery"
       ],
       "variants": {
         "LAN9253": {

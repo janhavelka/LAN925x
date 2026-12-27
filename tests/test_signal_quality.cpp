@@ -38,14 +38,19 @@ void rawAccess(Part part) {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
 static_assert(hasPreparation<Work> && hasCapture<Work> && hasRead<Work>);
 
-// Independent compatibility FASTREAD trace. One claim spans both PHYs.
+// Independent SPI traces. One claim spans both PHYs.
 struct QualityTrace {
+    bool direct;
     std::vector<Bytes> frames;
     std::vector<std::size_t> launches;
     std::vector<std::size_t> selections;
     void csr(Byte field, std::optional<Word> value = {}) {
         const Bytes poll{11,3,4,4,0,0,0,0,0};
         const Byte width = field == 16 || field == 20 ? 2 : 1;
+        if (direct) {
+            frames.push_back(directWord(0x500u+field,width,value));
+            return;
+        }
         frames.push_back(poll);
         if (value) frames.push_back({2,3,0,Byte(*value),Byte(*value >> 8),0,0});
         frames.push_back({2,3,4,field,5,width,Byte(value ? 128 : 192)});
@@ -55,14 +60,14 @@ struct QualityTrace {
     void guard() { csr(22); csr(23); csr(16); }
     void target(Byte phy) {
         guard();
-        selections.push_back(frames.size()+3);
+        selections.push_back(frames.size()+(direct ? 1 : 3));
         csr(18,phy);
     }
     void mi(Byte reg, std::optional<Word> value = {}) {
         guard(); csr(19,reg);
         if (value) { csr(20,value); csr(20); }
         csr(18); csr(19); guard();
-        launches.push_back(frames.size()+3);
+        launches.push_back(frames.size()+(direct ? 1 : 3));
         csr(16,value ? 512 : 256); csr(16); csr(16);
         if (!value) { guard(); csr(20); }
     }
@@ -78,14 +83,14 @@ struct QualityTrace {
         csr(18); csr(19); csr(20);
         guard(); csr(23,0); csr(23);
     }
-    QualityTrace(Byte phy, Operation op) {
+    QualityTrace(bool isDirect, Byte phy, Operation op) : direct(isDirect) {
         claim();
         target(phy);
         if (op == Operation::SignalQualityCapture) dcq(21,0x8000);
         else for (unsigned index = 16; index <= 20; ++index) dcq(index);
         release();
     }
-    QualityTrace(Byte a, Byte testWrite) {
+    QualityTrace(bool isDirect, Byte a, Byte testWrite) : direct(isDirect) {
         claim();
         for (auto value : {0x400u,0u,0x400u,0x7200u,0x4401u}) {
             const Byte reg = value == 0x7200 ? testWrite : 20;
@@ -133,7 +138,7 @@ void prepare(Part p, Byte mode, Byte testWrite) {
           work.startSignalQualityPreparation(19,{},deadline,2,1).detail.code == C::Busy,
           "bounded start and no replacement of active preparation");
     const Byte a = mode == 3 ? 2 : 0;
-    const QualityTrace trace(a,testWrite);
+    const QualityTrace trace(p.direct(),a,testWrite);
     const auto r = rig.finish(start,6000);
     check(r.detail.code == C::Success && r.detail.operation == Operation::SignalQualityPrepare &&
           r.restored && r.release == Effect::Completed && flags(r.detail.open) && r.signal &&
@@ -146,7 +151,7 @@ void prepare(Part p, Byte mode, Byte testWrite) {
               state.activeThresholds == std::array<std::uint16_t,7>{300,260,220,180,140,100,60},
               "both PHYs latch caller settings");
     }
-    check(m.log.size() == 8320 && m.log.size() == trace.frames.size() && m.bus.sessions == m.log.size() &&
+    check(m.log.size() == (p.direct() ? 2080u : 8320u) && m.log.size() == trace.frames.size() && m.bus.sessions == m.log.size() &&
           r.detail.attempts == m.log.size() && m.miWrites == 82 && m.miReads == 54,"exact commands");
     for (std::size_t n = 0; n < m.log.size() && n < trace.frames.size(); ++n) {
         const auto& f = m.log[n];
@@ -179,14 +184,14 @@ void prepare(Part p, Byte mode, Byte testWrite) {
 
 void lostReply(Part p) {
     Rig rig(p), other(p);
-    const QualityTrace trace(0,21);
+    const QualityTrace trace(p.direct(),0,21);
     auto& m = rig.m;
     m.testWriteRegister = 21;
-    const auto call = trace.launches[6]+1; // CSR poll after issuing A's PHY_TSTWRITE.
+    const auto call = trace.launches[6]+1; // First poll after issuing A's PHY_TSTWRITE.
     m.fault(call).loseAfter = 0;
     const auto r = rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000);
     m.finishMi();
-    check(r.detail.code == C::LengthMismatch && flags(r.detail.open,true,true,true,true) &&
+    check(r.detail.code == C::LengthMismatch && flags(r.detail.open,true,true,!p.direct(),true) &&
           r.signal && r.signal->completed == 6 &&
           r.signal->state.testMode == 3 && !r.signal->state.prepared && r.write == Effect::Possible &&
           m.log.size() == call && m.miWrites == 7 && m.extended[0].dcq.step == 4 &&
@@ -203,7 +208,7 @@ void lostReply(Part p) {
 }
 
 void switchFaults(Part p) {
-    const QualityTrace trace(2,21);
+    const QualityTrace trace(p.direct(),2,21);
     // Interrupt every PHY change, including the return to remapped A
     // after B has latched its configuration. No MI command on the new
     // target has started at the PHY address CSR launch.
@@ -217,7 +222,7 @@ void switchFaults(Part p) {
         const bool indirect = i == 10;
         const auto completed = indirect ? 73u : i;
         const auto reg = indirect ? 13 : i == 6 || i == 7 ? 21 : 20;
-        check(r.detail.code == C::LengthMismatch && flags(r.detail.open,true,false,true,true) &&
+        check(r.detail.code == C::LengthMismatch && flags(r.detail.open,true,false,!p.direct(),true) &&
               r.address == 0x512 && r.phyAddress == (i % 2 ? 1 : 2) && r.registerNumber == reg &&
               r.read == Effect::None && r.write == Effect::None &&
               !r.readStatus && !r.writeStatus && !r.readPolls && !r.writePolls &&
@@ -235,7 +240,7 @@ void switchFaults(Part p) {
 }
 
 void interruptions(Part p) {
-    const QualityTrace trace(0,21);
+    const QualityTrace trace(p.direct(),0,21);
     constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                         C::Invalidated,C::CleanupError};
     // Interrupt the second rising edge and the last configuration write.
@@ -246,17 +251,17 @@ void interruptions(Part p) {
         const auto call = trace.launches[command];
         auto& f = m.fault(call);
         if (!k) f.refuse = true;
-        if (k == 1) f.stopAfter = 6;
+        if (k == 1) f.stopAfter = trace.frames[call-1].size()-1;
         if (k == 2) f.loseAfter = 0;
         if (k == 3) f.lateAfter = 1;
-        if (k == 4) f.resetAfter = 7;
+        if (k == 4) f.resetAfter = trace.frames[call-1].size();
         if (k == 5) f.releaseAfter = 1;
         const auto r = rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000);
         const auto& d = r.detail;
         const auto mode = command == 4 ? (k ? 1 : 0) : 3;
         check(d.code == codes[k] && d.attempts == call && m.log.size() == call &&
               m.bus.sessions == call - (k ? 0u : 1u) && !r.data && !r.restored &&
-              flags(d.open,true,k != 0,k != 0,k != 0,k == 5) && d.attempt.lateReturn() == (k == 3) &&
+              flags(d.open,true,k != 0,k && !p.direct(),k != 0,k == 5) && d.attempt.lateReturn() == (k == 3) &&
               d.nativeError == (k ? 0 : -9) && d.cleanupError == (k == 5 ? -6 : 0) &&
               r.write == (k ? Effect::Possible : Effect::None) && r.signal &&
               r.signal->completed == command && !r.signal->state.prepared &&
@@ -298,7 +303,8 @@ MiiResult measure(Work& work, P phy, Operation op) {
 
 MiiResult exact(Rig& rig, Work& work, P phy, Byte address, Operation op) {
     auto& m = rig.m;
-    const QualityTrace trace(address,op);
+    const bool direct = m.map.pdi == 0x82;
+    const QualityTrace trace(direct,address,op);
     const auto reads = m.miReads, writes = m.miWrites;
     const auto count = m.extended[address].dcq.captures;
     const bool trigger = op == captureOp;
@@ -311,7 +317,7 @@ MiiResult exact(Rig& rig, Work& work, P phy, Byte address, Operation op) {
                      r.read == Effect::Completed && !r.data),"verified capture or full read");
     check(m.miReads-reads == (trigger ? 3u : 20u) && m.miWrites-writes == (trigger ? 4u : 15u) &&
           m.extended[address].dcq.captures == count + unsigned(trigger) &&
-          m.log.size() == (trigger ? 528u : 2232u) && m.log.size() == trace.frames.size() &&
+          m.log.size() == (trigger ? 132u : 558u)*(direct ? 1u : 4u) && m.log.size() == trace.frames.size() &&
           r.detail.attempts == m.log.size() && m.bus.sessions == m.log.size(),"measurement effects and bounds");
     std::size_t bytes{};
     for (std::size_t n = 0; n < trace.frames.size() && n < m.log.size(); ++n) {
@@ -431,7 +437,7 @@ void energyDetection(Part p) {
 #endif
 
 void measurementFaults(Part p, Operation op) {
-    const QualityTrace trace(1,op);
+    const QualityTrace trace(p.direct(),1,op);
     constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                         C::Invalidated,C::CleanupError,C::LengthMismatch,C::LengthMismatch};
     for (unsigned k = 0; k < std::size(codes); ++k) {
@@ -445,30 +451,31 @@ void measurementFaults(Part p, Operation op) {
         exact(rig,work,P::B,1,readOp);
         m.signalSample(1,88,10,12);
         const bool released = k == 7;
-        // Lose the reply to the CSR poll after acceptance, or the final
+        // Lose the reply to the first poll after acceptance, or the final
         // release readback. The other faults target the last MI launch.
         const auto call = released ? trace.frames.size() : trace.launches.back() + unsigned(k == 6);
         auto& f = m.fault(call);
         if (!k) f.refuse = true;
-        if (k == 1) f.stopAfter = 6;
+        if (k == 1) f.stopAfter = trace.frames[call-1].size()-1;
         if (k == 2 || k >= 6) f.loseAfter = 0;
         if (k == 3) f.lateAfter = 1;
-        if (k == 4) f.resetAfter = 7;
+        if (k == 4) f.resetAfter = trace.frames[call-1].size();
         if (k == 5) f.releaseAfter = 1;
         const auto r = measure(work,P::B,op);
         m.finishMi();
         const auto& d = r.detail;
         const bool pending = k && !released;
+        const bool uncertainWrite = pending && (!p.direct() || k != 6 || op == captureOp);
         const auto progress = released ? Effect::Completed : k ? Effect::Possible : Effect::None;
         check(d.code == codes[k] && d.attempts == call && m.log.size() == call &&
               m.bus.sessions == call - unsigned(!k) && !r.data && r.signal && !r.signal->sample &&
               !r.signal->state.captured && !r.signal->state.prepared && r.signal->state.testMode == 3 &&
               r.signal->completed == trace.launches.size()-unsigned(!released) &&
               (op == captureOp ? r.write : r.read) == progress && r.restored == released &&
-              flags(d.open,true,pending,pending,pending,k == 5) && d.attempt.lateReturn() == (k == 3) &&
+              flags(d.open,true,pending,pending && !p.direct(),uncertainWrite,k == 5) && d.attempt.lateReturn() == (k == 3) &&
               d.nativeError == (k ? 0 : -9) && d.cleanupError == (k == 5 ? -6 : 0),
               "failed measurement withholds data and retains recovery obligations");
-        const unsigned captures = k == 4 ? 0u : 1u + unsigned(k >= 6 && op == captureOp);
+        const unsigned captures = k == 4 ? 0u : 1u + unsigned((k >= 6 || (p.direct() && (k == 2 || k == 3))) && op == captureOp);
         check(m.extended[1].dcq.captures == captures && !m.extended[0].dcq.captures &&
               work.startSignalQualityCapture(P::B,deadline,2,1).detail.code == C::NotReady &&
               work.startSignalQualityRead(P::B,deadline,2,1).detail.code == C::NotReady &&
@@ -588,7 +595,7 @@ int main() {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     settings();
     captures();
-    for (auto p : mii_test::parts) {
+    const auto exercise = [](Part p) {
         prepare(p,0,21);
         if (!p.first()) {
             prepare(p,3,19);
@@ -606,9 +613,13 @@ int main() {
             measurementFaults(p,captureOp);
             measurementFaults(p,readOp);
             staleGeneration(p);
-            delayed(p);
+            if (!p.direct()) delayed(p);
         }
-    }
+    };
+    for (auto p : mii_test::parts) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
 #endif
     return mii_test::failures ? 1 : 0;
 }

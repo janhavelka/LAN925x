@@ -1,7 +1,7 @@
 #pragma once
 
 #include <LAN925x/Controller.h>
-#include "ChipModel.h"
+#include "SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -24,6 +24,7 @@ inline void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    bool direct() const { return map.pdi == 0x82; }
     bool first() const { return map.part == 0x9252; }
 };
 constexpr Part parts[]{{Device::Lan9252,compat52},{Device::Lan9253,compat53},{Device::Lan9254,compat54}};
@@ -40,9 +41,9 @@ struct Rig {
     ChipModel m;
     Controller owner;
     Work work;
-    explicit Rig(Part p, Byte mode = 0, std::optional<Word> external = {}, Word hz = 40000000,
+    explicit Rig(Part p, Byte mode = 0, std::optional<Word> external = {}, Word hz = 0,
                  Medium medium = Medium::Copper)
-        : m(p.map), owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
+        : m(p.map), owner(m.port(),testSpi(p.device,p.map,hz),
               {0x5678,mode,1,p.first() ? std::nullopt : std::optional<Byte>{0}}),
           work(owner,external ? std::optional<ExternalPhy>{{*external,medium == Medium::Copper,medium}}
                               : std::nullopt) {
@@ -56,6 +57,7 @@ struct Rig {
               (*start.validation.straps & 3) == mode,"startup checked sampled mode");
         m.log.clear();
         m.bus.sessions = 0;
+        if (p.direct()) m.hooks.observing = [this] { m.bus.advance(1); };
         m.core[0x512] = 17;
         m.core[0x513] = 31;
         m.core[0x514] = 0x34;
@@ -87,7 +89,7 @@ struct Rig {
     }
 };
 
-// One independent trace for each path. Verify every 0300/0304 transaction.
+// One independent trace for each path. Verify each direct field or 0300/0304 transaction.
 inline std::vector<Bytes> wire(Part p, Word hz, Byte phy, Byte reg, std::optional<Word> merged, unsigned polls,
                                bool recheck = false, bool writeOnly = false) {
     std::vector<Bytes> frames;
@@ -97,6 +99,10 @@ inline std::vector<Bytes> wire(Part p, Word hz, Byte phy, Byte reg, std::optiona
     };
     auto csr = [&](Byte offset, std::optional<Word> data = {}) {
         const Byte width = offset == 0x10 || offset == 0x14 ? 2 : 1;
+        if (p.direct()) {
+            frames.push_back(directWord(0x500u+offset,width,data));
+            return;
+        }
         frames.push_back(read(4));
         if (data) frames.push_back({2,3,0,Byte(*data),Byte(*data>>8),0,0});
         frames.push_back({2,3,4,offset,5,width,Byte(data ? 128 : 192)});
@@ -135,6 +141,10 @@ struct MmdTrace {
         };
         auto csr = [&](Byte offset, std::optional<Word> data = {}) {
             const Byte width = offset == 16 || offset == 20 ? 2 : 1;
+            if (p.direct()) {
+                frames.push_back(directWord(0x500u+offset,width,data));
+                return;
+            }
             frames.push_back(read(4));
             if (data) frames.push_back({2,3,0,Byte(*data),Byte(*data>>8),0,0});
             frames.push_back({2,3,4,offset,5,width,Byte(data ? 128 : 192)});
@@ -146,7 +156,7 @@ struct MmdTrace {
             guard(); csr(19,reg);
             if (data) { csr(20,data); csr(20); }
             csr(18); csr(19); guard();
-            commands.push_back(frames.size()/4);
+            commands.push_back(frames.size()/(p.direct() ? 1u : 4u));
             csr(16,data ? 512 : 256); csr(16); csr(16);
             if (!data) { guard(); csr(20); }
         };

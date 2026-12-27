@@ -64,7 +64,7 @@ PowerResult Controller::Power::start(Op op, SleepRequest request, std::int64_t d
     const auto pm = detail::fieldRule(p.device,p.pdi,Reg::PmtCtrl,0);
     const bool deep = op == Op::Sleep && request.mode == PowerMode::D3;
     const auto maxFrames = 2 * (40ull + polls) * (3ull + csr) + 5;
-    if (!polls || !csr || !valid(p.device,request) || p.pdi != SpiPdi::Compatibility ||
+    if (!polls || !csr || !valid(p.device,request) ||
         pm.writer != detail::FieldOwner::Power || pm.field.writeEffect != WriteEffect::Command ||
         (op == Op::Sleep && request.mode == PowerMode::D0) ||
         (deep && (polls < 2 || maxFrames > (std::numeric_limits<Word>::max)()/9)))
@@ -155,7 +155,8 @@ void Controller::Power::advanceHost() noexcept {
     const bool disable = op == Op::CoreDisable;
     const bool enable = op == Op::CoreEnable;
     const bool write = current == Step::First || current == Step::Second;
-    const bool guard = disable || op == Op::Sleep;
+    // Only compatibility SPI exposes the indirect engines (table 5-1).
+    const bool guard = owner_.profile_.pdi == SpiPdi::Compatibility && (disable || op == Op::Sleep);
     auto& bus = s.system_;
     detail::SystemReply reply{};
     Phase phase = Phase::SystemRead;
@@ -169,7 +170,8 @@ void Controller::Power::advanceHost() noexcept {
         reply = s.readCheckedWord(Reg::HwCfg);
         break;
     case Step::Control:
-        reply = s.readCheckedWord(Reg::PmtCtrl,disable ? 4 : enable ? 1 : guard ? 3 : 0,disable ? 2 : 1);
+        reply = s.readCheckedWord(Reg::PmtCtrl,
+            static_cast<std::uint16_t>((guard ? 3 : 0) + (disable || enable ? 1 : 0)),disable ? 2 : 1);
         break;
     case Step::Csr:
         reply = s.readCheckedWord(Reg::CsrCmd,disable ? 3 : 2,disable ? 2 : 1);

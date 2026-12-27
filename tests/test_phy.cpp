@@ -25,6 +25,10 @@ Frames expected(Part p, unsigned ports, bool detection, int clear = -1, unsigned
         return p.first() ? Bytes{11,3,lo,0,0,0,0,0} : Bytes{11,3,lo,4,0,0,0,0,0};
     };
     auto csr = [&](unsigned a, Byte width = 1, int value = -1) {
+        if (p.direct()) {
+            frames.push_back(directWord(a,width,value < 0 ? std::nullopt : std::optional<Word>{Word(value)}));
+            return;
+        }
         frames.push_back(read(4));
         if (value >= 0) frames.push_back({2,3,0,Byte(value),0,0,0});
         frames.push_back({2,3,4,Byte(a),Byte(a >> 8),width,Byte(value < 0 ? 192 : 128)});
@@ -164,8 +168,8 @@ void conflicts(Part p) {
         if (issue == 3) m.ignoreMiClaim = true;
         m.core[0x518] = issue == 4 ? 1 : 9;
         if (issue == 5) m.core[0x51A] = 0x20;
-        if (issue == 6) m.fault(52).corruptReply = 2; // forced after bank read
-        if (issue == 7) m.fault(56).corruptReply = 3; // detection disabled
+        if (issue == 6) m.fault(p.direct() ? 13 : 52).corruptReply = 2; // forced after bank read
+        if (issue == 7) m.fault(p.direct() ? 14 : 56).corruptReply = 3; // detection disabled
         const auto before = m.core;
         const auto r = bad.finish(bad.work.startClearPortErrors(0,deadline,1));
         check(r.detail.code != C::Success && r.portClear == Effect::None &&
@@ -199,17 +203,17 @@ void conflicts(Part p) {
     check(stale.detail.code == C::ConfigurationMismatch && stale.claim == Effect::None &&
           wrong.m.core[0x518] == 8 && wrong.m.core[0x51A] == 32,"stale route cannot hide a peer");
     Rig floating(p);
-    floating.m.fault(108).corruptReply = 65535;
+    floating.m.fault(p.direct() ? 27 : 108).corruptReply = 65535;
     auto mask = floating.finish(floating.work.startInterruptMask(P::A,2,2,deadline,2,1));
     check(mask.detail.code == C::FloatingBus && mask.restored && !floating.m.miWrites &&
           flags(mask.detail.open),"floating mask cannot authorize a merge");
     Rig shifted(p);
     shifted.m.core[7] = 0x3F;
-    check(snapshot(shifted).detail.code == C::ConfigurationMismatch && shifted.m.log.size() == 4,
+    check(snapshot(shifted).detail.code == C::ConfigurationMismatch && shifted.m.log.size() == (p.direct() ? 1u : 4u),
           "descriptor disagrees with routing");
     Rig change(p);
     change.m.core[0x510] = 6;
-    change.m.fault(48).corruptReply = 2;
+    change.m.fault(p.direct() ? 12 : 48).corruptReply = 2;
     const auto late = snapshot(change);
     check(late.detail.code == C::Invalidated && !late.snapshot,"changed detection invalidates bank");
     Rig race(p);
@@ -325,7 +329,7 @@ void evidence(Part p) {
     exact(rig,mask.detail,wire(p,40000000,2,30,0x236,1));
     check(m.phys[2][30] == 0x236 && m.phys[1][30] == 0x82,"interrupt enables");
     m.log.clear();
-    m.fault(92).loseAfter = 0;
+    m.fault(p.direct() ? 23 : 92).loseAfter = 0;
     const auto reads = m.miReads;
     const auto lost = rig.finish(w.startConsumeInterrupts(P::A,deadline,2,1));
     check(!lost.data && lost.read == Effect::Possible && flags(lost.detail.open,true,true) &&
@@ -342,7 +346,7 @@ void identity(Part p) {
     check(busy.detail.code == C::Busy && busy.claim == Effect::None &&
           !denied.m.miWrites && flags(busy.detail.open),"identity requires management assignment");
     Rig stale(p);
-    stale.m.fault(64).corruptReply = 1; // Selected A reads back as B.
+    stale.m.fault(p.direct() ? 16 : 64).corruptReply = 1; // Selected A reads back as B.
     const auto wrong = stale.finish(stale.work.startWriteIdentity(P::A,3,7,deadline,2,1));
     check(wrong.detail.code == C::Invalidated && wrong.write == Effect::None &&
           !stale.m.miWrites && flags(wrong.detail.open,true),"identity selector mismatch");
@@ -353,7 +357,7 @@ void identity(Part p) {
         auto& m = rig.m;
         auto& w = rig.work;
         unsigned callbacks{};
-        m.hooks.observing = [&] { ++callbacks; };
+        m.hooks.observing = [&] { ++callbacks; if (p.direct()) m.bus.advance(1); };
         for (auto n : {1u,4u,18u,0x10002u})
             check(w.startWriteIdentity(target,n,7,deadline,2,1).detail.code == C::InvalidRequest,
                   "only identification registers");
@@ -392,7 +396,7 @@ void alternate(Part p) {
               m.log.empty(),"invalid flag mask");
     for (bool recheck : {true,false}) {
         Rig bad(p);
-        bad.m.fault(108).corruptReply = 65535;
+        bad.m.fault(p.direct() ? 27 : 108).corruptReply = 65535;
         const auto result = bad.finish(recheck ? bad.work.startInterruptRecheck(P::A,16,deadline,2,1)
                                                : bad.work.startAlternateInterrupts(P::A,true,deadline,2,1));
         check(result.detail.code == C::FloatingBus && result.restored && flags(result.detail.open) &&
@@ -500,26 +504,20 @@ void faults(Part p, Path path) {
         }
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
-        const auto i = (n-1)/4, offset = (n-1)%4;
-        const bool write = frames[4*i+1][0] == 2 && frames[4*i+1][2] == 0;
-        const bool launch = k && offset == (write ? 2u : 1u);
-        const bool poll = offset == (write ? 3u : 2u);
-        const bool stage = write && offset == 1 && k;
-        auto effect = [&](std::size_t field, std::size_t completion) {
-            if (i > completion) return Effect::Completed;
-            return i > field || (i == field && (launch || poll)) ? Effect::Possible : Effect::None;
-        };
-        const auto miRead = alt ? effect(20,22) : Effect::None;
-        const auto miWrite = id ? effect(27,29) :
-                             alt ? effect(recheck ? 38 : 37,recheck ? 40 : 39) : Effect::None;
+        const ServiceFault fault(p.direct(),frames,n,k);
+        const auto release = frames.size()/(p.direct() ? 1u : 4u)-2;
+
+        const auto miRead = alt ? fault.effect(20,22) : Effect::None;
+        const auto miWrite = id ? fault.effect(27,29) :
+                             alt ? fault.effect(recheck ? 38 : 37,recheck ? 40 : 39) : Effect::None;
         const auto claimField = clear ? 4u : 3u;
-        const bool claim = !sample && effect(claimField,claimField) != Effect::None;
+        const bool claim = !sample && fault.effect(claimField,claimField) != Effect::None;
         const bool command = miRead == Effect::Possible || miWrite == Effect::Possible;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.data &&
               m.bus.sessions == n - (k ? 0u : 1u) && r.read == miRead && r.write == miWrite &&
-              r.portClear == (clear ? effect(14,14) : Effect::None) &&
-              flags(d.open,claim,command,launch || poll,
-                    launch || stage || (write && poll) || miWrite == Effect::Possible,k >= 5) &&
+              r.portClear == (clear ? fault.effect(14,14) : Effect::None) &&
+              flags(d.open,claim,command,fault.outstanding,
+                    fault.uncertainWrite || miWrite == Effect::Possible,k >= 5) &&
               d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9) &&
               d.attempt.lateReturn() == (k == 3),"failure facts and recovery flags");
         if (n == 1 && !k) {
@@ -535,11 +533,10 @@ void faults(Part p, Path path) {
         }
         m.finishMi();
         if (k == 4) continue;
-        auto accepted = [&](std::size_t frame) { return n > frame || (n == frame && k >= 2); };
-        const bool written = id ? accepted(111) : alt && accepted(recheck ? 155 : 151);
-        check(m.core[0x517] == unsigned(!sample && accepted(clear ? 19 : 15) && !accepted(frames.size()-5)) &&
-              m.core[0x519] == (clear && accepted(59) ? 1 : 0x29) &&
-              m.miReads == unsigned(alt && accepted(83)) && m.miWrites == unsigned(written) &&
+        const bool written = id ? fault.committed(27) : alt && fault.committed(recheck ? 38 : 37);
+        check(m.core[0x517] == unsigned(!sample && fault.committed(claimField) && !fault.committed(release)) &&
+              m.core[0x519] == (clear && fault.committed(14) ? 1 : 0x29) &&
+              m.miReads == unsigned(alt && fault.committed(20)) && m.miWrites == unsigned(written) &&
               m.phys[1][2] == (id && written ? 0x1234 : 0xB001) &&
               m.phys[1][17] == (recheck || (alt && written) ? 64 : 0) &&
               m.phys[1][29] == (recheck && written ? 0 : 16),"delayed effects");
@@ -548,7 +545,7 @@ void faults(Part p, Path path) {
 } // namespace
 
 int main() {
-    for (auto p : parts) {
+    const auto exercise = [](Part p) {
         for (Byte mode : {Byte(0),Byte(1),Byte(2),Byte(3)}) {
             if (mode == 1 && p.first()) continue;
             passive(p,mode,false);
@@ -570,6 +567,10 @@ int main() {
         faults(p,Path::Mode);
         faults(p,Path::Recheck);
 #endif
-    }
+    };
+    for (auto p : parts) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
     return failures ? 1 : 0;
 }

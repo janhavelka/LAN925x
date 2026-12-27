@@ -980,11 +980,12 @@ private:
     class Session;
     class PramEngine;
     class FifoTransfer;
-    // Shared only by the actions of one event pass. Each action still
+    // Shared by actions within one event pass, wake or power operation. Each action still
     // reports its own OperationResult and owns its own session.
     struct WireBudget {
         std::int64_t startUs{};
         std::uint32_t sent{};
+        std::uint32_t elapsedHoldUs{};
     };
 
     SpiPort port_;

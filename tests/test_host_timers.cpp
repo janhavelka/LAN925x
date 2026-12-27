@@ -182,6 +182,7 @@ void resetScopes(Part p) {
         check(c.enableTimer(deadline).code == Code::Success, "run before reset");
         m.advanceTimers(2500);
         const auto before = c.readFreeRun(deadline).sample;
+        if (p.map.pdi == 0x82) m.hooks.observing = [&] { m.bus.advance(1); };
         Controller::Reset reset(c);
         auto result = reset.start(scope,deadline,2);
         for (int step = 0; step < 24 && result.detail.code == Code::Pending; ++step) {
@@ -395,7 +396,7 @@ int main() {
         for (Word load : {0u,1u,65535u}) countdown(p,load);
         interrupts(p);
         counters(p);
-        if (p.map.pdi == 0x80) resetScopes(p);
+        resetScopes(p);
         recover(p);
         for (Word hz : rates)
             for (auto op : {Op::FreeRunRead,Op::TimerRead,Op::TimerLoad,Op::TimerEnable,Op::TimerStop,Op::IrqClear})

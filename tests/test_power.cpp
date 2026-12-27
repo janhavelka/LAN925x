@@ -34,11 +34,14 @@ void transcript(Part p, Byte mode, P target, Word hz, bool down) {
     const Word expected = setting | (down ? 0x800u : 0u);
     const auto r = change(rig,target,down,2);
     auto frames = wire(p,hz,address,0,expected,2);
-    // Prepend one independent 0141 byte read with two CSR polls.
-    const Bytes cmd = frames[0], data = frames[4];
-    frames.insert(frames.begin(),{cmd,Bytes{2,3,4,0x41,1,1,192},cmd,cmd,data});
+    // Prepend the independent 0141 byte read.
+    if (p.direct()) frames.insert(frames.begin(),directFrame(0x141,1));
+    else {
+        const Bytes cmd = frames[0], data = frames[4];
+        frames.insert(frames.begin(),{cmd,Bytes{2,3,4,0x41,1,1,192},cmd,cmd,data});
+    }
     const auto& d = r.detail;
-    check(d.code == C::Success && d.operation == Operation::PhyPower && d.attempts == 275 &&
+    check(d.code == C::Success && d.operation == Operation::PhyPower && d.attempts == (p.direct() ? 55u : 275u) &&
           d.attempts == frames.size() && flags(d.open) && m.bus.sessions == frames.size() &&
           m.log.size() == frames.size() && r.restored && r.claim == Effect::Completed &&
           r.release == Effect::Completed && r.read == Effect::Completed && r.write == Effect::Completed &&
@@ -56,7 +59,7 @@ void transcript(Part p, Byte mode, P target, Word hz, bool down) {
     }
     check(d.sent == bytes && d.received == bytes,"total PHY operation bytes");
     const auto same = change(rig,target,down,2);
-    check(same.detail.code == C::Success && same.detail.attempts == 210 && same.restored &&
+    check(same.detail.code == C::Success && same.detail.attempts == (p.direct() ? 42u : 210u) && same.restored &&
           same.data == expected && same.write == Effect::None && m.miWrites == 1 &&
           m.powerDownResets[address] == unsigned(!down),"already selected skips PHY write");
 }
@@ -103,26 +106,26 @@ void failuresAtLaunch(Part p) {
     constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                         C::Invalidated,C::CleanupError};
     // One extra CSR before the ordinary MI write launch at exchange 151.
-    constexpr unsigned launch = 155;
+    const unsigned launch = p.direct() ? 39 : 155;
     for (bool down : {false,true}) for (unsigned k = 0; k < 6; ++k) {
         Rig rig(p);
         auto& m = rig.m;
         m.phys[1][0] = down ? 0x3100 : 0x3900;
         auto& f = m.fault(launch);
         if (!k) f.refuse = true;
-        if (k == 1) f.stopAfter = 6;
+        if (k == 1) f.stopAfter = p.direct() ? 4 : 6;
         if (k == 2) f.loseAfter = 0;
         if (k == 3) f.lateAfter = 1;
-        if (k == 4) f.resetAfter = 7;
+        if (k == 4) f.resetAfter = p.direct() ? 5 : 7;
         if (k == 5) f.releaseAfter = 1;
         const auto r = change(rig,P::B,down);
         const auto& d = r.detail;
         check(d.code == codes[k] && d.attempts == launch && !r.data && !r.restored &&
               r.write == (k ? Effect::Possible : Effect::None) &&
-              flags(d.open,true,k != 0,k != 0,k != 0,k == 5) && d.nativeError == (k ? 0 : -9) &&
+              flags(d.open,true,k != 0,k && !p.direct(),k != 0,k == 5) && d.nativeError == (k ? 0 : -9) &&
               d.cleanupError == (k == 5 ? -6 : 0) && d.attempt.lateReturn() == (k == 3) &&
               m.bus.sessions == launch - (k ? 0u : 1u) &&
-              m.log.back().requested == Bytes{2,3,4,16,5,2,128},"failed PHY launch and obligations");
+              m.log.back().requested == (p.direct() ? Bytes{2,0xC5,16,0,2} : Bytes{2,3,4,16,5,2,128}),"failed PHY launch and obligations");
         check(rig.work.check().detail.code == C::InvalidRequest &&
               rig.owner.state() == (k == 4 ? AccessState::Closed : AccessState::Uncertain) &&
               change(rig,P::B,down).detail.code == C::NotReady && m.log.size() == launch,"no replay");
@@ -131,7 +134,7 @@ void failuresAtLaunch(Part p) {
         if (m.busy()) m.advanceCsr(completion);
         m.finishMi();
         const bool changed = k >= 2 && k != 4;
-        check(m.miWrites == unsigned(changed) && m.powerDownResets[1] == unsigned(changed && !down) &&
+        check(m.miWrites == unsigned(changed || (p.direct() && k == 4)) && m.powerDownResets[1] == unsigned(changed && !down) &&
               bool(m.phys[1][0] & 0x800) == (k != 4 && (changed ? down : !down)),"delayed PHY effect");
         m.reset();
         check(rig.owner.startup(m.bus.nowUs+deadline,{2,1,1}).detail.code == C::Success,
@@ -173,6 +176,7 @@ void closed(Rig& rig) {
 }
 
 Bytes readWord(Part p, Byte lo, Byte hi = 0) {
+    if (p.direct()) return {3,0x30,lo,0,0,0,255};
     return p.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
 }
 
@@ -207,7 +211,7 @@ void transitions(Part p, SleepRequest req, bool automatic) {
     m.power = p.first() ? 0x0403C000u : 0x0403C04Eu;
     const auto pm = readWord(p,0x84);
     const auto selected = finish(rig,work,work.startSelect(req,deadline));
-    compare(m,{pm,{2,0,0x84,pins,192,0,mode}},selected);
+    compare(m,{pm,{2,Byte(p.direct() ? 0x30 : 0),0x84,pins,192,0,mode}},selected);
     check(!m.asleep && selected.first == Effect::Completed && rig.owner.state() == AccessState::Ready,
           "explicit selection only");
     if (d3) {
@@ -221,19 +225,22 @@ void transitions(Part p, SleepRequest req, bool automatic) {
     if (d3) {
         for (auto address : Bytes{2,1}) {
             const auto body = wire(p,40000000,address,0,{},1);
-            frames.insert(frames.end(),{body[0],{2,3,4,65,1,1,192},body[2],body[3]});
+            if (p.direct()) frames.push_back(directFrame(0x141,1));
+            else frames.insert(frames.end(),{body[0],{2,3,4,65,1,1,192},body[2],body[3]});
             frames.insert(frames.end(),body.begin(),body.end());
         }
         check(asleep.phy && asleep.phy->phyAddress == 1 && asleep.phy->data == 0x3900 &&
               m.miWrites == 2,"fresh A and B reads only");
     }
-    frames.insert(frames.end(),{pm,readWord(p,4,3),readWord(p,12,3),readWord(p,20,3),
-                                {2,0,0x84,pins,192,0,Byte(mode+16)}});
+    frames.push_back(pm);
+    if (!p.direct()) frames.insert(frames.end(),{readWord(p,4,3),readWord(p,12,3),readWord(p,20,3)});
+    frames.push_back({2,Byte(p.direct() ? 0x30 : 0),0x84,pins,192,0,Byte(mode+16)});
     compare(m,frames,asleep);
     check(m.asleep && m.clockOutputStopped() == (d3 && !p.first()) && (m.power & 0x30000) == 0x30000 &&
           asleep.first == Effect::Completed && rig.owner.state() == AccessState::Closed,"explicit sleep");
     closed(rig);
     clearLog(m);
+    m.hooks.observing = {}; // Anchor wake at the current tick.
     m.wakeDelay = 2;
     if (automatic) m.wakeEvent();
     const auto until = m.bus.nowUs + 2000;
@@ -251,10 +258,10 @@ void clocks(Part p) {
     auto& m = rig.m;
     Power work(rig.owner);
     const auto pm = readWord(p,0x84);
-    const Bytes stop{2,0,0x84,0,192,32,44}, go{2,0,0x84,0,192,0,44};
+    const Bytes stop{2,Byte(p.direct() ? 0x30 : 0),0x84,0,192,32,44}, go{2,Byte(p.direct() ? 0x30 : 0),0x84,0,192,0,44};
     m.power = 0x2C03C000;
     auto r = work.startCoreDisable(true,deadline);
-    while (r.detail.code == C::Pending && r.detail.attempts < 5) r = work.check();
+    while (r.detail.code == C::Pending && r.detail.attempts < (p.direct() ? 2u : 5u)) r = work.check();
     check(r.detail.code == C::Pending && r.first == Effect::Completed &&
           flags(r.detail.open,false,false,false,true) && !(m.power & 0x200000) &&
           m.disableArmed,"first write alone insufficient");
@@ -262,7 +269,8 @@ void clocks(Part p) {
     check(r.detail.code == C::Pending && r.second == Effect::Completed &&
           flags(r.detail.open,false,false,false,true),"disable pair awaits readback");
     r = finish(rig,work,r);
-    compare(m,{pm,readWord(p,4,3),readWord(p,12,3),readWord(p,20,3),stop,stop,pm},r);
+    if (p.direct()) compare(m,{pm,stop,stop,pm},r);
+    else compare(m,{pm,readWord(p,4,3),readWord(p,12,3),readWord(p,20,3),stop,stop,pm},r);
     check(m.power == 0x2C23C000 && r.second == Effect::Completed && r.control == 0x2C23C001,
           "consecutive disables and readback");
     closed(rig);
@@ -309,6 +317,11 @@ void refusals(Part p) {
         auto& fifo = n & 1 ? m.writer : m.reader;
         fifo.busy = fifo.stall = true;
         const auto r = finish(busy,w,n < 2 ? w.startSleep(light,deadline) : w.startCoreDisable(true,deadline));
+        if (p.direct()) {
+            check(r.detail.code == C::Success && flags(r.detail.open) &&
+                  m.log.size() == (n < 2 ? 2u : 4u) && fifo.busy,"indirect FIFO absent on direct map");
+            continue;
+        }
         auto o = r.detail.open;
         check(r.detail.code == C::Busy && o.fifoEngineActive && !m.asleep && !m.disableArmed &&
               m.log.size() == 3u+unsigned(n&1),"busy FIFO blocks transition");
@@ -318,14 +331,19 @@ void refusals(Part p) {
     }
     // At 40 MHz, two MDIO checks (118 reads and 50 writes each)
     // followed by four guards and one PMT_CTRL write. Round up once.
-    const auto minimum = (240*(p.first() ? 8 : 9) + 101*7 + 4)/5;
+    // Direct admission at 12 MHz reserves the first 7 bytes, 67 later
+    // reads at 9 each, 16 writes at 7 each, two host words and 32 ticks.
+    const auto minimum = p.direct() ? 523 : (240*(p.first() ? 8 : 9) + 101*7 + 4)/5;
     for (int extra = 0; extra <= 1; ++extra) {
         Rig timed(p);
         Power op(timed.owner);
         timed.m.power = 0x60000000;
+        if (p.direct()) timed.m.hooks.observing = [&] {
+            if (!timed.m.log.empty()) timed.m.bus.advance(1);
+        };
         timed.m.phys[0][0] = timed.m.phys[1][0] = 0x3900;
         const auto r = finish(timed,op,op.startSleep(deep,timed.m.bus.nowUs+minimum+extra));
-        check(extra ? r.detail.code == C::Success && r.detail.attempts == 341 :
+        check(extra ? r.detail.code == C::Success && r.detail.attempts == (p.direct() ? 86u : 341u) :
                       r.detail.code == C::Deadline && timed.m.log.empty(),"D3 wire budget");
     }
     const auto mismatch = finish(rig,work,work.startSleep(light,deadline));
@@ -345,9 +363,9 @@ void delayedDeepSleep(Part p) {
     // and eight CSR writes, each with a second host CMD poll.
     const auto r = finish(rig,work,work.startSleep(deep,deadline,3,2));
     const auto& d = r.detail;
-    check(d.code == C::Success && d.attempts == 435 && m.bus.sessions == d.attempts &&
-          d.sent == 332 * (p.first() ? 8u : 9u) + 103 * 7 && d.received == d.sent &&
-          r.phy && r.phy->readPolls == 3 && r.phy->detail.attempts == 215 &&
+    check(d.code == C::Success && d.attempts == (p.direct() ? 88u : 435u) && m.bus.sessions == d.attempts &&
+          d.sent == (p.direct() ? 636u : 332 * (p.first() ? 8u : 9u) + 103 * 7) && d.received == d.sent &&
+          r.phy && r.phy->readPolls == 3 && r.phy->detail.attempts == (p.direct() ? 43u : 215u) &&
           flags(d.open) && m.miReads == 2 && !m.miWrites && m.asleep,
           "D3 at both poll limits across two claims and host checks");
 }
@@ -355,7 +373,8 @@ void delayedDeepSleep(Part p) {
 void interrupted(Part p) {
     // Refuse the first exchange in each session. Only the very first
     // refusal leaves the entire request unstarted.
-    for (unsigned at : {1u,169u,337u}) {
+    const auto claim = p.direct() ? 42u : 168u;
+    for (unsigned at : {1u,1+claim,1+2*claim}) {
         Rig boundary(p);
         Power op(boundary.owner);
         auto& m = boundary.m;
@@ -366,12 +385,12 @@ void interrupted(Part p) {
         const auto& d = result.detail;
         check(d.code == C::TransferError && d.attempts == at && d.nativeError == -9 &&
               !d.attempt.deviceEffectPossible && d.deviceEffectPossible == (at != 1) &&
-              d.sent == (at-1)/168 * (118 * (p.first() ? 8u : 9u) + 50*7) &&
+              d.sent == (at-1)/claim * (p.direct() ? 304u : 118 * (p.first() ? 8u : 9u) + 50*7) &&
               d.received == d.sent && flags(d.open) && m.bus.sessions == at-1 &&
               !m.asleep && !m.core[0x517] && result.first == Effect::None &&
               boundary.owner.state() == (at == 1 ? AccessState::Ready : AccessState::Uncertain),
               "D3 session refusal preserves completed claims and revokes access after clocks");
-        if (at == 169)
+        if (at == claim+1)
             check(result.phy && result.phy->phyAddress == 1 && result.phy->detail.attempts == 1 &&
                   !result.phy->detail.deviceEffectPossible &&
                   op.startSleep(deep,deadline).detail.code == C::NotReady && m.log.size() == at,
@@ -383,22 +402,22 @@ void interrupted(Part p) {
     auto& m = rig.m;
     m.power = 0x60000000;
     m.phys[0][0] = m.phys[1][0] = 0x3900;
-    // The second claim starts after 168 exchanges. Its MDIO read
-    // command starts at CSR launch 87, after both selectors are checked.
-    m.fault(255).loseAfter = 0;
+    // Lose the second PHY's command after both selectors are checked.
+    const auto launch = p.direct() ? 22u : 87u;
+    m.fault(claim+launch).loseAfter = 0;
     const auto r = finish(rig,work,work.startSleep(deep,deadline));
     check(r.detail.code == C::LengthMismatch && r.detail.operation == Operation::Sleep &&
-          r.detail.attempts == 255 && r.phy && r.phy->phyAddress == 1 &&
-          r.phy->detail.attempts == 87 && r.phy->detail.operation == Operation::PhyPowerCheck &&
+          r.detail.attempts == claim+launch && r.phy && r.phy->phyAddress == 1 &&
+          r.phy->detail.attempts == launch && r.phy->detail.operation == Operation::PhyPowerCheck &&
           r.phy->read == Effect::Possible && r.phy->write == Effect::None &&
-          flags(r.detail.open,true,true,true,true) && r.first == Effect::None &&
-          m.log.back().requested == Bytes{2,3,4,16,5,2,128} &&
-          r.detail.sent == r.detail.received+7 && m.bus.sessions == 255,"lost D3 PHY B read command");
+          flags(r.detail.open,true,true,!p.direct(),true) && r.first == Effect::None &&
+          m.log.back().requested == (p.direct() ? Bytes{2,0xC5,16,0,1} : Bytes{2,3,4,16,5,2,128}) &&
+          r.detail.sent == r.detail.received+(p.direct() ? 5u : 7u) && m.bus.sessions == claim+launch,"lost D3 PHY B read command");
     Session completion{};
-    m.advanceCsr(completion);
+    if (!p.direct()) m.advanceCsr(completion);
     m.finishMi();
     check(work.check().detail.code == C::InvalidRequest &&
-          work.startSleep(deep,deadline).detail.code == C::NotReady && m.log.size() == 255 &&
+          work.startSleep(deep,deadline).detail.code == C::NotReady && m.log.size() == claim+launch &&
           m.miReads == 2 && !m.miWrites && !m.asleep && m.core[0x517] == 1,"no second claim or sleep");
 
     Rig other(p);
@@ -406,14 +425,14 @@ void interrupted(Part p) {
     {
         Power abandoned(other.owner);
         auto pending = abandoned.startCoreDisable(true,deadline);
-        for (int i = 0; i < 4; ++i) pending = abandoned.check();
+        for (int i = 0; i < (p.direct() ? 1 : 4); ++i) pending = abandoned.check();
         check(pending.first == Effect::Completed && pending.detail.code == C::Pending &&
               flags(pending.detail.open,false,false,false,true),"abandoned partial pair");
     }
     closed(other);
     Power recover(other.owner);
     check(finish(other,recover,recover.startCoreDisable(false,deadline)).detail.code == C::Success &&
-          !other.m.disableArmed && other.m.log.size() == 8,"abandoned disable cleared explicitly");
+          !other.m.disableArmed && other.m.log.size() == (p.direct() ? 5u : 8u),"abandoned disable cleared explicitly");
 
     Rig sleeping(p);
     Power sleeper(sleeping.owner);
@@ -424,7 +443,7 @@ void interrupted(Part p) {
     check(other.owner.startup(deadline,{1,1,1}).detail.code == C::Success && sleeping.m.asleep,
           "second controller independent during sleep");
     sleeping.m.reset();
-    check(sleeper.startWake(deadline,2).detail.code == C::Invalidated && sleeping.m.log.size() == 5,
+    check(sleeper.startWake(deadline,2).detail.code == C::Invalidated && sleeping.m.log.size() == (p.direct() ? 2u : 5u),
           "generation change before wake");
     closed(sleeping);
 }
@@ -434,10 +453,10 @@ void hostGuards(Part p) {
     Power work(rig.owner);
     rig.m.power = 0x48030000;
     const auto cancel = finish(rig,work,work.startSelect({},deadline));
-    compare(rig.m,{readWord(p,0x84),{2,0,0x84,0,0,0,0}},cancel);
+    compare(rig.m,{readWord(p,0x84),{2,Byte(p.direct() ? 0x30 : 0),0x84,0,0,0,0}},cancel);
     check(rig.m.power == 0x30000 && !rig.m.asleep,"D0 cancels mode and wake without W1C");
 
-    for (unsigned n = 0; n < 4; ++n) {
+    for (unsigned n = 0; n < (p.direct() ? 2u : 4u); ++n) {
         Rig guard(p);
         Power op(guard.owner);
         auto& m = guard.m;
@@ -472,20 +491,23 @@ void hostGuards(Part p) {
 }
 
 void wakeLimits(Part p) {
+    const auto sleepFrames = p.direct() ? 2u : 5u;
     Rig lostTime(p);
+    lostTime.m.hooks.observing = {};
     Power request(lostTime.owner);
     lostTime.m.power = 0x28000000;
     lostTime.m.hooks.selected = [&] {
-        if (lostTime.m.bus.sessions == 5) lostTime.m.bus.advance(-1);
+        if (lostTime.m.bus.sessions == sleepFrames) lostTime.m.bus.advance(-1);
     };
     const auto sleep = finish(lostTime,request,request.startSleep(light,deadline));
     lostTime.m.bus.advance(1);
     check(sleep.detail.code == C::ClockError && sleep.first == Effect::Possible &&
           flags(sleep.detail.open,false,false,false,true) && lostTime.m.asleep &&
-          request.startWake(deadline,2).detail.code == C::NotReady && lostTime.m.log.size() == 5,
+          request.startWake(deadline,2).detail.code == C::NotReady && lostTime.m.log.size() == sleepFrames,
           "clock regression on sleep write requires external reset");
 
     Rig regressed(p);
+    regressed.m.hooks.observing = {};
     Power wake(regressed.owner);
     regressed.m.power = 0x28000000;
     check(finish(regressed,wake,wake.startSleep(light,deadline)).detail.code == C::Success,
@@ -495,7 +517,7 @@ void wakeLimits(Part p) {
     regressed.m.bus.advance(1);
     check(clock.detail.code == C::ClockError && clock.detail.attempt.invalidTime &&
           clock.detail.attempt.deadlineReached && !clock.detail.attempts &&
-          wake.startWake(deadline,2).detail.code == C::NotReady && regressed.m.log.size() == 5,
+          wake.startWake(deadline,2).detail.code == C::NotReady && regressed.m.log.size() == sleepFrames,
           "uncertain clock at wake requires external reset");
 
     for (unsigned k = 0; k < 5; ++k) {
@@ -538,7 +560,7 @@ void faults(Part p) {
         if (path == 5) (void)finish(rig,work,work.startSleep(light,deadline));
         clearLog(m);
         constexpr unsigned at[]{2,5,5,6,2,1};
-        const auto n = at[path];
+        const auto n = at[path] - (p.direct() && at[path] >= 5 ? 3u : 0u);
         auto& f = m.fault(n);
         const auto size = path == 5 ? readWord(p,0x64).size() : 7u;
         if (!k) f.refuse = true;
@@ -581,7 +603,7 @@ static_assert(!enabled<Work>);
 } // namespace
 
 int main() {
-    for (auto p : parts) {
+    const auto exercise = [](Part p) {
         ordinary(p);
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
         transitions(p,light,false);
@@ -598,10 +620,17 @@ int main() {
         failuresAtLaunch(p);
         for (auto mode : Bytes{0,1,2,3}) {
             if (p.first() && mode == 1) continue;
-            for (auto target : {P::A,P::B}) for (auto hz : {20000000u,40000000u,80000000u})
-                for (bool down : {false,true}) transcript(p,mode,target,hz,down);
+            for (auto target : {P::A,P::B}) for (bool down : {false,true}) {
+                if (p.direct()) {
+                    for (auto hz : {10000000u,12000000u}) transcript(p,mode,target,hz,down);
+                } else for (auto hz : {20000000u,40000000u,80000000u}) transcript(p,mode,target,hz,down);
+            }
         }
 #endif
-    }
+    };
+    for (auto p : parts) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
     return failures ? 1 : 0;
 }

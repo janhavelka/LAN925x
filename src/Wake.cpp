@@ -157,7 +157,7 @@ WakeResult Controller::Wake::start(Op op, MiiPhy phy, std::int64_t deadline,
     const auto rule = detail::fieldRule(p.device,p.pdi,pm,0);
     // Largest claim is seven MI commands. Bound aggregate bytes before CS.
     const auto maxFrames = count_ * (120ull + 7ull * polls) * (3ull + csr);
-    if ((phy != MiiPhy::A && phy != MiiPhy::B) || p.pdi != SpiPdi::Compatibility ||
+    if ((phy != MiiPhy::A && phy != MiiPhy::B) ||
         !p.externalEepromDefaults || rule.writer != detail::FieldOwner::Power ||
         rule.field.writeEffect != WriteEffect::Command || polls < 2 || !csr ||
         maxFrames > (std::numeric_limits<Word>::max)()/9) return refused(op);
@@ -176,7 +176,7 @@ WakeResult Controller::Wake::start(Op op, MiiPhy phy, std::int64_t deadline,
     return check();
 }
 
-// Minimum guarded CSR read/write counts at two MI polls, including
+// Minimum guarded core read/write counts at two MI polls, including
 // verified restoration. See Mii.cpp begin, update, transfer and cleanup.
 void Controller::Wake::reserve(unsigned first) noexcept {
     mi_.laterReads_ = mi_.laterWrites_ = mi_.hostReads_ = mi_.hostWrites_ = 0;
@@ -205,8 +205,7 @@ OperationResult Controller::Wake::host(Kind kind) noexcept {
     Session session(owner_,deadline_);
     session.beginGroup(&budget_);
     auto& bus = session.system_;
-    bus.reserve(static_cast<std::uint16_t>(3*mi_.laterReads_ + 2*mi_.laterWrites_ + mi_.hostReads_),
-                static_cast<std::uint16_t>(mi_.laterReads_ + 2*mi_.laterWrites_ + mi_.hostWrites_));
+    session.reserveGroup(mi_.laterReads_,mi_.laterWrites_,mi_.hostWrites_,mi_.hostReads_);
     if (write) {
         expected_ = *result_.power & fields;
         if (arm) {

@@ -50,9 +50,9 @@ ResetResult Controller::Reset::start(Scope scope, std::int64_t deadlineUs,
     const bool chip = scope == Scope::Chip;
     const auto reg = chip ? FieldSelector{EscRegister::PdiReset} : FieldSelector{Reg::ResetCtl};
     const auto rule = detail::fieldRule(p.device, p.pdi, reg, 0);
-    if (!polls || (!chip && !request(scope)) || p.pdi != SpiPdi::Compatibility ||
+    if (!polls || (!chip && !request(scope)) ||
         rule.writer != detail::FieldOwner::Reset || rule.field.writeEffect != WriteEffect::Reset ||
-        rule.field.path != (chip ? RegisterPath::EscCsr : RegisterPath::System) ||
+        (chip ? !detail::corePath(rule.field.path) : rule.field.path != RegisterPath::System) ||
         rule.field.widthBytes != (chip ? 1 : 4)) return refused(scope, Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(scope, Code::NotReady);
 
@@ -82,8 +82,14 @@ void Controller::Reset::guard() noexcept {
     const auto scope = result_.scope;
     const bool chip = scope == Scope::Chip;
     auto& system = session_->system_;
-    system.reserve(chip ? 8 : 2, chip ? 6 : 1,
-                   chip ? chipHoldUs : phy(scope) ? phyHoldUs : 0);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    // Three direct byte writes, then the ignored CS, signature and READY.
+    if (chip && owner_.profile_.pdi == SpiPdi::Direct)
+        system.reserve(3,0,chipHoldUs + 3*detail::directHoldUs,12);
+    else
+#endif
+        system.reserve(chip ? 8 : 2, chip ? 6 : 1,
+                       chip ? chipHoldUs : phy(scope) ? phyHoldUs : 0);
     auto& d = result_.detail;
     for (const auto reg : {Reg::ByteTest, Reg::HwCfg}) {
         const auto reply = system.read(reg, 0, reg == Reg::ByteTest ? 1 : 0);
@@ -104,20 +110,32 @@ void Controller::Reset::guard() noexcept {
 void Controller::Reset::advanceKey() noexcept {
     auto& s = *session_;
     const bool final = keyIndex_ == 2;
-    // Later keys need idle, DATA, CMD and (except the last) a matching
-    // completion. Reserve an ignored CS, BYTE_TEST and READY after RST#.
-    const std::uint16_t reads = keyIndex_ == 0 ? 6 : final ? 3 : 4;
-    const std::uint16_t writes = keyIndex_ == 0 ? 4 : final ? 0 : 2;
-    s.system_.reserve(reads, writes, chipHoldUs);
     result_.key = keys[keyIndex_];
     detail::CoreReply reply{};
-    if (step_ == Step::Key) {
-        s.key_ = final ? Session::Key::Final : Session::Key::Intermediate;
-        s.field_.data = result_.key;
-        s.left_ = limit_;
-        reply = s.launchCore();
-    } else {
-        reply = s.checkCore();
+    s.key_ = final ? Session::Key::Final : Session::Key::Intermediate;
+    s.field_.data = result_.key;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (owner_.profile_.pdi == SpiPdi::Direct) {
+        // Consecutive commands to 0041. Wait after each posted write,
+        // with no intervening bus traffic or CMD completion on this map.
+        const unsigned later = 2u - keyIndex_;
+        s.system_.reserve(3,0,chipHoldUs + (later+1)*detail::directHoldUs,
+                          static_cast<std::uint16_t>(4*later));
+        reply = s.writeDirect();
+        if (final && reply.detail.code == Code::Success) reply.detail.code = Code::Pending;
+    } else
+#endif
+    {
+        // Later keys need idle, DATA, CMD and (except the last) completion.
+        const std::uint16_t reads = keyIndex_ == 0 ? 6 : final ? 3 : 4;
+        const std::uint16_t writes = keyIndex_ == 0 ? 4 : final ? 0 : 2;
+        s.system_.reserve(reads, writes, chipHoldUs);
+        if (step_ == Step::Key) {
+            s.left_ = limit_;
+            reply = s.launchCore();
+        } else {
+            reply = s.checkCore();
+        }
     }
     result_.lastCommand = reply.lastCommand;
     auto& d = result_.detail;
@@ -136,7 +154,7 @@ void Controller::Reset::advanceKey() noexcept {
             // observation after CS release, with no delay inside a call.
             result_.checkAfterUs = s.system_.last().nowUs + chipHoldUs;
             step_ = Step::Hold;
-            s.system_.finishHold();
+            s.system_.finishHold(chipHoldUs);
         }
     }
 }
@@ -262,7 +280,8 @@ ResetResult Controller::Reset::check() noexcept {
         if (keyIndex_ || recovering ||
             (d.phase == Phase::ResetRequest && d.attempt.deviceEffectPossible))
             d.open.writePossiblyCommitted = true;
-        if (recovering && result_.scope == Scope::Chip) d.open.csrCommandOutstanding = true;
+        if (recovering && result_.scope == Scope::Chip && owner_.profile_.pdi == SpiPdi::Compatibility)
+            d.open.csrCommandOutstanding = true;
     }
     if (d.code != Code::Pending) {
         if (!d.deviceEffectPossible && !d.open.busNotReleased && !d.attempt.generationChanged &&

@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -25,13 +25,14 @@ void check(bool ok, const char* message) {
 struct Part {
     Device device;
     Map map;
+    bool direct() const { return map.pdi == 0x82; }
     StartupBoard board() const {
         StartupBoard b{0x5678, 0, 1};
         if (map.part != 0x9252) b.spiConfiguration = 0;
         return b;
     }
-    SpiProfile profile(Word hz = 40'000'000) const {
-        return {device, SpiPdi::Compatibility, 0x1234, 3, hz, 80'000'000, true};
+    SpiProfile profile(Word hz = 0) const {
+        return testSpi(device,map,hz);
     }
 };
 
@@ -39,13 +40,17 @@ struct Rig {
     ChipModel chip;
     Controller owner;
     Controller::Reset op{owner};
-    explicit Rig(Part p, Word hz = 40'000'000)
+    explicit Rig(Part p, Word hz = 0)
         : chip(p.map), owner(chip.port(), p.profile(hz), p.board()) {
         chip.elapsed = 0;
         check(owner.startup(deadline, {1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();
         chip.bus.sessions = 0;
         chip.phyNasrModified = {true, true};
+        if (p.direct()) chip.hooks.observing = [this] {
+            if (!chip.log.empty() && chip.log.back().requested[0] == 2 &&
+                chip.log.back().requested[2] == 0x41) chip.bus.advance(1);
+        };
         chip.core[0x140] = 0x81; // Distinguish the EEPROM reload.
     }
 
@@ -75,6 +80,7 @@ void frames(Part p, Word hz, S scope) {
     const bool phy = scope == S::PhyA || scope == S::PhyB;
     const bool whole = scope == S::Chip;
     const auto read = [=](Byte hi, Byte lo) -> Bytes {
+        if (p.direct()) hi = Byte(hi+0x30);
         const Byte end = first ? 0 : 255;
         if (hz <= 30'000'000) return {3,hi,lo,0,0,0,end};
         if (first) return {11,hi,lo,0,0,0,0,0};
@@ -89,6 +95,10 @@ void frames(Part p, Word hz, S scope) {
     if (whole) {
         chip.busyReads = 1;
         for (Byte key : Bytes{0x52,0x45,0x53}) {
+            if (p.direct()) {
+                wire.push_back({2,0x40,0x41,key});
+                continue;
+            }
             wire.push_back(cmd);
             wire.push_back({2,3,0,key,0,0,0});
             wire.push_back({2,3,4,0x41,0,1,0x80});
@@ -96,7 +106,7 @@ void frames(Part p, Word hz, S scope) {
         }
     } else {
         if (phy) wire.push_back(read(1,0xF8));
-        wire.push_back({2,1,0xF8,mask,0,0,0});
+        wire.push_back({2,Byte(p.direct() ? 0x31 : 1),0xF8,mask,0,0,0});
     }
     if (phy) wire.insert(wire.end(), 2, read(1,0xF8));
     else wire.insert(wire.end(), {signature,signature,ready,ready});
@@ -112,27 +122,29 @@ void frames(Part p, Word hz, S scope) {
     check(r.detail.code == C::Pending && r.detail.attempts == 2 && flags(r.detail.open),
           "live signature and READY before write");
     r = rig.op.check();
-    check(r.detail.code == C::Pending && r.detail.attempts == (whole ? 5u : phy ? 4u : 3u) &&
-          flags(r.detail.open, whole, true) && r.scope == scope &&
+    check(r.detail.code == C::Pending && r.detail.attempts == (whole && !p.direct() ? 5u : phy ? 4u : 3u) &&
+          flags(r.detail.open, whole && !p.direct(), true) && r.scope == scope &&
           r.straps == (!whole ? StrapSampling::Unchanged : first ? StrapSampling::All :
                        StrapSampling::ExceptClock), "request and expected straps");
+    const auto afterKeys = p.direct() ? 5u : 15u;
     bool waited{};
     for (unsigned i = 0; i < 18 && r.detail.code == C::Pending; ++i) {
         check(c.state() == A::Validating && c.startup(deadline,{1,1,1}).detail.code == C::Busy &&
               c.readUserRam(0,1,deadline,1).detail.code == C::Busy, "exclusive pending reset");
         const auto before = chip.log.size();
         if (r.checkAfterUs) {
-            check(whole && !waited && before == 15 && chip.drivingReset() &&
+            check(whole && !waited && before == afterKeys && chip.drivingReset() &&
                   *r.checkAfterUs == chip.bus.nowUs + 80'000, "chip hold from last key");
+            chip.hooks.observing = {};
             chip.bus.advance(79'999);
             r = rig.op.check();
             check(r.detail.phase == P::ResetHold && r.detail.code == C::Pending &&
-                  flags(r.detail.open,true,true) && chip.log.size() == before &&
-                  chip.drivingReset(), "no CS while held");
+                  flags(r.detail.open,!p.direct(),true) && chip.log.size() == before &&
+                  (p.direct() || chip.drivingReset()), "no CS while held");
             chip.bus.advance(1);
             waited = true;
         }
-        if (!phy && before == (whole ? 15u : 3u)) chip.readyLowReads = 1;
+        if (!phy && before == (whole ? afterKeys : 3u)) chip.readyLowReads = 1;
         if (phy) chip.bus.advance(i == 0 ? 101 : 1);
         r = rig.op.check();
         check(chip.log.size() <= before + 3 && r.detail.attempts == chip.log.size(),
@@ -147,7 +159,7 @@ void frames(Part p, Word hz, S scope) {
           rig.op.check().detail.code == C::InvalidRequest, "terminal recovery");
     check(chip.phyNasrModified[0] == (!whole && scope != S::PhyA) &&
           chip.phyNasrModified[1] == (!whole && scope != S::PhyB) &&
-          chip.core[0x140] == (phy ? 0x81 : 0x80) &&
+          chip.core[0x140] == (phy ? 0x81 : p.map.pdi) &&
           reloads == (whole || scope == S::Digital ? 1u : 0u), "domain effects");
     check(chip.bus.sessions == wire.size() && chip.log.size() == wire.size(), "exact CS count");
     if (chip.log.size() != wire.size()) return;
@@ -158,9 +170,10 @@ void frames(Part p, Word hz, S scope) {
         check(s.requested == wire[i] && s.clocked == wire[i].size() && s.deadline == deadline &&
               s.reported.received == s.clocked && s.miso.size() == s.clocked &&
               s.error == Error::None && s.released &&
-              s.coreWrite == (whole && (i == 6 || i == 11 || i == 14)) &&
-              (!s.coreWrite || (s.csrWidth == 1 && s.csrAddress == 0x41)) &&
-              s.reset == (!phy && i == (whole ? 14u : 2u)), "wire, RX and effects");
+              s.coreWrite == (whole && (p.direct() ? i >= 2 && i <= 4 : i == 6 || i == 11 || i == 14)) &&
+              (!s.coreWrite || (p.direct() ? s.directAddresses == std::vector<std::uint16_t>{0x41} :
+                                            s.csrWidth == 1 && s.csrAddress == 0x41)) &&
+              s.reset == (!phy && i == (whole ? afterKeys-1 : 2u)), "wire, RX and effects");
     }
     check(r.detail.sent == bytes && r.detail.received == bytes, "full duplex totals");
     if (!phy) {
@@ -178,7 +191,7 @@ void frames(Part p, Word hz, S scope) {
 void faults(Part p, S scope) {
     const bool whole = scope == S::Chip;
     const bool phy = scope == S::PhyA || scope == S::PhyB;
-    const unsigned count = whole ? 14 : phy ? 3 : 4;
+    const unsigned count = whole ? (p.direct() ? 6 : 14) : phy ? 3 : 4;
     const unsigned request = phy ? 2 : 1;
     for (unsigned call = 1; call <= count + 2; ++call) {
         const unsigned n = call <= 2 ? 0 : call - 2; // After signature and READY.
@@ -186,19 +199,21 @@ void faults(Part p, S scope) {
             Rig rig(p);
             auto& chip = rig.chip;
             auto& f = chip.fault(call);
+            const bool directKey = p.direct() && whole && n && n <= 3;
+            const auto size = directKey ? 4u : 7u;
             switch (fault) {
             case 0: f.refuse = true; break;
-            case 1: f.stopAfter = 6; break;
-            case 2: f.lateAfter = 7; break;
+            case 1: f.stopAfter = size-1; break;
+            case 2: f.lateAfter = size; break;
             case 3: f.loseAfter = 0; break;
             case 4: {
                 const bool writeFrame = whole ? (n == 2 || n == 3 || n == 6 || n == 7 ||
                                                   n == 10 || n == 11) : n == request;
-                f.resetAfter = writeFrame ? 7 : p.map.part == 0x9252 ? 8 : 9;
+                f.resetAfter = p.direct() ? size : writeFrame ? 7 : p.map.part == 0x9252 ? 8 : 9;
                 break;
             }
-            case 5: f.releaseAfter = 7; break;
-            case 6: f.releaseAfter = f.lateAfter = 7;
+            case 5: f.releaseAfter = size; break;
+            case 6: f.releaseAfter = f.lateAfter = size;
                     f.report = SpiTransfer{0,0,-12,-6,ClockActivity::Unknown}; break;
             }
             constexpr C codes[]{C::TransferError,C::LengthMismatch,C::Deadline,C::LengthMismatch,
@@ -206,8 +221,8 @@ void faults(Part p, S scope) {
             const auto r = rig.run(scope);
             const auto& d = r.detail;
             const bool launched = whole && (n == 3 || n == 7 || n == 11);
-            const bool csr = whole && (n == 4 || n == 8 || n > 11 || (launched && fault));
-            const bool write = whole ? (n >= 4 || ((n == 2 || n == 3) && fault)) :
+            const bool csr = !p.direct() && whole && (n == 4 || n == 8 || n > 11 || (launched && fault));
+            const bool write = whole && !p.direct() ? (n >= 4 || ((n == 2 || n == 3) && fault)) :
                                n > request || (n == request && fault);
             const bool bus = fault >= 5;
             check(d.code == codes[fault] && d.attempts == call && d.operation == Operation::Reset &&
@@ -219,7 +234,12 @@ void faults(Part p, S scope) {
                   chip.bus.sessions == (fault ? call : call - 1) &&
                   rig.owner.state() == (!fault && call == 1 ? A::Ready :
                                         fault == 4 ? A::Closed : A::Uncertain), "stop once");
-            if (whole && launched && fault == 3) {
+            if (p.direct()) {
+                check(!r.lastCommand,"direct reset never launches a CSR");
+                if (directKey && fault == 3)
+                    check(chip.log.back().coreWrite && chip.drivingReset() == (n == 3) &&
+                          chip.core[0x41] == n%3,"lost direct key accepted once");
+            } else if (whole && launched && fault == 3) {
                 if (n != 11) chip.advanceCsr(chip.log.back());
                 check(chip.log.back().coreWrite && chip.drivingReset() == (n == 11) &&
                       chip.core[0x41] == (n == 3 ? 1 : n == 7 ? 2 : 0),
@@ -246,18 +266,19 @@ void refusalsAndBounds(Part p) {
     check(rig.op.start(S::Chip,deadline,0).detail.code == C::InvalidRequest &&
           !c.notify(static_cast<OwnerEvent>(255)) && !samples && chip.log.empty(), "silent refusals");
     for (auto scope : scopes) {
-        const auto size = p.map.part == 0x9252 ? 8 : 9;
+        const auto size = p.direct() ? 7 : p.map.part == 0x9252 ? 8 : 9;
         const bool phy = scope == S::PhyA || scope == S::PhyB;
-        const auto bytes = scope == S::Chip ? 42 + 10 * size : 7 + 4 * size;
+        const auto bytes = scope == S::Chip ? (p.direct() ? 47 : 42 + 10 * size) : 7 + 4 * size;
         const auto hold = scope == S::Chip ? 80'000 : phy ? 102 : 0;
-        const auto at = chip.bus.nowUs + (bytes + 4) / 5 + hold;
+        const auto at = chip.bus.nowUs + hold + (p.direct() ?
+            (bytes*2+2)/3 + (scope == S::Chip ? 6 : 0) : (bytes + 4) / 5);
         check(rig.op.start(scope,at,2).detail.code == C::Deadline &&
               c.state() == A::Ready && chip.log.empty(), "reserve all mandatory clocks and hold");
     }
     check(c.invalidate() && rig.op.start(S::Chip,deadline,1).detail.code == C::NotReady &&
           chip.log.empty(), "no reset on closed binding");
-
     for (auto scope : scopes) {
+        if (scope == S::Chip && p.direct()) continue; // No CSR busy bit.
         Rig timeout(p);
         if (scope == S::Chip) timeout.chip.stuck = true;
         const auto r = timeout.run(scope,1);
@@ -271,17 +292,19 @@ void refusalsAndBounds(Part p) {
             check(r.detail.code == C::Success, "PHY clear on first poll");
         }
     }
-    Rig stuck(p);
-    stuck.chip.fault(13).stickAfter = 6;
-    const auto r = stuck.run(S::Chip);
-    check(r.detail.code == C::Invalidated && flags(r.detail.open,true,true) &&
-          stuck.chip.busy() && stuck.chip.log.size() == 14 && !stuck.chip.drivingReset(),
-          "stuck final command cannot masquerade as recovery");
+    if (!p.direct()) {
+        Rig stuck(p);
+        stuck.chip.fault(13).stickAfter = 6;
+        const auto r = stuck.run(S::Chip);
+        check(r.detail.code == C::Invalidated && flags(r.detail.open,true,true) &&
+              stuck.chip.busy() && stuck.chip.log.size() == 14 && !stuck.chip.drivingReset(),
+              "stuck final command cannot masquerade as recovery");
+    }
     Rig hold(p);
     auto h = hold.op.start(S::Chip,deadline,2);
-    for (int i = 0; i < 5; ++i) h = hold.op.check();
+    for (int i = 0; i < (p.direct() ? 3 : 5); ++i) h = hold.op.check();
     check(h.checkAfterUs && hold.op.check().detail.code == C::Pending &&
-          hold.op.check().detail.code == C::NotReady && hold.chip.log.size() == 13, "frozen clock");
+          hold.op.check().detail.code == C::NotReady && hold.chip.log.size() == (p.direct() ? 5u : 13u), "frozen clock");
     Rig slow(p);
     check(slow.op.start(S::PhyA,deadline,1).detail.code == C::Pending &&
           slow.op.check().detail.code == C::Pending &&
@@ -310,7 +333,7 @@ void phyAdmission(Part p) {
         Rig prior(p);
         auto& chip = prior.chip;
         const auto port = chip.port();
-        const Bytes tx{2,1,0xF8,bit,0,0,0};
+        const Bytes tx{2,Byte(p.direct() ? 0x31 : 1),0xF8,bit,0,0,0};
         Bytes rx(tx.size());
         const auto sent = port.exchange(port.context,tx.data(),rx.data(),tx.size(),deadline);
         chip.bus.advance(101);
@@ -320,7 +343,7 @@ void phyAdmission(Part p) {
         chip.bus.advance(1);
         check(r.detail.code == C::Busy && r.detail.phase == P::ResetPoll && r.sample == bit &&
               r.detail.attempts == 3 && flags(r.detail.open) && chip.log.size() == 4 &&
-              chip.log.back().requested[0] == 11 && prior.owner.state() == A::Uncertain &&
+              chip.log.back().requested[0] == (p.direct() ? 3 : 11) && prior.owner.state() == A::Uncertain &&
               prior.op.check().detail.code == C::InvalidRequest, "do not join an active PHY reset");
 
         for (unsigned call : {3u,5u}) {
@@ -402,7 +425,7 @@ void admission(Part p) {
 
     // One extra READY poll exactly consumes this exclusive budget.
     Rig rig(p);
-    const auto size = p.map.part == 0x9252 ? 8 : 9;
+    const auto size = p.direct() ? 7 : p.map.part == 0x9252 ? 8 : 9;
     const auto bytes = 42 + 11 * size;
     const auto until = rig.chip.bus.nowUs + 80'000 + (bytes + 4) / 5;
     auto r = rig.op.start(S::Chip,until,2);
@@ -543,6 +566,16 @@ void recovery(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (auto scope : scopes) {
+            for (auto hz : {10000000u,12000000u}) frames(p,hz,scope);
+            faults(p,scope);
+        }
+        refusalsAndBounds(p);
+        phyAdmission(p);
+    }
+#endif
     for (auto p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         for (auto scope : scopes) {

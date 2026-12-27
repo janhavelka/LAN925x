@@ -18,9 +18,9 @@ void transcript(Part p, Byte mode, P target, Byte address, Word hz, bool write,
     const auto frames = wire(p,hz,address,reg,write ? std::optional<Word>{expected} : std::nullopt,2);
     const auto& d = r.detail;
     check(d.operation == (write ? Operation::MiiWrite : Operation::MiiRead) && d.code == C::Success &&
-          d.attempts == (write ? 270u : 205u) && d.attempts == frames.size() &&
+          d.attempts == (write ? 54u : 41u)*(p.direct() ? 1u : 5u) && d.attempts == frames.size() &&
           m.bus.sessions == frames.size() && m.log.size() == frames.size() && flags(d.open) &&
-          r.generation == m.generation && r.address == 0x517 && r.lastCommand == 0x40010517 &&
+          r.generation == m.generation && r.address == 0x517 && (p.direct() ? !r.lastCommand : r.lastCommand == 0x40010517) &&
           r.initialStatus == 2 && r.lastStatus == 3 && r.chipMode == mode &&
           r.phyAddress == address && r.registerNumber == reg && r.ecatAccess == 0 &&
           r.pdiAccess == 0 && r.readPolls == 2 && r.writePolls == (write ? 2 : 0),"status and CS bound");
@@ -33,6 +33,7 @@ void transcript(Part p, Byte mode, P target, Byte address, Word hz, bool write,
               s.reported.received == frame.size() && s.released && s.deadline == deadline &&
               s.error == Error::None,"exact MOSI, CS and RX");
     }
+    if (p.direct()) check(bytes == (write ? 393u : 297u),"direct MI wire cost");
     check(r.data == expected && d.sent == bytes && d.received == bytes && r.restored &&
           r.claim == Effect::Completed && r.read == Effect::Completed &&
           r.write == (write ? Effect::Completed : Effect::None) && r.release == Effect::Completed &&
@@ -89,7 +90,7 @@ void refusals(Part p) {
         bad.m.core[0x510] = Byte(status);
         bad.m.core[0x511] = Byte(status >> 8);
         const auto r = bad.run();
-        check(r.detail.code != C::Success && r.detail.attempts == 4 && r.initialStatus == status &&
+        check(r.detail.code != C::Success && r.detail.attempts == (p.direct() ? 1u : 4u) && r.initialStatus == status &&
               flags(r.detail.open) && r.claim == Effect::None,"no takeover on conflict, offset, busy or error");
     }
     for (unsigned i : {1u,256u,512u,1024u}) {
@@ -135,14 +136,14 @@ void completion(Part p) {
     delayed.m.miReadDelay = delayed.m.miWriteDelay = 4;
     const auto last = delayed.run(true,5);
     check(last.detail.code == C::Success && last.readPolls == 5 && last.writePolls == 5 &&
-          last.data == 0x202 && last.detail.attempts == 240,"completion on final poll");
+          last.data == 0x202 && last.detail.attempts == (p.direct() ? 60u : 240u),"completion on final poll");
     Rig missing(p,3,0);
     const auto absent = missing.finish(missing.work.startRead(P::External,2,deadline,2,1));
     check(absent.detail.code == C::NotReady && absent.lastStatus == 0x2003 &&
           !absent.data && missing.m.miReads == 1 && absent.restored,"absent external, no scan");
     for (unsigned call : {64u,68u,128u,132u,136u,188u,192u,196u}) {
         Rig wrong(p);
-        wrong.m.fault(call).corruptReply = 7;
+        wrong.m.fault(p.direct() ? call/4 : call).corruptReply = 7;
         const auto r = wrong.run(true);
         check(r.detail.code == (call < 188 ? C::Invalidated : C::CleanupError) &&
               !r.data && r.release == Effect::None && flags(r.detail.open,true) &&
@@ -151,7 +152,7 @@ void completion(Part p) {
     for (unsigned after : {16u,40u,68u,92u,108u,136u,160u,196u}) {
         Rig lost(p);
         auto r = lost.work.startWrite(P::B,30,2,0,deadline,2,1);
-        while (r.detail.code == C::Pending && r.detail.attempts < after) r = lost.work.check();
+        while (r.detail.code == C::Pending && r.detail.attempts < (p.direct() ? after/4 : after)) r = lost.work.check();
         lost.m.core[0x517] = 2;
         r = lost.finish(r);
         check(r.detail.code == C::Invalidated && !r.data && r.release == Effect::None &&
@@ -163,7 +164,7 @@ void completion(Part p) {
 void lifecycle(Part p) {
     Rig a(p), b(p);
     auto r = a.work.startRead(P::A,2,deadline,2,1);
-    check(b.run().data == 0xB000 && a.m.log.size() == 2,"independent controller");
+    check(b.run().data == 0xB000 && a.m.log.size() == (p.direct() ? 1u : 2u),"independent controller");
     check(b.run(true,65535,1).data == 0x202 && b.run(false,2,65535).data == 0xB000,"large independent limits");
     while (r.detail.code == C::Pending && !r.readPolls) r = a.work.check();
     a.m.reset();
@@ -177,13 +178,13 @@ void lifecycle(Part p) {
         while (pending.detail.code == C::Pending && pending.claim != Effect::Completed) pending = work.check();
     }
     check(abandoned.owner.state() == AccessState::Uncertain && abandoned.m.core[0x517] == 1 &&
-          abandoned.m.log.size() == 16,"destructor cannot release");
+          abandoned.m.log.size() == (p.direct() ? 4u : 16u),"destructor cannot release");
     Rig late(p);
     const auto expired = late.work.startRead(P::A,2,late.m.bus.nowUs+20,2,1);
     check(expired.detail.code == C::Deadline && late.m.log.empty(),"reserve complete sequence");
     Rig consumed(p);
     consumed.m.phys[0][29] = 0x204;
-    consumed.m.fault(92).loseAfter = 0;
+    consumed.m.fault(p.direct() ? 23 : 92).loseAfter = 0;
     const auto lost = consumed.finish(consumed.work.startConsume(P::A,29,deadline,2,1));
     check(!lost.data && lost.detail.operation == Operation::MiiConsume && !consumed.m.phys[0][29] &&
           lost.read == Effect::Possible && flags(lost.detail.open,true,true) &&
@@ -216,9 +217,11 @@ void sampledPhy(Part p, Byte mode) {
               "fixed-mode Product ID");
         bool hw{};
         for (const auto& frame : m.log) {
-            if (frame.requested == Bytes{11,0,0x74,4,0,0,0,0,0} && frame.miso.size() == 9)
-                hw = frame.miso[7] == (mode == 0 ? 0 : 0x80) &&
-                     frame.miso[8] == (mode == 0 ? 0x0D : 0x0F);
+            const auto request = p.direct() ? Bytes{3,0x30,0x74,0,0,0,255} : Bytes{11,0,0x74,4,0,0,0,0,0};
+            const auto n = request.size();
+            if (frame.requested == request && frame.miso.size() == n)
+                hw = frame.miso[n-2] == (mode == 0 ? 0 : 0x80) &&
+                     frame.miso[n-1] == (mode == 0 ? 0x0D : 0x0F);
         }
         check(hw,"HW_CFG reports ANEG and AMDIX disables for the same PHYs");
         verify(P::A,(mode == 0 ? 0x80u : 0x60u) | a);
@@ -274,7 +277,7 @@ void consumingReads(Part p) {
 void externalFiber(Part p) {
     for (Byte mode : {Byte(2),Byte(3)}) {
         const Byte address = mode == 2 ? 2 : 0;
-        Rig rig(p,mode,address,40000000,Medium::Fiber);
+        Rig rig(p,mode,address,0,Medium::Fiber);
         auto& m = rig.m;
         m.externalPhy = address;
         Work mixed(rig.owner,ExternalPhy{address,true,Medium::Fiber});
@@ -388,25 +391,30 @@ void writePolls(Part p) {
     // or a changed link detection setting must not authorize cleanup.
     for (Word status : {0x8103u,0x8003u,0x203u,0x8202u,0x8207u}) {
         Rig conflict(p);
-        conflict.m.fault(156).corruptReply = status;
+        conflict.m.fault(p.direct() ? 39 : 156).corruptReply = status;
         const auto r = conflict.run(true);
         check(r.detail.code == (status == 0x8207 ? C::ConfigurationMismatch : C::Invalidated) &&
               r.writeStatus == status && r.write == Effect::Possible &&
-              r.detail.attempts == 156 && flags(r.detail.open,true,true,false,true) &&
+              r.detail.attempts == (p.direct() ? 39u : 156u) && flags(r.detail.open,true,true,false,true) &&
               r.release == Effect::None && !r.restored && !r.data,"inconsistent WRITE poll");
     }
-    // At 40 MHz, after exchange 152 we need two polls plus cleanup.
+    // After launch we need two polls plus cleanup. Direct at 12 MHz
+    // reserves 7+11*9+4*7 bytes plus four two-tick waits.
+    const auto launch = p.direct() ? 38u : 152u;
     // 12 CSR reads and 4 writes cost 492 or 536 bytes, rounded up once.
     for (int extra : {0,1}) {
         Rig rig(p);
         auto pending = rig.work.startWrite(P::B,30,2,0,deadline,2,1);
-        while (pending.detail.code == C::Pending && pending.detail.attempts < 152) pending = rig.work.check();
-        rig.m.bus.nowUs = deadline - (p.first() ? 99 : 108) - extra;
+        while (pending.detail.code == C::Pending && pending.detail.attempts < launch) pending = rig.work.check();
+        if (p.direct()) rig.m.hooks.observing = [&] {
+            if (rig.m.log.size() > launch && rig.m.log.back().requested[0] == 2) rig.m.bus.advance(1);
+        };
+        rig.m.bus.nowUs = deadline - (p.direct() ? 98 : p.first() ? 99 : 108) - extra;
         const auto result = rig.finish(pending);
-        if (!extra) check(result.detail.code == C::Deadline && result.detail.attempts == 152 &&
+        if (!extra) check(result.detail.code == C::Deadline && result.detail.attempts == launch &&
               result.write == Effect::Possible && flags(result.detail.open,true,true,false,true) &&
               !result.writePolls && !result.restored,"reserve busy, idle and cleanup after pause");
-        else check(result.detail.code == C::Success && result.detail.attempts == 216 &&
+        else check(result.detail.code == C::Success && result.detail.attempts == (p.direct() ? 54u : 216u) &&
               result.data == 0x80 && result.restored,"one tick beyond exclusive wire bound");
     }
 }
@@ -430,25 +438,18 @@ void faults(Part p, bool update, bool consume = false) {
         const auto& d = r.detail;
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
-        const auto index = (n-1)/4, offset = (n-1)%4;
-        const auto release = frames.size()/4-2;
-        const bool write = frames[4*index+1][0] == 2 && frames[4*index+1][2] == 0;
-        const bool launch = k && offset == (write ? 2u : 1u);
-        const bool poll = offset == (write ? 3u : 2u);
-        const bool stage = write && offset == 1 && k;
-        auto effect = [&](std::size_t field, std::size_t completion) {
-            if (index > completion) return Effect::Completed;
-            return index > field || (index == field && (launch || poll)) ? Effect::Possible : Effect::None;
-        };
-        const auto readMi = effect(20,22);
-        const auto writeMi = update ? effect(37,39) : Effect::None;
-        const bool claim = effect(3,3) != Effect::None;
+        const ServiceFault fault(p.direct(),frames,n,k);
+        const auto release = frames.size()/(p.direct() ? 1u : 4u)-2;
+
+        const auto readMi = fault.effect(20,22);
+        const auto writeMi = update ? fault.effect(37,39) : Effect::None;
+        const bool claim = fault.effect(3,3) != Effect::None;
         const bool command = readMi == Effect::Possible || writeMi == Effect::Possible;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.data &&
-              r.claim == effect(3,3) && r.read == readMi && r.write == writeMi &&
-              r.release == effect(release,release) && m.bus.sessions == n - (k ? 0u : 1u) &&
-              flags(d.open,claim,command,launch || poll,
-                    launch || stage || (write && poll) || writeMi == Effect::Possible,k >= 5) &&
+              r.claim == fault.effect(3,3) && r.read == readMi && r.write == writeMi &&
+              r.release == fault.effect(release,release) && m.bus.sessions == n - (k ? 0u : 1u) &&
+              flags(d.open,claim,command,fault.outstanding,
+                    fault.uncertainWrite || writeMi == Effect::Possible,k >= 5) &&
               d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9) &&
               d.attempt.lateReturn() == (k == 3) && rig.work.check().detail.code == C::InvalidRequest,
               "failure and obligations");
@@ -458,6 +459,8 @@ void faults(Part p, bool update, bool consume = false) {
         }
         check(rig.owner.state() == (k == 4 ? AccessState::Closed : AccessState::Uncertain) &&
               rig.run().detail.code == C::NotReady && m.log.size() == n,"no replay");
+        if (p.direct() && k >= 5 && (n == 21 || (update && n == 38)))
+            check(n == 21 ? !m.miReads : !m.miWrites,"buffered until CS release");
         if (k >= 5) m.release();
         if (m.busy()) {
             Session completion{};
@@ -468,13 +471,10 @@ void faults(Part p, bool update, bool consume = false) {
             check(!m.core[0x517] && !m.phys[1][30] && !m.phys[0][29],
                   "external reset clears claim and integrated masks and flags");
         } else {
-            const auto accepted = [&](std::size_t launchFrame) {
-                return n > launchFrame || (n == launchFrame && k >= 2);
-            };
-            check(m.core[0x517] == unsigned(accepted(15) && !accepted(frames.size()-5)) &&
-                  m.miReads == unsigned(accepted(83)) && m.miWrites == unsigned(update && accepted(151)) &&
-                  m.phys[1][30] == (update && accepted(151) ? 0x202 : 0x82) &&
-                  m.phys[0][29] == (consume && accepted(83) ? 0 : 0x204),"actual delayed effects");
+            check(m.core[0x517] == unsigned(fault.committed(3) && !fault.committed(release)) &&
+                  m.miReads == unsigned(fault.committed(20)) && m.miWrites == unsigned(update && fault.committed(37)) &&
+                  m.phys[1][30] == (update && fault.committed(37) ? 0x202 : 0x82) &&
+                  m.phys[0][29] == (consume && fault.committed(20) ? 0 : 0x204),"actual delayed effects");
         }
         m.reset();
         check(rig.owner.startup(m.bus.nowUs + deadline,{2,1,1}).detail.code == C::Success &&
@@ -484,11 +484,11 @@ void faults(Part p, bool update, bool consume = false) {
 } // namespace
 
 int main() {
-    for (auto p : parts) {
+    const auto exercise = [](Part p, std::initializer_list<Word> rates) {
         for (Byte mode : {Byte(0),Byte(1),Byte(2),Byte(3)}) {
             if (mode == 1 && p.first()) continue;
             sampledPhy(p,mode);
-            for (auto hz : {20000000u,40000000u,80000000u}) for (bool write : {false,true}) {
+            for (auto hz : rates) for (bool write : {false,true}) {
                 transcript(p,mode,P::A,mode == 3 ? 2 : 0,hz,write);
                 transcript(p,mode,P::B,1,hz,write);
                 if (mode >= 2) transcript(p,mode,P::External,mode == 3 ? 0 : 2,hz,write);
@@ -505,6 +505,10 @@ int main() {
         faults(p,false);
         faults(p,false,true);
         faults(p,true);
-    }
+    };
+    for (auto p : parts) exercise(p,{20000000u,40000000u,80000000u});
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p,{10000000u,12000000u});
+#endif
     return failures ? 1 : 0;
 }

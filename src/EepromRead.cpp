@@ -62,8 +62,7 @@ EepromReadResult Controller::EepromRead::start(std::uint32_t word, std::uint32_t
     const unsigned window = p.device == Device::Lan9252 ? 4u : 8u;
     const auto commands = std::uint32_t{limit} + End - 1u - (window == 4);
     const auto exchanges = std::uint32_t{csrPolls} + 3u;
-    if (!p.externalEepromDefaults || p.pdi != SpiPdi::Compatibility ||
-        !detail::eepromCapacity(size,capacity) ||
+    if (!p.externalEepromDefaults || !detail::eepromCapacity(size,capacity) ||
         word >= capacity || window / 2 > capacity - word || limit < 2 || !csrPolls ||
         commands > (std::numeric_limits<std::uint32_t>::max)() / 9 / exchanges)
         return refused(Code::InvalidRequest);
@@ -186,7 +185,7 @@ EepromReadResult Controller::EepromRead::check() noexcept {
     d.open.eepromCommandOutstanding = prior.eepromCommandOutstanding;
     r.lastCommand = reply.lastCommand;
     if (write) {
-        if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible) {
+        if (detail::coreIssued(d)) {
             *write = CoreEffect::Possible;
             if (step_ == Claim) d.open.eepromClaimUnresolved = true;
             if (step_ == Read) d.open.eepromCommandOutstanding = true;

@@ -107,7 +107,7 @@ Result Controller::EepromMaintenance::begin(
     const auto size = owner_.board_.addressBytes;
     const unsigned window = p.device == Device::Lan9252 ? 4u : 8u;
     const bool writing = op == Operation::EepromWrite;
-    if (!p.externalEepromDefaults || p.pdi != SpiPdi::Compatibility || limit < 2 || !csr ||
+    if (!p.externalEepromDefaults || limit < 2 || !csr ||
         (writing && (!detail::eepromCapacity(size,capacity) || word >= capacity)))
         return refused(op,Code::InvalidRequest);
     const auto sequence = plan(op);
@@ -261,7 +261,7 @@ Result Controller::EepromMaintenance::check() noexcept {
     d.open.eepromCommandOutstanding = prior.eepromCommandOutstanding;
     r.lastCommand = reply.lastCommand;
     if (write) {
-        if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible) {
+        if (detail::coreIssued(d)) {
             *write = CoreEffect::Possible;
             if (a == Claim) d.open.eepromClaimUnresolved = true;
             if (effect(a) == W::Command) d.open.eepromCommandOutstanding = true;
@@ -276,7 +276,7 @@ Result Controller::EepromMaintenance::check() noexcept {
         if (d.code != Code::Success) r.releaseFailure = d.code;
         if (r.refusal) d.code = *r.refusal;
     }
-    // Even completed CSR writes can leave the actual change uncertain.
+    // Even completed register writes can leave the actual change uncertain.
     if (r.change.launch != CoreEffect::None && d.code != Code::Success)
         d.open.writePossiblyCommitted = true;
     if (d.code != Code::Pending) {

@@ -65,7 +65,7 @@ PhyPortResult Controller::PhyPorts::startSnapshot(std::int64_t deadline, std::ui
     if (session_ || owner_.busy_) return refused(Code::Busy);
     const auto& p = owner_.profile_;
     const auto mode = owner_.board_.chipMode.value_or(255);
-    if (!polls || p.pdi != SpiPdi::Compatibility || !p.externalEepromDefaults ||
+    if (!polls || !p.externalEepromDefaults ||
         mode > 3 || (mode == 1 && p.device == Device::Lan9252)) return refused(Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(Code::NotReady);
     sample_ = {};
@@ -74,7 +74,7 @@ PhyPortResult Controller::PhyPorts::startSnapshot(std::int64_t deadline, std::ui
         const auto f = field(i,sample_.portCount);
         const auto rule = detail::fieldRule(p.device,p.pdi,f.reg,f.port);
         const auto& info = rule.field;
-        if (info.path != RegisterPath::EscCsr || info.widthBytes != f.width ||
+        if (!detail::corePath(info.path) || info.widthBytes != f.width ||
             info.address % f.width || info.address > 0x1000u-f.width ||
             rule.reader != f.reader || info.readEffect != ReadEffect::Observe)
             return refused(Code::InvalidRequest);

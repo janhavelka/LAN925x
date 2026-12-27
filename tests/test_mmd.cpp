@@ -71,11 +71,11 @@ void observations(Part p, Word hz) {
                     check(r.detail.code == C::InvalidRequest && m.log.empty(),"exact model and bank rights");
                     continue;
                 }
-                check(r.detail.attempts == 2,"bounded start");
+                check(r.detail.attempts == (p.direct() ? 1u : 2u),"bounded start");
                 r = rig.finish(r);
                 const auto expected = i == 5 ? 136u : i == 6 ? 16384u : i == 8 ? 32768u : i == 60 ? 0u : 2u;
                 verify(rig,r,Trace(p,hz,a,s).frames,expected);
-                check(r.detail.attempts == 536 && r.mmd && r.mmd->selector.index == i &&
+                check(r.detail.attempts == (p.direct() ? 134u : 536u) && r.mmd && r.mmd->selector.index == i &&
                       r.mmd->selector.device == dev && r.read == Effect::Completed && r.write == Effect::None &&
                       !e.consumed && e.errors == 65535 && m.phys[a][14] == i,"fresh bank and non-consuming");
             }
@@ -172,7 +172,7 @@ void eee(Part p) {
         r = enabled.finish(target.startEeeAdvertisement(P::A,on,deadline,2,1));
         const Word value = on ? 2 : 0;
         verify(enabled,r,Trace(p,40000000,0,adv,value).frames,value);
-        check(r.detail.attempts == 592 && r.write == Effect::Completed && r.read == Effect::None &&
+        check(r.detail.attempts == (p.direct() ? 148u : 592u) && r.write == Effect::Completed && r.read == Effect::None &&
               chip.extended[0].advertisement == value,"advertise or withdraw");
         if (!on) update();
         r = enabled.finish(target.startMmdRead(P::A,adv,deadline,2,1));
@@ -254,13 +254,13 @@ void interruptions(Part p) {
 enum class Path { Observe, Consume, EdpdRead, Update, Enable, Advertise };
 void faults(Part p, Path path) {
     const bool update = path == Path::Update || path == Path::Enable;
-    const bool direct = path == Path::EdpdRead || update;
+    const bool basic = path == Path::EdpdRead || update;
     const bool advertise = path == Path::Advertise;
     const bool consume = path == Path::Consume;
     const bool write = update || advertise;
     Trace t(p,40000000,0,advertise ? adv : consume ? errors : status,
             advertise ? std::optional<Word>{2} : std::nullopt);
-    if (direct) {
+    if (basic) {
         std::optional<Word> merged;
         if (update) merged = path == Path::Enable ? 5u : 3u;
         t.frames = wire(p,40000000,0,16,merged,1);
@@ -270,9 +270,10 @@ void faults(Part p, Path path) {
     // Exercise every MI command launch and completion, the claim, data,
     // release, and both sides of the final selector-to-data boundary.
     const auto size = t.frames.size();
+    const auto stride = p.direct() ? 1u : 4u;
     for (std::size_t n = 1; n <= size; ++n) {
-        const auto i = (n-1)/4, off = (n-1)%4;
-        bool selected = i == 0 || i == 3 || i >= size/4-14 || i >= t.commands.back()-9;
+        const auto i = (n-1)/stride;
+        bool selected = i == 0 || i == 3 || i >= size/stride-14 || i >= t.commands.back()-9;
         for (auto cmd : t.commands) if (i == cmd || i == cmd+2) selected = true;
         if (!selected) continue;
         for (unsigned k = 0; k < 7; ++k) {
@@ -304,32 +305,29 @@ void faults(Part p, Path path) {
             const auto& d = r.detail;
             constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                                 C::Invalidated,C::CleanupError,C::TransferError};
-            const bool wr = t.frames[4*i+1][2] == 0 && t.frames[4*i+1][0] == 2;
-            const bool launch = k && off == (wr ? 2u : 1u);
-            const bool poll = off == (wr ? 3u : 2u);
+            const ServiceFault fault(p.direct(),t.frames,n,k);
             auto progress = [&](std::size_t field, unsigned delay) {
-                if (i > field+delay) return Effect::Completed;
-                return i > field || (i == field && (launch || poll)) ? Effect::Possible : Effect::None;
+                return fault.effect(field,field+delay);
             };
             bool pending{}, uncertain{};
             for (std::size_t j = 0; j < t.commands.size(); ++j) {
                 const auto effect = progress(t.commands[j],2);
                 const auto slot = j + (advertise ? 0u : 1u);
-                if (!direct) check(r.mmd && r.mmd->commands[slot] == effect,"MMD command progress");
+                if (!basic) check(r.mmd && r.mmd->commands[slot] == effect,"MMD command progress");
                 if (effect == Effect::Possible) {
                     pending = true;
-                    uncertain = direct ? j == 1 : slot == 1 || slot == 3 || slot == 5 || (advertise && slot == 7);
+                    uncertain = basic ? j == 1 : slot == 1 || slot == 3 || slot == 5 || (advertise && slot == 7);
                 }
             }
             const auto target = progress(t.commands.back(),2);
-            if (n == 4*t.commands.back()+3 && k == 2)
+            if (n == stride*t.commands.back()+(p.direct() ? 1 : 3) && k == 2)
                 check(write ? !r.writePolls && !r.writeStatus : !r.readPolls && !r.readStatus,
                       "lost final launch has no poll from a previous command");
-            const bool changed = launch || (wr && (poll || (k && off == 1))) || uncertain;
+            const bool changed = fault.uncertainWrite || uncertain;
             check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.data &&
-                  r.claim == progress(3,0) && r.release == progress(size/4-2,0) &&
+                  r.claim == progress(3,0) && r.release == progress(size/stride-2,0) &&
                   (write ? r.write : r.read) == target && m.bus.sessions == n - (k ? 0u : 1u) &&
-                  flags(d.open,r.claim != Effect::None,pending,launch || poll,changed,k >= 5) &&
+                  flags(d.open,r.claim != Effect::None,pending,fault.outstanding,changed,k >= 5) &&
                   d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9) &&
                   d.attempt.lateReturn() == (k == 3) && w.check().detail.code == C::InvalidRequest,
                   "fault result and obligations");
@@ -343,8 +341,7 @@ void faults(Part p, Path path) {
             if (k >= 5) m.release();
             if (m.busy()) { Session complete{}; m.advanceCsr(complete); }
             m.finishMi();
-            const auto at = 4*t.commands.back()+3;
-            const bool accepted = n > at || (n == at && k >= 2);
+            const bool accepted = fault.committed(t.commands.back());
             if (k == 4) check(!e.consumed && !e.advertisement && !m.core[0x517],"reset domain");
             else if (consume) check(e.consumed == unsigned(accepted) && e.errors == (accepted ? 0 : 9),
                                      "actual consume once");
@@ -362,14 +359,18 @@ static_assert(!hasMmd<Work> && !hasEnable<Work> && !hasAdv<Work>);
 } // namespace
 
 int main() {
-    for (auto p : mii_test::parts) {
+    const auto exercise = [](Part p) {
         rawRefusals(p);
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
-        for (auto hz : {20000000u,40000000u,80000000u}) observations(p,hz);
+        if (p.direct()) {
+            for (auto hz : {10000000u,12000000u}) observations(p,hz);
+        } else {
+            for (auto hz : {20000000u,40000000u,80000000u}) observations(p,hz);
+            limits(p);
+            interruptions(p);
+        }
         refusals(p);
         edpd(p);
-        limits(p);
-        interruptions(p);
         faults(p,Path::Observe);
         faults(p,Path::EdpdRead);
         faults(p,Path::Update);
@@ -382,6 +383,10 @@ int main() {
         }
 #endif
 #endif
-    }
+    };
+    for (auto p : mii_test::parts) exercise(p);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p);
+#endif
     return mii_test::failures ? 1 : 0;
 }
