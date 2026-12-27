@@ -164,9 +164,7 @@ void success(Part part, Word hz, bool stepped) {
             std::vector<Bytes> expected;
             if (host) expected = {frame(direct ? 0x30 : 0,Byte(address))};
             else if (direct) {
-                Bytes tx{11,Byte(0x40 | (address >> 8)),Byte(address),v.width,0};
-                tx.resize(5 + (address & 3) + v.width);
-                expected = {tx};
+                expected = {directFrame(address,v.width,nullptr,part.lanes)};
             } else expected = {cmd,launch,cmd,cmd,frame(3,0)};
             const auto bytes = expected.size() == 1 ? expected.front().size() : 4 * cmd.size() + 7;
             check(d.operation == Operation::FieldRead && d.code == C::Success &&
@@ -320,7 +318,7 @@ void faults(Part p, bool host) {
     const auto target = host ? (direct ? 0x3050u : 0x50u) : 0x805u;
     for (unsigned call = 1; call <= n; ++call) {
         for (unsigned fault = 0; fault <= 7; ++fault) {
-            Rig rig(p,direct ? 12000000 : 40000000);
+            Rig rig(p,!direct ? 40'000'000 : p.lanes.active() ? 10'000'000 : 12'000'000);
             auto& chip = rig.chip;
             auto& f = chip.fault(call);
             constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
@@ -336,7 +334,11 @@ void faults(Part p, bool host) {
                 f.report = SpiTransfer{0,0,-12,-6,ClockActivity::Possible};
                 f.releaseAfter = f.lateAfter = 1;
                 break;
-            case 7: f.resetAfter = direct || call == 2 ? 7u : p.first() ? 8u : 9u; break;
+            case 7:
+                if (direct && !host) f.resetAfter = 6u+p.lanes.dummy;
+                else if (call == 2 || (direct && !p.lanes.active())) f.resetAfter = 7;
+                else f.resetAfter = (p.first() ? 7u : 8u)+p.lanes.dummy;
+                break;
             }
             const auto r = rig.owner.readField(reg, deadline, 1);
             const auto& d = r.detail;
@@ -414,6 +416,11 @@ void lifetime(Part p) {
 } // namespace
 
 int main() {
+    const auto laneAccess = [](Part q) {
+        for (bool stepped : {false,true}) success(q,q.direct() ? 10'000'000 : 40'000'000,stepped);
+        faults(q,true);
+        faults(q,false);
+    };
     for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         for (bool stepped : {false,true}) {
@@ -421,9 +428,7 @@ int main() {
             success(p, 40'000'000, stepped);
             lostBinding(p, stepped);
         }
-        eachLane(p,[](Part q) {
-            for (bool stepped : {false,true}) success(q,40'000'000,stepped);
-        });
+        eachLane(p,laneAccess);
         probeAfterStartup(p, 20'000'000);
         probeAfterStartup(p, 40'000'000);
         refusals(p);
@@ -433,6 +438,7 @@ int main() {
     }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (Part p : {Part{Device::Lan9253,direct53}, Part{Device::Lan9254,direct54}}) {
+        eachLane(p,laneAccess);
         eachRate(p,[](Part q) {
             for (bool stepped : {false,true}) success(q,q.rate.hz,stepped);
         });

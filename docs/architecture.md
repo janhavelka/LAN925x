@@ -267,9 +267,10 @@ wrap. Neither a saved probe nor an offline recipe can reopen access.
 
 ## Multi-lane SPI
 
-Enable `LAN925X_ENABLE_MULTI_LANE` for the library and client. This
-checkpoint supports Microchip compatibility SPI (`0x80`) with external
-EEPROM on all three parts. The default `SpiPort` and free probe remain
+Enable `LAN925X_ENABLE_MULTI_LANE` for the library and client. With
+external EEPROM, use Microchip compatibility SPI (`0x80`) on all three
+parts or [direct SPI](#direct-startup) (`0x82`) on LAN9253/54 with
+`LAN925X_ENABLE_DIRECT_SPI`. The default `SpiPort` and free probe remain
 four-wire interfaces. See the [phase table](spi.md#multi-lane-instructions).
 
 ```cpp
@@ -290,8 +291,10 @@ the board limit for **every** selected phase, the number of routed
 bidirectional SIO lines (two or four) and guaranteed CS inactive time
 in nanoseconds. Check the multiplexed pads, pulls, turnaround, mode
 0 or 3 and EEPROM route independently. A quad format or SQI needs all
-four data lines. For offline `hostReadBytes` and `planFifoBurst` only,
-set `spi.lanes` on a separate profile copy to the desired format.
+four data lines. To size transfers offline, set `spi.lanes` on a separate
+profile copy for `hostReadBytes`, `planFifoBurst`, `planDirect` or
+`planDirectConfig`. Use the intended active format, including `Sqi` for
+commands after EQIO.
 
 The controller copies the [port](../include/LAN925x/HostProbe.h).
 One exchange borrows the phase description and both arrays until
@@ -304,7 +307,22 @@ observations are absent on parallel addresses. Reject an unsupported
 phase or sampling arrangement before CS. Keep the existing rules for
 native errors, cleanup and uncertain progress. The deadline calculator
 conservatively charges eight clocks per byte even on wider phases.
-Register, FIFO and whole-operation exchange limits are unchanged.
+The existing operation bounds still apply.
+
+For `0x82` start with 10 MHz to cover all five formats at reset counts.
+See [lane timing](spi.md#multi-lane-instructions) before increasing SCK.
+EQIO checks the new first-fetch interval before CS. The data phase
+includes any leading read pads and all gaps between bytes or DWORDs.
+The port shifts those slots at data width. Leave the bus released
+through every read gap. Keep driving zeros through write gaps.
+
+With [direct rate options](#direct-rate-options), SETCFG programs both
+the selected SPI pair and SQI at startup. Mode changes retain these
+counts. For Pause or WaitAck supply `DirectPort::beginLanes` in place
+of `begin`. It receives the whole frame and both arrays on the lane
+port context. Use that same context for shift, level and end. Keep
+the description and buffers borrowed only through end. Apply the
+[held-CS contract](#held-cs-transfers) including retirement on failure.
 
 `setSqi(true, deadlineUs)` sends EQIO once on a ready SPI binding.
 `setSqi(false, deadlineUs)` sends RSTQIO once at the known command
@@ -700,8 +718,10 @@ the manager even when the host never receives a complete reply.
 Planning checks every command against the port and [static waits](spi.md#direct-timing)
 before opening. Each start or check attempts at most one exchange.
 A span of L bytes takes at most L exchanges. Each static command carries up to 127
-valid bytes. Include four header bytes, one dummy and zero to three
-leading pads per read, or three header bytes per write. At each admission
+valid bytes. Include four header bytes, the initial dummies (one on
+four-wire SPI) and zero to three leading pads per read, or three header
+bytes per write. A lane write can split at the preceding DWORD when
+its final partial group would give too few clocks before CS rises. At each admission
 reserve remaining wire time and two microseconds per remaining write
 including the current one. The owner must budget callback overhead too.
 
@@ -724,13 +744,14 @@ follow [recovery](#recovery) before resuming.
 
 Build the library and client with `LAN925X_ENABLE_DIRECT_SPI` and
 `LAN925X_ENABLE_DIRECT_RATES`. Both default to off. Construction still
-copies the profile and uses the same synchronous four-wire `SpiPort`.
+copies the profile. Use the synchronous four-wire `SpiPort` or the
+optional [lane port](#multi-lane-spi).
 On a declared LAN9253/54 with external EEPROM and reset framing, select
 the extensions independently before constructing the controller.
 
 - Set `spi.higherDirectClock = true` to allow a clock above 12 MHz when
   every interval fits. The first core fetch limits continuous reset counts to
-  **14,754,098 Hz**. The board ceiling and all
+  **14,754,098 Hz** in SPI and **11,475,409 Hz** in SQI. The board ceiling and all
   [internal waits](spi.md#direct-timing) still apply.
 - Set `spi.setConfig = true` to program the dummy counts during startup.
   Allow at least 40 bytes per exchange. With higher clocks also selected,
@@ -748,7 +769,7 @@ the extensions independently before constructing the controller.
   transfers](#held-cs-transfers). Leave both fields at their defaults
   for continuous clocks.
 
-At reset counts a long FASTREAD needs six bytes plus the starting address modulo four
+At reset counts a long four-wire FASTREAD needs six bytes plus the starting address modulo four
 in addition to the payload. A WRITE needs three extra bytes. For a single
 8 KiB read starting at `1000`, allow 8198 bytes per direction and one
 retired exchange of that size. The same address checks, mapping,

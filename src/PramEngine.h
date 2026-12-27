@@ -8,7 +8,8 @@ namespace detail {
 using PramReply = FifoResult;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
 struct DirectSpan {
-    std::uint16_t wireBytes{}, commands{};
+    WireCount wireBytes{};
+    std::uint16_t commands{};
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     std::uint16_t waitUs{};
 #endif

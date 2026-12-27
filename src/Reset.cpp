@@ -102,7 +102,8 @@ void Controller::Reset::guard() noexcept {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     // Three direct byte writes, then the ignored CS, signature and READY.
     if (chip && owner_.profile_.pdi == SpiPdi::Direct)
-        system.reserve(0,0,chipHoldUs + 3*detail::directHoldUs,recoveryBytes(owner_.profile_,3,3));
+        system.reserve(0,0,chipHoldUs + 3*detail::directHoldUs,
+                       static_cast<std::uint16_t>(recoveryBytes(owner_.profile_,3,3) + extraResetBytes(3)));
     else
 #endif
     if (scope == Scope::Digital)
@@ -140,7 +141,7 @@ void Controller::Reset::advanceKey() noexcept {
         // with no intervening bus traffic or CMD completion on this map.
         const unsigned later = 2u - keyIndex_;
         s.system_.reserve(0,0,chipHoldUs + (later+1)*detail::directHoldUs,
-                          recoveryBytes(owner_.profile_,3,later));
+                          static_cast<std::uint16_t>(recoveryBytes(owner_.profile_,3,later) + extraResetBytes(3)));
         reply = s.writeDirect();
         if (final && reply.detail.code == Code::Success) reply.detail.code = Code::Pending;
     } else

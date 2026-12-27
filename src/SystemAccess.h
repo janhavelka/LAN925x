@@ -14,7 +14,7 @@ inline constexpr std::uint32_t directHoldUs = 2;
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
 bool validDirectBuffers(const DirectBuffers& buffers, const std::uint8_t* payload = nullptr,
                         std::size_t length = 0) noexcept;
-DirectCounts directCounts(std::uint32_t hz) noexcept;
+DirectCounts directCounts(const SpiProfile& profile) noexcept;
 bool validDirectWait(const SpiProfile& profile) noexcept;
 #endif
 inline DirectRequest directRequest(std::size_t address, std::size_t length, bool write) noexcept {
@@ -23,11 +23,29 @@ inline DirectRequest directRequest(std::size_t address, std::size_t length, bool
 }
 #endif
 
+// An 8 KiB quad write with configured gaps can exceed 65535 slots.
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+using WireCount = std::uint32_t;
+#else
+using WireCount = std::uint16_t;
+#endif
+
 struct LaneInstruction {
     std::uint8_t read, write, command, address, data, dummy;
 };
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
 LaneInstruction instruction(LaneFormat format) noexcept;
+LaneFrame laneFrame(const SpiProfile&, const std::uint8_t* tx, std::size_t bytes) noexcept;
+#endif
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+inline LaneInstruction directInstruction(const SpiProfile& profile) noexcept {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (profile.lanes != LaneFormat::Serial) return instruction(profile.lanes);
+#else
+    (void)profile;
+#endif
+    return {0x0B,0x02,1,1,1,1};
+}
 #endif
 
 struct SystemReply {
@@ -130,7 +148,7 @@ public:
                deadline_ - previous_.nowUs > us;
     }
     void reserve(std::uint16_t reads, std::uint16_t writes, std::uint32_t holdUs = 0,
-                 std::uint16_t wireBytes = 0) noexcept {
+                 WireCount wireBytes = 0) noexcept {
         reservedHoldUs_ = holdUs;
         reservedReads_ = reads;
         reservedWrites_ = writes;
@@ -178,7 +196,7 @@ private:
 #endif
     std::uint16_t reservedReads_{};
     std::uint16_t reservedWrites_{};
-    std::uint16_t reservedWireBytes_{};
+    WireCount reservedWireBytes_{};
     std::uint32_t reservedHoldUs_{};
     std::uint32_t elapsedHoldUs_{};
     std::uint32_t wireBytes_{}; // Successful bytes since start_, independent of operation progress.

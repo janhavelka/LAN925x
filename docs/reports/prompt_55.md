@@ -1,7 +1,7 @@
 # Prompt 55 — Add an optional multi-lane SPI transport
 
 Status: PARTIAL
-Revision: 26db6eb05741e8d24f93c3660417d7848d12d188
+Revision: dd912dafa7d81682caf81409df5ca3ba3b9736f0
 Output: lane-transport
 Checks: PASS
 
@@ -9,13 +9,14 @@ Checks: PASS
 
 ### Phase b, compatibility SPI
 
-The wrapper verified main equal to origin/main at the revision above.
+The first checkpoint started on verified main at
+`26db6eb05741e8d24f93c3660417d7848d12d188`.
 Eligibility selected [55](../prompts/55_lane-transport.md) with 54
 complete. Checked [buffer handoff](prompt_21.md) and [direct rates](prompt_54.md)
 against the live system executor, FIFO planning, direct timing, controller
 and reset code. Checks below cover the working changes for external
 EEPROM and PDI `0x80` on all three models with synthetic revisions.
-The multi-lane direct map is still open.
+Direct mode follows in the second checkpoint below.
 
 - Added default-off `LAN925X_ENABLE_MULTI_LANE`, the [port and phases](../../include/LAN925x/HostProbe.h),
   [mode commands](../../src/MultiLane.cpp), CMake registration and both
@@ -127,14 +128,110 @@ precomputing SQI eligibility brought the fixture from 544 through
   binary checks passed. Verified `setSqi` in the enabled component
   archive and its absence with the option off.
 
+### Phase b, direct SPI
+
+The wrapper verified main equal to origin/main at the revision above.
+Eligibility still selects 55. The earlier wrapper receipt for the
+compatibility changes reports 59 native suites and repository checks
+passing. The following evidence covers the direct changes on top of
+the current revision.
+
+Verified the 32 cached documents again. Checked the original B editions
+of DS00003421 and DS00003422, especially tables 9-1 to 9-4 and the
+notes to figures 9-19 to 9-24 on pp. 142-178 and 163-199 respectively.
+Reviewed the producer contracts of 21 and 54 against the controller,
+direct planner, reset, register and buffer paths. No third-party code
+or private source material was added.
+
+- Extended the [independent decoder](../../tests/support/ChipModel.h)
+  first. It selects each dummy triple from the opcode and current
+  mode, decodes the complete length and checks the addressless SETCFG.
+- [Direct planning](../../src/DirectPlan.cpp) tracks address and
+  data widths separately. The [timing table](../spi.md#direct-lane-timing)
+  gives the limits and 80 MHz counts. A seven-clock SQI first fetch
+  fits at 11,475,409 Hz. One hertz more rejects EQIO before CS.
+  [Short writes](../../src/DirectRam.cpp) can end at a DWORD boundary
+  and issue a new command after the hold when a tail would violate
+  490 ns. Long spans still require a single command.
+- [Rate options](../../src/DirectRates.cpp) use the existing deadline,
+  posted-write hold and SETCFG quarantine. The serial configuration
+  command sets the selected pair and SQI together. The new optional
+  `DirectPort::beginLanes` borrows the entire frame on the original
+  lane context through release. Grouping the fixture's private flags
+  kept the 512-byte host bound with all options on. The passive
+  declaration gates and four-wire `SpiPort` are unchanged.
+- Discovery retains its first mode observation through pending writes
+  and configuration checks. A reset on the second observation cannot
+  start a stale SQI command. Chip reset admission now reserves the
+  extra SPI dummy for every recovery read when returning to quad I/O.
+
+#### Direct wire reconstruction
+
+For the [direct pin tests](../../tests/test_lane_transport.cpp), take
+two bytes at `1001` on each part. In SQI the write is `02 D0 01 21 43`.
+Bits 15 and 14 select DWORD buffering. Drive all ten nibbles, then
+raise CS to post the two-byte tail. Allow 330 ns, covered by the two
+observed ticks. For the incrementing read drive `0B 50 01 02` and six
+zero nibbles. Release after sample 14 before the falling edge.
+The first input sample follows the final length sample by seven
+clocks or 700 ns at 10 MHz. Discard one pad byte and sample `21 43`
+in that order. The model uses `DE` for the undefined pad. The read
+takes 20 clocks. The same write/read in DualData, DualIo, QuadData
+and QuadIo takes 32/52, 24/40, 28/46 and 16/28 clocks respectively.
+
+#### Direct review and checks
+
+Two fresh parallel read-only reviews checked sources and rights and
+independently rebuilt the pin vectors. Both identified the 16-bit
+aggregate wire limit. Widened the lane span accumulator, subtraction
+and deadline reservation together. On each direct map an 8 KiB
+configured quad write passed in one 102384-slot command and refused
+a deadline equal to 10239 microseconds plus the posted hold before
+CS. A 40-byte port read 65536 slots in 2048 commands. The source
+review also identified an unused READ count in the offline result.
+It now matches the reset slot in SETCFG, checked at 12 MHz.
+
+- Replayed stepped and blocking field reads, enabled and disabled
+  early IRQ samples and the full buffer handoff suite at 10 MHz on
+  both direct maps in all five formats. Included pre-CS refusal,
+  short and late returns, lost replies, reset and failed release.
+  Replayed both mode changes with independent owners, checked
+  recovery and verified no replay after possible effects.
+- Checked all 39 SETCFG slots, lost configuration, reset between
+  observations and fresh startup. Tested 128 bytes from `1003` at
+  80 MHz with two length bytes, three pads and 32 boundary gaps in
+  every format with continuous clocks, Pause and WAIT_ACK. Checked
+  33 write slices and 34 read slices when paced. Also tested a missing
+  lane callback, both stuck levels and a late prefix with reset counts.
+- The first static build exposed an unrelated feature guard around
+  the transport declaration. Moved it under the lane option. Strict
+  C++17 Release passed headers and nine focused suites each with
+  lanes alone and lanes plus static direct SPI. Eleven passed with
+  both direct options and lanes off. All 59 passed with all features
+  and CLI maintenance in Release and Debug with trapping UBSan and
+  libstdc++ assertions. Inventory self-tests passed 309 rows, 132
+  selectors and 21 rejections.
+- Verified 87 files per PlatformIO and ESP-IDF extraction, standalone
+  headers, omitted client, default archives and both consumer settings.
+  With lanes and both direct options enabled, freshly linked and ran
+  `lane_transport`, `field_access`, `buffer_handoff`, `host_irq`,
+  `direct_rates` and `direct_segments` against each extraction.
+- Added final regression tests for host and core field
+  faults across all five maps, configured User RAM word gaps and
+  RSTQIO followed by a member probe without replaying SETCFG.
+  Reran `field_access` and `lane_transport` in all five native builds
+  and against both extractions. All passed.
+- The 6.1.1 launcher still lacked esp-clangd. Used the process-local
+  helper and SDK Python at the same pinned revision as above. Built
+  the extracted ESP32-S3 offline consumer with both direct options
+  enabled and lanes on and off. Verified each map and binary,
+  `planDirectConfig` in both component archives and `setSqi` only
+  in the enabled one.
+
 ### Remaining work
 
-Continue phase b with LAN9253/54 `0x82`. It currently refuses lane
-profiles before I/O. Extend the independent model and direct planner
-for lane-dependent first fetch, padding, subsequent waits, posted
-writes, SETCFG and long lengths. Check held-CS pacing and replay
-register and buffer tests on both direct maps. Follow with phase c
-review of the whole prompt and phase d acceptance.
+Hand off the full prompt for independent phase c review, then phase d
+acceptance against the exact clean revision.
 
 No live case or console command until bidirectional routing, bus
 turnaround and independent recovery are verified. The example port

@@ -12,6 +12,9 @@
 #include <variant>
 
 namespace lan925x {
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+namespace detail { class SpiSystem; }
+#endif
 
 enum class AccessState : std::uint8_t {
     Closed,     ///< No validated configuration.
@@ -1001,6 +1004,7 @@ private:
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
     // Copy callbacks once. The SPI adapter holds the capacity and the
     // declaration checks below retain only the result for SQI entry.
+    friend class detail::SpiSystem; // Held-CS callbacks use the original port context.
     void* laneContext_{};
     decltype(LanePort::observe) laneObserve_{};
     decltype(LanePort::exchange) laneExchange_{};

@@ -2,6 +2,7 @@
 #include "PramEngine.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace lan925x {
 namespace {
@@ -25,11 +26,19 @@ std::size_t chunk(const SpiProfile& profile, std::size_t capacity, std::size_t a
         }
         return lo;
     }
-#else
-    (void)profile;
 #endif
-    const auto overhead = write ? 3 : 5 + (address & 3);
-    return capacity <= overhead ? 0 : (std::min)({left, capacity - overhead, std::size_t{127}});
+    const auto op = detail::directInstruction(profile);
+    const auto overhead = write ? 3 : 4 + op.dummy + (address & 3);
+    if (capacity <= overhead) return 0;
+    const auto n = (std::min)({left, capacity - overhead, std::size_t{127}, 135 - overhead});
+    // A short final group may not cover 490 ns at the wider data
+    // width. End at the preceding DWORD and post the tail separately.
+    // The full-span preflight still checks every resulting command.
+    if (write && op.data > 1 && n > 4 - (address & 3) &&
+        planDirect(profile,detail::directRequest(address,n,true),capacity).status ==
+            DirectStatus::InsufficientClocks)
+        return n - ((address + n) & 3);
+    return n;
 }
 } // namespace
 
@@ -46,8 +55,9 @@ detail::DirectSpan detail::planDirectSpan(const SpiProfile& profile, std::size_t
     while (span.length) {
         const auto n = chunk(profile, capacity, span.address, span.length, write);
         const auto frame = planDirect(profile, directRequest(span.address, n, write), capacity);
-        if (!frame.ready() || frame.wireBytes > 0xFFFFu - total.wireBytes) return {};
-        total.wireBytes += static_cast<std::uint16_t>(frame.wireBytes);
+        constexpr std::uint32_t limit = (std::numeric_limits<WireCount>::max)();
+        if (!frame.ready() || frame.wireBytes > limit - total.wireBytes) return {};
+        total.wireBytes += static_cast<WireCount>(frame.wireBytes);
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         // At most one stop per payload byte in the 8 KiB window.
         total.waitUs += static_cast<std::uint16_t>(frame.waitUs);
@@ -72,7 +82,7 @@ detail::PramReply Controller::PramEngine::moveDirect() noexcept {
         r.detail.code = OperationCode::Invalidated;
         return publish(phase, false);
     }
-    direct_.wireBytes -= static_cast<std::uint16_t>(frame.wireBytes);
+    direct_.wireBytes -= static_cast<detail::WireCount>(frame.wireBytes);
     auto hold = write_ ? detail::directHoldUs * direct_.commands : 0;
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     direct_.waitUs -= static_cast<std::uint16_t>(frame.waitUs);

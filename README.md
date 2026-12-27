@@ -56,9 +56,9 @@ CLK_25 on LAN9253/54. SPI wake remains bench-unverified.
 require `LAN925X_ENABLE_WAKE` and an explicit IRQ or PME route. This
 option defaults to off. Startup leaves wake settings and causes intact.
 [Multi-lane SPI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#multi-lane-spi)
-on `0x80` supports dual, quad and SQI commands with a caller-provided
-port. Enable `LAN925X_ENABLE_MULTI_LANE` explicitly. The default port
-remains four-wire SPI.
+supports dual, quad and SQI commands on all three `0x80` maps and on
+LAN9253/54 `0x82` with direct SPI enabled. Supply a lane port and
+enable `LAN925X_ENABLE_MULTI_LANE`. The default remains four-wire SPI.
 [Direct SPI planning](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md#direct-timing)
 checks one LAN9253/54 core or RAM frame offline. Enable
 `LAN925X_ENABLE_DIRECT_SPI` for the 10 to 12 MHz profile with reset

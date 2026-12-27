@@ -397,7 +397,16 @@ public:
                 return static_cast<ChipModel*>(p)->shift(offset,n);
             },
             [](void* p, bool& high) { return static_cast<ChipModel*>(p)->samplePin(high); },
-            [](void* p, std::int64_t) { return static_cast<ChipModel*>(p)->finishSegments(); }};
+            [](void* p, std::int64_t) { return static_cast<ChipModel*>(p)->finishSegments(); },
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+            [](void* p, const lan925x::LaneFrame& frame, const Byte* tx, Byte* rx, std::int64_t until) {
+                auto& chip = *static_cast<ChipModel*>(p);
+                auto result = chip.segments(lan925x::WaitPin::None).begin(p,tx,rx,frame.wireBytes(),until);
+                chip.log.back().phases = frame;
+                return result;
+            },
+#endif
+        };
     }
 #endif
 
@@ -1976,11 +1985,11 @@ private:
     // DS00003421B p. 167 and DS00003422B p. 188. Direct reads fetch
     // before data clocks. Let the fetch consume an event even if CS rises
     // before the reply. The first pad also starts the next prefetch.
-    Error directRead(std::uint16_t a, int mode, Session& s, const Fault& fault) {
+    Error directRead(std::uint16_t a, int mode, Session& s, const Fault& fault, unsigned base) {
         const auto& tx = s.requested;
         const auto n = s.clocked;
         Word data{};
-        if (tx[0] == 11) {
+        if (tx[0] != 3) {
             if (n < 4) return Error::Short;
             // Section 9.2, pp. 142/163. Fetch only after the entire
             // length has arrived. Dummies and leading pads are separate.
@@ -1994,7 +2003,7 @@ private:
             }
             if (!left) return Error::Length;
             if (mode != 1 && ((left & 3) || (a & 3))) return Error::Address;
-            const auto first = dummy + counts[3];
+            const auto first = dummy + counts[base];
             std::size_t pos = first;
             while (left) {
                 if (a >= 0x3000) return Error::Address;
@@ -2007,13 +2016,13 @@ private:
                 if (n > pos && fault.busyAtOutput == s.directUnits.size()) pdiError(2);
                 if (pos == first && fault.corruptReply) data = *fault.corruptReply;
                 if (pos == first && n <= pos) return Error::Short;
-                const auto stride = 1u + counts[4];
+                const auto stride = 1u + counts[base+1];
                 for (unsigned i = 0; i < width && pos + stride*(pad+i) < n; ++i)
                     s.miso[pos + stride*(pad+i)] = Byte(data >> (8*i));
                 left -= width;
                 if (left && n <= pos) return Error::Length;
                 pos += (pad + width - 1)*stride + 1;
-                if (left) pos += counts[5];
+                if (left) pos += counts[base+2];
                 if (mode == 1) a = std::uint16_t(a + width);
                 if (mode == 2) a = std::uint16_t(a - 4);
             }
@@ -2039,10 +2048,10 @@ private:
 
     // DS00003421B pp. 171-175 and DS00003422B pp. 192-196. In mode 11
     // flush on lane 3 or at CS release, with no wire padding.
-    Error directWrite(std::uint16_t a, int mode, Session& s, const Fault& fault) {
+    Error directWrite(std::uint16_t a, int mode, Session& s, const Fault& fault, unsigned base) {
         incompleteWrite = fault.incompleteWriteByte && s.clocked < s.requested.size();
-        if (s.clocked <= 3u + counts[18]) return Error::Short;
-        for (std::size_t i = 3u + counts[18]; i < s.clocked;) {
+        if (s.clocked <= 3u + counts[base]) return Error::Short;
+        for (std::size_t i = 3u + counts[base]; i < s.clocked;) {
             if (a >= 0x3000) return Error::Address;
             unsigned width = 0;
             Word data = 0;
@@ -2050,7 +2059,7 @@ private:
                 data |= Word{s.requested[i++]} << (8*width);
                 ++width;
                 if (i < s.clocked) {
-                    const auto gap = counts[(a + width) % 4 ? 19 : 20];
+                    const auto gap = counts[base + ((a + width) % 4 ? 1u : 2u)];
                     for (unsigned j = 0; j < gap && i < s.clocked; ++j)
                         if (s.requested[i++]) return Error::Dummy;
                 }
@@ -2111,6 +2120,13 @@ private:
         return pos == s.requested.size() ? Error::None : Error::Short;
     }
 
+    Error configure(const Session& s) {
+        if (s.clocked != 40) return Error::Length;
+        std::copy_n(s.requested.data()+1,39,counts.begin());
+        ++configurations;
+        return Error::None;
+    }
+
     // One system DWORD or a fixed FIFO burst. See DS00001909A
     // figures 10-4/5/11 and DS00003421B / DS00003422B figures 9-6/7/13.
     Error decode(Session& s, const Fault& f) {
@@ -2139,6 +2155,12 @@ private:
                 sqi = tx[0] == 0x38;
                 return Error::None;
             }
+            if (tx[0] == 1 && map.pdi == 0x82) {
+                if (phases.read || phases.address.bytes || phases.dummy.bytes || phases.length.bytes ||
+                    phases.data.bytes != 39 || phases.data.lanes != phases.command.lanes)
+                    return Error::Opcode;
+                return configure(s);
+            }
             unsigned address = 1, data = 2;
             if (sqi) {
                 if (!fast && !write) return Error::Opcode;
@@ -2161,7 +2183,8 @@ private:
             }
             if (phases.read == write || phases.address.bytes != 2 || phases.address.lanes != address ||
                 phases.data.lanes != data) return Error::Address;
-            const auto length = unsigned(fast && map.part != 0x9252);
+            const auto length = fast && map.part != 0x9252 ?
+                1u + unsigned(tx.size() > 3 && tx[3] >= 128) : 0u;
             if (phases.length.bytes != length || (length && phases.length.lanes != address))
                 return Error::Length;
             if (phases.dummy.bytes != counts[base] || (counts[base] && phases.dummy.lanes != address))
@@ -2170,12 +2193,7 @@ private:
 #endif
         if (sqi) return Error::Opcode;
         if (n < 2) return Error::Short;
-        if (tx[0] == 1 && map.pdi == 0x82) {
-            if (n != 40) return Error::Length;
-            std::copy_n(tx.data()+1,39,counts.begin());
-            ++configurations;
-            return Error::None;
-        }
+        if (tx[0] == 1 && map.pdi == 0x82) return configure(s);
         if (!write && !fast && tx[0] != 3) return Error::Opcode;
         const bool modern = map.part != 0x9252;
         if (modern && interruptOutput && (base <= 6 || base == 12 || base == 18 || base == 21 || base == 27)) {
@@ -2193,7 +2211,7 @@ private:
         const bool direct = map.pdi == 0x82 && a < 0x3000;
         if (!direct && (mode || (a & 3))) return Error::Address;
         if (direct && !write && mode == 3) return Error::Address;
-        if (direct) return write ? directWrite(a, mode, s, f) : directRead(a, mode, s, f);
+        if (direct) return write ? directWrite(a, mode, s, f, base) : directRead(a, mode, s, f, base);
         const bool fifo = map.pdi == 0x80 && !write && a < 0x20;
         std::size_t start = 3;
         if (fast) {

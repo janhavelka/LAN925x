@@ -52,6 +52,10 @@ Controller::Controller(LanePort port, LaneFormat format, SpiProfile profile, Sta
     profile.lanes = LaneFormat::Sqi;
     const auto size = hostReadBytes(profile);
     sqiAllowed_ = size && size <= port.maxBytes && fits(port,LaneFormat::Sqi,profile);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (profile.pdi == SpiPdi::Direct && sqiAllowed_)
+        sqiAllowed_ = planDirect(profile,{DirectCommand::FastRead,0x140,1},port.maxBytes).ready();
+#endif
     port_ = {this,port.maxBytes,[](void* context) {
         const auto& owner = *static_cast<Controller*>(context);
         return owner.laneObserve_(owner.laneContext_);
@@ -61,19 +65,39 @@ Controller::Controller(LanePort port, LaneFormat format, SpiProfile profile, Sta
 SpiTransfer Controller::exchangeLanes(void* context, const std::uint8_t* tx, std::uint8_t* rx,
                                       std::size_t bytes, std::int64_t deadlineUs) noexcept {
     const auto& owner = *static_cast<Controller*>(context);
-    const auto op = detail::instruction(owner.profile_.lanes);
+    const auto frame = detail::laneFrame(owner.profile_,tx,bytes);
+    return owner.laneExchange_(owner.laneContext_,frame,tx,rx,deadlineUs);
+}
+
+LaneFrame detail::laneFrame(const SpiProfile& profile, const std::uint8_t* tx,
+                            std::size_t bytes) noexcept {
+    const auto op = instruction(profile.lanes);
     LaneFrame frame{};
     frame.command = {1,op.command};
-    if (bytes != 1) {
+    if (tx[0] == 0x01) {
+        frame.data = {39,op.command}; // SETCFG has no address or dummy.
+    } else if (bytes != 1) {
         frame.read = tx[0] == op.read;
         frame.address = {2,op.address};
         if (frame.read) {
-            if (owner.profile_.device != Device::Lan9252) frame.length = {1,op.address};
-            frame.dummy = {op.dummy,op.address};
+            if (profile.device != Device::Lan9252)
+                frame.length = {1u + unsigned(tx[3] >= 128),op.address};
+            std::size_t dummy = op.dummy;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+            if (profile.setConfig) {
+                // System reads carry exactly one aligned DWORD with no
+                // internal gaps. Use the actual frame during bootstrap,
+                // confirmation and reset. Core traffic follows SETCFG.
+                const bool system = (tx[1] & 0x30) == 0x30;
+                dummy = system ? bytes - 8 : directCounts(profile).fastRead.initial;
+            }
+#endif
+            frame.dummy = {dummy,op.address};
         }
         frame.data = {bytes - frame.wireBytes(),op.data};
     }
-    return owner.laneExchange_(owner.laneContext_,frame,tx,rx,deadlineUs);
+    return frame;
 }
 
 void Controller::restoreSpi() noexcept {

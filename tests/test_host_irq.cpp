@@ -376,7 +376,7 @@ void samples(Part p, Word hz, bool enabled) {
     };
     const auto result = r.owner.readIrq(deadline);
     const bool address = p.modern() && enabled && p.lanes.serialAddress();
-    const bool dummy = address && (hz > 30000000 || p.rate.configure);
+    const bool dummy = address && (hz > 30000000 || p.rate.configure || p.lanes.active());
     check(result.snapshot && result.snapshot->status == 0x40000000 && !result.snapshot->pending() &&
           result.snapshot->earlyAlEvents == (address ? std::optional<Word>(0x5953) : std::nullopt) &&
           result.snapshot->earlyStatus == (dummy ? std::optional<Byte>(0x81) : std::nullopt),
@@ -545,8 +545,8 @@ void recovery(Part p) {
 
 int main() {
     const auto exercise = [](Part p, std::initializer_list<Word> rates) {
-        if (p.map.pdi == 0x80) eachLane(p,[](Part q) {
-            for (bool enabled : {false,true}) samples(q,40'000'000,enabled);
+        eachLane(p,[](Part q) {
+            for (bool enabled : {false,true}) samples(q,q.map.pdi == 0x80 ? 40'000'000 : 10'000'000,enabled);
         });
         causes(p);
         intervals(p);

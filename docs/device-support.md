@@ -7,7 +7,8 @@ extra parallel pins solve a board constraint. See the [host probe matrix](host-p
 for implemented combinations. [Compatibility startup](architecture.md#compatibility-startup)
 checks external EEPROM and SPI `0x80` observations on all three parts.
 Optional [dual, quad and SQI commands](architecture.md#multi-lane-spi)
-use a caller-supplied port on these three compatibility maps.
+use a caller-supplied port on these three compatibility maps and
+the two direct maps below. The board must support all selected widths.
 On LAN9253/54, `LAN925X_ENABLE_DIRECT_SPI` adds
 [offline planning](spi.md#direct-timing) and
 [direct startup and passive reads](architecture.md#direct-startup)

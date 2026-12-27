@@ -26,6 +26,9 @@ struct DirectBuffers {
 /// Values 1 and 2 correspond to PDI Configuration bits 1:0.
 enum class WaitPin : std::uint8_t { None, LowOpenDrain, HighPushPull };
 struct SpiTransfer;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+struct LaneFrame;
+#endif
 
 /// Optional synchronous CS session on SpiPort::context. All operations
 /// must be bounded. begin borrows the entire frame through end, acquires
@@ -43,6 +46,12 @@ struct DirectPort {
     /// Observe hold and inactive times, release CS and bus even on error.
     /// End the buffer loan unconditionally. Return the first cleanup error.
     std::int32_t (*end)(void*, std::int64_t deadlineUs){};
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    /// Required in place of begin for LanePort. All segment callbacks
+    /// use LanePort::context. The frame lives through end.
+    SpiTransfer (*beginLanes)(void*, const LaneFrame&, const std::uint8_t* tx,
+                              std::uint8_t* rx, std::int64_t deadlineUs){};
+#endif
 };
 #endif
 #endif
@@ -112,7 +121,8 @@ struct LanePhase {
     std::uint8_t lanes{};
 };
 
-/// One active-low CS. Shift each byte most significant group first,
+/// One active-low CS. Data includes direct read pads and all gaps
+/// after the initial dummies. Shift each byte most significant group first,
 /// bit zero of each group on SIO0. Release for input after the final
 /// dummy sample and before the next falling edge. No extra clocks.
 struct LaneFrame {

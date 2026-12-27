@@ -31,7 +31,7 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
     if (!plan.ready()) return fail(OperationCode::InvalidRequest);
     if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
 
-    // One-byte length, one dummy and at most three leading pads on FASTREAD.
+    // Short frames share the original 135 slots. Chunking accounts for all gaps.
     std::array<std::uint8_t, 4 + 1 + 3 + 127> localTx, localRx{};
     auto* tx = localTx.data();
     auto* rx = localRx.data();

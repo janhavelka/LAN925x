@@ -24,7 +24,7 @@ struct Part {
     RateCase rate{};
     LaneCase lanes{};
     bool direct() const { return map.pdi == 0x82; }
-    Word clock() const { return direct() ? 12000000u : 40000000u; }
+    Word clock() const { return !direct() ? 40'000'000u : lanes.active() ? 10'000'000u : 12'000'000u; }
     bool modern() const { return map.part != 0x9252; }
 };
 

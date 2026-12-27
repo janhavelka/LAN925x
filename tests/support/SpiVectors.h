@@ -127,10 +127,10 @@ struct ParitySetup {
 
 // Literal layouts independent of the planner and model decoder. DS00003421B
 // sections 9.3.2.1-2, DS00003422B sections 9.3.2.1-2, reset dummy counts.
-inline Bytes directFrame(unsigned address, unsigned width, const Byte* data = nullptr) {
-    const unsigned header = data ? 3 : 5 + address % 4;
+inline Bytes directFrame(unsigned address, unsigned width, const Byte* data = nullptr, LaneCase lanes = {}) {
+    const unsigned header = data ? 3 : 4u + lanes.dummy + address % 4;
     Bytes bytes(header + width);
-    bytes[0] = data ? 2 : 11;
+    bytes[0] = data ? lanes.write : lanes.read;
     bytes[1] = Byte((data && width > 1 ? 0xC0u : 0x40u) | (address >> 8));
     bytes[2] = Byte(address);
     if (data) std::copy_n(data, width, bytes.data()+header);

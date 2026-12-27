@@ -149,7 +149,7 @@ std::optional<std::uint16_t> StartupRecipe::directBytes(const SpiProfile& profil
         if (!plan.ready()) return std::nullopt;
         total += plan.wireBytes;
     }
-    return static_cast<std::uint16_t>(total); // At most 13 fourteen-byte frames.
+    return static_cast<std::uint16_t>(total); // At most 13 frames of up to 32 bytes.
 }
 #endif
 

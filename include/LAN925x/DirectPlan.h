@@ -68,8 +68,9 @@ struct DirectConfig {
     std::array<std::uint8_t,40> frame{}; ///< SETCFG opcode and 39 count bytes.
 };
 
-/// Offline only. Choose counts for continuous single-lane transfers or
-/// check a proposed set. READ remains unavailable above 30 MHz.
+/// Offline only. Choose or check continuous counts for the selected
+/// instruction pair. A lane profile also sets SQI counts automatically.
+/// READ remains serial-only and unavailable above 30 MHz.
 [[nodiscard]] std::optional<DirectConfig> planDirectConfig(const SpiProfile& profile,
     std::size_t maxWireBytes, std::optional<DirectCounts> proposed = {}) noexcept;
 #endif

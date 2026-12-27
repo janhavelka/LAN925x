@@ -107,7 +107,7 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     if (owner.directPending_) {
         // The owner restores CS first. Its rising edge can flush another
         // partial write, so measure a fresh interval before even BYTE_TEST.
-        system_.resume(owner.port_.observe(owner.port_.context));
+        if (!checkMode) system_.resume(owner.port_.observe(owner.port_.context));
         auto& d = result_.detail;
         d.code = system_.waitDirect(d.attempt);
         if (d.code != OperationCode::Success) {
@@ -122,7 +122,8 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     if (owner.configGeneration_) {
         // Anchor discovery before choosing the layout, even on a closed
         // binding. A reset between this sample and CS must stop admission.
-        const auto now = owner.port_.observe(owner.port_.context);
+        // Preserve the mode anchor (including any intervening hold checks).
+        const auto now = checkMode ? system_.last() : owner.port_.observe(owner.port_.context);
         if (now.generation != *owner.configGeneration_) {
             owner.configGeneration_.reset();
             owner.configConfirmed_ = false;

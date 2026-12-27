@@ -25,7 +25,10 @@ std::size_t hostReadBytes(const SpiProfile& p) noexcept {
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
     if (p.lanes != LaneFormat::Serial) {
         const auto op = detail::instruction(p.lanes);
-        if (!op.data || p.pdi != SpiPdi::Compatibility) return 0;
+        if (!op.data) return 0;
+#if !defined(LAN925X_ENABLE_DIRECT_SPI) || !LAN925X_ENABLE_DIRECT_SPI
+        if (p.pdi != SpiPdi::Compatibility) return 0;
+#endif
         return 7u + unsigned(p.device != Device::Lan9252) + op.dummy;
     }
 #endif
@@ -41,7 +44,7 @@ HostLayout hostLayout(const SpiProfile& profile, bool configured) noexcept {
     if (reset && configured) {
         // Section 9.3.1. System commands each carry one aligned DWORD,
         // so only initial and intra-DWORD gaps contribute.
-        const auto counts = directCounts(profile.clockHz);
+        const auto counts = directCounts(profile);
         const auto read = reset == 7 ? counts.read : counts.fastRead;
         const auto header = reset == 7 ? 3u : 4u;
         return {header + read.initial + 4u + 3u*read.withinDword,
@@ -280,7 +283,7 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
         // Section 9.2.7. These observations precede the register payload.
         reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
-        if (tx[0] == 0x3B || tx[0] == 0x6B) reply.dummySample = rx[4];
+        if (tx[0] == 0x3B || tx[0] == 0x6B) reply.dummySample = rx[(tx[3] & 0x80) ? 5 : 4];
 #endif
         if (tx[0] == 0x0B) reply.dummySample = rx[(tx[3] & 0x80) ? 5 : 4];
         if (tx[0] == 0x03 && configured_) reply.dummySample = rx[3];

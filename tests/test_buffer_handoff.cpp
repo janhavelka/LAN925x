@@ -52,9 +52,15 @@ bool matches(LaneCase lanes, const ChipModel& chip, std::size_t begin, bool send
         while (pos < n) {
             if (begin >= chip.log.size()) return false;
             const auto address = base + static_cast<unsigned>(pos);
-            const auto countBytes = longer ? static_cast<unsigned>(n) :
-                (std::min)(static_cast<unsigned>(n-pos), sending ? 61u : 59u-address%4);
-            const auto f = directFrame(address,countBytes,sending ? expected.data()+pos : nullptr);
+            auto countBytes = longer ? static_cast<unsigned>(n) :
+                (std::min)(static_cast<unsigned>(n-pos), sending ? 61u : 60u-lanes.dummy-address%4);
+            if (sending && lanes.active() && countBytes > 4-address%4) {
+                // At 10 MHz a second group needs at least five clocks.
+                const bool dual = lanes.write == 0x32 || lanes.write == 0xB2;
+                const auto tail = (address+countBytes)%4;
+                if (tail < (dual ? 2u : 3u)) countBytes -= tail;
+            }
+            const auto f = directFrame(address,countBytes,sending ? expected.data()+pos : nullptr,lanes);
             const auto& s = chip.log[begin++];
             if (s.requested != f || s.clocked != f.size() || s.miso.size() != f.size() ||
                 s.reported.received != f.size() || !s.released || s.error != Error::None ||
@@ -288,7 +294,7 @@ void slowReader(Part p, unsigned base, FifoWindow range) {
     Bytes out(400,guard);
     check(chip.networkAccess(2,true,0,original),"network image");
     auto r = work.startProcessImage(destination(out),true,deadline,1);
-    check(r.hostBytes == (p.direct() ? 58u : 0u) && r.handshakePossiblyConsumed && r.closed == E::None &&
+    check(r.hostBytes == (p.direct() ? 59u-p.lanes.dummy : 0u) && r.handshakePossiblyConsumed && r.closed == E::None &&
           (chip.core[0x815] & 64) && !(chip.core[0x221] & 4),"open before second step");
     for (unsigned tag = 11; tag <= 18; ++tag) {
         auto newer = pattern(400,tag);
@@ -391,7 +397,7 @@ void interrupted(Part p, bool sending, Stop stop) {
     const RamSpan tail{sm.start+127,1,{sending ? nullptr : out.data()+127,
                                       sending ? bytes.data()+127 : nullptr,1}};
     const auto call = begin + (p.direct() ? 1 : sending ? 5 : 3);
-    const unsigned size = p.direct() ? (sending ? 4u : 9u) : 7u;
+    const unsigned size = p.direct() ? (sending ? 4u : 8u+p.lanes.dummy) : 7u;
     auto& f = chip.fault(call);
     C code = C::LengthMismatch;
     switch (stop) {
@@ -516,6 +522,7 @@ int main() {
     }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     for (auto p : directParts<Part>) {
+        eachLane(p,exercise);
         eachRate(p,processImages);
         exercise(p);
     }

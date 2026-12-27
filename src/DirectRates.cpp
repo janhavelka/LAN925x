@@ -9,7 +9,12 @@ bool detail::validDirectWait(const SpiProfile& p) noexcept {
     if (p.directWait == DirectWait::Continuous) return !p.segments;
     if (!p.segments) return false;
     const auto& s = *p.segments;
-    if (!s.begin || !s.shift || !s.end) return false;
+    if (!s.shift || !s.end) return false;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (p.lanes != LaneFormat::Serial ? !s.beginLanes : !s.begin) return false;
+#else
+    if (!s.begin) return false;
+#endif
     if (p.directWait == DirectWait::Pause) return s.pin == WaitPin::None;
     return p.directWait == DirectWait::WaitAck && s.level && s.polls && s.polls <= 64 &&
            (s.pin == WaitPin::LowOpenDrain || s.pin == WaitPin::HighPushPull);
@@ -22,7 +27,7 @@ std::size_t DirectPlan::segmentBytes(std::size_t index) const noexcept {
     if (!ready() || index > last) return 0;
     if (!last) return wireBytes;
     const auto prefix = headerBytes + unsigned(lengthHigh != 0) + dummyBytes;
-    const bool fast = header[0] == 11;
+    const bool fast = headerBytes == 4;
     const auto mode = header[1] >> 6;
     const auto lane = header[2] & 3u;
     if (!fast && mode != 3) {
@@ -46,7 +51,16 @@ SpiTransfer detail::SpiSystem::exchangeSegments(const DirectPlan& plan, std::int
     using Code = OperationCode;
     const auto& io = *profile_.segments;
     auto* context = port_.context;
-    auto result = io.begin(context,tx,rx,plan.wireBytes,deadline_);
+    SpiTransfer result{};
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    LaneFrame frame{};
+    if (profile_.lanes != LaneFormat::Serial) {
+        frame = laneFrame(profile_,tx,plan.wireBytes);
+        context = static_cast<Controller*>(context)->laneContext_;
+        result = io.beginLanes(context,frame,tx,rx,deadline_);
+    } else
+#endif
+    result = io.begin(context,tx,rx,plan.wireBytes,deadline_);
     auto& attempt = progress_.attempt;
     status = checkpoint(attempt);
     if (result.clocks == ClockActivity::NotStarted && !result.sent && !result.received) {
@@ -135,33 +149,41 @@ namespace {
 // Preliminary section 9.3.2.3, DS00003421B pp. 172-175 and
 // DS00003422B pp. 193-196. Round up, crediting only clocks
 // inside this interval. At 80 MHz even the first fetch needs at
-// most six extra bytes.
-std::uint8_t extra(DirectInterval wait, std::uint32_t hz) noexcept {
+// most 24 quad dummy bytes.
+std::uint8_t extra(DirectInterval wait, std::uint32_t hz, unsigned clocks = 8) noexcept {
     const auto required = (std::uint64_t{wait.requiredNs} * hz + 999'999'999) / 1'000'000'000;
     if (required <= wait.clocks) return 0;
-    return static_cast<std::uint8_t>((required - wait.clocks + 7) / 8);
+    return static_cast<std::uint8_t>((required - wait.clocks + clocks - 1) / clocks);
 }
 
 } // namespace
 
-DirectCounts detail::directCounts(std::uint32_t hz) noexcept {
+DirectCounts detail::directCounts(const SpiProfile& profile) noexcept {
+    const auto hz = profile.clockHz;
+    const auto op = directInstruction(profile);
+    const auto data = 8u / op.data;
     DirectCounts counts{};
-    if (hz <= detail::readLimitHz) {
+    if (op.data == 1 && hz <= detail::readLimitHz) {
         const auto gaps = extra({8,370}, hz);
         counts.read = {extra({1,370}, hz), gaps, gaps};
     }
-    counts.fastRead = {extra({1,610}, hz), 0, extra({32,610}, hz)};
+    auto first = extra({1,610}, hz, 8u/op.address);
+    if (first < op.dummy) first = op.dummy;
+    counts.fastRead = {first, 0, extra({4*data,610}, hz, data)};
     // Both write modes share a triple. Allow a one-byte final DWORD
     // forced by CS rising. Its gap also covers a byte at a boundary.
     auto& w = counts.write;
-    w.betweenDwords = extra({8,490}, hz);
-    w.withinDword = extra({8,250}, hz);
+    w.betweenDwords = extra({data,490}, hz, data);
+    w.withinDword = extra({data,250}, hz, data);
     if (w.betweenDwords && !w.withinDword) w.withinDword = 1;
     return counts;
 }
 
 namespace {
-bool valid(const DirectCounts& c, std::uint32_t hz) noexcept {
+bool valid(const DirectCounts& c, const SpiProfile& profile) noexcept {
+    const auto hz = profile.clockHz;
+    const auto op = detail::directInstruction(profile);
+    const auto data = 8u / op.data;
     // Application notes pp. 151-152,160 and 172-173,181. The third
     // count replaces the second at the boundary. READ and byte WRITE
     // forbid a nonzero third count with a zero second count.
@@ -169,17 +191,18 @@ bool valid(const DirectCounts& c, std::uint32_t hz) noexcept {
     const auto& r = c.read;
     const auto& f = c.fastRead;
     const auto& w = c.write;
-    if (!legal(r) || !legal(w) || !f.initial) return false;
-    if (hz <= detail::readLimitHz &&
+    if (!legal(r) || !legal(w) || f.initial < op.dummy) return false;
+    if (op.data != 1 && (r.initial || r.withinDword || r.betweenDwords)) return false;
+    if (op.data == 1 && hz <= detail::readLimitHz &&
         (!DirectInterval{1u+8u*r.initial,370}.fits(hz) ||
          !DirectInterval{8u+8u*r.withinDword,370}.fits(hz) ||
          !DirectInterval{8u+8u*r.betweenDwords,370}.fits(hz))) return false;
     // Padding fills the first word. The shortest following write
     // includes just the boundary gap and one data byte.
-    return DirectInterval{1u+8u*f.initial,610}.fits(hz) &&
-           DirectInterval{32u+24u*f.withinDword+8u*f.betweenDwords,610}.fits(hz) &&
-           DirectInterval{8u+8u*w.withinDword,250}.fits(hz) &&
-           DirectInterval{8u+8u*w.betweenDwords,490}.fits(hz);
+    return DirectInterval{1u+(8u/op.address)*f.initial,610}.fits(hz) &&
+           DirectInterval{data*(4u+3u*f.withinDword+f.betweenDwords),610}.fits(hz) &&
+           DirectInterval{data*(1u+w.withinDword),250}.fits(hz) &&
+           DirectInterval{data*(1u+w.betweenDwords),490}.fits(hz);
 }
 } // namespace
 
@@ -189,24 +212,47 @@ std::optional<DirectConfig> planDirectConfig(const SpiProfile& profile, std::siz
     if (profile.pdi != SpiPdi::Direct || !hostReadBytes(profile) || profile.clockHz < 10'000'000 ||
         (!profile.higherDirectClock && profile.clockHz > 12'000'000) ||
         maxWireBytes < plan.frame.size()) return std::nullopt;
-    plan.counts = proposed ? *proposed : detail::directCounts(profile.clockHz);
-    if (!valid(plan.counts, profile.clockHz)) return std::nullopt;
-    // Tables 9-1 to 9-3, pp. 142-147 and 163-168. Preserve the dual,
-    // quad and SQI reset counts. Table indices exclude the opcode.
+    plan.counts = proposed ? *proposed : detail::directCounts(profile);
+    if (!valid(plan.counts, profile)) return std::nullopt;
+    // Tables 9-1 to 9-3, pp. 142-147 and 163-168. Indices exclude
+    // the opcode. Keep unselected instruction pairs at reset counts.
     plan.frame[0] = 0x01;
     const auto put = [&](unsigned index, DirectDummies d) {
         plan.frame[index+1] = d.initial;
         plan.frame[index+2] = d.withinDword;
         plan.frame[index+3] = d.betweenDwords;
     };
-    put(0,plan.counts.read);
-    put(3,plan.counts.fastRead);
+    put(3,{1,0,0});
     put(6,{1,0,0});
     put(9,{2,0,0});
     put(12,{1,0,0});
     put(15,{4,0,0});
-    put(18,plan.counts.write);
     put(33,{3,0,0});
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (profile.lanes != LaneFormat::Serial) {
+        // Program the SQI pair in the same frame, before any EQIO.
+        auto sqi = profile;
+        sqi.lanes = LaneFormat::Sqi;
+        const auto counts = detail::directCounts(sqi);
+        put(33,counts.fastRead);
+        put(36,counts.write);
+        unsigned index{};
+        switch (profile.lanes) {
+        case LaneFormat::DualData: index = 6; break;
+        case LaneFormat::DualIo: index = 9; break;
+        case LaneFormat::QuadData: index = 12; break;
+        case LaneFormat::QuadIo: index = 15; break;
+        case LaneFormat::Sqi: index = 33; break;
+        default: return std::nullopt;
+        }
+        put(index,plan.counts.fastRead);
+        put(index == 33 ? 36 : index+15,plan.counts.write);
+        return plan;
+    }
+#endif
+    put(0,plan.counts.read);
+    put(3,plan.counts.fastRead);
+    put(18,plan.counts.write);
     return plan;
 }
 

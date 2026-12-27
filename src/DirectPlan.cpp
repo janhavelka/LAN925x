@@ -25,7 +25,9 @@ bool inWindow(const DirectRequest& r) noexcept {
 
 // Preliminary section 9.3.2.3 and figures 9-19 through 9-21, pp. 168-175
 // and 189-196. No credit for CS hold, output delay or host sampling delay.
-void intervals(DirectPlan& plan, const DirectRequest& r, DirectDummies counts) noexcept {
+void intervals(DirectPlan& plan, const DirectRequest& r, DirectDummies counts,
+               detail::LaneInstruction op) noexcept {
+    const auto address = 8u / op.address, data = 8u / op.data;
     const unsigned initial = counts.initial;
     const unsigned within = counts.withinDword, between = counts.betweenDwords;
     const auto firstRoom = 4 - (r.address & 3u);
@@ -36,23 +38,23 @@ void intervals(DirectPlan& plan, const DirectRequest& r, DirectDummies counts) n
         if (r.length > 1) plan.following = {8 + 8*within, 370};
         break;
     case Command::FastRead:
-        plan.first = {1 + 8 * initial, 610};
+        plan.first = {1 + address * initial, 610};
         // Padding starts the next fetch. It cannot extend the initial wait.
-        if (r.length > firstRoom) plan.following = {32 + 24*within + 8*between, 610};
+        if (r.length > firstRoom) plan.following = {data*(4 + 3*within + between), 610};
         break;
     case Command::ByteWrite:
         // The selected boundary count is never less than the within-word count.
-        if (r.length > 1) plan.following = {8 + 8*within, 250};
+        if (r.length > 1) plan.following = {data*(1 + within), 250};
         plan.idleNs = 250;
         break;
     case Command::DwordWrite: {
         auto last = r.length;
         if (r.length > firstRoom) {
             const auto remaining = r.length - firstRoom;
-            if (remaining >= 4) plan.following = {32 + 24*within + 8*between, 490};
+            if (remaining >= 4) plan.following = {data*(4 + 3*within + between), 490};
             last = 1 + (remaining - 1) % 4;
             if (last < 4) plan.finalPartial = {
-                8 * (std::uint32_t(last) + between + (std::uint32_t(last)-1)*within), 490};
+                data * (std::uint32_t(last) + between + (std::uint32_t(last)-1)*within), 490};
         }
         plan.idleNs = 250 + 80 * std::uint32_t(last - 1);
         break;
@@ -102,12 +104,14 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
     if (r.wait != DirectWait::Continuous && r.wait != profile.directWait)
         return {Status::UnsupportedWait};
 
-    // SPI reset values in table 9-3, not the SQI row.
+    // Tables 9-1 to 9-3. READ has no dual, quad or SQI encoding.
+    const auto op = detail::directInstruction(profile);
+    if (op.data != 1 && r.command == Command::Read) return {Status::InvalidCommand};
     const bool fast = r.command == Command::FastRead;
-    DirectDummies counts{static_cast<std::uint8_t>(fast),0,0};
+    DirectDummies counts{static_cast<std::uint8_t>(fast ? op.dummy : 0),0,0};
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     if (profile.setConfig) {
-        const auto c = detail::directCounts(profile.clockHz);
+        const auto c = detail::directCounts(profile);
         counts = fast ? c.fastRead : r.command == Command::Read ? c.read : c.write;
     }
 #endif
@@ -116,7 +120,7 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
                       r.dummies->betweenDwords != counts.betweenDwords)) return {Status::UnsupportedDummies};
 
     DirectPlan plan{};
-    intervals(plan, r, counts);
+    intervals(plan, r, counts, op);
     const auto hz = profile.clockHz;
     const bool segmented = profile.directWait != DirectWait::Continuous && r.command != Command::Read;
     if (!segmented && (!plan.first.fits(hz) || !plan.following.fits(hz) || !plan.finalPartial.fits(hz))) {
@@ -148,7 +152,7 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
         }
 #endif
         const unsigned mode = r.command == Command::DwordWrite ? 3u : unsigned(r.progression);
-        plan.header[0] = fast ? 0x0B : 0x02;
+        plan.header[0] = fast ? op.read : op.write;
         plan.header[1] = std::uint8_t((mode << 6) | (r.address >> 8));
         plan.header[2] = std::uint8_t(r.address);
         if (fast) {

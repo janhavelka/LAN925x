@@ -34,8 +34,9 @@ manual or continuous hardware CS, a known actual SCK frequency and a
 board-specific ceiling. The caller must establish external EEPROM startup,
 reset dummy counts and no outstanding write before declaring
 `externalEepromDefaults`. Keep SQI, `0x05`, emulation, LAN9252 direct mode
-and fallback scans outside this operation. The free probe assumes reset
-counts. After [SETCFG startup](architecture.md#direct-rate-options), use
+and fallback scans outside the free probe. It assumes four-wire SPI
+and reset counts. For [dual, quad or SQI](architecture.md#multi-lane-spi)
+use the lane controller's member probe. After [SETCFG startup](architecture.md#direct-rate-options), use
 only the controller's member probe. It tracks confirmed framing and
 refuses a generation with uncertain counts. Recheck
 [reset and strap conditions](hardware.md) after every invalidation.

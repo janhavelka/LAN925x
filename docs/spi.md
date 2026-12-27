@@ -174,6 +174,46 @@ and enforce at least 105 ns inactive for 80 MHz SQI. At 40 MHz SQI
 the 50 ns minimum suffices. The board and instruction limits still
 apply. See [source pages and hand calculations](reports/prompt_55.md).
 
+#### Direct lane timing
+
+For LAN9253/54 `0x82`, the transfer length counts valid bytes only.
+After the length, wait for the initial dummies at address width. The
+first pad or data sample must be at least 610 ns after the final
+length sample. At reset counts SPI provides nine clocks and SQI
+seven. The respective limits are 14,754,098 and 11,475,409 Hz.
+Leading pads are receive slots, one per low address offset within
+the DWORD. Include them in the first group of four when checking
+the next fetch. Each following fetch needs 610 ns too. At quad
+width a DWORD supplies eight clocks, limiting a continuous reset-count
+read across a boundary to 13,114,754 Hz.
+
+At 80 MHz the [SETCFG planner](../src/DirectRates.cpp) chooses these
+triples in initial, within-DWORD and between-DWORD order. A serial
+SETCFG sets the selected pair and the SQI pair before EQIO. Other
+slots retain their defaults. On lane profiles `DirectCounts::read`
+stays zero and `fastRead` describes the selected read opcode.
+
+| Format | Read | Write |
+| --- | --- | --- |
+| DualData | 6/0/9 | 0/4/9 |
+| DualIo | 12/0/9 | 0/4/9 |
+| QuadData | 6/0/21 | 0/9/19 |
+| QuadIo or SQI | 24/0/21 | 0/9/19 |
+
+For example, quad input uses 24 initial bytes for 48 clocks before
+the first sample on clock 49. Four data bytes and 21 gap bytes
+give 50 clocks before the next DWORD. A write ending one byte
+into a new DWORD has 19 boundary dummies and one data byte for
+40 clocks, covering the 490 ns partial flush. Keep the final
+[posted write hold](architecture.md#direct-ram-transfers) as well.
+A configured 8192-byte aligned quad write needs 102384 slots.
+Use `planDirect` with the actual port and storage capacities.
+
+Sources are DS00003421B pp. 142-147, 167-178 and DS00003422B
+pp. 163-168, 188-199, including tables 9-1 to 9-4 and figures
+9-19 to 9-24. The internal timings remain preliminary. Verify the
+asynchronous first output and sampling margin on the board.
+
 ## Pin and register timing
 
 | Constraint | LAN9252 | LAN9253 and LAN9254 |
@@ -473,12 +513,13 @@ differs. No instruction reads the settings back. Confirm them on a fixture by
 counting the dummy bytes the chip expects.
 
 With `LAN925X_ENABLE_DIRECT_RATES`, `planDirectConfig(spi, capacity)`
-builds the 40-byte single-lane command **offline**. A third argument
+builds the 40-byte command **offline**. A third argument
 of type `DirectCounts` checks a proposed configuration. The function
 requires room for the whole command. It keeps unused instructions at
 their reset counts. READ above 30 MHz remains unavailable. The table
 shows the automatically selected initial, within-DWORD and between-DWORD
-counts in that order.
+counts for four-wire SPI in that order. See [direct lane timing](#direct-lane-timing)
+for the other formats.
 
 | Actual SCK | READ | FASTREAD | WRITE |
 | --- | --- | --- | --- |

@@ -245,12 +245,11 @@ public:
 private:
     CaseBus& bus_;
     Source source_;
+    bool observed_{}, entryPending_{}, cancelled_{};
     SpiPort port_;
     Setup setup_;
     SpiObservation last_{};
-    bool observed_{}, entryPending_{};
     Controller chip_;
-    bool cancelled_{};
 
     // Share the entry sample with state() or discovery. The controller takes
     // a fresh admission sample before CS. Keep its final sample for the
