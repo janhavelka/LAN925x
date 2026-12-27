@@ -5,6 +5,7 @@ template<class T, class = void> struct HasMaintenance : std::false_type {};
 template<class T> struct HasMaintenance<T,std::void_t<typename T::EepromMaintenance>> : std::true_type {};
 
 #if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
+#include <LAN925x/ConfigArea.h>
 #include "support/ChipModel.h"
 
 #include <cstdio>
@@ -30,6 +31,15 @@ struct Part {
 };
 constexpr Part parts[]{{Device::Lan9252,compat52},{Device::Lan9253,compat53},{Device::Lan9254,compat54}};
 
+// Synthetic SPI 80h images, alias 3412h. Only 53/54 have ERRLED.
+// CRC-8 over bytes 0..13, initial FFh, polynomial 07h.
+std::array<Byte,16> configuration(Part p, bool link) {
+    const Byte led = p.first() ? 0 : 0x40;
+    const Byte crc = link ? (p.first() ? 0x68 : 0xEE) : (p.first() ? 0x36 : 0xB0);
+    return {0x80,Byte(link ? 0x72 : 0),0,0x41,0,0,0,0,0x12,0x34,0,
+            Byte(led | (link ? 0x80 : 0)),0,0,crc,0};
+}
+
 struct Rig {
     ChipModel m;
     Controller owner;
@@ -50,11 +60,8 @@ struct Rig {
         m.core[0x502] |= 1;
         m.core[0x220] = 32;
         m.eeprom.resize(2*capacity,0xA6);
-        m.eeprom[0] = 0x80;
-        m.eeprom[1] = 0x72;
-        m.eeprom[2] = 0;
-        m.eeprom[3] = 0x41;
-        m.eeprom[11] = 128;
+        const auto image = configuration(p,hz != 20000000);
+        std::copy(image.begin(),image.end(),m.eeprom.begin());
         m.eeprom[32] = 0x34;
         m.eeprom[33] = 0x12;
     }
@@ -137,13 +144,16 @@ void success(Part p, Word hz, bool reload, Word capacity, Word word) {
         m.core[0x12] = 0x89;
         m.core[0x13] = 0x67;
         m.core[0x141] = 0x0C;
-        m.eeprom[11] |= 0x40;
+#if defined(LAN925X_ENABLE_CONFIG_AREA) && LAN925X_ENABLE_CONFIG_AREA
+        ConfigImage image{};
+        std::copy_n(m.eeprom.begin(),image.size(),image.begin());
+        ConfigArea fields{};
+        CHECK(decodeConfigArea(p.device,0x80,image,fields).ok());
+#endif
         if (hz == 20000000) {
             m.core[0x141] |= 0x72;
             m.core[0x143] = 0x80;
             m.core[0x510] |= 4;
-            m.eeprom[1] = 0;
-            m.eeprom[11] = 0x40;
         }
     } else {
         m.eeprom[2*word] = 0x34;
@@ -172,6 +182,7 @@ void success(Part p, Word hz, bool reload, Word capacity, Word word) {
           !m.core[0x501] && m.core[0x500] == 1 && m.core[0x220] == 32);
     flags(d.open);
     CHECK(rig.work.check().detail.code == C::InvalidRequest);
+    CHECK(!r.refusal && !r.releaseFailure);
     if (reload) {
         CHECK(m.eepromReloads == 1 && !m.eepromReads && !m.eepromWrites && !r.before && !r.after);
         CHECK(m.core[0x12] == 0x89 && m.core[0x13] == 0x67 && m.core[0x151] == 0x41);
@@ -180,6 +191,9 @@ void success(Part p, Word hz, bool reload, Word capacity, Word word) {
         CHECK(m.core[0x143] == ((hz == 20000000 ? 0x80 : 0) | (p.first() ? 0 : 0x40)));
         CHECK(rig.owner.state() == A::Closed && rig.start().detail.code == C::NotReady &&
               rig.start(true).detail.code == C::NotReady && m.log.size() == frames.size());
+        CHECK(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Invalidated &&
+              rig.owner.probeHost(deadline,1).detail.code == C::Invalidated && m.log.size() == frames.size());
+        ++m.generation;
         CHECK(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success);
     } else {
         CHECK(r.wordAddress == word && r.before == 0x1234 && r.after == 0xCDBA);
@@ -223,6 +237,8 @@ void faults(Part p, bool reload) {
         auto active = [&](unsigned field) { return effect(field) != Effect::None && index <= field+2; };
         const bool command = active(change) || (!reload && (active(13) || active(43)));
         CHECK(d.code == codes[k] && d.attempts == n && m.log.size() == n && m.bus.sessions == n - (k ? 0u : 1u));
+        CHECK(!r.refusal && r.releaseFailure.has_value() == (index >= release-2));
+        if (r.releaseFailure) CHECK(*r.releaseFailure == d.code);
         CHECK(r.claim == effect(4) && r.change.launch == effect(change) && r.release == effect(release));
         flags(d.open,effect(4) != Effect::None,command,launch || poll,
               launch || stage || (write && poll) || effect(change) != Effect::None,k >= 5);
@@ -297,7 +313,8 @@ void refusals(Part p) {
         if (k == 7) m.core[0x502] &= 0xFE;
         r = rig.advance(r);
         CHECK(r.detail.code != C::Success && !m.eepromWrites && r.change.launch == Effect::None);
-        if (k == 1) CHECK(r.before == 0x34 && r.detail.code == C::ConfigurationMismatch);
+        if (k == 1) CHECK(r.before == 0x34 && r.detail.code == C::ConfigurationMismatch &&
+                          r.refusal == C::ConfigurationMismatch && !r.releaseFailure);
         flags(r.detail.open,k >= 4 && k <= 6);
     }
 }
@@ -341,6 +358,55 @@ void limits(Part p, bool reload) {
     }
     CHECK(abandoned.owner.state() == A::Uncertain && abandoned.start(reload).detail.code == C::NotReady);
     CHECK(abandoned.m.log.size() == (reload ? 40u : 136u) && abandoned.m.core[0x501] == 1);
+    if (reload) CHECK(abandoned.owner.startup(deadline,{1,1,1}).detail.code == C::Invalidated &&
+                      abandoned.m.log.size() == 40);
+}
+
+void reloadGeneration(Part p) {
+    for (bool refused : {false,true}) {
+        Rig rig(p);
+        auto& m = rig.m;
+        if (refused) m.fault(35).refuse = true;
+        else m.fault(35).loseAfter = 0;
+        const auto r = rig.advance(rig.start(true));
+        CHECK(r.detail.code == (refused ? C::TransferError : C::LengthMismatch));
+        CHECK(r.change.launch == (refused ? Effect::None : Effect::Possible));
+        if (!refused) {
+            CHECK(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Invalidated && m.log.size() == 35);
+            Session completion{};
+            m.advanceCsr(completion);
+            m.finishEeprom();
+            ++m.generation;
+        }
+        CHECK(m.eepromReloads == unsigned(!refused));
+        m.core[0x501] = 0; // Independent owner reconciled the claim.
+        CHECK(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success);
+    }
+}
+
+void failedRelease(Part p) {
+    // Last exchange before cleanup on a wrong old word, a failed verify
+    // or an acknowledgement error on WRITE or RELOAD.
+    for (unsigned end : {76u,196u,140u,44u}) for (unsigned i = 1; i <= 16; ++i) {
+        Rig rig(p);
+        auto& m = rig.m;
+        const bool reload = end == 44;
+        if (end == 76) m.eeprom[33] = 0;
+        if (end == 196) m.writeProtected = true;
+        if (end == 140) m.writeError = 32;
+        if (reload) m.reloadError = 32;
+        const auto primary = end == 76 || end == 196 ? C::ConfigurationMismatch : C::NotReady;
+        auto r = rig.advance(rig.start(reload),end);
+        CHECK(r.detail.code == C::Pending && r.refusal == primary && !r.releaseFailure);
+        m.fault(end+i).refuse = true;
+        r = rig.advance(r);
+        CHECK(r.detail.code == primary && r.refusal == primary && r.releaseFailure == C::TransferError);
+        CHECK(r.detail.nativeError == -9 && r.detail.attempts == end+i && m.log.size() == end+i);
+        CHECK(m.eepromWrites + m.eepromReloads == unsigned(end != 76));
+        CHECK(r.detail.open.eepromClaimUnresolved && !r.detail.open.eepromCommandOutstanding);
+        CHECK(rig.work.check().detail.code == C::InvalidRequest && m.log.size() == end+i);
+        CHECK(rig.owner.state() == A::Uncertain);
+    }
 }
 
 void completion(Part p) {
@@ -355,6 +421,7 @@ void completion(Part p) {
         if (k == 5) m.fault(reload ? 40 : 136).corruptReply = 0x8300u | m.core[0x502];
         const auto r = rig.advance(rig.start(reload));
         CHECK(r.detail.code == (k == 4 ? C::CleanupError : k == 5 ? C::Invalidated : C::NotReady));
+        if (k == 4) CHECK(r.releaseFailure == C::CleanupError && !r.refusal);
         CHECK(r.change.launch == Effect::Completed && m.eepromWrites + m.eepromReloads == unsigned(k != 0));
         flags(r.detail.open,k == 2 || k >= 4,k == 2 || k == 5,false,true);
         if (k == 3) CHECK(r.lastStatus == (0x2000u | m.core[0x502]));
@@ -415,6 +482,8 @@ int main() {
         refusals(p);
         limits(p,false);
         limits(p,true);
+        reloadGeneration(p);
+        failedRelease(p);
         completion(p);
         faults(p,false);
         faults(p,true);

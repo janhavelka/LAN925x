@@ -14,6 +14,9 @@ EtherCAT cycle has been qualified.
 - Added optional `Controller::EepromMaintenance` for one checked word
   write or a separate reload on an assigned external EEPROM. Both
   default to off and remain bench-unverified on all three parts.
+  Users of the initial snapshot should advance the generation after
+  any possible reload before starting up again. A refusal now stays
+  primary if release also fails. Check `releaseFailure` separately.
 
 - Added the optional `LAN925X_ENABLE_CONFIG_AREA` codec for external
   EEPROM words 0–7, including digital I/O pin mapping. It defaults to

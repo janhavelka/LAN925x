@@ -38,6 +38,7 @@ constexpr Action reloadPlan[]{
     Held, Assigned, Idle, Reload, PollReload,
     Held, Assigned, Release, Released
 };
+constexpr unsigned releaseSteps = 4; // Held, Assigned, Release, Released in both plans.
 
 struct Plan {
     const Action* actions;
@@ -133,7 +134,6 @@ Result Controller::EepromMaintenance::begin(
     limit_ = limit;
     csrPolls_ = csr;
     step_ = 0;
-    outcome_ = Code::Success;
     return check();
 }
 
@@ -146,8 +146,8 @@ void Controller::EepromMaintenance::observe(std::uint32_t value) noexcept {
     const auto stopIdle = [&](Code reason) {
         if (a == Initial) code = reason;
         else {
-            outcome_ = reason;
-            step_ = sequence.count - 4; // Check both owner bytes before release.
+            r.refusal = reason;
+            step_ = sequence.count - releaseSteps;
             code = Code::Pending;
         }
     };
@@ -265,11 +265,17 @@ Result Controller::EepromMaintenance::check() noexcept {
             *write = CoreEffect::Possible;
             if (a == Claim) d.open.eepromClaimUnresolved = true;
             if (effect(a) == W::Command) d.open.eepromCommandOutstanding = true;
+            // Survives a lost reply and destruction of a pending workspace.
+            if (a == Reload) owner_.revokedGeneration_ = r.generation;
         }
         if (d.code == Code::Success) *write = CoreEffect::Completed;
     }
     if (reply.value) observe(*reply.value);
-    if (d.code == Code::Success) d.code = ++step_ == sequence.count ? outcome_ : Code::Pending;
+    if (d.code == Code::Success && ++step_ < sequence.count) d.code = Code::Pending;
+    if (d.code != Code::Pending && step_ >= sequence.count - releaseSteps) {
+        if (d.code != Code::Success) r.releaseFailure = d.code;
+        if (r.refusal) d.code = *r.refusal;
+    }
     // Even completed CSR writes can leave the actual change uncertain.
     if (r.change.launch != CoreEffect::None && d.code != Code::Success)
         d.open.writePossiblyCommitted = true;

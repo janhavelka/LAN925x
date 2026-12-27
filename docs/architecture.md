@@ -1413,7 +1413,11 @@ permission, coordination with the master and restoration belong to the caller.
   `0508`. A successful write leaves the loaded configuration alone.
 - `startReload(deadlineUs, eepromPolls, csrPolls)` requests a separate
   reload without staging data or requiring write enable. A successful
-  reload closes the controller. Discard mappings and cached settings
+  reload closes the controller. As soon as RELOAD may have launched
+  (`change.launch` differs from `CoreEffect::None`), the controller
+  rejects discovery with the old generation, even after abandonment
+  or a lost reply. Once the operation ends, advance the generation,
+  discard mappings and cached settings, resolve any open conditions
   and run startup again. Check station alias, enhanced link detection
   and MI link settings after a cold start. A manual reload leaves those
   [first-load settings](config-area.md) alone.
@@ -1427,7 +1431,12 @@ wire counts at nine bytes per exchange. One absolute deadline includes
 verification and release. A matching busy sample followed by clean idle
 is mandatory for each command. A missed busy interval, ignored command,
 missing enable or acknowledgement error can return `NotReady`. A word
-mismatch returns `ConfigurationMismatch`. Cleanup itself can fail.
+mismatch returns `ConfigurationMismatch`. When a refusal requires
+checked release, `refusal` records it while `detail.code` is still
+`Pending`. The final `detail.code` preserves that first failure.
+`releaseFailure` reports a separate failure checking ownership,
+releasing the claim or verifying release. The last attempt, native
+and cleanup errors, cumulative counts and open flags remain in `detail`.
 
 `before` and `after` retain observed words. Check `detail.code` for success
 including release readback. The `preRead`, `change` and `verifyRead` launch
@@ -1887,7 +1896,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
-| Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE. After possible RELOAD verify routing and revalidate startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
+| Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE. After possible RELOAD advance generation when the operation ends and verify routing before startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
 | Possible or completed port status clear | Preserve `beforeClear` and account for potential loss across the entire bank. Restore CS, resolve CSR and confirm MI ownership with the master. After startup take a new passive snapshot. Never repeat the clear to test delivery. | Isolate and reset externally if bus or claim state is unknown. A reset cannot recover lost evidence. |
 | `miiClaimUnresolved`, `miiCommandOutstanding` or interrupted MII access | Resolve CS and CSR first. Coordinate with the master to confirm idle, selectors, data and control before reuse. A failed stage may affect only CSR DATA. Check `writePossiblyCommitted` and the separate MI effects. Verify any possible or completed PHY update and account for lost status or interrupts. Never replay a claim, command, consuming read or release to determine delivery. | If command state or ownership remains unknown, isolate and reset externally, advance generation and revalidate startup. Recheck the external PHY separately. Startup cannot prove release or recover lost events. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |

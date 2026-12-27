@@ -1,7 +1,7 @@
 # Prompt 43 — Write one EEPROM word and request a reload
 
 Status: PARTIAL
-Revision: 91ad0e7a093c926e204edba17a88350eb4b8bd28
+Revision: 7498fef8d63c8c6cb306a59ff2ca44063fcb41f0
 Output: eeprom-maintenance
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the phase b base
+`91ad0e7a093c926e204edba17a88350eb4b8bd28`.
 Eligibility selected [43](../prompts/43_eeprom-maintenance.md) after
 42 completed prompts. Checked [recovery](prompt_14.md), the
 [external read](prompt_28.md) and [standalone evidence](prompt_39.md)
@@ -116,8 +117,76 @@ with the former expected word stops at comparison. No replay.
   Checked compiler definitions, both component symbols, ELF and binary.
   This is compile evidence only.
 
-Wrapper native and repository receipt, phase c independent review and
-phase d acceptance remain pending. Hosted CI deferred. No Clang, ASan,
-hardware access, interoperability or conformance evidence. Confirm
+### Phase c independent review
+
+The wrapper verified main equal to origin/main at the revision above.
+The phase b edit receipt on `91ad0e7` passed both inventory checks,
+whitespace, native configure and build, 47 tests, eligibility, reports,
+repository integrity and the repository tests. Reviewed the full
+24-file change against the three producer contracts and the
+[operation result](../prompts/4_operation-result.md) requirements.
+Two fresh parallel read-only reviews covered sources and rights and
+independently derived test vectors. Reverified all 32 cached PDFs and
+checked the tables and notes above. All parts share the three command
+codes, two-byte write and first-load exceptions. The read window is
+four bytes on LAN9252 and eight on LAN9253/54.
+The disputed PDI rights and fixture restrictions still apply.
+
+Reproduced both recovery issues on all three simulated parts before
+changing the [driver](../../src/EepromWrite.cpp) and
+[result](../../include/LAN925x/Controller.h).
+
+- After a successful reload the old generation still permitted startup.
+  At the first possible RELOAD launch the driver now revokes that
+  generation using the existing discovery guard. The [tests](../../tests/test_eeprom_maintenance.cpp)
+  cover success, abandonment, a lost reply and a confirmed refusal before
+  CS at exchange 35. A possible launch blocks startup without CS until
+  generation advances. A confirmed refusal leaves the generation usable
+  after independent recovery. Updated the [caller contract](../architecture.md#external-eeprom-maintenance)
+  and [migration note](../../CHANGELOG.md).
+- A comparison at exchange 76 observed 0034h instead of 1234h. A refusal
+  at 77 returned only TransferError. The result now retains the original
+  `refusal` during cleanup and as the final primary code. A separate
+  `releaseFailure` preserves the secondary code alongside transport
+  details. Injected pre-CS refusals at all 16 cleanup exchanges after
+  a wrong old value, failed verification or missing acknowledgement on
+  WRITE or RELOAD. All 192 cases retained both outcomes and the unresolved
+  claim. No second change occurred.
+- Replaced the reload vectors' filler and reserved bits with four
+  synthetic 80h configurations. Checked CRC bytes 68h, EEh, 36h and B0h
+  independently and decoded each with the optional configuration codec.
+  Only 53/54 enable ERRLED. Alias and both link settings stayed unchanged.
+
+### Phase c checks on the correction
+
+- GCC 15.1 strict C++17 Release with maintenance alone and Debug trapping
+  UBSan with libstdc++ assertions, all options off and on, each passed
+  isolated headers and 6/6 suites. Ran the five phase b suites plus
+  compatibility_startup. The inventory self-test passed 309 rows,
+  132 selectors and 21 rejection cases.
+- Both fresh 67-file exports passed the standalone clients and CMake
+  target and source consumers. GNU nm confirmed both entry points absent
+  from the default archives and present in enabled Release. All three
+  archives imported only abort and had no writable objects. Repacked
+  after the migration note. Only the changelog differed per package.
+  The managed PlatformIO native 1.2.1 consumer ran the 112-byte example.
+  Both final exports passed the enabled maintenance suite at O3 with
+  trapping UBSan.
+- Per export, temporary model tests at 20, 30, 30.000001, 40 and 80 MHz
+  passed 4,080 deadline checks at dispatch boundaries and 480 unknown
+  progress cases at WRITE and RELOAD launch. Only seven clocked bytes
+  launched the change, with no replay even on failed CS release.
+  Another 960 cleanup faults combined a prior refusal with late return,
+  reset, lost reply or native and CS errors. A reset after one byte
+  reports a short transfer and generation change together. Corrected
+  the temporary expectation and checked full-frame reset separately.
+- Verified ESP-IDF 6.1.1 at `051e4c4e`. Launcher activation again failed
+  to find esp-clangd. The installed SDK Python and process-local paths
+  built the extracted ESP32-S3 consumer. Verified enabled compiler
+  definitions, both Xtensa component symbols, ELF and binary.
+
+The wrapper's correction receipt and clean phase d acceptance are pending.
+Hosted CI deferred. No local Clang or ASan run, hardware access, programming,
+interoperability or conformance evidence. Confirm
 actual PDI command rights, enable timing, busy visibility and independent
 readback under [bench 76](../prompts/76_eeprom-capture.md).

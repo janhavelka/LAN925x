@@ -1306,6 +1306,8 @@ struct EepromMaintenanceResult {
     CoreEffect claim{}, dataWrite{}, release{};
     EepromCommandResult preRead{}, change{}, verifyRead{};
     std::optional<std::uint16_t> before{}, after{}; ///< Observations, even on comparison failure.
+    std::optional<OperationCode> refusal{}; ///< First failure requiring checked release.
+    std::optional<OperationCode> releaseFailure{}; ///< Independent failure during checked release.
 };
 
 /// Bench-unverified external EEPROM commands. Hold assignment and exclude
@@ -1323,7 +1325,7 @@ public:
         std::uint32_t wordAddress, std::uint32_t capacityWords,
         std::uint16_t expectedOld, std::uint16_t replacement,
         std::int64_t deadlineUs, std::uint16_t eepromPolls, std::uint16_t csrPolls) noexcept;
-    /// Requires a fresh startup after reload, even on success.
+    /// After any possible reload, advance generation after the operation ends and start up again.
     [[nodiscard]] EepromMaintenanceResult startReload(
         std::int64_t deadlineUs, std::uint16_t eepromPolls, std::uint16_t csrPolls) noexcept;
     [[nodiscard]] EepromMaintenanceResult check() noexcept;
@@ -1337,7 +1339,6 @@ private:
     std::uint16_t expected_{}, replacement_{}, limit_{}, csrPolls_{};
     unsigned step_{};
     bool running_{};
-    OperationCode outcome_{};
     EepromMaintenanceResult begin(Operation op, std::uint32_t word, std::uint32_t capacity,
                                    std::uint16_t expected, std::uint16_t replacement,
                                    std::int64_t deadline, std::uint16_t limit, std::uint16_t csr) noexcept;
