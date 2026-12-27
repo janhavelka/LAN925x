@@ -1,7 +1,7 @@
 # Prompt 44 — Expose the remaining PDI-owned clock settings
 
-Status: PARTIAL
-Revision: 4eab8bdf86f4eaa634cd951142aa4e77296def2d
+Status: COMPLETE
+Revision: eceb49552b21e2bb6371c592ed3959593952ac2a
 Output: clock-controls
 Checks: PASS
 
@@ -166,10 +166,39 @@ The default stack write path admits neither the adjustments nor start.
   effects. Only seven bytes launched the modeled command. Recovery
   never replayed it.
 
-### Remaining work
+### Phase d acceptance
 
-Keep prompt 44 PARTIAL pending the wrapper's clean phase d acceptance
-receipt for the reviewed revision. The wrapper owns
-standard native and repository checks and Git writes. Hosted CI deferred.
+The wrapper verified clean main equal to origin/main at the revision
+above. The phase c documentation receipt on `4eab8bd` passed inventory,
+whitespace, eligibility and repository checks. Clean acceptance on
+`eceb495` passed whitespace, strict C++17 Release configure and build,
+48/48 default suites, the budget example, eligibility, reports,
+repository integrity and 17 repository tests. The two LAN9253 layouts
+used 592 and 640 bytes with four SyncManagers each.
+
+Two fresh parallel read-only reviews covered original rights and
+independently derived vectors. Neither found a blocker. Reverified the
+32 cached PDFs and compared the 48 clock pages with the seven inventory
+rows and the 23-file diff from `710a5fd`. Confirmed LAN9252 refusals,
+the LAN9253/54 LATCH0 comparison, difference resets, possible effects
+after a lost reply and inactive SYNC start guards on all three parts.
+
+- Strict GCC Release with all options and console maintenance passed
+  48/48. The standalone check reconciled 867 inventory variants and
+  found only `abort` imported and no writable objects in the archive.
+  Both single-option Release builds and both trapping UBSan builds
+  passed the nine focused suites each. Inventory self-test passed
+  309 rows, 132 selectors and 21 rejection cases.
+- Matched each 70-file extraction to the accepted checkout, including
+  the reserialized component manifest. Rechecked isolated dependencies,
+  CMake target and source consumers, standalone clients, the managed
+  native example and enabled and disabled archive symbols. Each export
+  passed the optimized clock suite and the phase c supplemental vectors
+  under trapping UBSan. Verified both definitions and symbols in the
+  existing ESP32-S3 build. No target rebuild.
+
+Only the ledger, index and this report changed at closure. Offset timing,
+SYNC start ownership, extension and inactive readback remain unverified
+until [prompt 71](../prompts/71_clock-capture.md). Hosted CI deferred.
 No local Clang or ASan run, hardware access, programming, physical timing,
 interoperability or conformance evidence.
