@@ -283,6 +283,27 @@ struct DcResult {
     std::optional<DcSample> sample{}; ///< Only on complete success.
 };
 
+#if (defined(LAN925X_ENABLE_CLOCK_CONTROLS) && LAN925X_ENABLE_CLOCK_CONTROLS) || \
+    (defined(LAN925X_ENABLE_SYNC_START) && LAN925X_ENABLE_SYNC_START)
+struct ClockWriteResult {
+    OperationResult detail{};
+    std::uint32_t generation{};
+    std::uint16_t address{}; ///< Current indirect target, including guards.
+    std::optional<std::uint32_t> lastCommand{};
+    CoreEffect low{}, high{}; ///< Separate effects, even on failure between halves.
+    /// Discard previous DC observations, including differences, even while pending.
+    [[nodiscard]] bool discardObservations() const noexcept {
+        return low != CoreEffect::None || high != CoreEffect::None;
+    }
+};
+#endif
+
+#if defined(LAN925X_ENABLE_CLOCK_CONTROLS) && LAN925X_ENABLE_CLOCK_CONTROLS
+enum class ClockSetting : std::uint8_t {
+    CompareLatch0, TimeOffset, TimeDelay, SpeedStart, TimeFilter, SpeedFilter
+};
+#endif
+
 enum class SyncChannel : std::uint8_t { Sync0, Sync1 };
 enum class LatchRoute : std::uint8_t { SharedPad, Unavailable, HeldLow, AlternatePad };
 enum class LatchChannel : std::uint8_t { Latch0, Latch1 };
@@ -726,6 +747,12 @@ public:
     class EventPass;
     class Watchdogs;
     class DcRead;
+#if defined(LAN925X_ENABLE_CLOCK_CONTROLS) && LAN925X_ENABLE_CLOCK_CONTROLS
+    class ClockControls;
+#endif
+#if defined(LAN925X_ENABLE_SYNC_START) && LAN925X_ENABLE_SYNC_START
+    class SyncStart;
+#endif
     class SyncPulses;
     class PinFunctions;
     class LatchCapture;
@@ -1078,6 +1105,56 @@ private:
     unsigned step_{};
     bool running_{};
 };
+
+#if defined(LAN925X_ENABLE_CLOCK_CONTROLS) && LAN925X_ENABLE_CLOCK_CONTROLS
+/// LAN9253/54 only. The caller coordinates exclusive access with the network.
+/// One CSR, two for offset. Allow polls + 3 exchanges per CSR, three per call.
+class Controller::ClockControls final {
+public:
+    explicit ClockControls(Controller& owner) noexcept : owner_(owner) {}
+    ~ClockControls();
+    ClockControls(const ClockControls&) = delete;
+    ClockControls& operator=(const ClockControls&) = delete;
+    [[nodiscard]] ClockWriteResult start(ClockSetting setting, std::uint64_t value,
+        bool networkLeavesToHost, std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] ClockWriteResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    ClockWriteResult result_{};
+    std::uint64_t value_{};
+    std::uint16_t address_{}, polls_{};
+    unsigned width_{};
+    bool upper_{}, running_{};
+};
+#endif
+
+#if defined(LAN925X_ENABLE_SYNC_START) && LAN925X_ENABLE_SYNC_START
+/// Bench-unverified. Hold 0980[0] and 0981[4,3,0] clear with the peer.
+/// Fourteen CSRs. Allow polls + 3 exchanges per CSR, three per call.
+class Controller::SyncStart final {
+public:
+    explicit SyncStart(Controller& owner) noexcept : owner_(owner) {}
+    ~SyncStart();
+    SyncStart(const SyncStart&) = delete;
+    SyncStart& operator=(const SyncStart&) = delete;
+    [[nodiscard]] ClockWriteResult start(std::uint64_t ns, bool networkLeavesToHost,
+        std::int64_t deadlineUs, std::uint16_t polls) noexcept;
+    [[nodiscard]] ClockWriteResult check() noexcept;
+
+private:
+    Controller& owner_;
+    alignas(std::max_align_t) std::byte storage_[512];
+    Session* session_{};
+    ClockWriteResult result_{};
+    std::uint64_t ns_{};
+    std::uint16_t polls_{};
+    unsigned step_{};
+    bool running_{};
+};
+#endif
 
 /// Keep exclusive access and stable assignment through the final check.
 /// One deadline, at most three exchanges per call, polls + 3 per CSR.

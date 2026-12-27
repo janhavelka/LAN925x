@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added optional `Controller::ClockControls` for six LAN9253/54 settings
+  and a separate `Controller::SyncStart` for a 64-bit cyclic start on
+  all three parts. Both default to off. SYNC start remains bench-unverified.
+
 - Added optional `Controller::EepromMaintenance` for one checked word
   write or a separate reload on an assigned external EEPROM. Both
   default to off and remain bench-unverified on all three parts.

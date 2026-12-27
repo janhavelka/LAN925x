@@ -86,9 +86,9 @@ void syncRights(Map map) {
         send(chip, {2,3,4,low,9,Byte(low == 0x81 ? 1 : 4),128});
         send(chip, poll, Error::Rights);
     }
-    for (Byte owner : {Byte(0),Byte(1)}) {
-        chip.core[0x980] = owner;
-        send(chip, {2,3,4,0x90,9,4,128});
+    chip.core[0x980] = 1;
+    for (Byte low : {Byte(0x90),Byte(0x94)}) {
+        send(chip, {2,3,4,low,9,4,128});
         send(chip, poll, Error::Rights);
     }
     send(chip, {2,3,4,0x8E,9,2,192});
@@ -98,6 +98,32 @@ void syncRights(Map map) {
     send(chip, poll, Error::Rights);
     check(chip.core[0x220] == 12 && !chip.core[0x981] && !chip.core[0x990] &&
           !chip.core[0x9A0] && !chip.core[0x9A4], "denied SYNC accesses leave state intact");
+    chip.core[0x980] = 0;
+    for (Byte low : {Byte(0x90),Byte(0x94)}) {
+        send(chip, {2,3,4,low,9,4,128});
+        check(send(chip,poll).coreWrite && chip.core[0x900+low] == 0x34, "start under ECAT");
+    }
+}
+
+void clockRights(Map map) {
+    ChipModel chip(map);
+    const Bytes poll{3,3,4,0,0,0,Byte(map.part == 0x9252 ? 0 : 255)};
+    struct Field { Byte offset, width; };
+    constexpr Field fields[]{{0x10,4},{0x20,4},{0x24,4},{0x28,4},{0x30,2},{0x34,1},{0x35,1}};
+    for (auto f : fields) {
+        send(chip,{2,3,0,Byte(f.width == 1 ? 7 : 128),0,0,0});
+        send(chip,{2,3,4,f.offset,9,f.width,128});
+        const bool allowed = map.part != 0x9252;
+        check(send(chip,poll,allowed ? Error::None : Error::Rights).coreWrite == allowed,
+              "clock PDI rights");
+    }
+    send(chip,{2,3,0,16,0,0,0});
+    for (auto f : {Field{0x10,2},Field{0x14,4},Field{0x2C,4},Field{0x30,2},Field{0x32,2},
+                   Field{0x34,1},Field{0x35,1},Field{0x90,2}}) {
+        send(chip,{2,3,4,f.offset,9,f.width,128});
+        send(chip,poll,Error::Rights);
+    }
+    check(chip.clockWrites == (map.part == 0x9252 ? 0u : 7u), "only legal writes");
 }
 
 void pinRights(Map map) {
@@ -714,7 +740,8 @@ void extensions() {
         return true;
     };
     chip.hooks.core = [](std::uint16_t address, std::size_t width, bool write, Word& word) {
-        if (address != 0x920 || width != 4 || write) return false;
+        // A synthetic extension outside the modeled clock registers.
+        if (address != 0xD00 || width != 4 || write) return false;
         word = 0x11223344;
         return true;
     };
@@ -722,7 +749,7 @@ void extensions() {
     chip.fault(1).stopAfter = 4;
     check(send(chip, {3, 0, 0x5C, 0, 0, 0, 0}, Error::Short, 4).miso.back() == 0xDD && reads == 1,
           "system hook consumes once when output starts");
-    send(chip, {2, 3, 4, 0x20, 9, 4, 0xC0});
+    send(chip, {2, 3, 4, 0, 0x0D, 4, 0xC0});
     check(send(chip, {3, 3, 4, 0, 0, 0, 0}).coreRead &&
           send(chip, {3, 3, 0, 0, 0, 0, 0}).miso ==
           Bytes{0xDE, 0xDE, 0xDE, 0x44, 0x33, 0x22, 0x11}, "core hook via CSR");
@@ -741,6 +768,7 @@ int main() {
         eepromRights(map);
         miRights(map);
         syncRights(map);
+        clockRights(map);
         pinRights(map);
         clockLatches(map);
         processRam(map);

@@ -62,6 +62,12 @@ private:
     friend class Controller::EventRegisters;
     friend class Controller::Watchdogs;
     friend class Controller::DcRead;
+#if defined(LAN925X_ENABLE_CLOCK_CONTROLS) && LAN925X_ENABLE_CLOCK_CONTROLS
+    friend class Controller::ClockControls;
+#endif
+#if defined(LAN925X_ENABLE_SYNC_START) && LAN925X_ENABLE_SYNC_START
+    friend class Controller::SyncStart;
+#endif
     friend class Controller::SyncPulses;
     friend class Controller::PinFunctions;
     friend class Controller::LatchCapture;

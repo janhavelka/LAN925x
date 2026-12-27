@@ -370,6 +370,10 @@ public:
     // receiver. Supply the processing time separately (port 0 may be closed).
     std::uint64_t systemNs{};
     unsigned systemLatches{};
+    // Record the inputs to the hardware loop without simulating its response.
+    struct Comparison { Word supplied, risingLow; };
+    std::optional<Comparison> comparison{};
+    unsigned clockWrites{}, speedFilterResets{};
 
     // Qualified input transitions at system time. 52 pp.287-290,
     // 53 pp.358-361, 54 pp.380-383. The stimulus supplies the muxed level.
@@ -856,6 +860,11 @@ private:
         errorCode = 0;
         eepromCommand = 0;
         systemNs = systemLatches = 0;
+        comparison.reset();
+        clockWrites = speedFilterResets = 0;
+        core[0x931] = 0x10;
+        core[0x934] = 4;
+        core[0x935] = 12;
         pulses = releases = {};
         remainingNs = {};
         repeat0.reset();
@@ -1088,6 +1097,39 @@ private:
             s.recordCore(write, n);
             return true;
         }
+        // PDI columns on pp.278-281 / 349-352 / 371-374. Model exact
+        // commands, including each half of a non-atomic offset change.
+        if (write && a >= 0x910 && a <= 0x935) {
+            if (first) return false;
+            if (a == 0x910 && n == 4) {
+                Word edge{};
+                for (unsigned i = 0; i < 4; ++i) edge |= Word{core[0x9B0+i]} << (8*i);
+                comparison = Comparison{value,edge};
+            } else if ((a == 0x920 || a == 0x924 || a == 0x928) && n == 4) {
+                storeTime(a,value,4);
+            } else if (a == 0x930 && n == 2 && value >= 128 && value <= 16383) {
+                storeTime(a,value,2);
+                storeTime(0x92C,0,4);
+                storeTime(0x932,0,2);
+            } else if ((a == 0x934 || a == 0x935) && n == 1 && value <= 15) {
+                core[a] = Byte(value);
+                if (a == 0x934) storeTime(0x92C,0,4);
+                else ++speedFilterResets;
+            } else return false;
+            ++clockWrites;
+            s.recordCore(true,n);
+            return true;
+        }
+        // pp.285 / 356 / 378. Disputed start right, independent of
+        // ordinary SYNC control. Only inactive full-width use is tested.
+        if (write && (a == 0x990 || a == 0x994)) {
+            if (n != 4 || (core[0x980] & 1)) return false;
+            storeTime(a,value,4);
+            if (core[0x981] & 8) core[0x981] |= 1;
+            ++clockWrites;
+            s.recordCore(true,n);
+            return true;
+        }
         // DS00001909A pp. 278, 291, DS00003421B pp. 349, 362,
         // DS00003422B pp. 371, 384. Only the low byte refreshes the
         // system shadow. Buffer timestamps have independent PDI latches.
@@ -1192,8 +1234,9 @@ private:
             {0x420, 2, false, 0}, {0x440, 2, false, 0x40}, {0x442, 1, false, 0},
             {0x443, 1, false, 0},
             {0x900, 4, false, 0}, {0x904, 4, false, 0}, {0x908, 4, false, 0},
-            {0x910, 8, false, 0}, {0x918, 8, false, 0}, {0x92C, 4, false, 0},
-            {0x932, 2, false, 0},
+            {0x910, 8, false, 0}, {0x918, 8, false, 0}, {0x920, 8, false, 0},
+            {0x928, 4, false, 0}, {0x92C, 4, false, 0}, {0x930, 2, false, 0},
+            {0x932, 2, false, 0}, {0x934, 1, false, 0}, {0x935, 1, false, 0},
             {0x151, 1, false, 0}, {0x980, 1, false, 0}, {0x981, 1, false, 0},
             {0x982, 2, false, 0}, {0x984, 1, false, 0},
             {0x990, 8, false, 0}, {0x998, 8, false, 0},

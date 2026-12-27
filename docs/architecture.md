@@ -141,6 +141,8 @@ and [physical placement of its four blocks](reference/process-data.md).
   events and counters in order without taking a PHY management claim.
 - [Clock observations](#clock-observations) return one timestamp or
   deviation with its source and reset generation.
+- [Clock controls](#clock-controls) separate optional LAN9253/54 adjustments
+  from the independent SYNC start option on all parts.
 - [SYNC pulses](#sync-pulses) expose next times, routing, individual
   acknowledgements and PDI-owned writes.
 - [User RAM](#user-ram) has named read and write calls after startup.
@@ -1181,7 +1183,7 @@ change. Disabled capture can leave an old timestamp in place.
 All timestamp types expose `ns` in their native width. `TimeDifference`
 gives `SystemTimeDifference` with the raw word, `magnitudeNs()` and the
 part-specific comparison `localCopySmaller`. `SpeedDifference` gives the
-raw 16 bits and signed `counts()`. The driver never adjusts the clock.
+raw 16 bits and signed `counts()`. These reads never adjust the clock.
 Keep the [time bases](reference/events-and-clocks.md#read-the-right-clock)
 separate. The generation identifies the read. It supplies no capture
 sequence or proof of freshness.
@@ -1192,6 +1194,61 @@ three for `Processing` and one for any other source. On failure retain
 `address`, `lastCommand`, `snapshotRead` and the [open conditions](#recovery).
 A possible latch can outlive a lost reply. Even `Completed` covers only
 the low command for a system pair. Discard both halves on failure.
+
+## Clock controls
+
+Both options default to off. Use the same definitions in the library and
+consumer. After four-wire compatibility startup with an external EEPROM,
+coordinate a quiet interval with the peer. Keep one PDI owner and stable
+clocks, routing and ownership until the last check. Inhibit outputs that
+depend on the clock. The caller supplies the value and explicitly declares
+that the network leaves this change to the host. A false declaration
+returns `InvalidRequest` without callbacks. No stack span grants this access.
+
+With `LAN925X_ENABLE_CLOCK_CONTROLS`, call
+`Controller::ClockControls::start(setting, value, networkLeavesToHost, deadlineUs, polls)`.
+Only LAN9253 and LAN9254 admit these writes. LAN9252 refuses every setting
+before traffic. No documented assignment bit grants them. In particular,
+0980 bit 0 selects SYNC ownership and bit 4 selects LATCH0 ownership.
+
+| `ClockSetting` | Value supplied by the caller | Effect |
+| --- | --- | --- |
+| `CompareLatch0` | 32 bits | Feed a comparison against LATCH0 positive edge time at 0910. Verify the input route and capture history first. This neither sets the time nor consumes the capture. |
+| `TimeOffset` | Complete 64-bit offset pattern | Write 0920 then 0924. A partial write can already change the offset added to local time. |
+| `TimeDelay` | 32 bits | Write the reference delay at 0928. |
+| `SpeedStart` | 0080h through 3FFFh | Write 0930 and clear both time and speed differences. |
+| `TimeFilter` | 0 through 15 | Write 0934 and clear System Time Difference. |
+| `SpeedFilter` | 0 through 15 | Write 0935 and reset the internal speed filter. |
+
+With `LAN925X_ENABLE_SYNC_START`, use
+`Controller::SyncStart::start(ns, networkLeavesToHost, deadlineUs, polls)`
+on any of the three parts. This option is **bench-unverified** through
+[prompt 71](prompts/71_clock-capture.md). Have the peer keep 0980 bit 0
+clear and the unit inactive. Clear auto-activation and extension with
+the peer before starting. The [conflicting notes](reference/events-and-clocks.md#read-the-right-clock)
+matter even for a 64-bit request because compatibility SPI writes two
+separate DWORDs. The driver never changes assignment or activation.
+
+Before each write and each read, and once after both reads, the driver
+checks 0980 bit 0 and Activation 0981 bits 0, 3 and 4 for zero. It writes
+0990 then 0994 and compares both inactive readbacks in the same order.
+The read field describes the next SYNC0 pulse. A mismatch returns
+`Invalidated`. A changed guard returns `ConfigurationMismatch` and
+leaves access uncertain if a write was possible. All-high guard bytes
+return `FloatingBus`. These checks cannot detect a change and return
+between commands. Never infer pulse timing from a successful readback.
+
+For either option call `check()` while the result is `Pending`. One deadline
+covers at most three exchanges per call and `polls + 3` per CSR with a
+nonzero poll limit. Allow one CSR per adjustment, two for offset, or
+fourteen for SYNC start. Keep `address`, `lastCommand`, `generation`
+and both `low` and `high` effects. A completed CSR confirms command
+completion only. No pair is atomic. The caller owns any saved samples.
+As soon as `discardObservations()` is true, discard all prior clock and
+difference observations, even on a lost reply or abandoned operation.
+The driver caches no reusable sample. A fresh zero difference can
+reflect a reset of the filter. It cannot prove synchronization.
+Follow [recovery](#recovery) before taking another sample.
 
 ## SYNC pulses
 
@@ -1261,7 +1318,7 @@ has been prepared. Select `generate0` and `generate1` individually.
 `autoActivate` requests activation after a start write and `extendStart`
 selects 32-bit extension in the Activation table. The
 [start write conflict](reference/events-and-clocks.md#read-the-right-clock)
-remains with [prompt 44](prompts/44_clock-controls.md). These calls never
+is handled by the separate [start option](#clock-controls). These calls never
 write 0990. With `checkStart`, a start outside the near future can
 generate a signal immediately. `shortHorizon` selects about 2.1 s
 instead of half the DC range. `debugPulse` immediately pulses the
@@ -1911,6 +1968,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Possible or completed AL Control read without a usable reply | Resolve any outstanding command, start up again and inspect pending events. The stack must reconcile with the peer. A new request may already occupy the mailbox. Never replay the lost read. | Reset externally if engine ownership cannot be recovered. Reset cannot restore a lost request. |
 | Possible or completed process watchdog status read without a usable reply | Resolve any outstanding command and revalidate startup. Preserve the earlier event. Read AL events and the ordinary watchdog snapshot, then reconcile counters and peer activity. Never replay 0440 to check delivery. | Reset externally if engine ownership cannot be recovered. Reset cannot restore the lost event or status. |
 | Possible or completed timestamp latch without a usable sample | Discard partial data. Resolve the CSR and bus obligations and revalidate startup. Never resume with the upper word. A later caller request starts a new observation. | Reset externally if ownership or framing cannot be recovered. A reset discards capture history. |
+| Possible clock adjustment or SYNC start write | Inhibit dependent outputs. Restore CS, resolve CSR and repeat startup. Staging alone changes DATA. Discard old observations after any possible target write. With the peer verify both halves, configuration, activation and synchronization independently. Never replay a comparison or resume a partial change. | Isolate and reset externally if control or framing remains uncertain. Advance generation and establish the clock reference again. |
 | Possible or completed SYNC status read without a usable reply | Resolve bus and CSR obligations, revalidate startup and check AL events. Reconcile any missing pulse with the peer. Never read status again to test delivery. | Reset externally if ownership cannot be recovered. A reset cannot restore a pulse. |
 | `writePossiblyCommitted` on a SYNC control write | Inhibit dependent outputs. Resolve bus and CSR obligations, revalidate startup and check routing, activation and both cycles. Staging alone changes DATA. A launched command may already have emitted a pulse. Never replay it automatically. | Reset externally if control or framing remains unknown. Recheck retained PME routing after digital reset. |
 | Possible or completed LATCH time read without a usable pair | Record the channel, edge and possible event mask. Resolve bus and CSR obligations, revalidate startup and inspect status and AL events. Discard both halves. Never resume with the high word or replay the low read to test delivery. | Reset externally if ownership cannot be recovered. Reset cannot restore a missed edge. |

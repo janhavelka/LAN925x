@@ -10228,9 +10228,11 @@
       "effect": "PDI low-byte read latches system time. Prompt 25 reads low or both DWORDs. Prompt 44 owns the 53/54 low comparison write against LATCH0.",
       "owner_prompt": 44,
       "disposition": "operation",
-      "reason": "Host can use the documented function under its preconditions.",
+      "reason": "The clock case only observes time. A comparison requires an isolated reference peer and verified LATCH0 stimulus.",
       "case_names": ["clock"],
       "test_names": [
+        "clock_controls",
+        "chip_model",
         "register_catalog",
         "dc_snapshots",
         "csr_write",
@@ -10402,6 +10404,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
+        "clock_controls",
+        "chip_model",
         "register_catalog"
       ],
       "variants": {
@@ -10483,6 +10487,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
+        "clock_controls",
+        "chip_model",
         "register_catalog"
       ],
       "variants": {
@@ -10650,6 +10656,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
+        "clock_controls",
+        "chip_model",
         "register_catalog"
       ],
       "variants": {
@@ -10817,6 +10825,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
+        "clock_controls",
+        "chip_model",
         "register_catalog"
       ],
       "variants": {
@@ -10901,6 +10911,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
+        "clock_controls",
+        "chip_model",
         "register_catalog"
       ],
       "variants": {
@@ -11539,6 +11551,7 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated clock domain and a reference peer before changing DC timing.",
       "test_names": [
+        "clock_controls",
         "register_catalog",
         "sync_pulses",
         "chip_model",

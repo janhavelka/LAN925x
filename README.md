@@ -22,7 +22,12 @@ A [bounded AL event pass](https://github.com/janhavelka/LAN925x/blob/main/docs/a
 can run on a wakeup or a caller's timer. [Watchdog diagnostics](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#watchdog-diagnostics)
 keep process event acknowledgement separate from ordinary sampling.
 [Clock observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-observations)
-distinguish system time from local capture times. [SYNC operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#sync-pulses)
+distinguish system time from local capture times.
+[Optional clock controls](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-controls)
+require coordination with the network. Enable `LAN925X_ENABLE_CLOCK_CONTROLS`
+for LAN9253/54 adjustments or `LAN925X_ENABLE_SYNC_START` for the
+bench-unverified 64-bit start on all three parts. Both default to off.
+[SYNC operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#sync-pulses)
 read the next pulse per channel, acknowledge one signal or update PDI-owned
 cycle and activation settings. [LATCH capture](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#latch-capture)
 sets the mode of each edge and reads one coherent 64-bit timestamp.

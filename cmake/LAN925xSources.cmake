@@ -16,6 +16,7 @@ set(LAN925X_PUBLIC_HEADERS
 set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/AlDl.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Capabilities.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/ClockControls.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/CompatibilityStartup.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/ConfigArea.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Controller.cpp"
@@ -45,10 +46,12 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/SpanAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/StartupRecipe.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SyncPulses.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/SyncStart.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/UpperFifoWindow.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Watchdogs.cpp")
 set(LAN925X_PRIVATE_HEADERS
+    "${CMAKE_CURRENT_LIST_DIR}/../src/ClockAccess.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/ControllerSession.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/EepromAccess.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.h"

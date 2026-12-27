@@ -162,7 +162,14 @@ sequence against another reader relatching the value. Reject the pair
 on a short read, timeout or reset. Record a possible consumed edge. Keep
 writes out of the observation API. On 53/54 a PDI write to `0x0910` is
 compared with the LATCH0 positive edge time and feeds the clock control
-loop (53 p. 349). It does not set the clock.
+loop (53 p. 349, 54 p. 371). It does not set the clock.
+
+The [optional controls](../architecture.md#clock-controls) follow the PDI
+columns on 52 pp. 278–281, 53 pp. 349–352 and 54 pp. 371–374. Only 53/54
+allow the comparison, offset, delay, speed start and filter writes.
+Speed start also resets Speed Counter Diff. Writing the speed filter at
+`0x0935` resets its internal filter. Keep the upper nibbles of both filter
+bytes zero. No assignment bit for these fields is documented.
 
 The [capture operation](../architecture.md#latch-capture) treats a
 PDI-owned single event as possibly consumed as soon as the low command
@@ -173,8 +180,11 @@ need [bench verification](../prompts/71_clock-capture.md).
 
 **Documentation conflict.** The start time note ties the extension of a
 32-bit start time to Auto-activation, Activation bit 3. The Activation
-table assigns the extension to bit 4 (53 pp. 354, 356). Settle it on a
-fixture before writing a start time from the host.
+table assigns the extension to bit 4 (52 pp. 283, 285, 53 pp. 354, 356,
+54 pp. 376, 378). All three give the PDI a write right at `0x0990`
+while requiring ECAT assignment. The separate start option requires
+both bits clear and writes both DWORDs under inactive guards. Resolve
+ownership, extension and inactive readback on [bench 71](../prompts/71_clock-capture.md).
 
 **Rollover test.** Sample low `0xFFFFFFF0` with high `0x00000007`. Advance
 the live clock by 32 ns before the high read. The result must still be
