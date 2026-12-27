@@ -772,10 +772,17 @@ MiiResult Controller::Mii::check() noexcept {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     if (op == Operation::SignalQualityPrepare && step_ >= prefix && (a == SelectRegister || a == SelectPhy)) {
         const Preparation prep{(step_-prefix)/stride};
-        if (a == SelectPhy)
+        if (a == SelectPhy) {
             r.phyAddress = prep.slot < Preparation::direct && prep.slot % 4 == 1 ? 1 :
                            r.chipMode == 3 ? 2 : 0;
-        else if (prep.slot < Preparation::direct || plan.phase(step_) == MmdPhase::AddressMode)
+            // Report the upcoming transfer even if the PHY selector fails.
+            // Only the cumulative command count and test masks span PHYs.
+            r.readPolls = r.writePolls = 0;
+            r.readStatus.reset();
+            r.writeStatus.reset();
+            selectSignal(Preparation{prep.slot+1}.field());
+            if (r.mmd) selectMmd(MmdPhase::AddressMode);
+        } else if (prep.slot < Preparation::direct || plan.phase(step_) == MmdPhase::AddressMode)
             selectSignal(prep.field());
     }
     if (op == Operation::SignalQualityRead && a == SelectRegister &&

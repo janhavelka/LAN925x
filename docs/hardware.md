@@ -365,6 +365,9 @@ documents](reference/README.md) for the actual silicon revision.
   on read. [Prompt 47](prompts/47_signal-quality.md) follows the register
   descriptions (53 pp. 255–260, 54 pp. 276–281) and uses PHY_DCQ_CTL
   (30.21 bit 15) for both capture and the start of the next interval.
+  Section 10.2.14.4 gives two peak MSE save intervals, 524,288 ns and
+  1 ms (53 pp. 201–202, 54 pp. 222–223). Confirm the cadence before
+  assigning a duration to a sample. The driver assumes neither interval.
 - **Cable diagnostics.** Check [Microchip's LAN9253/54 update, KB 000014918](https://support.microchip.com/s/article/Updates-to-LAN9253-LAN9254-Documentation)
   before relying on cable fault or distance estimates. Characterize with
   the actual PCB, connector, cables and fault locations.

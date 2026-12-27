@@ -1759,6 +1759,15 @@ while pending. One claim covers the five paired writes in A then B
 order. The driver then disables SQI, programs seven thresholds and
 enables square mode on B, followed by the same settings on A.
 
+Exclude autonomous resets on **both** PHYs from preparation through
+the last read, including between MI claims. With fixed 100 Mbps full
+duplex, enhanced link detection can soft-reset a PHY on receive
+errors (DS00003421B p. 272, DS00003422B p. 293, §11.11.6). Check the
+loaded detection settings and fixed-mode straps before the test.
+The driver cannot detect such a reset from a saved preparation flag.
+On suspicion, discard the readings, advance the reset generation and
+follow [recovery](#recovery). Keep both test masks until reset is known.
+
 After successful preparation, call `startSignalQualityCapture` on
 `MiiPhy::A` or `B`. This writes 0x8000 to MMD 30.21 and starts a new
 worst-value interval on that PHY. Once capture succeeds, call
@@ -1779,8 +1788,11 @@ counts including selector checks, restoration and release.
 | Capture one PHY | `(118 + 7*M) * (3 + C)` |
 | Read five words | `(488 + 35*M) * (3 + C)` |
 
-`MiiResult::signal->completed` counts completed MI commands. MMD progress
-refers to the current or last indirect word. On a successful read,
+`MiiResult::signal->completed` counts completed MI commands across both
+PHYs. At a PHY switch, the target and register identify the upcoming
+transfer. Its command effects and poll history start empty even if
+the selector write fails. MMD progress refers to the current or last
+indirect word on that PHY. On a successful read,
 `result.signal->sample` holds all five words after verified release.
 `result.data` stays empty on this multiword path. A successful command
 cannot verify the undocumented test bus wiring.

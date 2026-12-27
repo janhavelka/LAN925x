@@ -42,6 +42,7 @@ static_assert(hasPreparation<Work> && hasCapture<Work> && hasRead<Work>);
 struct QualityTrace {
     std::vector<Bytes> frames;
     std::vector<std::size_t> launches;
+    std::vector<std::size_t> selections;
     void csr(Byte field, std::optional<Word> value = {}) {
         const Bytes poll{11,3,4,4,0,0,0,0,0};
         const Byte width = field == 16 || field == 20 ? 2 : 1;
@@ -52,7 +53,11 @@ struct QualityTrace {
         if (!value) frames.push_back({11,3,0,4,0,0,0,0,0});
     }
     void guard() { csr(22); csr(23); csr(16); }
-    void target(Byte phy) { guard(); csr(18,phy); }
+    void target(Byte phy) {
+        guard();
+        selections.push_back(frames.size()+3);
+        csr(18,phy);
+    }
     void mi(Byte reg, std::optional<Word> value = {}) {
         guard(); csr(19,reg);
         if (value) { csr(20,value); csr(20); }
@@ -195,6 +200,38 @@ void lostReply(Part p) {
           rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
           rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000).detail.code ==
               C::Success,"explicit external reset permits fresh preparation");
+}
+
+void switchFaults(Part p) {
+    const QualityTrace trace(2,21);
+    // Interrupt every PHY change, including the return to remapped A
+    // after B has latched its configuration. No MI command on the new
+    // target has started at the PHY address CSR launch.
+    for (unsigned i = 1; i <= 10; ++i) {
+        Rig rig(p,3);
+        auto& m = rig.m;
+        m.testWriteRegister = 21;
+        const auto call = trace.selections.at(i);
+        m.fault(call).loseAfter = 0;
+        const auto r = rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000);
+        const bool indirect = i == 10;
+        const auto completed = indirect ? 73u : i;
+        const auto reg = indirect ? 13 : i == 6 || i == 7 ? 21 : 20;
+        check(r.detail.code == C::LengthMismatch && flags(r.detail.open,true,false,true,true) &&
+              r.address == 0x512 && r.phyAddress == (i % 2 ? 1 : 2) && r.registerNumber == reg &&
+              r.read == Effect::None && r.write == Effect::None &&
+              !r.readStatus && !r.writeStatus && !r.readPolls && !r.writePolls &&
+              (indirect ? r.mmd && r.mmd->selector.index == 22 &&
+                          r.mmd->commands == std::array<Effect,8>{} : !r.mmd),
+              "PHY switch never attributes the previous transfer to its next target");
+        check(r.signal && !r.signal->state.prepared && r.signal->completed == completed &&
+              r.signal->state.touched == (i == 1 ? 1 : 3) &&
+              r.signal->state.testMode == (i < 5 ? 0 : i == 5 ? 1 : 3) &&
+              m.extended[2].dcq.activeConfig == 0x146E &&
+              m.extended[1].dcq.activeConfig == (indirect ? 0xAB65 : 0x146E) &&
+              m.miWrites + m.miReads == completed && m.log.size() == call,
+              "PHY switch retains cumulative effects and stops on reply loss");
+    }
 }
 
 void interruptions(Part p) {
@@ -405,15 +442,22 @@ void staleGeneration(Part p) {
 
 void delayed(Part p) {
     Rig rig(p);
-    prepareRig(rig);
     auto& m = rig.m;
     auto& work = rig.work;
-    check(work.startSignalQualityCapture(P::A,m.bus.nowUs+100,2,1).detail.code == C::Deadline &&
-          m.log.empty(),"reserve the whole capture before CS");
+    m.testWriteRegister = 21;
     m.miReadDelay = m.miWriteDelay = 2;
     m.busyReads = 1;
+    check(work.startSignalQualityPreparation(21,config,m.bus.nowUs+500,3,2).detail.code == C::Deadline &&
+          m.log.empty(),"reserve all preparation writes and cleanup before CS");
+    auto r = rig.finish(work.startSignalQualityPreparation(21,config,deadline,3,2),7000);
+    check(r.detail.code == C::Success && r.detail.attempts == (1808+136*3)*5 &&
+          r.readPolls == 3 && r.writePolls == 3,"preparation at both poll limits");
+    m.log.clear();
+    m.bus.sessions = 0;
+    check(work.startSignalQualityCapture(P::A,m.bus.nowUs+100,2,1).detail.code == C::Deadline &&
+          m.log.empty(),"reserve the whole capture before CS");
     m.signalSample(0,456,110,3);
-    auto r = rig.finish(work.startSignalQualityCapture(P::A,deadline,3,2),500);
+    r = rig.finish(work.startSignalQualityCapture(P::A,deadline,3,2),500);
     check(r.detail.code == C::Success && r.detail.attempts == (118+7*3)*5 &&
           r.readPolls == 3 && r.writePolls == 3,"capture at both poll limits");
     const auto calls = m.log.size();
@@ -501,6 +545,7 @@ int main() {
         if (!p.first()) {
             prepare(p,3,19);
             lostReply(p);
+            switchFaults(p);
             interruptions(p);
             measurements(p,0);
             measurements(p,3);

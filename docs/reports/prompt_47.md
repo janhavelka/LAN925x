@@ -1,7 +1,7 @@
 # Prompt 47 — Measure the PHY signal quality on LAN9253 and LAN9254
 
 Status: PARTIAL
-Revision: f80082c83207e02730f934dfe7b87c3452c29b1f
+Revision: 95f2294e46a88edfc6928c86d53bef9cc2cc88fb
 Output: signal-quality
 Checks: PASS
 
@@ -149,7 +149,7 @@ The wrapper passed inventory, whitespace, native configure and build,
 
 ### Phase b · Capture and read
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at `f80082c83207e02730f934dfe7b87c3452c29b1f`.
 Rechecked the 32 cached PDFs and the DCQ chapters and register pages
 listed above. Added [capture](../../src/SignalCapture.cpp) and
 [read](../../src/SignalRead.cpp) for one PHY after successful preparation
@@ -182,7 +182,57 @@ checked that neither operation replays and failed reads expose no sample.
   installed SDK 6.1.1 helper, Python and process-local Xtensa GCC 15.2
   paths at SDK commit 051e4c4e. The example does not call the operations.
 
-Wrapper checks for capture and read, independent phase c reviews and
-phase d acceptance remain open. Hosted CI deferred.
+The wrapper passed both inventory checks, whitespace, native configure
+and build, 51 tests, eligibility and both repository checks on the
+capture and read changes based on `f80082c`.
+
+### Phase c · Independent review and correction
+
+The wrapper verified main equal to origin/main at the revision above.
+Eligibility selected 47. Two fresh parallel reviews covered the whole
+change since `1299df0`. The source and rights review checked the entry
+sequence and every DCQ field against both original editions. The vector
+review independently derived the exchange counts and checked fault,
+reset, passive and disabled paths. Rechecked the findings against the
+diff, the pages listed above and the reset and MMD producer contracts.
+All 32 cached PDFs verified.
+
+- A failed PHY switch could report the preceding PHY's completed
+  transfer on the new target. For example, at exchange 4,519 with two
+  MI polls and one CSR poll, only B had latched its configuration.
+  [Mii.cpp](../../src/Mii.cpp) now describes A's upcoming selector with
+  empty transfer effects and poll history. The 73 completed commands
+  and both test masks survive. The new [switch fault vectors](../../tests/test_signal_quality.cpp)
+  failed against the earlier archive and passed after the change.
+  They lose the selector launch reply at all ten changes on each part
+  in mode 11. The successful wire sequence is unchanged.
+- Documented the [autonomous reset risk](../architecture.md#signal-quality)
+  on fixed full-duplex links in §11.11.6 (53 p. 272, 54 p. 293).
+  The caller must exclude these resets between claims. Recorded the
+  [conflicting peak save intervals](../hardware.md#documentation-conflicts-and-errata)
+  in §10.2.14.4. The model and driver assume no sampling period.
+
+### Phase c checks
+
+- The same seven focused suites passed in strict C++17 Release with
+  defaults, MMD alone, signal quality alone and all options with trapping
+  UBSan and libstdc++ assertions. The delayed preparation test reached
+  11,080 exchanges at three MI polls and two CSR polls. A short deadline
+  stopped preparation before CS. GNU nm confirmed three public operation
+  definitions when enabled and none when disabled. Inventory self-test
+  passed 309 rows and all 21 rejection cases.
+- Both fresh 77-file extractions matched the corrected MI source and
+  passed enabled CMake target and direct source consumers and linked
+  signal quality vectors. Native PlatformIO ran the 112-byte example.
+- The ESP-IDF launcher still lacked esp-clangd. Used the installed
+  6.1.1 helper and Python with process-local Xtensa GCC paths at SDK
+  commit `051e4c4e`. The first example copy lacked its sibling consumer
+  header. Restoring that directory from the extraction allowed the
+  enabled ESP32-S3 build to pass. Verified the three public operations
+  in the component archive and the ELF, map and binary outputs. The
+  firmware does not exercise the operations.
+
+Wrapper checks for this correction and clean phase d acceptance are
+pending. Hosted CI deferred. No fixture or console action is authorized.
 No Clang, ASan, Arduino rebuild or hardware evidence. The entire module,
 including reset as the test exit, remains bench-unverified until 75.
