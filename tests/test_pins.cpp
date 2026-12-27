@@ -1,5 +1,6 @@
 #include <LAN925x/Controller.h>
 #include "support/IrqModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -50,8 +51,8 @@ struct Rig {
     Work w{owner};
     GpioRouting gpio;
     LedRouting leds;
-    explicit Rig(Part p, Word hz = 40000000, Byte mode = 0, bool mirror = false)
-        : m(p.map), owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
+    explicit Rig(Part p, Word hz = 0, Byte mode = 0, bool mirror = false)
+        : m(p.map), owner(m.port(),testSpi(p.device,p.map,hz),
                         p.first() ? StartupBoard{0x5678,mode,1} : StartupBoard{0x5678,mode,1,0}),
           gpio{p.package,0x8029,0x85,0x84},
           leds{p.package,Byte((mode >= 2 ? 15 : 11) + (p.first() ? 0 : 16))} {
@@ -66,6 +67,7 @@ struct Rig {
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         m.log.clear();
         m.bus.sessions = 0;
+        if (p.map.pdi == 0x82) m.hooks.observing = [this] { m.bus.advance(1); };
         m.core[0x152] = 0x85;
         m.core[0x153] = 0x84;
         m.networkGpo(0x5AAA);
@@ -105,7 +107,13 @@ std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
         else if (p.first()) frames.push_back({11,hi,lo,0,0,0,0,0});
         else frames.push_back({11,hi,lo,4,0,0,0,0,0});
     };
+    const Byte upper = p.map.pdi == 0x82 ? 0x30 : 0;
     auto csr = [&](unsigned a, Byte width, unsigned data = 0) {
+        if (upper) {
+            const Byte bytes[]{Byte(data),Byte(data>>8)};
+            frames.push_back(directFrame(a,width,data ? bytes : nullptr));
+            return;
+        }
         read(4);
         if (data) frames.push_back({2,3,0,Byte(data),Byte(data>>8),0,0});
         frames.push_back({2,3,4,Byte(a),Byte(a>>8),width,Byte(data ? 128 : 192)});
@@ -118,14 +126,14 @@ std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
         if (v.write()) csr(0xF10,2,0xDA8B);
         else csr(0xF18,2);
     } else {
-        read(0x84,0);
+        read(0x84,upper);
         if (!p.first()) {
-            if (v.op == Op::LedRead || v.op == Op::LedPolarity) read(0x74,0);
+            if (v.op == Op::LedRead || v.op == Op::LedPolarity) read(0x74,upper);
             csr(0x142,2);
         }
         if (v.op == Op::LedDisable)
-            frames.push_back({2,0,0x84,Byte(p.first() ? 0 : 0x4E),Byte(p.first() ? 0xC0 : 0xC1),0,0x2C});
-        else if (v.op == Op::LedPolarity) frames.push_back({2,0,0x74,12,0,0,5});
+            frames.push_back({2,upper,0x84,Byte(p.first() ? 0 : 0x4E),Byte(p.first() ? 0xC0 : 0xC1),0,0x2C});
+        else if (v.op == Op::LedPolarity) frames.push_back({2,upper,0x74,12,0,0,5});
         else csr(v.led == I::Run ? 0x138 : 0x139,1,v.write() ? 29 : 0);
     }
     return frames;
@@ -172,7 +180,8 @@ void transcript(Part p, Case v, Word hz) {
 }
 
 void faults(Part p, Case v) {
-    const auto frames = wire(p,40000000,v,1);
+    const bool direct = p.map.pdi == 0x82;
+    const auto frames = wire(p,direct ? 12000000u : 40000000u,v,1);
     const auto count = frames.size();
     for (std::size_t n = 1; n <= count; ++n) for (unsigned k = 0; k < 7; ++k) {
         Rig rig(p);
@@ -193,7 +202,8 @@ void faults(Part p, Case v) {
         const bool launch = frame[0] == 2 && frame[1] == 3 && frame[2] == 4 && k;
         const bool poll = n > 1 && frames[n-2][0] == 2 && frames[n-2][1] == 3 && frames[n-2][2] == 4;
         const bool csrWrite = v.write() && !v.systemWrite();
-        const bool possible = (csrWrite && ((n+1 == count && k) || n == count)) ||
+        const bool possible = direct ? v.write() && n == count && k :
+                              (csrWrite && ((n+1 == count && k) || n == count)) ||
                               (v.systemWrite() && n == count && k);
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.gpio && !r.led &&
               r.write == (possible ? Effect::Possible : Effect::None) && m.bus.sessions == n - (k ? 0u : 1u) &&
@@ -214,7 +224,9 @@ void faults(Part p, Case v) {
         check(rig.owner.startup(m.bus.nowUs + deadline,{2,1,1}).detail.code == C::Success,
               "revalidation after bus and engine recovery");
         if (k == 4) continue;
-        const bool accepted = csrWrite ? n == count || (n+1 == count && k >= 2) : n == count && k >= 2;
+        // CS rise can commit the first GPO byte even on a short return.
+        const bool accepted = direct ? n == count && (k >= 2 || (k == 1 && v.op == Op::GpoWrite)) :
+                              csrWrite ? n == count || (n+1 == count && k >= 2) : n == count && k >= 2;
         if (v.op == Op::GpoWrite) check(m.core[0xF10] == (accepted ? 0x8B : 0xAA), "GPO delivery");
         if (v.op == Op::LedOverride)
             check(m.core[v.led == I::Run ? 0x138 : 0x139] == (accepted ? 29 : 0), "LED delivery");
@@ -451,6 +463,14 @@ void threePorts(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (Part p : {Part{Device::Lan9253,direct53,P::Qfn64},Part{Device::Lan9254,direct54,P::Tqfp80}}) {
+        for (auto v : cases) {
+            for (Word hz : {10000000u,12000000u}) transcript(p,v,hz);
+            faults(p,v);
+        }
+    }
+#endif
     for (auto p : parts) {
         for (auto v : cases) {
             if (p.first() && (v.led == I::Error || v.op == Op::LedPolarity)) continue;

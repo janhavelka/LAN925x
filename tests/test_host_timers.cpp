@@ -1,5 +1,6 @@
 #include <LAN925x/Controller.h>
 #include "support/IrqModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 
@@ -23,9 +24,8 @@ struct Part {
 struct Rig {
     IrqModel chip;
     Controller owner;
-    explicit Rig(Part p, Word hz = 40000000)
-        : chip(p.map), owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234,
-                3, hz, 80000000, true}, {0x5678, 0, 1, p.map.part == 0x9252 ?
+    explicit Rig(Part p, Word hz = 0)
+        : chip(p.map), owner(chip.port(), testSpi(p.device,p.map,hz), {0x5678, 0, 1, p.map.part == 0x9252 ?
                     std::nullopt : std::optional<Byte>(0)}) {
         check(owner.readTimer(deadline).detail.code == Code::NotReady &&
               owner.readFreeRun(deadline).detail.code == Code::NotReady &&
@@ -95,7 +95,7 @@ void interrupts(Part p) {
     // partial tick on a live load, pending bench verification.
     m.advanceTimers(9999);
     check(c.loadTimer(1,deadline).code == Code::Success && m.count == 1 && m.running &&
-          m.log.back().requested == Bytes{2,0,140,1,0,0,32}, "new running load");
+          m.log.back().requested == Bytes{2,Byte(p.map.pdi == 0x82 ? 0x30 : 0),140,1,0,0,32}, "new running load");
     m.advanceTimers(1);
     check(!m.asserted() && m.count == 0, "live load preserves phase, no IRQ at zero");
     // A wrap between the count and status reads leaves two distinct observations.
@@ -110,7 +110,7 @@ void interrupts(Part p) {
     m.advanceTimers(65535u * 2500);
     m.hooks.selected = [&] { m.advanceTimers(2500); };
     check(c.clearIrq(irq::timer,deadline).code == Code::Success &&
-          m.log.back().requested == Bytes{2,0,88,0,0,8,0} && m.count == 65535 &&
+          m.log.back().requested == Bytes{2,Byte(p.map.pdi == 0x82 ? 0x30 : 0),88,0,0,8,0} && m.count == 65535 &&
           m.status() == 0xCC020001 && !m.asserted(), "coalesced timer only");
     m.hooks.selected = {};
     m.advanceTimers(65535u * 2500);
@@ -202,17 +202,18 @@ void resetScopes(Part p) {
 
 using Frames = std::vector<Bytes>;
 Frames wire(Part p, Word hz, Op op) {
+    const Byte hi = p.map.pdi == 0x82 ? 0x30 : 0;
     const auto read = [&](Byte lo) {
         const bool newer = p.map.part != 0x9252;
-        if (hz <= 30000000) return Bytes{3,0,lo,0,0,0,Byte(newer ? 255 : 0)};
+        if (hz <= 30000000) return Bytes{3,hi,lo,0,0,0,Byte(newer ? 255 : 0)};
         return newer ? Bytes{11,0,lo,4,0,0,0,0,0} : Bytes{11,0,lo,0,0,0,0,0};
     };
     if (op == Op::FreeRunRead) return {read(156)};
     if (op == Op::TimerRead) return {read(140),read(144),read(88)};
-    if (op == Op::TimerLoad) return {read(140),{2,0,140,0xCD,0xAB,0,32}};
-    if (op == Op::TimerEnable) return {read(140),{2,0,140,0x34,0x12,0,32}};
-    if (op == Op::TimerStop) return {{2,0,140,255,255,0,0}};
-    return {{2,0,88,0,0,8,0}};
+    if (op == Op::TimerLoad) return {read(140),{2,hi,140,0xCD,0xAB,0,32}};
+    if (op == Op::TimerEnable) return {read(140),{2,hi,140,0x34,0x12,0,32}};
+    if (op == Op::TimerStop) return {{2,hi,140,255,255,0,0}};
+    return {{2,hi,88,0,0,8,0}};
 }
 
 void prepare(Rig& r, Op op) {
@@ -312,7 +313,7 @@ void exchanges(Part p, Word hz, Op op) {
             const bool held = fault == Release || fault == Combined;
             const auto sent = refused || fault == Combined ? 0 : fault == Short ? n-1 : n;
             const auto expected = fault == Reset ? State::Closed : refused && !i ? State::Ready : State::Uncertain;
-            check(d.code == code && d.operation == op && d.offset == frames[i][2] &&
+            check(d.code == code && d.operation == op && d.offset == 256u*frames[i][1]+frames[i][2] &&
                   d.sent == previous + sent && d.received == previous + (fault == Lost ? 0 : sent) &&
                   d.attempt.requested == n && d.deviceEffectPossible == (!refused || i != 0) &&
                   d.phase == (write ? OperationPhase::SystemWrite : OperationPhase::SystemRead) &&
@@ -321,6 +322,9 @@ void exchanges(Part p, Word hz, Op op) {
                   d.cleanupError == (held ? -6 : 0) && d.attempt.lateReturn() == (fault == Late || fault == Combined) &&
                   d.attempt.generationChanged == (fault == Reset) && flags(d.open,write && !refused,held) &&
                   bad.owner.state() == expected, "failure, progress, obligations and closure");
+            if (write && fault == Short)
+                check(chip.log.back().systemWriteUncertain == (p.map.pdi == 0x82),
+                      "direct partial system write risks corruption");
             if (write && fault != Reset)
                 check(effect(chip,op) == (!refused && fault != Short), "uncertain versus committed");
             if (held) chip.release();
@@ -354,6 +358,7 @@ void recover(Part p) {
     Rig r(p);
     auto& m = r.chip;
     auto& c = r.owner;
+    if (p.map.pdi == 0x82) m.hooks.observing = [&] { m.bus.advance(1); };
     m.fault(1).corruptReply = 0xDFFF1234;
     check(c.enableTimer(deadline).code == Code::Success && m.running && m.preload == 0x1234,
           "reserved config bits never replayed");
@@ -386,15 +391,20 @@ void recover(Part p) {
 } // namespace
 
 int main() {
-    for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}}) {
+    const auto exercise = [](Part p, std::initializer_list<Word> rates) {
         for (Word load : {0u,1u,65535u}) countdown(p,load);
         interrupts(p);
         counters(p);
-        resetScopes(p);
+        if (p.map.pdi == 0x80) resetScopes(p);
         recover(p);
-        for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u})
+        for (Word hz : rates)
             for (auto op : {Op::FreeRunRead,Op::TimerRead,Op::TimerLoad,Op::TimerEnable,Op::TimerStop,Op::IrqClear})
                 exchanges(p,hz,op);
-    }
+    };
+    for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}})
+        exercise(p,{20000000u,30000000u,30000001u,40000000u,80000000u});
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p,{10000000u,12000000u});
+#endif
     return failures ? 1 : 0;
 }

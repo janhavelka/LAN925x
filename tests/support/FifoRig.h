@@ -21,6 +21,8 @@ inline void check(bool pass, const char* message) {
 struct Part {
     Device device;
     Map map;
+    bool direct() const { return map.pdi == 0x82; }
+    Word clock() const { return direct() ? 12000000u : 40000000u; }
     bool modern() const { return map.part != 0x9252; }
 };
 
@@ -28,12 +30,13 @@ struct Rig {
     ChipModel chip;
     Controller owner;
     explicit Rig(Part p, Word hz, std::size_t cap = 64) : chip(p.map),
-        owner(chip.port(cap), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true},
+        owner(chip.port(cap), {p.device, SpiPdi(p.map.pdi), 0x1234, 3, hz, 80000000, true},
               p.modern() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1}) {
         chip.elapsed = 0;
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();
         chip.bus.sessions = 0;
+        if (p.direct()) chip.hooks.observing = [this] { chip.bus.advance(1); };
     }
 };
 

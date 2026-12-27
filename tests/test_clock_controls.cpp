@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -61,14 +61,15 @@ constexpr Field fields[]{
 struct Rig {
     ChipModel chip;
     Controller owner;
-    explicit Rig(Part p, Word hz = 40000000) : chip(p.map),
-        owner(chip.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
+    explicit Rig(Part p, Word hz = 0) : chip(p.map),
+        owner(chip.port(),testSpi(p.device,p.map,hz),
               p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
         chip.elapsed = 0;
         CHECK(owner.startup(deadline,{1,1,1}).detail.code == C::Success);
         CHECK(!chip.clockWrites);
         chip.log.clear();
         chip.bus.sessions = 0;
+        if (p.map.pdi == 0x82) chip.hooks.observing = [this] { chip.bus.advance(1); };
         chip.core[0x980] = 0x30;
         chip.core[0x981] = 6;
         chip.systemNs = 0x8877665544332211ULL;
@@ -162,6 +163,12 @@ std::vector<Bytes> wire(Part p, Field f, Word hz, unsigned polls) {
         return p.first() ? Bytes{11,3,lo,0,0,0,0,0} : Bytes{11,3,lo,4,0,0,0,0,0};
     };
     for (auto cmd : commands(f)) {
+        if (p.map.pdi == 0x82) {
+            const auto v = f.value >> (cmd.address == f.address ? 0 : 32);
+            const Byte data[]{Byte(v),Byte(v>>8),Byte(v>>16),Byte(v>>24)};
+            frames.push_back(directFrame(cmd.address,cmd.width,cmd.write ? data : nullptr));
+            continue;
+        }
         frames.push_back(read(4));
         if (cmd.write) {
             const auto v = f.value >> (cmd.address == f.address ? 0 : 32);
@@ -192,8 +199,9 @@ void transcript(Part p, Field f, Word hz) {
     const auto& d = r.detail;
     const auto frames = wire(p,f,hz,2);
     CHECK(d.code == C::Success && d.attempts == frames.size() && m.log.size() == frames.size());
-    CHECK(m.bus.sessions == frames.size() && r.generation == m.generation && r.lastCommand &&
-          r.address == (*r.lastCommand & 65535) && rig.owner.state() == A::Ready);
+    CHECK(m.bus.sessions == frames.size() && r.generation == m.generation &&
+          r.address == commands(f).back().address && rig.owner.state() == A::Ready);
+    CHECK(p.map.pdi == 0x82 ? !r.lastCommand : r.lastCommand && r.address == (*r.lastCommand & 65535));
     CHECK(d.operation == (f.sync() ? Operation::SyncStartWrite : Operation::ClockWrite));
     CHECK(r.discardObservations() && r.low == Effect::Completed &&
           r.high == (f.bytes == 8 ? Effect::Completed : Effect::None));
@@ -219,6 +227,7 @@ void transcript(Part p, Field f, Word hz) {
 template<class Work>
 void faults(Part p, Field f) {
     const auto seq = commands(f);
+    const bool direct = p.map.pdi == 0x82;
     const auto frames = wire(p,f,40000000,1);
     constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                         C::Invalidated,C::CleanupError,C::TransferError};
@@ -228,7 +237,7 @@ void faults(Part p, Field f) {
         auto& m = rig.chip;
         auto& fault = m.fault(n);
         if (!k) fault.refuse = true;
-        if (k == 1) fault.stopAfter = frames[n-1].size()-1;
+        if (k == 1) fault.stopAfter = direct && frames[n-1][0] == 2 ? 3 : frames[n-1].size()-1;
         if (k == 2) fault.loseAfter = 0;
         if (k == 3) fault.lateAfter = 1;
         if (k == 4) fault.resetAfter = frames[n-1].size();
@@ -236,17 +245,17 @@ void faults(Part p, Field f) {
         if (k == 6) fault.report = SpiTransfer{0,0,-12,-6,ClockActivity::Possible};
         const auto r = run(work,rig,f);
         const auto& d = r.detail;
-        const auto cmd = seq[(n-1)/4];
-        const auto pos = (n-1)%4;
+        const auto cmd = seq[direct ? n-1 : (n-1)/4];
+        const auto pos = direct ? 0 : (n-1)%4;
         const bool launch = k && pos == (cmd.write ? 2u : 1u);
         const bool poll = pos == (cmd.write ? 3u : 2u);
         const bool stage = k && cmd.write && pos == 1;
         const auto effect = [=](unsigned at) {
-            if (n > at+1) return Effect::Completed;
+            if (n > at+unsigned(!direct)) return Effect::Completed;
             return n > at || (n == at && k) ? Effect::Possible : Effect::None;
         };
-        const auto low = f.sync() ? 11u : 3u;
-        const auto high = f.sync() ? 23u : 7u;
+        const auto low = direct ? (f.sync() ? 3u : 1u) : (f.sync() ? 11u : 3u);
+        const auto high = direct ? (f.sync() ? 6u : 2u) : (f.sync() ? 23u : 7u);
         CHECK(d.code == codes[k] && d.attempts == n && m.log.size() == n && m.bus.sessions == n-(!k));
         CHECK(r.address == cmd.address && r.low == effect(low) &&
               r.high == (f.bytes == 8 ? effect(high) : Effect::None));
@@ -287,6 +296,22 @@ void exercise(Part p, Field f) {
     if (!f.allowed[p.column]) {
         CHECK(start(w,f,true,deadline,1).detail.code == C::InvalidRequest);
         CHECK(!observations && m.log.empty());
+        return;
+    }
+    if (p.map.pdi == 0x82) {
+        for (Word hz : {10000000u,12000000u}) transcript<Work>(p,f,hz);
+        faults<Work>(p,f);
+        if (f.bytes == 8) {
+            Rig abandoned(p);
+            {
+                Work pending(abandoned.owner);
+                auto r = start(pending,f,true,deadline,1);
+                while (r.detail.code == C::Pending && !r.discardObservations()) r = pending.check();
+                CHECK(r.detail.code == C::Pending && r.low == Effect::Completed);
+                flags(r.detail.open,false,true);
+            }
+            CHECK(abandoned.owner.state() == A::Uncertain && abandoned.chip.clockWrites == 1);
+        }
         return;
     }
     Rig abandoned(p);
@@ -352,13 +377,17 @@ void adjustments(Part p) {
     }
     Rig other(p);
     Work second(other.owner);
-    CHECK(start(w,fields[1],true,deadline,1).detail.code == C::Pending);
-    const auto low = w.check();
-    CHECK(low.address == 0x920 && low.lastCommand == 0x40920 && low.detail.code == C::Pending);
+    auto low = start(w,fields[1],true,deadline,1);
+    CHECK(low.detail.code == C::Pending);
+    if (p.map.pdi == 0x80) low = w.check();
+    CHECK(low.address == 0x920 && low.low == Effect::Completed && low.detail.code == C::Pending);
+    CHECK(p.map.pdi == 0x82 ? !low.lastCommand : low.lastCommand == 0x40920);
     CHECK(run(second,other,fields[2]).detail.code == C::Success);
     const auto high = w.check();
-    CHECK(high.address == 0x924 && high.low == Effect::Completed && high.high == Effect::Possible &&
-          high.detail.code == C::Pending && w.check().detail.code == C::Success);
+    CHECK(high.address == 0x924 && high.low == Effect::Completed);
+    if (p.map.pdi == 0x82) CHECK(high.high == Effect::Completed && high.detail.code == C::Success);
+    else CHECK(high.high == Effect::Possible && high.detail.code == C::Pending &&
+               w.check().detail.code == C::Success);
     CHECK(rig.read(0x920,8) == fields[1].value && other.read(0x920,8) == 0);
 }
 
@@ -402,16 +431,17 @@ void guards(Part p) {
     using Work = Controller::SyncStart;
     const auto f = fields[6];
     exercise<Work>(p,f);
+    const bool direct = p.map.pdi == 0x82;
     for (unsigned completed : {0u,12u,24u,36u,48u}) {
         Rig rig(p);
         Work w(rig.owner);
         if (!completed) rig.chip.core[0x981] |= 1;
         auto r = start(w,f,true,deadline,1);
         for (unsigned i = 0; i < 30 && r.detail.code == C::Pending; ++i) {
-            if (r.detail.attempts == completed) rig.chip.core[0x981] |= 1;
+            if (r.detail.attempts == (direct ? completed/4 : completed)) rig.chip.core[0x981] |= 1;
             r = w.check();
         }
-        CHECK(r.detail.code == C::ConfigurationMismatch && r.detail.attempts == completed+8);
+        CHECK(r.detail.code == C::ConfigurationMismatch && r.detail.attempts == (direct ? (completed+8)/4 : completed+8));
         CHECK(rig.chip.clockWrites == unsigned(completed>=12)+unsigned(completed>=24));
         CHECK(rig.owner.state() == (completed ? A::Uncertain : A::Ready));
     }
@@ -420,10 +450,10 @@ void guards(Part p) {
             if (n%12 == 4 && (bits == 8 || bits == 16)) continue;
             Rig rig(p);
             Work w(rig.owner);
-            rig.chip.fault(n).corruptReply = bits;
+            rig.chip.fault(direct ? n/4 : n).corruptReply = bits;
             const auto r = run(w,rig,f);
             CHECK(r.detail.code == (bits == 255 ? C::FloatingBus : C::ConfigurationMismatch));
-            CHECK(rig.chip.log.size() == n && rig.chip.clockWrites == unsigned(n>11)+unsigned(n>23));
+            CHECK(rig.chip.log.size() == (direct ? n/4 : n) && rig.chip.clockWrites == unsigned(n>11)+unsigned(n>23));
             CHECK(r.discardObservations() == (n>11));
             flags(r.detail.open,false,n>11);
             CHECK(rig.owner.state() == (n>11 || bits == 255 ? A::Uncertain : A::Ready));
@@ -432,12 +462,13 @@ void guards(Part p) {
     for (unsigned n : {36u,48u}) {
         Rig rig(p);
         Work w(rig.owner);
-        rig.chip.fault(n).corruptReply = 0;
+        rig.chip.fault(direct ? n/4 : n).corruptReply = 0;
         const auto r = run(w,rig,f);
         CHECK(r.detail.code == C::Invalidated && r.low == Effect::Completed && r.high == Effect::Completed);
-        CHECK(rig.owner.state() == A::Uncertain && rig.chip.log.size() == n && rig.chip.clockWrites == 2);
+        CHECK(rig.owner.state() == A::Uncertain && rig.chip.log.size() == (direct ? n/4 : n) && rig.chip.clockWrites == 2);
         flags(r.detail.open,false,true);
     }
+    if (direct) return; // No CMD echo on this map.
     Rig conflict(p);
     Work w(conflict.owner);
     conflict.chip.fault(13).corruptReply = 0x40010981;
@@ -454,6 +485,17 @@ void guards(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (Part p : {Part{Device::Lan9253,direct53,1},Part{Device::Lan9254,direct54,2}}) {
+        ordinaryPaths(p);
+#if TEST_CLOCK
+        adjustments(p);
+#endif
+#if TEST_START
+        guards(p);
+#endif
+    }
+#endif
     for (auto p : parts) {
         ordinaryPaths(p);
 #if TEST_CLOCK

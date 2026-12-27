@@ -73,7 +73,7 @@ bool prepare(DiagnosticSnapshot& s, const SpiProfile& p, unsigned ports, unsigne
         const auto rule = detail::fieldRule(p.device,p.pdi,item.reg,item.port);
         const auto& f = rule.field;
         const bool wide = item.reg == E::ProductId || item.reg == E::VendorId;
-        if (rule.reader != item.reader || f.path != RegisterPath::EscCsr ||
+        if (rule.reader != item.reader || !detail::corePath(f.path) ||
             f.readEffect != ReadEffect::Observe || f.widthBytes != (wide ? 8u : item.width) ||
             item.offset > f.widthBytes - item.width || f.address > 0x1000u - f.widthBytes ||
             (f.address + item.offset) % item.width) return false;
@@ -126,7 +126,7 @@ DiagnosticResult Controller::Diagnostics::startSnapshot(std::int64_t deadline, s
     if (session_ || owner_.busy_) return refused(Code::Busy);
     const auto& p = owner_.profile_;
     const auto mode = owner_.board_.chipMode.value_or(255);
-    if (!polls || p.pdi != SpiPdi::Compatibility || !p.externalEepromDefaults ||
+    if (!polls || !p.externalEepromDefaults ||
         mode > 3 || (mode == 1 && p.device == Device::Lan9252)) return refused(Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(Code::NotReady);
     result_ = {};
@@ -153,8 +153,9 @@ DiagnosticResult Controller::Diagnostics::check() noexcept {
     if (r.index < hosts) {
         const auto reg = host[r.index];
         const unsigned laterHost = hosts - r.index - 1;
-        const auto csr = static_cast<std::uint16_t>(remaining_ - laterHost - 1);
-        const auto reply = session_->readCheckedWord(reg,static_cast<std::uint16_t>(laterHost + 3u*csr),csr);
+        const auto coreReads = remaining_ - laterHost - 1;
+        session_->reserveGroup(coreReads,0,0,laterHost);
+        const auto reply = session_->readCheckedWord(reg);
         d = reply.detail;
         d.phase = OperationPhase::SystemRead;
         if (d.space == RegisterPath::System) session_->system_.publish(d);
@@ -175,7 +176,7 @@ DiagnosticResult Controller::Diagnostics::check() noexcept {
             // Host and Product IDs share the part number, not the revision.
             if (item.reg == E::ProductId && !item.offset && (sample.raw >> 16) != (samples[0].raw >> 16))
                 d.code = Code::WrongDevice;
-            else if (detail::contradictsStartup(p.device,owner_.board_,item.reg,sample.raw,item.offset != 0))
+            else if (detail::contradictsStartup(p.device,owner_.board_,item.reg,sample.raw,item.offset != 0,p.pdi))
                 d.code = item.reg == E::DlStatus ? Code::NotReady : Code::ConfigurationMismatch;
         }
     }

@@ -56,6 +56,9 @@ struct Fault {
     std::optional<std::size_t> stopAfter, loseAfter, resetAfter, lateAfter, stickAfter, releaseAfter;
     std::optional<lan925x::SpiTransfer> report;
     std::optional<Word> corruptReply;
+    // Force busy at a particular sampling edge, independently of transfer status.
+    // DS00003421B pp. 176,327 and DS00003422B pp. 197,349.
+    bool busyAtCommand{}, busyAtFirstOutput{}, busyAtFirstCommit{};
 };
 
 enum class Error {
@@ -377,6 +380,7 @@ public:
             Session detached{};
             const bool retained = selectedSession < log.size() && log[selectedSession].error != Error::Refused;
             auto& s = retained ? log[selectedSession] : detached;
+            if (pending.busy) pdiError(1);
             s.error = access(pending.address, pending.width, true, pending.data, s);
         }
         bus.selected = nullptr;
@@ -975,6 +979,7 @@ private:
         std::uint16_t address;
         unsigned width;
         Word data;
+        bool busy;
     };
     std::optional<BufferedWrite> tail;
     std::size_t selectedSession{};
@@ -1785,7 +1790,8 @@ private:
 
     Error access(std::uint16_t a, std::size_t n, bool write, Word& data, Session& s) {
         if (!readyLowReads) moduleReset = 0;
-        if (map.pdi == 0x80 && a == 0x84 && hooks.powerAccess) hooks.powerAccess();
+        const bool powerRegister = a == (map.pdi == 0x82 ? 0x3084 : 0x84);
+        if (powerRegister && hooks.powerAccess) hooks.powerAccess();
         if (map.pdi == 0x80 && a == 0x1F8) return resetControl(write, data, s);
         if (!write && a == map.byteTest) data = 0x87654321;
         else if (!write && a == map.hwCfg) {
@@ -1794,14 +1800,14 @@ private:
             // auto-negotiation and Auto-MDIX for the selected PHY.
             if (data && map.part != 0x9252) data |= linkDefaults();
             sampleReady();
-        } else if (!write && map.pdi == 0x80 && a == 0x84) {
+        } else if (!write && powerRegister) {
             data = power | (readyLowReads ? 0u : 1u);
             sampleReady();
         } else if (readyLowReads) return Error::NotReady;
-        else if (write && map.pdi == 0x80 && a == 0x84) return writePower(data);
+        else if (write && powerRegister) return writePower(data);
         else if ((power & 0x200000) && map.pdi == 0x80 &&
                  (a < 0x40 || (a >= 0x300 && a <= 0x314))) return Error::NotReady;
-        else if (write && a == map.hwCfg && map.part != 0x9252 && map.pdi == 0x80) {
+        else if (write && a == map.hwCfg && map.part != 0x9252) {
             if (data & ~0x0780001Fu) return Error::Rights;
             phyDefaults = data & 0x07800000u;
             polarity = Byte(data & 31);
@@ -1816,6 +1822,7 @@ private:
         } else if (map.pdi == 0x82 && a < 0x3000) {
             if (a < 0x1000) {
                 if (!accessCore(a, n, write, data, s)) return Error::Rights;
+                if (!s.reset) reloadPdi(); // Same sample order as CSR completion.
             } else {
                 if (n > 0x3000u - a) return Error::Address;
                 if (!write) data = 0;
@@ -1853,6 +1860,7 @@ private:
                 const auto error = access(a, width, false, data, s);
                 if (error != Error::None) return error;
                 // Allow a bad first fetch even when the host clocks the full frame.
+                if (pos == 5 && n > pos && fault.busyAtFirstOutput) pdiError(2);
                 if (pos == 5 && fault.corruptReply) data = *fault.corruptReply;
                 if (pos == 5 && n <= pos) return Error::Short;
                 for (unsigned i = 0; i < width && pos + pad + i < n; ++i)
@@ -1871,6 +1879,7 @@ private:
         for (std::size_t i = 3; ; ++i) {
             if (a >= 0x3000) return Error::Address;
             const auto error = access(a, 1, false, data, s);
+            if (i == 3 && i < n && fault.busyAtFirstOutput) pdiError(2);
             if (i == n) return n == 3 ? Error::Short : Error::Si;
             if (error != Error::None) return error;
             s.miso[i] = static_cast<Byte>(data);
@@ -1883,7 +1892,7 @@ private:
 
     // DS00003421B pp. 171-175 and DS00003422B pp. 192-196. In mode 11
     // flush on lane 3 or at CS release, with no wire padding.
-    Error directWrite(std::uint16_t a, int mode, Session& s) {
+    Error directWrite(std::uint16_t a, int mode, Session& s, const Fault& fault) {
         if (s.clocked == 3) return Error::Short;
         for (std::size_t i = 3; i < s.clocked;) {
             if (a >= 0x3000) return Error::Address;
@@ -1893,10 +1902,12 @@ private:
                 data |= Word{s.requested[i++]} << (8*width);
                 ++width;
             } while (mode == 3 && ((a + width) & 3) && i < s.clocked);
+            const bool busyAtCommit = i == 3u + width && fault.busyAtFirstCommit;
             if (mode == 3 && ((a + width) & 3)) {
-                tail = BufferedWrite{a, width, data};
+                tail = BufferedWrite{a, width, data, busyAtCommit};
                 return Error::None;
             }
+            if (busyAtCommit) pdiError(1);
             const auto error = access(a, width, true, data, s);
             if (error != Error::None) return error;
             if (mode == 1 || mode == 3) a = std::uint16_t(a + width);
@@ -1975,7 +1986,7 @@ private:
         const bool direct = map.pdi == 0x82 && a < 0x3000;
         if (!direct && (mode || (a & 3))) return Error::Address;
         if (direct && !write && mode == 3) return Error::Address;
-        if (direct) return write ? directWrite(a, mode, s) : directRead(a, mode, s, f);
+        if (direct) return write ? directWrite(a, mode, s, f) : directRead(a, mode, s, f);
         const bool fifo = map.pdi == 0x80 && !write && a < 0x20;
         std::size_t start = 3;
         if (fast) {
@@ -2039,6 +2050,7 @@ private:
         s.clocked = (std::min)({n, f.stopAfter.value_or(n), f.resetAfter.value_or(n)});
         s.miso.resize(s.clocked, 0xDE); // poison address, status and dummy
         const auto reached = [&](std::optional<std::size_t> at) { return at && *at <= s.clocked; };
+        if (map.pdi == 0x82 && s.clocked && f.busyAtCommand) pdiError(4);
         s.error = decode(s, f);
         if (!s.reset && reached(f.stickAfter)) stuck = true;
         s.released = !reached(f.releaseAfter);

@@ -41,13 +41,13 @@ ClockWriteResult Controller::ClockControls::start(ClockSetting setting, std::uin
     const auto target = select(setting);
     const auto& p = owner_.profile_;
     if (!networkLeavesToHost || !polls || !target.width || value < target.minimum ||
-        value > target.maximum || p.pdi != SpiPdi::Compatibility ||
+        value > target.maximum ||
         (p.device != Device::Lan9253 && p.device != Device::Lan9254))
         return detail::refuseClock(op, Code::InvalidRequest);
     const auto rule = detail::fieldRule(p.device,p.pdi,target.reg,0);
     const auto& f = rule.field;
     if (rule.writer != detail::FieldOwner::ClockControl || f.writeEffect != WriteEffect::ClockControl ||
-        f.path != RegisterPath::EscCsr || f.widthBytes != target.width ||
+        !detail::corePath(f.path) || f.widthBytes != target.width ||
         f.address % target.width || f.address > 0x1000u - target.width)
         return detail::refuseClock(op, Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return detail::refuseClock(op, Code::NotReady);

@@ -199,11 +199,7 @@ bool FieldRule::permits(FieldOwner operation, Direction direction, RegisterPath 
                         std::size_t width, std::uint32_t mask) const noexcept {
     if (operation == O::UserRam) {
         const auto full = csrMask(width);
-        bool supported = route == RegisterPath::EscCsr;
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-        supported |= route == RegisterPath::EscDirect;
-#endif
-        if (!full || !mask || (mask & ~full) || !supported ||
+        if (!full || !mask || (mask & ~full) || !corePath(route) ||
             field.path != route || field.widthBytes != 1 || field.index > 128u - width ||
             field.address != 0xF80u + field.index || field.address % width ||
             reader != operation || field.readEffect != ReadEffect::Observe) return false;

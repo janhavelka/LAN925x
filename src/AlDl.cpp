@@ -9,7 +9,6 @@ using Code = OperationCode;
 using Op = Operation;
 using E = EscRegister;
 using Owner = detail::FieldOwner;
-using Phase = OperationPhase;
 
 struct Field {
     E reg;
@@ -45,7 +44,7 @@ Plan plan(Op op) noexcept {
 
 bool allowed(Field f, const detail::FieldRule& rule) noexcept {
     const auto& info = rule.field;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != f.width ||
+    if (!detail::corePath(info.path) || info.widthBytes != f.width ||
         info.address % f.width || info.address > 0x1000u - f.width) return false;
     if (f.write()) return rule.writer == f.owner && info.writeEffect == WriteEffect::Fields;
     if (f.owner == Owner::AlControl)
@@ -193,9 +192,9 @@ AlDlResult Controller::AlDl::check() noexcept {
         auto& effect = f.reg == E::AlControl ? result_.controlRead :
                        f.reg == E::StationAlias ? result_.aliasWrite :
                        f.reg == E::AlStatusCode ? result_.codeWrite : result_.statusWrite;
-        if (d.phase == Phase::CsrLaunch && d.attempt.deviceEffectPossible)
+        if (detail::coreIssued(d))
             effect = CoreEffect::Possible;
-        if (d.code == Code::Success || d.phase == Phase::CsrData)
+        if (detail::coreCompleted(d))
             effect = CoreEffect::Completed;
     }
     if (d.code == Code::Success && reply.value)

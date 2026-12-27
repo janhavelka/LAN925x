@@ -1,4 +1,5 @@
 #include "support/FifoRig.h"
+#include "support/SpiVectors.h"
 #include "support/IrqModel.h"
 
 #include <type_traits>
@@ -17,7 +18,7 @@ struct Access {
 
 // Public HAL shapes. The source walk and exceptions are in the prompt report.
 constexpr Access registers[]{
-    {0x110,2,false}, {0x10,2,false}, {0x12,2,false}, {0x220,4,false},
+    {0x140,1,false}, {0x110,2,false}, {0x10,2,false}, {0x12,2,false}, {0x220,4,false},
     {0x120,2,false,fx::alControl}, {0x134,2,true}, {0x130,2,true},
     {0x134,2,false}, {0x130,2,false}, {0x204,4,true}, {0x204,4,false},
     {0x800,8,false,fx::activation}, {0x805,1,false}, {0x806,1,false,fx::activation},
@@ -44,14 +45,19 @@ SpanResult run(Controller& owner, Access a, Bytes& data, SpanOptions options) {
     return a.write ? owner.writeSpan(span,deadline,1,options) : owner.readSpan(span,deadline,1,options);
 }
 
-// 40 MHz FASTREAD, 64 byte port. Independent of production framing and register selectors.
+// Compatibility at 40 MHz or direct at 12 MHz with FASTREAD, 64 byte port. Independent of production framing and register selectors.
 struct Wire {
     bool modern;
+    bool direct{};
     std::vector<Bytes> frames{};
     void read(Byte low) {
         frames.push_back(modern ? Bytes{11,3,low,4,0,0,0,0,0} : Bytes{11,3,low,0,0,0,0,0});
     }
     void csr(unsigned address, unsigned width, const Byte* src = nullptr) {
+        if (direct) {
+            frames.push_back(directFrame(address,width,src));
+            return;
+        }
         read(4);
         if (src) {
             Bytes data{2,3,0,0,0,0,0};
@@ -68,6 +74,13 @@ struct Wire {
         for (unsigned i = 4; i < 8; ++i) csr(base+i,1);
     }
     void fifo(Access a, const Bytes& payload) {
+        if (direct) {
+            // The chosen reads each fit in one frame. A write can use 61 payload bytes.
+            for (unsigned i = 0; i < a.length; i += 61)
+                frames.push_back(directFrame(a.address+i,(std::min)(a.length-i,61u),
+                                             a.write ? payload.data()+i : nullptr));
+            return;
+        }
         const Byte cmd = a.write ? 20 : 12;
         read(cmd);
         frames.push_back({2,3,Byte(cmd-4),Byte(a.address),Byte(a.address>>8),Byte(a.length),0});
@@ -92,6 +105,8 @@ struct Wire {
     }
     void verify(const ChipModel& m, std::size_t first, const SpanResult& r) const {
         std::size_t bytes{};
+        if (direct) check(!r.lastCommand && !r.detail.open.csrCommandOutstanding &&
+                          !r.detail.open.fifoEngineActive,"no indirect state on the direct map");
         check(m.log.size() == first+frames.size() && m.bus.sessions == m.log.size() &&
               r.detail.attempts == frames.size(),"exact CS and callback count");
         for (const auto& f : frames) {
@@ -116,7 +131,7 @@ void deny(Rig& rig, Access a, SpanOptions options = {}, Byte fill = guard) {
 }
 
 void replay(Part p) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& m = rig.chip;
     check(m.requestAl(0x18) && m.activateManager(0,3),"post control and activation");
     m.core[0x220] |= 64;
@@ -133,7 +148,7 @@ void replay(Part p) {
         const auto before = m.log.size();
         const auto pending = m.core[0x220];
         Bytes expected(m.core.data()+a.address,m.core.data()+a.address+a.length);
-        Wire wire{p.modern()};
+        Wire wire{p.modern(),p.direct()};
         if (a.write) {
             if (a.address == 0x134) expected = {0x20,0x10};
             if (a.address == 0x130) expected = {0x14,0};
@@ -168,7 +183,7 @@ void replay(Part p) {
 }
 
 void images(Part p, bool mail) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& m = rig.chip;
     const unsigned rx = mail ? 0 : 2;
     const unsigned tx = rx+1;
@@ -203,7 +218,7 @@ void images(Part p, bool mail) {
         Bytes expected(head,head+a.length);
         if (a.write && a.length == 1) expected[0] = 0;
         Bytes data = a.write ? expected : Bytes(a.length,guard);
-        Wire wire{p.modern()};
+        Wire wire{p.modern(),p.direct()};
         wire.fifo(a,expected);
         const auto first = m.log.size();
         const auto r = run(rig.owner,a,data,options);
@@ -222,14 +237,14 @@ void images(Part p, bool mail) {
     };
     if (mail) {
         for (auto a : mailbox) transfer(a);
-        check(m.log.size() == 36 && total == (p.modern() ? 326u : 305u) &&
+        check(m.log.size() == (p.direct() ? 6u : 36u) && total == (p.direct() ? 70u : p.modern() ? 326u : 305u) &&
               (m.core[0x80D] & 0xCB) == 128 && !(m.core[0x805] & 0xC8),"mailbox cost and ack open");
         for (auto polls : {0,1}) {
             const auto r = rig.owner.writeSpan({0x1080,19,{nullptr,response.data(),polls ? 1u : 19u}},
                                                deadline,std::uint16_t(polls),options);
             check(r.detail.code == C::InvalidRequest && r.detail.open.bufferPossiblyOpened &&
                   r.fifo.handshakePossiblyConsumed && r.fifo.detail.open.bufferPossiblyOpened &&
-                  m.log.size() == 36,"silent refusal retains ack opening");
+                  m.log.size() == (p.direct() ? 6u : 36u),"silent refusal retains ack opening");
         }
         transfer(mailbox[3]);
         transfer(mailbox[4]);
@@ -237,7 +252,7 @@ void images(Part p, bool mail) {
         deny(rig,mailbox[1],{0,read});
     } else {
         for (auto a : cyclic) transfer(a);
-        check(m.log.size() == 14 && total == (p.modern() ? 230u : 222u),"cyclic cost");
+        check(m.log.size() == (p.direct() ? 3u : 14u) && total == (p.direct() ? 139u : p.modern() ? 230u : 222u),"cyclic cost");
         deny(rig,{0x1100,15,false},{fx::bufferStart,read});
     }
     check(m.buffers[rx].reads == 1 && !m.buffers[rx].denied && !m.buffers[tx].denied,
@@ -248,7 +263,7 @@ void images(Part p, bool mail) {
 
 
 void rights(Part p) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& m = rig.chip;
     // Network-only writes, even with every consuming effect declared.
     for (unsigned a : {0x20u,0x21u,0x30u,0x31u})
@@ -281,7 +296,7 @@ void rights(Part p) {
     Bytes user(127);
     for (unsigned i = 0; i < user.size(); ++i) user[i] = Byte(i);
     auto r = run(rig.owner,{0xF81,127,true},user,{});
-    check(r.detail.code == C::Success && r.completed == 127 && r.detail.attempts == 132 &&
+    check(r.detail.code == C::Success && r.completed == 127 && r.detail.attempts == (p.direct() ? 33u : 132u) &&
           std::equal(user.begin(),user.end(),m.core.data()+0xF81),"unaligned user write through last byte");
     check(rig.owner.readSpan({0xF81,127,{data,nullptr,127}},deadline,1).completed == 127 &&
           std::equal(user.begin(),user.end(),data),"unaligned read");
@@ -296,14 +311,14 @@ void rights(Part p) {
     check(run(rig.owner,{0x134,2,true},value,{}).completed == 2,"independent status code");
     value = {4,0};
     r = run(rig.owner,{0x130,2,true},value,{});
-    check(r.detail.code == C::ConfigurationMismatch && r.detail.attempts == 4 &&
+    check(r.detail.code == C::ConfigurationMismatch && r.detail.attempts == (p.direct() ? 1u : 4u) &&
           !r.possible && m.core[0x130] == 1 && rig.owner.state() == AccessState::Uncertain,
           "changed emulation contradicts startup");
 }
 
 void interrupted(Part p) {
     for (bool write : {false,true}) for (unsigned k = 0; k < 6; ++k) {
-        Rig rig(p,40000000);
+        Rig rig(p,p.clock());
         auto& m = rig.chip;
         const ManagerSpan sm{0,write ? SmDirection::PdiWrite : SmDirection::PdiRead,
                              SmMode::Mailbox,0x1000,128};
@@ -339,7 +354,7 @@ void interrupted(Part p) {
 }
 
 void banks(Part p) {
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     auto& m = rig.chip;
     const unsigned count = p.modern() ? 8 : 4;
     Bytes data(8*count,guard);
@@ -347,11 +362,12 @@ void banks(Part p) {
     deny(rig,{0x800,8*count+1,false},{fx::activation});
     check(m.changedManagers == (1u << count)-1,"gap after last manager leaves every change");
     const auto r = run(rig.owner,{0x800,8*count,false},data,{fx::activation});
-    check(r.completed == data.size() && r.detail.attempts == 24*count &&
+    const unsigned stride = p.direct() ? 6u : 24u;
+    check(r.completed == data.size() && r.detail.attempts == stride*count &&
           std::equal(data.begin(),data.end(),m.core.data()+0x800) &&
           !m.changedManagers && !m.core[0x220],"all available managers");
-    for (unsigned i = 0; i < count && m.log.size() == 24*count; ++i)
-        check(m.log[24*i+18].activationCleared == (1u<<i),"individual activation effect");
+    for (unsigned i = 0; i < count && m.log.size() == stride*count; ++i)
+        check(m.log[stride*i+(p.direct() ? 4u : 18u)].activationCleared == (1u<<i),"individual activation effect");
 
     // A stack can also acknowledge each change with a separate byte read.
     for (unsigned i = 0; i < count; ++i) check(m.activateManager(i,1),"change Repeat Request");
@@ -363,7 +379,7 @@ void banks(Part p) {
         }
         deny(rig,ack);
         const auto first = m.log.size();
-        Wire wire{p.modern()};
+        Wire wire{p.modern(),p.direct()};
         wire.csr(ack.address,1);
         const auto single = run(rig.owner,ack,data,{fx::activation});
         wire.verify(m,first,single);
@@ -377,8 +393,14 @@ void banks(Part p) {
     const auto token = rig.owner.bindMapping(high).value();
     check(m.configureBuffer(4,0x2000,16,true,false),"upper mailbox");
     const Access send{0x2000,16,true,fx::bufferStart | fx::bufferEnd};
-    deny(rig,send,{send.effects,token});
     const SpanOptions upper{send.effects,ImageWindow(token,high,FifoWindow::ExtendedUnverified)};
+    if (p.direct()) {
+        deny(rig,send,upper);
+        check(run(rig.owner,send,data,{send.effects,token}).completed == 16 &&
+              m.buffers[4].writes == 1,"direct upper window without FIFO option");
+        return;
+    }
+    deny(rig,send,{send.effects,token});
 #if defined(LAN925X_ENABLE_UPPER_FIFO_WINDOW) && LAN925X_ENABLE_UPPER_FIFO_WINDOW
     check(run(rig.owner,send,data,upper).completed == 16 && m.buffers[4].writes == 1,
           "explicit upper window with feature");
@@ -389,11 +411,11 @@ void banks(Part p) {
 
 void syncOwnership(Part p) {
     for (Access a : {Access{0x981,1,true},{0x9A0,4,true},{0x9A4,4,true},{0x9A0,8,true}}) {
-        Rig rig(p,40000000);
+        Rig rig(p,p.clock());
         auto& m = rig.chip;
         m.core[0x980] = 0x30;
         Bytes data(a.length,1);
-        Wire wire{p.modern()};
+        Wire wire{p.modern(),p.direct()};
         wire.csr(0x980,1);
         auto r = run(rig.owner,a,data,{});
         wire.verify(m,0,r);
@@ -403,22 +425,23 @@ void syncOwnership(Part p) {
         check(run(rig.owner,{0x980,1,false},data,{}).completed == 1 && data[0] == 0x30,
               "stack can read after clean ownership refusal");
     }
-    Rig rig(p,40000000);
+    Rig rig(p,p.clock());
     rig.chip.core[0x980] = 0xFF;
     Bytes data(1,1);
     const auto r = run(rig.owner,{0x981,1,true},data,{});
-    check(r.detail.code == C::FloatingBus && !r.possible && r.detail.attempts == 4 &&
+    check(r.detail.code == C::FloatingBus && !r.possible && r.detail.attempts == (p.direct() ? 1u : 4u) &&
           rig.owner.state() == AccessState::Uncertain,"invalid SYNC guard still closes access");
 }
 
 void clocks(Part p) {
     for (unsigned fail : {0u,19u,23u,24u}) {
         IrqModel m(p.map);
-        Controller owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,40000000,80000000,true},
+        Controller owner(m.port(),{p.device,SpiPdi(p.map.pdi),0x1234,3,p.clock(),80000000,true},
                          p.modern() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1});
         m.elapsed = 0;
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success,"clock startup");
         m.log.clear();
+        if (p.direct()) m.hooks.observing = [&] { m.bus.advance(1); };
         m.core[0x980] = 0x11;
         m.core[0x9A8] = 1;
         m.latchLevel(0,true,0x0807060504030201ull);
@@ -431,13 +454,18 @@ void clocks(Part p) {
                   m.log.empty(),"both edge effects required");
         }
         options.effects = fx::latch | fx::snapshot;
-        if (fail) m.fault(fail+unsigned(p.modern())).refuse = true;
+        if (fail && p.direct()) {
+            auto& fault = m.fault(fail == 19 ? 6 : 7);
+            if (fail == 24) fault.loseAfter = 0;
+            else fault.stopAfter = 4;
+        } else if (fail) m.fault(fail+unsigned(p.modern())).refuse = true;
         auto r = run(owner,{0x9B0,8,false},data,options);
         if (fail) {
-            check(r.detail.code == C::TransferError && !r.completed && data == Bytes(8,guard) &&
+            check(r.detail.code == (p.direct() ? C::LengthMismatch : C::TransferError) && !r.completed && data == Bytes(8,guard) &&
                   r.possible == (fail == 19 ? 4u : 8u) && r.possibleEffects == options.effects &&
                   r.completedEffects == (fail == 19 ? 0u : options.effects) &&
-                  r.detail.open.csrCommandOutstanding == (fail != 24),"lost edge progress");
+                  r.detail.open.csrCommandOutstanding == (!p.direct() && fail != 24) &&
+                  m.edgeReads[0] == unsigned(p.direct() || fail != 19),"lost edge progress");
             continue;
         }
         check(r.detail.code == C::Success && r.completed == 8 && data == Bytes{1,2,3,4,5,6,7,8} &&
@@ -492,12 +520,44 @@ void bounds(Part p) {
     check(other.owner.state() == AccessState::Uncertain,"abandonment");
 }
 
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+void directLimits(Part p) {
+    Rig rig(p,p.clock());
+    auto& m = rig.chip;
+    m.hooks.observing = {};
+    Bytes data(8,guard);
+    // Two DWORD writes at 12 MHz need ceil(14*8/12) us plus both two-tick waits.
+    const auto span = request({0xF80,8,true},data);
+    check(rig.owner.writeSpan(span,m.bus.nowUs+14,1).detail.code == C::Deadline &&
+          m.log.empty(),"reserve both writes before first CS");
+    m.core[0x140] = 0x80;
+    const auto wrong = run(rig.owner,{0x140,1,false},data,{});
+    check(wrong.detail.code == C::ConfigurationMismatch && !wrong.completed &&
+          data[0] == guard && m.log.size() == 1,"do not publish a changed binding");
+
+    Rig image(p,p.clock());
+    auto& chip = image.chip;
+    const ManagerSpan sm{3,SmDirection::PdiWrite,SmMode::Buffered,0x1130,112};
+    check(chip.configureBuffer(3,0x1130,112,false,false),"cyclic input manager");
+    const auto token = image.owner.bindMapping(sm).value();
+    Bytes payload(112,0xAA);
+    chip.fault(2).stopAfter = 4;
+    const auto r = run(image.owner,cyclic[1],payload,{cyclic[1].effects,token});
+    check(r.detail.code == C::LengthMismatch && r.completed == 61 && r.possible == 112 &&
+          r.completedEffects == fx::bufferStart && r.possibleEffects == cyclic[1].effects &&
+          flags(r.detail.open,false,true,true) && !r.fifo.next && chip.log.size() == 2 &&
+          chip.log.back().directAddresses == std::vector<std::uint16_t>{0x116D} &&
+          !chip.buffers[3].writes && image.owner.state() == AccessState::Uncertain,
+          "partial final command commits a byte without closing or retrying");
+}
+#endif
+
 void writeFaults(Part p) {
-    for (unsigned n = 1; n <= 8; ++n) for (unsigned k = 0; k < 6; ++k) {
-        Rig rig(p,40000000);
+    for (unsigned n = 1; n <= (p.direct() ? 2u : 8u); ++n) for (unsigned k = 0; k < 6; ++k) {
+        Rig rig(p,p.clock());
         auto& m = rig.chip;
         auto& f = m.fault(n);
-        const auto size = n%4 == 2 || n%4 == 3 ? 7u : p.modern() ? 9u : 8u;
+        const auto size = p.direct() || n%4 == 2 || n%4 == 3 ? 7u : p.modern() ? 9u : 8u;
         if (!k) f.refuse = true;
         if (k == 1) f.stopAfter = size-1;
         if (k == 2) f.loseAfter = 0;
@@ -506,29 +566,30 @@ void writeFaults(Part p) {
         if (k == 5) f.releaseAfter = 1;
         Bytes data{1,2,3,4,5,6,7,8};
         const auto r = run(rig.owner,{0xF80,8,true},data,{});
-        const unsigned done = n > 4 ? 4 : 0;
-        const bool sent = n%4 == 0 || (n%4 == 3 && k);
+        const unsigned done = n > (p.direct() ? 1u : 4u) ? 4 : 0;
+        const bool sent = p.direct() ? k != 0 : n%4 == 0 || (n%4 == 3 && k);
         check(r.detail.code != C::Success && r.completed == done &&
               r.possible == done + (sent ? 4 : 0) && r.detail.attempts == n && m.log.size() == n &&
-              r.detail.open.csrCommandOutstanding == sent &&
+              r.detail.open.csrCommandOutstanding == (!p.direct() && sent) &&
               r.detail.open.writePossiblyCommitted == (done || sent || (n == 2 && k)) &&
               r.detail.open.busNotReleased == (k == 5),"write prefix and staging obligations");
-        if (k == 2 && n == 8)
+        if (k == 2 && n == (p.direct() ? 2u : 8u))
             check(std::equal(data.begin(),data.end(),m.core.data()+0xF80),"lost poll after final commit");
     }
-    Rig rig(p,40000000);
-    rig.chip.fault(5).refuse = true;
+    Rig rig(p,p.clock());
+    const auto verify = p.direct() ? 2u : 5u;
+    rig.chip.fault(verify).refuse = true;
     Bytes data{5,6,7,8};
     const auto r = run(rig.owner,{0x204,4,true},data,{});
     check(r.detail.code == C::TransferError && r.completed == 4 && r.detail.open.writePossiblyCommitted &&
-          rig.chip.log.size() == 5,"mask committed before failed readback");
+          rig.chip.log.size() == verify,"mask committed before failed readback");
 }
 
 void faults(Part p) {
-    Wire wire{p.modern()};
+    Wire wire{p.modern(),p.direct()};
     wire.manager(0x800);
-    for (unsigned n = 1; n <= 24; ++n) for (unsigned k = 0; k < 7; ++k) {
-        Rig rig(p,40000000);
+    for (unsigned n = 1; n <= wire.frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
+        Rig rig(p,p.clock());
         auto& m = rig.chip;
         check(m.activateManager(0,3),"post change");
         auto& f = m.fault(n);
@@ -553,9 +614,11 @@ void faults(Part p) {
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
         constexpr unsigned done[]{0,2,4,5,6,7,8};
-        const auto i = (n-1)/4;
-        const bool launch = n%4 == 2 && k;
-        const bool poll = n%4 == 3;
+        const auto i = p.direct() ? n-1 : (n-1)/4;
+        const bool launch = !p.direct() && n%4 == 2 && k;
+        const bool poll = !p.direct() && n%4 == 3;
+        const bool possible = p.direct() ? k != 0 : launch || poll || n%4 == 0;
+        const unsigned activation = p.direct() ? 5 : 18;
         const auto& o = d.open;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n &&
               d.cleanupError == (k >= 5 ? -6 : 0) && d.nativeError == (k == 6 ? -12 : k ? 0 : -9) &&
@@ -564,19 +627,33 @@ void faults(Part p) {
               o.busNotReleased == (k >= 5) && !o.fifoEngineActive && !o.bufferPossiblyOpened &&
               !o.transferNotRetired && !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
               !o.miiClaimUnresolved && !o.miiCommandOutstanding,"fault and obligations");
-        check(r.completed == done[i] && r.possible == done[i+unsigned(launch || poll || n%4 == 0)] &&
-              r.possibleEffects == (n > 18 || (n == 18 && k) ? fx::activation : 0) &&
-              r.completedEffects == (n >= 20 ? fx::activation : 0) &&
+        check(r.completed == done[i] && r.possible == done[i+unsigned(possible)] &&
+              r.possibleEffects == (n > activation || (n == activation && k) ? fx::activation : 0) &&
+              r.completedEffects == (n >= (p.direct() ? 6u : 20u) ? fx::activation : 0) &&
               std::all_of(data.begin()+done[i],data.end(),[](Byte b){ return b == guard; }),
               "confirmed prefix and possible effect");
         check(work.check().detail.code == C::InvalidRequest && m.log.size() == n,"no replay");
-        if (k == 2 && n == 19)
+        if (k == 2 && n == (p.direct() ? 5u : 19u))
             check(m.log.back().activationCleared == 1 && !m.changedManagers,"lost consuming poll");
     }
 }
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        replay(p);
+        images(p,false);
+        images(p,true);
+        rights(p);
+        banks(p);
+        syncOwnership(p);
+        clocks(p);
+        faults(p);
+        writeFaults(p);
+        directLimits(p);
+    }
+#endif
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         replay(p);

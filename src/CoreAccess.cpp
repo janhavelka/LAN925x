@@ -104,14 +104,38 @@ void Controller::Session::beginGroup(WireBudget* budget) noexcept {
     owner_.busy_ = active_ = grouped_ = true;
 }
 
+void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned hostWrites,
+                                       unsigned hostReads, bool currentWrite) noexcept {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (owner_.profile_.pdi == SpiPdi::Direct) {
+        // Later widths can depend on live values. Allow a full aligned
+        // DWORD (including any leading pads) and every posted write wait.
+        system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites),
+                        detail::directHoldUs * (writes + unsigned(currentWrite)),
+                        static_cast<std::uint16_t>(9 * reads + 7 * writes));
+        return;
+    }
+#else
+    (void)currentWrite;
+#endif
+    // Minimum per later command includes idle, launch, one poll and DATA.
+    system_.reserve(static_cast<std::uint16_t>(3 * reads + 2 * writes + hostReads),
+                    static_cast<std::uint16_t>(reads + 2 * writes + hostWrites));
+}
+
 CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t polls,
                                            unsigned laterReads, unsigned laterWrites,
                                            std::optional<std::uint32_t> expectedIdle,
                                            unsigned finalHostWrite, unsigned finalHostReads) noexcept {
     if (step_ == Step::Pending) return checkCore();
-    // Minimum per later command includes idle, launch, one poll and DATA.
-    system_.reserve(static_cast<std::uint16_t>(3 * laterReads + 2 * laterWrites + finalHostReads),
-                    static_cast<std::uint16_t>(laterReads + 2 * laterWrites + finalHostWrite));
+    reserveGroup(laterReads, laterWrites, finalHostWrite, finalHostReads, field.data.has_value());
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (owner_.profile_.pdi == SpiPdi::Direct) {
+        field_ = field;
+        if (field.data) return writeDirect();
+        return publishCore(system_.readDirect(field.address, field.width), Phase::DirectRead, false);
+    }
+#endif
     if (field.address != field_.address || field.width != field_.width) command_.reset();
     field_ = field;
     left_ = polls;

@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -35,9 +35,8 @@ struct Part {
 struct Rig {
     ChipModel chip;
     Controller owner;
-    explicit Rig(Part p, bool mirror = false, Byte mode = 0, Word hz = 40'000'000)
-        : chip(p.map), owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234,
-                                          3, hz, 80'000'000, true}, p.board(mode)) {
+    explicit Rig(Part p, bool mirror = false, Byte mode = 0, Word hz = 0)
+        : chip(p.map), owner(chip.port(), testSpi(p.device,p.map,hz), p.board(mode)) {
         chip.core[0x141] = mirror ? 0x71 : 0x70;
         chip.core[0xE04] |= mode;
         chip.core[7] = mode >= 2 ? 63 : 31;
@@ -49,6 +48,7 @@ struct Rig {
               r.validation.eepromStatus == (p.first() ? 0 : 64), "same external EEPROM status");
         chip.log.clear();
         chip.bus.sessions = 0;
+        if (p.map.pdi == 0x82) chip.hooks.observing = [this] { chip.bus.advance(1); };
     }
 };
 
@@ -60,6 +60,11 @@ Frames wire(Op op, Part p, Word hz, unsigned polls) {
     };
     Frames out;
     const auto field = [&](Bytes launch, Bytes stage = {}) {
+        if (p.map.pdi == 0x82) {
+            out.push_back(directFrame(256u*launch[4]+launch[3],launch[5],
+                                      stage.empty() ? nullptr : stage.data()+3));
+            return;
+        }
         out.push_back(read(4));
         if (!stage.empty()) out.push_back(stage);
         out.push_back(launch);
@@ -144,7 +149,7 @@ void success(Part p, Word hz, bool stepped, Byte mode) {
             total += expected[i].size();
             check(s.requested == expected[i] && s.miso.size() == expected[i].size() &&
                   s.reported.received == expected[i].size() && s.deadline == deadline &&
-                  s.released && s.acknowledged == (op == Op::AlControlConsume && i == 3 ? 1 : 0),
+                  s.released && s.acknowledged == (op == Op::AlControlConsume && i == (p.map.pdi == 0x82 ? 0u : 3u) ? 1 : 0),
                   "wire vector, CS release and acknowledgment");
         }
         check(d.sent == total && d.received == total && b[0x221] == 4 &&
@@ -405,6 +410,13 @@ void bounds(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (Word hz : {10000000u,12000000u})
+            for (Byte mode = 0; mode < 4; ++mode)
+                for (bool stepped : {false,true}) success(p,hz,stepped,mode);
+    }
+#endif
     for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         for (Word hz : {20'000'000u,40'000'000u,80'000'000u})

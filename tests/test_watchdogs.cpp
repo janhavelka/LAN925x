@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -33,8 +33,8 @@ struct Rig {
     ChipModel chip;
     Controller owner;
     Work work{owner};
-    explicit Rig(Part p, Word hz = 40000000) : chip(p.map),
-        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true},
+    explicit Rig(Part p, Word hz = 0) : chip(p.map),
+        owner(chip.port(), testSpi(p.device,p.map,hz),
               p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
         chip.elapsed = 0;
         check(work.startSnapshot(deadline,1).detail.code == C::NotReady &&
@@ -79,6 +79,10 @@ Frames wire(Part p, Word hz, bool consume, unsigned polls) {
     };
     Frames out;
     const auto field = [&](Byte lo, Byte hi, Byte width) {
+        if (p.map.pdi == 0x82) {
+            out.push_back(directFrame(256u*hi+lo,width));
+            return;
+        }
         out.push_back(read(4));
         out.push_back({2,3,4,lo,hi,width,192});
         for (unsigned i = 0; i < polls; ++i) out.push_back(read(4));
@@ -126,7 +130,7 @@ void transcript(Part p, Word hz, bool consume) {
     if (consume) {
         expected[0x220] = 0x31;
         check(!r.snapshot && r.statusRead == Effect::Completed && r.processStatus == Status::Expired &&
-              r.lastCommand == 0x40010440 && r.target == EscRegister::ProcessWatchdogStatus,
+              (p.map.pdi == 0x82 ? !r.lastCommand : r.lastCommand == 0x40010440) && r.target == EscRegister::ProcessWatchdogStatus,
               "only the status bit from 0440");
     } else {
         const auto& s = r.snapshot;
@@ -134,7 +138,7 @@ void transcript(Part p, Word hz, bool consume) {
               s->pdiTicks == 1000 && s->processTicks == 1000 && s->tickNs() == 100000 &&
               s->pdiIntervalNs() == 100000000 && s->processIntervalNs() == 100000000 &&
               s->processExpiries == 211 && s->pdiExpiries == 127 && !r.processStatus &&
-              r.statusRead == Effect::None && r.lastCommand == 0x40010443, "100 ms nominal");
+              r.statusRead == Effect::None && (p.map.pdi == 0x82 ? !r.lastCommand : r.lastCommand == 0x40010443), "100 ms nominal");
     }
     check(m.core == expected && rig.work.check().detail.code == C::InvalidRequest, "only named effect");
 }
@@ -243,24 +247,29 @@ void unequalPeriods(Part p) {
         check(s && s->pdiExpiries == (shortPdi ? 2 : 1) && s->processExpiries == (shortPdi ? 1 : 2),
               "other reload did not shift expiry");
 
-        // A new expiry after the core captured 0440 but before the host retrieves DATA.
+        // Expire again after capture but before publication. Direct has no DATA phase.
         check(m.networkAccess(0,true,0,image), "status reloaded");
-        const auto data = m.log.size() + 4;
-        m.hooks.selected = [&]() {
-            if (m.log.size() == data) {
+        const bool direct = p.map.pdi == 0x82;
+        const auto data = m.log.size() + (direct ? 1u : 4u);
+        auto& hook = direct ? m.hooks.observing : m.hooks.selected;
+        bool injected{};
+        hook = [&]() {
+            if (!injected && m.log.size() == data) {
+                injected = true;
                 check(!m.core[0x220], "old event acknowledged");
                 m.advanceWatchdogs(7500);
             }
         };
         check(rig.run(true).processStatus == Status::ActiveOrDisabled &&
               m.core[0x220] == 64 && !m.core[0x440], "new expiry survives older reply");
-        m.hooks.selected = {};
+        hook = {};
         check(rig.owner.readField(EscRegister::AlEventRequest,deadline,1).value == 0x140,
               "recheck sees both manager and new watchdog event");
     }
 }
 
 void faults(Part p, bool consume) {
+    const bool direct = p.map.pdi == 0x82;
     const auto frames = wire(p,40000000,consume,1);
     for (std::size_t n = 1; n <= frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
         Rig rig(p);
@@ -278,10 +287,11 @@ void faults(Part p, bool consume) {
         const auto& d = r.detail;
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
-        const auto step = (n-1)%4;
+        const auto step = direct ? 0 : (n-1)%4;
         const bool launch = step == 1 && k;
         const bool outstanding = step == 2 || launch;
-        const auto effect = !consume ? Effect::None : step == 3 ? Effect::Completed :
+        const auto effect = !consume ? Effect::None : direct ? (k ? Effect::Possible : Effect::None) :
+                            step == 3 ? Effect::Completed :
                             outstanding ? Effect::Possible : Effect::None;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n &&
               m.bus.sessions == n - (k ? 0u : 1u) && !r.snapshot && !r.processStatus &&
@@ -302,7 +312,7 @@ void faults(Part p, bool consume) {
         const auto until = m.bus.nowUs + deadline;
         check(rig.owner.startup(until,{2,1,1}).detail.code == C::Success, "revalidate");
         const auto sample = rig.owner.readField(EscRegister::AlEventRequest,until,1);
-        const bool consumed = consume && (n > 2 || (n == 2 && k >= 2));
+        const bool consumed = consume && (direct ? k >= 2 : n > 2 || (n == 2 && k >= 2));
         check(sample.value == (k == 4 ? 0u : consumed ? 1u : 0x41u),
               "lost launch may consume, recover without touching status");
         if (effect == Effect::None) continue;
@@ -322,7 +332,7 @@ void faults(Part p, bool consume) {
         for (auto i = n; i < m.log.size(); ++i) {
             const auto& tx = m.log[i].requested;
             check(!(tx.size() == 7 && tx[0] == 2 && tx[1] == 3 && tx[2] == 4 &&
-                    tx[3] == 0x40 && tx[4] == 4), "no 0440 command during startup or recovery");
+                    tx[3] == 0x40 && tx[4] == 4) && tx != directFrame(0x440,1), "no 0440 command during startup or recovery");
         }
     }
 }
@@ -378,6 +388,16 @@ void limits(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (bool consume : {false,true})
+            for (Word hz : {10000000u,12000000u}) transcript(p,hz,consume);
+        for (bool consume : {false,true}) faults(p,consume);
+        intervals(p);
+        independent(p);
+        unequalPeriods(p);
+    }
+#endif
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}}) {
         for (bool consume : {false,true}) {
             for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u})

@@ -6041,7 +6041,7 @@
       "space": "core",
       "address": "0x030E",
       "name": "PDI Error Code Register",
-      "effect": "Mode-dependent PDI error code; network write of PDI error counter clears it.",
+      "effect": "Mode-dependent PDI error code. On direct SPI bits 2 to 0 report a command during write, read data unavailable and write overrun. Network write of the PDI error counter clears it.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Available on LAN9253/54; LAN9252 reserves this field.",
@@ -19634,13 +19634,26 @@
       "effect": "Select host interface via configuration; no auto-detection.",
       "owner_prompt": 50,
       "disposition": "operation",
-      "reason": "The declared direct map supports static FASTREAD startup, passive fields, User RAM and process transfers on LAN9253/54.",
+      "reason": "The declared direct map supports static FASTREAD startup, grouped fields, stack spans, process transfers, diagnostics and host controls on LAN9253/54.",
       "no_case": "The console still assumes compatibility commands. A direct fixture profile in prompt 53 precedes capture in 78.",
       "test_names": [
         "direct_timing",
         "direct_reads",
         "direct_writes",
-        "field_access"
+        "field_access",
+        "al_dl",
+        "mappings",
+        "stack_access",
+        "al_events",
+        "watchdogs",
+        "diagnostic_view",
+        "dc_snapshots",
+        "clock_controls",
+        "sync_pulses",
+        "latch_capture",
+        "host_irq",
+        "host_timers",
+        "pin_functions"
       ],
       "variants": {
         "LAN9253": {

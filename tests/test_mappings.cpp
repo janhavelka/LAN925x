@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -37,14 +37,15 @@ struct Part {
 struct Rig {
     ChipModel chip;
     Controller owner;
-    explicit Rig(Part p, Word hz = 40'000'000) : chip(p.map),
-        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80'000'000, true}, p.board()) {
+    explicit Rig(Part p, Word hz = 0) : chip(p.map),
+        owner(chip.port(), testSpi(p.device,p.map,hz), p.board()) {
         check(owner.readManager(0,deadline,1).detail.code == C::NotReady &&
               owner.controlManager(0,SmAction::Deactivate,deadline,1).detail.code == C::NotReady &&
               chip.log.empty(), "closed before startup");
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();
         chip.bus.sessions = 0;
+        if (p.map.pdi == 0x82) chip.hooks.observing = [this] { chip.bus.advance(1); };
     }
 };
 
@@ -58,6 +59,12 @@ Frames wire(Op op, Part p, Word hz, unsigned polls) {
     };
     Frames out;
     const auto field = [&](Byte lo, Byte hi, Byte width, bool write = false) {
+        if (p.map.pdi == 0x82) {
+            constexpr Byte data[]{3};
+            out.push_back(write ? directFrame(256u*hi+lo,1,data) :
+                                  directFrame(256u*hi+lo,width));
+            return;
+        }
         out.push_back(read(4));
         if (write) out.push_back({2,3,0,3,0,0,0});
         out.push_back({2,3,4,lo,hi,width,Byte(write ? 128 : 192)});
@@ -145,7 +152,7 @@ void success(Part p, Word hz, bool stepped) {
             total += expected[i].size();
             check(s.requested == expected[i] && s.miso.size() == expected[i].size() &&
                   s.reported.received == expected[i].size() && s.deadline == deadline &&
-                  s.released && s.acknowledged == (op == Op::ActivationConsume && i == 3 ? 16 : 0),
+                  s.released && s.acknowledged == (op == Op::ActivationConsume && i == (p.map.pdi == 0x82 ? 0u : 3u) ? 16 : 0),
                   "wire vector, CS release and acknowledgment");
         }
         check(d.sent == total && d.received == total, "wire totals");
@@ -520,6 +527,13 @@ void faults(Part p, Op op) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (Word hz : {10000000u,12000000u})
+            for (bool stepped : {false,true}) success(p,hz,stepped);
+        managerFlags(p);
+    }
+#endif
     for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         for (Word hz : {20'000'000u,40'000'000u,80'000'000u})

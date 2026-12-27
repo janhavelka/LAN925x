@@ -23,7 +23,7 @@ inline void recordClock(ClockWriteResult& result, const CoreReply& reply, bool u
     result.address = static_cast<std::uint16_t>(reply.field.address);
     if (reply.field.data) {
         auto& effect = upper ? result.high : result.low;
-        if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible)
+        if (coreIssued(d))
             effect = CoreEffect::Possible;
         if (d.code == OperationCode::Success) effect = CoreEffect::Completed;
     }

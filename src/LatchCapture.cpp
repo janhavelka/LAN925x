@@ -39,7 +39,7 @@ bool allowed(const SpiProfile& p, Field f, bool write) noexcept {
     const auto& info = rule.field;
     const bool time = f.reg == E::DcLatchRisingTime || f.reg == E::DcLatchFallingTime;
     const auto width = time ? 8u : 1u;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != width ||
+    if (!detail::corePath(info.path) || info.widthBytes != width ||
         info.address % width || info.address > 0x1000u - width) return false;
     if (write)
         return f.reg == E::DcLatchControl && rule.writer == Owner::Latch &&
@@ -84,7 +84,7 @@ LatchResult Controller::LatchCapture::start(Op op, LatchInput input, LatchModes 
                                              std::uint16_t polls) noexcept {
     if (session_ || owner_.busy_) return refused(op, Code::Busy);
     const auto& p = owner_.profile_;
-    if (!polls || p.pdi != SpiPdi::Compatibility || !valid(modes.rising) || !valid(modes.falling) ||
+    if (!polls || !valid(modes.rising) || !valid(modes.falling) ||
         (input.channel != LatchChannel::Latch0 && input.channel != LatchChannel::Latch1) ||
         (edge && *edge != LatchEdge::Rising && *edge != LatchEdge::Falling) ||
         !input.pdiOwned || (input.route != LatchRoute::SharedPad &&
@@ -171,9 +171,9 @@ LatchResult Controller::LatchCapture::check() noexcept {
         result_.lastCommand = reply.lastCommand;
         if (write || (info.widthBytes == 8 && !f.offset)) {
             auto& effect = write ? result_.controlWrite : result_.timeRead;
-            if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible)
+            if (detail::coreIssued(d))
                 effect = CoreEffect::Possible;
-            if (d.phase == OperationPhase::CsrData || d.code == Code::Success)
+            if (detail::coreCompleted(d))
                 effect = CoreEffect::Completed;
             // A new single event may arrive after the status check.
             if (!write && effect != CoreEffect::None) {

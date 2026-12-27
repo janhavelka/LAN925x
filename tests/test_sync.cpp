@@ -1,5 +1,6 @@
 #include <LAN925x/Controller.h>
 #include "support/IrqModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -55,13 +56,14 @@ struct Rig {
     Controller owner;
     Work work{owner};
     explicit Rig(Part p, Word hz = 40000000) : chip(p.map),
-        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true},
+        owner(chip.port(), testSpi(p.device,p.map,hz),
               p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
         chip.elapsed = 0;
         check(work.startSnapshot(deadline,1).detail.code == C::NotReady && chip.log.empty(), "closed");
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();
         chip.bus.sessions = 0;
+        if (p.map.pdi == 0x82) chip.hooks.observing = [this] { chip.bus.advance(1); };
         chip.core[0x151] = 0xCC;
         chip.core[0x981] = 7;
         chip.core[0x9A0] = 22;
@@ -106,6 +108,11 @@ std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
         return p.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
     };
     auto csr = [&](unsigned a, Byte width, bool write = false) {
+        if (p.map.pdi == 0x82) {
+            const Byte bytes[]{Byte(v.value),Byte(v.value>>8),Byte(v.value>>16),Byte(v.value>>24)};
+            out.push_back(directFrame(a,width,write ? bytes : nullptr));
+            return;
+        }
         out.push_back(read(4));
         const auto data = v.value;
         if (write) out.push_back({2,3,0,Byte(data),Byte(data>>8),Byte(data>>16),Byte(data>>24)});
@@ -113,7 +120,7 @@ std::vector<Bytes> wire(Part p, Word hz, Case v, unsigned polls) {
         for (unsigned i = 0; i < polls; ++i) out.push_back(read(4));
         if (!write) out.push_back(read(0));
     };
-    if (v.power(p)) out.push_back(read(0x84,0));
+    if (v.power(p)) out.push_back(read(0x84,p.map.pdi == 0x82 ? 0x30 : 0));
     if (v.op == Op::SyncRead) {
         csr(0x151,1); csr(0x980,1); csr(0x981,1); csr(0x982,2);
         csr(0x984,1); csr(0x9A0,4); csr(0x9A4,4);
@@ -146,8 +153,8 @@ void transcript(Part p, Word hz, Case v) {
     const auto frames = wire(p,hz,v,2);
     check(d.operation == v.op && d.code == C::Success && d.attempts == frames.size() &&
           m.bus.sessions == frames.size() && m.log.size() == frames.size() && flags(d.open) &&
-          r.generation == m.generation && r.lastCommand &&
-          r.address == (*r.lastCommand & 65535) && !m.systemLatches, "target and maximum CS count");
+          r.generation == m.generation && (p.map.pdi == 0x82 ? !r.lastCommand :
+           r.lastCommand && r.address == (*r.lastCommand & 65535)) && !m.systemLatches, "target and maximum CS count");
     std::size_t n{}, bytes{};
     for (const auto& frame : frames) {
         if (n >= m.log.size()) break;
@@ -453,6 +460,13 @@ void limits(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : {parts[1],parts[2]}) {
+        p.map = p.device == Device::Lan9253 ? direct53 : direct54;
+        for (auto v : cases)
+            for (Word hz : {10000000u,12000000u}) transcript(p,hz,v);
+    }
+#endif
     for (auto p : parts) {
         for (auto v : cases) {
             for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) transcript(p,hz,v);

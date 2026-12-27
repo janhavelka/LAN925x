@@ -84,7 +84,7 @@ bool classify(Item& item, const Byte* src, unsigned ports) noexcept {
     const auto& f = rule.field;
     const auto reg = item.reg;
     const auto w = item.width;
-    if (f.path != RegisterPath::EscCsr || !w || f.address % w ||
+    if (!detail::corePath(f.path) || !w || f.address % w ||
         (w != 8 && !detail::csrMask(w))) return false;
     if (reg == E::UserRam)
         return rule.permits(O::UserRam,src ? detail::Direction::Write : detail::Direction::Read,
@@ -160,7 +160,7 @@ template<class T>
 void readTarget(SpanResult& r, const T& reply, RamSpan span) noexcept {
     r.detail = reply.detail;
     r.lastCommand = reply.lastCommand;
-    if (r.detail.phase != OperationPhase::CsrLaunch || !r.detail.attempt.deviceEffectPossible ||
+    if (!detail::coreIssued(r.detail) ||
         reply.address < span.address || reply.address-span.address >= span.length) return;
     const auto end = reply.address-span.address + (span.length == 8 ? 4u : 1u);
     if (r.possible < end) r.possible = end;
@@ -191,7 +191,7 @@ SpanResult Controller::SpanAccess::start(bool write, RamSpan span, std::int64_t 
     const auto src = span.storage.source;
     if (!polls || !span.length || span.length > span.storage.capacity ||
         bool(src) != write || bool(span.storage.destination) == write ||
-        p.pdi != SpiPdi::Compatibility || !p.externalEepromDefaults) return invalid;
+        !p.externalEepromDefaults) return invalid;
     if (owner_.state_ != AccessState::Ready) return refused(write,C::NotReady,open);
     span_ = span;
     polls_ = polls;
@@ -239,7 +239,7 @@ SpanResult Controller::SpanAccess::start(bool write, RamSpan span, std::int64_t 
     }
     if (guard_) {
         const auto rule = detail::fieldRule(p.device,p.pdi,*guard_,0);
-        if (rule.field.path != RegisterPath::EscCsr || rule.field.widthBytes != 1 ||
+        if (!detail::corePath(rule.field.path) || rule.field.widthBytes != 1 ||
             rule.field.readEffect != R::Observe ||
             rule.reader != (*guard_ == E::EscConfiguration ? O::Passive : O::Sync)) return invalid;
     }
@@ -322,8 +322,8 @@ void Controller::SpanAccess::advanceCore() noexcept {
         }
         return;
     }
-    const bool launch = d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible;
-    const bool done = d.phase == OperationPhase::CsrData || d.code == C::Success;
+    const bool launch = detail::coreIssued(d);
+    const bool done = detail::coreCompleted(d);
     if (launch || done) {
         r.possible = r.completed + width;
         if (!upper_) record(r,item.effect,done ? CoreEffect::Completed : CoreEffect::Possible);
@@ -332,7 +332,7 @@ void Controller::SpanAccess::advanceCore() noexcept {
         const auto value = *reply.value;
         if (item.reg == E::ProductId && !upper_ && (value >> 16) != detail::chipId(p.device))
             d.code = C::WrongDevice;
-        else if (detail::contradictsStartup(p.device,owner_.board_,item.reg,value,upper_))
+        else if (detail::contradictsStartup(p.device,owner_.board_,item.reg,value,upper_,p.pdi))
             d.code = item.reg == E::DlStatus ? C::NotReady : C::ConfigurationMismatch;
         else store(span_.storage.destination+r.completed,value,width);
     }

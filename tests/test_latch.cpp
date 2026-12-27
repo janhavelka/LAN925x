@@ -1,5 +1,6 @@
 #include <LAN925x/Controller.h>
 #include "support/IrqModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <type_traits>
@@ -53,13 +54,14 @@ struct Rig {
     Controller owner;
     Work work{owner};
     explicit Rig(Part p, Word hz = 40000000) : m(p.map),
-        owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
+        owner(m.port(),testSpi(p.device,p.map,hz),
               p.extra() ? StartupBoard{0x5678,0,1,0} : StartupBoard{0x5678,0,1}) {
         m.elapsed = 0;
         check(work.startStatus(zero,deadline,1).detail.code == C::NotReady && m.log.empty(),"closed");
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success,"startup");
         m.log.clear();
         m.bus.sessions = 0;
+        if (p.map.pdi == 0x82) m.hooks.observing = [this] { m.bus.advance(1); };
         m.core[0x980] = 0x30;
     }
     void pending() {
@@ -101,13 +103,18 @@ std::vector<Bytes> wire(Part p, Word hz, Op op, Vector v, unsigned polls) {
         return p.extra() ? Bytes{11,hi,lo,4,0,0,0,0,0} : Bytes{11,hi,lo,0,0,0,0,0};
     };
     auto csr = [&](Byte lo, Byte hi, Byte width, bool write = false) {
+        if (p.map.pdi == 0x82) {
+            out.push_back(write ? directFrame(256u*hi+lo,1,&v.mask) :
+                                  directFrame(256u*hi+lo,width));
+            return;
+        }
         out.push_back(read(4));
         if (write) out.push_back({2,3,0,v.mask,0,0,0});
         out.push_back({2,3,4,lo,hi,width,Byte(write ? 128 : 192)});
         for (unsigned i = 0; i < polls; ++i) out.push_back(read(4));
         if (!write) out.push_back(read(0));
     };
-    if (p.extra()) out.push_back(read(0x84,0));
+    if (p.extra()) out.push_back(read(0x84,p.map.pdi == 0x82 ? 0x30 : 0));
     csr(0x51,1,1);
     csr(0x80,9,1);
     csr(v.control,9,1,op == Op::LatchConfigure);
@@ -138,7 +145,8 @@ void transcript(Part p, Word hz, Op op, Vector v) {
           m.bus.sessions == frames.size() && m.log.size() == frames.size() && flags(d.open) &&
           r.generation == m.generation && r.input.channel == v.input.channel &&
           r.address == 0x900 + (write ? v.control : consume ? v.high : v.status) &&
-          r.lastCommand && r.address == (*r.lastCommand & 65535),"target and CS bound");
+          (p.map.pdi == 0x82 ? !r.lastCommand :
+           r.lastCommand && r.address == (*r.lastCommand & 65535)),"target and CS bound");
     std::size_t n{}, bytes{};
     for (const auto& frame : frames) {
         if (n >= m.log.size()) break;
@@ -467,6 +475,12 @@ void limits(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>)
+        for (auto v : vectors)
+            for (auto op : ops)
+                for (Word hz : {10000000u,12000000u}) transcript(p,hz,op,v);
+#endif
     for (auto p : parts) {
         limits(p);
         eventDrain(p);

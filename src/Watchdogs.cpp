@@ -20,7 +20,7 @@ bool allowed(const SpiProfile& p, E reg) noexcept {
     const auto rule = detail::fieldRule(p.device, p.pdi, reg, 0);
     const auto& f = rule.field;
     const unsigned width = reg == E::ProcessWatchdogCount || reg == E::PdiWatchdogCount ? 1 : 2;
-    if (p.pdi != SpiPdi::Compatibility || f.path != RegisterPath::EscCsr ||
+    if (!detail::corePath(f.path) ||
         f.widthBytes != width || f.address % width || f.address > 0x1000u - width) return false;
     if (reg == E::DlStatus)
         return rule.permits(Owner::Passive, detail::Direction::Read, f.path, width, rule.passiveMask);
@@ -90,9 +90,9 @@ WatchdogResult Controller::Watchdogs::check() noexcept {
     d.operation = op;
     result_.lastCommand = reply.lastCommand;
     if (consume) {
-        if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible)
+        if (detail::coreIssued(d))
             result_.statusRead = CoreEffect::Possible;
-        if (d.phase == OperationPhase::CsrData) result_.statusRead = CoreEffect::Completed;
+        if (detail::coreCompleted(d)) result_.statusRead = CoreEffect::Completed;
         if (d.code == Code::Success)
             result_.processStatus = (*reply.value & 1) ? ProcessWatchdogState::ActiveOrDisabled
                                                        : ProcessWatchdogState::Expired;

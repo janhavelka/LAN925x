@@ -18,6 +18,14 @@ enum class FieldOwner {
 
 enum class Direction { Read, Write };
 
+// registerInfo checks the device and PDI. Gate the resulting route on the build.
+constexpr bool corePath(RegisterPath path) noexcept {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (path == RegisterPath::EscDirect) return true;
+#endif
+    return path == RegisterPath::EscCsr;
+}
+
 // Preserve both public size_t and private uint32_t widths until validated.
 constexpr std::uint32_t csrMask(std::uintmax_t width) noexcept {
     return width == 1 ? 0xFFu : width == 2 ? 0xFFFFu : width == 4 ? 0xFFFFFFFFu : 0u;

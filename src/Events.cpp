@@ -23,7 +23,7 @@ bool allowed(const SpiProfile& p, Op op, bool second) noexcept {
     const auto rule = detail::fieldRule(p.device, p.pdi, reg, 0);
     const auto& f = rule.field;
     const unsigned width = op == Op::EcatEventRead ? 2 : 4;
-    if (p.pdi != SpiPdi::Compatibility || f.path != RegisterPath::EscCsr ||
+    if (!detail::corePath(f.path) ||
         f.widthBytes != width || f.address % width || f.address > 0x1000u - width) return false;
     if (op == Op::AlEventMaskWrite && !second)
         return reg == E::AlEventMask && rule.writer == Owner::Events &&
@@ -94,7 +94,7 @@ EventRegisterResult Controller::EventRegisters::check() noexcept {
     d.operation = op;
     result_.lastCommand = reply.lastCommand;
     if (field.data) {
-        if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible)
+        if (detail::coreIssued(d))
             result_.maskWrite = CoreEffect::Possible;
         if (d.code == Code::Success) result_.maskWrite = CoreEffect::Completed;
     }

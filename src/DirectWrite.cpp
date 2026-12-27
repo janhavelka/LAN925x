@@ -58,7 +58,7 @@ detail::CoreReply Controller::Session::writeDirect() noexcept {
     std::uint8_t bytes[4]{};
     for (unsigned i = 0; i < field_.width; ++i)
         bytes[i] = static_cast<std::uint8_t>(*field_.data >> (8 * i));
-    system_.reserve(0, 0, detail::directHoldUs);
+    if (!grouped_) system_.reserve(0, 0, detail::directHoldUs);
     return publishCore(system_.transferDirect(field_.address, field_.width, bytes, nullptr),
                        OperationPhase::DirectWrite, false);
 }

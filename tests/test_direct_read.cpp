@@ -27,7 +27,11 @@ void refused(Device device, Map map) {
     unsigned samples{};
     chip.hooks.observing = [&] { ++samples; };
     Controller owner(chip.port(), profile(device), board);
+    Byte byte{};
     check(owner.startup(deadline,once).detail.code == C::InvalidRequest &&
+          owner.readLink(deadline,1).detail.code == C::InvalidRequest &&
+          owner.consumeActivation(0,deadline,1).detail.code == C::InvalidRequest &&
+          owner.readSpan({0x140,1,{&byte,nullptr,1}},deadline,1).detail.code != C::Success &&
           owner.readField(E::Type,deadline,1).detail.code == C::InvalidRequest &&
           owner.state() == A::Closed && !samples && chip.log.empty(), "unsupported direct binding");
 }
@@ -114,7 +118,7 @@ void startup(Map map, SpiProfile p) {
               owner.readField(E::SmActivate,deadline,1).detail.code == C::InvalidRequest &&
               owner.readField(E::AlControl,deadline,1).detail.code == C::InvalidRequest &&
               owner.writeUserRam(127,2,0,deadline,1).detail.code == C::InvalidRequest &&
-              owner.setSoftwareIrq(true,deadline).code == C::InvalidRequest &&
+              owner.clearIrq(irq::etherCat,deadline).code == C::InvalidRequest &&
               chip.log.size() == 18, "no indirect, consuming or unauthorized write");
         chip.core[0x140] = 0x80;
         check(owner.readField(E::PdiControl,deadline,1).value == 0x80 &&

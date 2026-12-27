@@ -47,7 +47,7 @@ Plan plan(Op op, unsigned channel) noexcept {
 bool allowed(const SpiProfile& p, Field f) noexcept {
     const auto rule = detail::fieldRule(p.device, p.pdi, f.reg, f.index);
     const auto& info = rule.field;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != f.width ||
+    if (!detail::corePath(info.path) || info.widthBytes != f.width ||
         info.address % f.width || info.address > 0x1000u - f.width) return false;
     if (f.write)
         return (f.reg == E::DcActivation || f.reg == E::DcCycleTime) &&
@@ -82,8 +82,8 @@ SyncRoute detail::syncRoute(Device device, unsigned channel, std::uint32_t confi
 
 OperationResult Controller::Session::readPadPower(Op op, unsigned reads, unsigned writes,
                                                   unsigned& pme) noexcept {
-    const auto pm = readCheckedWord(SystemRegister::PmtCtrl, static_cast<std::uint16_t>(3*reads + 2*writes),
-                                static_cast<std::uint16_t>(reads + 2*writes));
+    reserveGroup(reads, writes);
+    const auto pm = readCheckedWord(SystemRegister::PmtCtrl);
     auto d = pm.detail;
     d.operation = op;
     d.phase = OperationPhase::SystemRead;
@@ -140,7 +140,7 @@ SyncResult Controller::SyncPulses::start(Op op, std::optional<Channel> channel, 
                                          std::int64_t deadlineUs, std::uint16_t polls) noexcept {
     if (session_ || owner_.busy_) return refused(op, Code::Busy);
     const auto& p = owner_.profile_;
-    if (!polls || p.pdi != SpiPdi::Compatibility || (op == Op::SyncActivationWrite && value > 255) ||
+    if (!polls || (op == Op::SyncActivationWrite && value > 255) ||
         (channel && *channel != Channel::Sync0 && *channel != Channel::Sync1))
         return refused(op, Code::InvalidRequest);
     const auto seq = plan(op, channel == Channel::Sync1);
@@ -231,9 +231,9 @@ SyncResult Controller::SyncPulses::check() noexcept {
         result_.lastCommand = reply.lastCommand;
         if (f.write || f.reg == E::DcSyncStatus) {
             auto& effect = f.write ? result_.controlWrite : result_.statusRead;
-            if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible)
+            if (detail::coreIssued(d))
                 effect = CoreEffect::Possible;
-            if (d.phase == OperationPhase::CsrData || d.code == Code::Success)
+            if (detail::coreCompleted(d))
                 effect = CoreEffect::Completed;
         }
         if (reply.value) observe(f.reg, f.index, *reply.value);

@@ -47,6 +47,10 @@ struct IrqModel : ChipModel {
 
     explicit IrqModel(Map wiring) : ChipModel(wiring) {
         hooks.system = [this](std::uint16_t a, std::size_t n, bool write, Word& data) {
+            if (map.pdi == 0x82) {
+                if (a < 0x3000) return false;
+                a = std::uint16_t(a-0x3000);
+            }
             return n == 4 && (accessTimer(a, write, data) || accessIrq(a, write, data));
         };
         hooks.wakeReady = [this] { latched |= 1u << 30; };

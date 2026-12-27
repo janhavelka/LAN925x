@@ -17,6 +17,18 @@ struct CoreRequest {
     std::optional<std::uint32_t> data{};
 };
 
+// An indirect launch may consume the field before DATA is retrieved.
+// Direct prefetch and a partial write on CS rise also precede a valid reply.
+inline bool coreIssued(const OperationResult& d) noexcept {
+    return d.attempt.deviceEffectPossible &&
+           (d.phase == OperationPhase::CsrLaunch || d.phase == OperationPhase::DirectRead ||
+            d.phase == OperationPhase::DirectWrite);
+}
+
+inline bool coreCompleted(const OperationResult& d) noexcept {
+    return d.phase == OperationPhase::CsrData || d.code == OperationCode::Success;
+}
+
 struct CoreReply {
     OperationResult detail{}; // Physical failure location and cumulative session progress.
     CoreRequest field{};
@@ -94,6 +106,8 @@ private:
     friend class Controller::PramEngine;
     friend class Controller::FifoAbort;
     void beginGroup(WireBudget* budget = nullptr) noexcept;
+    void reserveGroup(unsigned reads, unsigned writes, unsigned hostWrites = 0,
+                      unsigned hostReads = 0, bool currentWrite = false) noexcept;
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
                                    unsigned laterReads, unsigned laterWrites,
                                    std::optional<std::uint32_t> expectedIdle = {},

@@ -1,5 +1,5 @@
 #include <LAN925x/Controller.h>
-#include "support/ChipModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 #include <functional>
@@ -40,8 +40,8 @@ struct Rig {
     ChipModel chip;
     Controller owner;
     Work work{owner};
-    explicit Rig(Part p, Word hz = 40000000) : chip(p.map),
-        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true},
+    explicit Rig(Part p, Word hz = 0) : chip(p.map),
+        owner(chip.port(), testSpi(p.device,p.map,hz),
               p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
         chip.elapsed = 0;
         check(work.start(S::System,deadline,1).detail.code == C::NotReady && chip.log.empty(), "closed");
@@ -101,6 +101,10 @@ std::vector<Bytes> wire(Part p, Word hz, Vector v, unsigned polls) {
     };
     std::vector<Bytes> frames;
     for (unsigned i = 0; i < v.commands; ++i) {
+        if (p.map.pdi == 0x82) {
+            frames.push_back(directFrame(0x900u+v.offsets[i],v.width));
+            continue;
+        }
         frames.push_back(read(4));
         frames.push_back({2,3,4,v.offsets[i],9,v.width,192});
         for (unsigned j = 0; j < polls; ++j) frames.push_back(read(4));
@@ -131,7 +135,7 @@ void transcript(Part p, Word hz, Vector v) {
     check(d.operation == Operation::DcRead && d.code == C::Success && d.attempts == frames.size() &&
           m.bus.sessions == frames.size() && m.log.size() == frames.size() && flags(d.open) &&
           r.address == 0x900 + v.offsets[v.commands-1] &&
-          r.lastCommand == (0x40000000u | (Word{v.width} << 16) | r.address) &&
+          (p.map.pdi == 0x82 ? !r.lastCommand : r.lastCommand == (0x40000000u | (Word{v.width} << 16) | r.address)) &&
           r.snapshotRead == (v.snapshot ? Effect::Completed : Effect::None) &&
           r.sample && r.sample->source == v.source && r.sample->generation == m.generation,
           "source, generation, target and maximum CS count");
@@ -233,13 +237,16 @@ void faults(Part p, Vector v) {
         const auto& d = r.detail;
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError,C::TransferError};
-        const auto step = (n-1)%4;
+        const bool direct = p.map.pdi == 0x82;
+        const auto step = direct ? 0 : (n-1)%4;
         const bool launch = step == 1 && k;
         const bool outstanding = step == 2 || launch;
-        const auto effect = !v.snapshot ? Effect::None : n >= 4 ? Effect::Completed :
+        const auto effect = !v.snapshot ? Effect::None :
+                            direct ? (n > 1 ? Effect::Completed : k ? Effect::Possible : Effect::None) :
+                            n >= 4 ? Effect::Completed :
                             outstanding ? Effect::Possible : Effect::None;
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n && !r.sample &&
-              r.address == 0x900 + v.offsets[(n-1)/4] && r.snapshotRead == effect &&
+              r.address == 0x900 + v.offsets[direct ? n-1 : (n-1)/4] && r.snapshotRead == effect &&
               m.bus.sessions == n - (k ? 0u : 1u) &&
               flags(d.open,outstanding,launch,k >= 5) && d.cleanupError == (k >= 5 ? -6 : 0) &&
               d.nativeError == (k == 6 ? -12 : k ? 0 : -9) && d.attempt.lateReturn() == (k == 3) &&
@@ -256,7 +263,7 @@ void faults(Part p, Vector v) {
             m.advanceCsr(completion);
         }
         const auto count = m.systemLatches;
-        const bool accepted = n > 2 || (n == 2 && k >= 2);
+        const bool accepted = direct ? (n > 1 || k) : n > 2 || (n == 2 && k >= 2);
         check(count == (v.offsets[0] == 0x10 && accepted && k != 4 ? 1u : 0u),
               "lost launch can latch exactly once unless reset");
         check(rig.owner.startup(m.bus.nowUs + deadline,{2,1,1}).detail.code == C::Success &&
@@ -273,8 +280,9 @@ void rollover(Part p) {
         check(w.check().detail.code == C::Busy && w.start(S::SystemLow,deadline,1).detail.code == C::Busy,
               "callback reentry");
     };
-    check(w.start(S::System,deadline,1).detail.code == C::Pending, "low launch");
-    auto low = w.check();
+    auto low = w.start(S::System,deadline,1);
+    check(low.detail.code == C::Pending, "low launch");
+    if (p.map.pdi == 0x80) low = w.check();
     m.systemNs += 32;
     check(low.detail.code == C::Pending && !low.sample && low.snapshotRead == Effect::Completed &&
           m.systemLatches == 1 && timeIs<System64>(other.run(S::System),0), "low held independently");
@@ -380,6 +388,17 @@ void limits(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (auto v : vectors) {
+            for (Word hz : {10000000u,12000000u}) transcript(p,hz,v);
+            faults(p,v);
+        }
+        rollover(p);
+        buffers(p);
+        differences(p);
+    }
+#endif
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}}) {
         for (auto v : vectors) {
             for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) transcript(p,hz,v);

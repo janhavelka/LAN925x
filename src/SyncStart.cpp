@@ -31,7 +31,7 @@ bool allowed(const SpiProfile& p, E reg) noexcept {
     const auto rule = detail::fieldRule(p.device,p.pdi,reg,0);
     const auto& f = rule.field;
     const auto width = reg == E::DcStartTime ? 8u : 1u;
-    return f.path == RegisterPath::EscCsr && f.widthBytes == width &&
+    return detail::corePath(f.path) && f.widthBytes == width &&
            f.address % width == 0 && f.address <= 0x1000u - width &&
            rule.reader == Owner::Sync && f.readEffect == ReadEffect::Observe &&
            (reg != E::DcStartTime || (rule.writer == Owner::Sync &&
@@ -55,7 +55,7 @@ ClockWriteResult Controller::SyncStart::start(std::uint64_t ns, bool networkLeav
     std::int64_t deadlineUs, std::uint16_t polls) noexcept {
     if (session_ || owner_.busy_) return detail::refuseClock(op, Code::Busy);
     const auto& p = owner_.profile_;
-    if (!networkLeavesToHost || !polls || p.pdi != SpiPdi::Compatibility ||
+    if (!networkLeavesToHost || !polls ||
         !allowed(p,E::DcCyclicControl) || !allowed(p,E::DcActivation) || !allowed(p,E::DcStartTime))
         return detail::refuseClock(op, Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return detail::refuseClock(op, Code::NotReady);

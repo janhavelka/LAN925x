@@ -173,8 +173,6 @@ OperationResult Controller::Session::beginHost(Operation op, bool valid) noexcep
     if (owner_.busy_) d.code = OperationCode::Busy;
     else if (!valid) d.code = OperationCode::InvalidRequest;
     else if (owner_.state_ != AccessState::Ready) d.code = OperationCode::NotReady;
-    // Host controls still require the compatibility binding.
-    else if (owner_.profile_.pdi != SpiPdi::Compatibility) d.code = OperationCode::InvalidRequest;
     else {
         beginGroup();
         d.code = OperationCode::Success;

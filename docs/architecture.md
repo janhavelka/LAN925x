@@ -7,7 +7,7 @@ responsibilities below can coexist in one firmware build.
 | Owner | Responsibility | Example |
 | --- | --- | --- |
 | ESC silicon | Forwards frames in hardware, maps data and protects memory, runs its distributed clock. | Inserts the most recently published input image as the frame passes. |
-| LAN925x | Identifies the SPI host, validates compatibility startup, resolves registers and transfers process RAM. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
+| LAN925x | Identifies the SPI host, validates SPI startup, resolves registers and transfers process RAM. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 
@@ -349,8 +349,37 @@ takes one exchange. A failed transfer publishes no field. Resolve
 `busNotReleased` across the bus before further traffic. After uncertainty,
 restore known framing and repeat startup. There is no indirect command to
 reconcile. [User RAM](#user-ram) and [direct RAM transfers](#direct-ram-transfers)
-also use this profile. Other named controls remain closed on this map.
+also use this profile.
 Timing is preliminary pending [bench 78](prompts/78_direct-capture.md).
+
+### Grouped direct operations
+
+On a ready LAN9253/54 with the [direct profile](#direct-startup), use
+the same calls for link and AL, mapping, stack spans, events, watchdogs,
+diagnostics, GPIO, LEDs, DC, SYNC and LATCH. Optional clock writes still
+require their build options and ownership declarations. IRQ and timer
+operations use the upper system register map. Keep an interrupt pending
+until its [source owner](reference/events-and-clocks.md#who-acknowledges-each-al-event)
+has serviced it. A snapshot grants no permission to clear it.
+
+Supply a nonzero poll limit for either PDI. The CSR bounds below apply
+to compatibility SPI. Direct mode uses one exchange per core access
+(including each half of a 64-bit field) or host word, without a CSR poll.
+For example, a manager snapshot takes four exchanges. Group admission
+allows nine wire bytes per later core read, seven per later core write,
+and two ticks per posted write. No direct command returns a CSR
+`lastCommand`. Core diagnostics at `0300` and above remain core addresses.
+
+A short direct read can already have acknowledged its target. A partial
+write can commit on CS rise. Check possible effects and the
+[recovery rules](#recovery) before any further operation. On direct SPI
+the low three bits of `030E` report command during write (bit 2),
+data unavailable at readout (bit 1) and write overrun (bit 0).
+A later error replaces the code. Consult the counter as well.
+
+Direct EEPROM services, MII and PHY management, wake, power and reset
+remain closed pending the rest of [prompt 53](prompts/53_direct-parity.md).
+Keep the fixture console on compatibility SPI until its profile is updated.
 
 ## Private core reads
 
@@ -385,7 +414,7 @@ across the whole bus.
 
 ## Link and AL registers
 
-After compatibility startup use one absolute deadline and a nonzero
+After SPI startup use one absolute deadline and a nonzero
 poll limit N per command. The blocking and stepped forms below take
 the same arguments. Construct `Controller::AlDl work(controller)` for
 the stepped form. Keep exclusive ownership and call `work.check()`
@@ -450,7 +479,7 @@ the target. A completed code with unfinished status retains
 
 ## SyncManagers and FMMUs
 
-After compatibility startup use one absolute deadline and a nonzero
+After SPI startup use one absolute deadline and a nonzero
 poll limit N per command. For stepped operation, construct
 `Controller::Mappings work(controller)`, start with the same arguments
 and call `work.check()` while pending. Keep the port exclusive. Each start or check uses at most
@@ -739,8 +768,8 @@ exclusive across spans and the bus exclusive through each operation.
 Revoke mappings on configuration changes.
 
 The stack checks [manager status](#syncmanagers-and-fmmus) separately
-with `readManager` on compatibility SPI or the passive `SmStatus` field
-on direct SPI. For a manager snapshot inspect `mailboxFull`, `lastBuffer`,
+with `readManager` or the passive `SmStatus` field on either SPI map.
+For a manager snapshot inspect `mailboxFull`, `lastBuffer`,
 open and interrupt bits. They can change before the transfer. Only the
 stack decides whether the requested access is permitted. Passing false
 rejects it before CS. No transfer reads Activate, writes Repeat Ack,
@@ -793,7 +822,7 @@ before creating a new session. Never substitute an offline projection.
 
 ## Stack access
 
-After compatibility startup, an adapter can use `readSpan` and `writeSpan`
+After SPI startup, an adapter can use `readSpan` and `writeSpan`
 without a register table. Pass one absolute ESC byte address, a nonzero
 length and a `RamBuffer` with that much storage. Supply just the destination
 for a read or just the immutable source for a write. Keep storage separate
@@ -808,7 +837,7 @@ lan925x::SpanResult readManagerBlock(lan925x::Controller& controller,
 }
 ```
 
-The call above makes six CSR reads in order, two words and four bytes.
+The call above makes six core reads in order, two words and four bytes.
 Reading +6 can acknowledge the activation change before +7 is available.
 Use the block only on success. A changed mapping still requires the
 stack to revoke old tokens, validate the new layout and bind it.
@@ -907,7 +936,7 @@ Never retry a consuming access to find out what happened.
 
 ## Host interrupts
 
-Use these calls from the serialized bus owner after compatibility startup.
+Use these calls from the serialized bus owner after SPI startup.
 An ISR can signal work. The caller supplies one exclusive absolute deadline
 in microseconds per call and excludes other host writers throughout.
 
@@ -982,7 +1011,7 @@ no I/O. See [recovery](#recovery) on failure.
 
 ## Host timers
 
-After compatibility startup use one absolute deadline in the caller's
+After SPI startup use one absolute deadline in the caller's
 monotonic microseconds per operation. Exclude competing writers. Neither
 host counter supplies deadlines, schedules work or reads the distributed
 clock. On failure check `detail` for a read or the returned
@@ -1045,7 +1074,7 @@ DS00003421B and DS00003422B sections 7.2.3 and 14, and reset table 6-1.
 
 ## GPIO and LEDs
 
-After compatibility startup use `Controller::PinFunctions` on the same
+After SPI startup use `Controller::PinFunctions` on the same
 binding. Declare the [package and verified nets](hardware.md#gpio-and-indicator-pads).
 Keep the configuration stable through the final `check()`. Each start
 or check uses at most three exchanges. Continue only on `Pending`.
@@ -1116,7 +1145,7 @@ tracks the target separately from a possible CSR DATA stage.
 
 ## AL event service
 
-After compatibility startup the bus owner can poll on a timer or on
+After SPI startup the bus owner can poll on a timer or on
 an IRQ wakeup. An ISR only records the wakeup. Keep a periodic poll even
 when the IRQ pin is enabled. A missed edge, the host interval timer or
 an already asserted line can hide new work.
@@ -1187,7 +1216,7 @@ cannot prove a previously lost image was valid.
 
 ## Watchdog diagnostics
 
-After compatibility startup construct `Controller::Watchdogs work(controller)`.
+After SPI startup construct `Controller::Watchdogs work(controller)`.
 Choose one operation, keep exclusive ownership and call `work.check()`
 while the result is `Pending`. Use one absolute deadline and a nonzero
 poll limit N per command. Each start or check uses at most two exchanges.
@@ -1233,7 +1262,7 @@ command deadlines and reactions independently.
 
 ## Clock observations
 
-After compatibility startup, keep one PDI owner from the start of
+After SPI startup, keep one PDI owner from the start of
 `Controller::DcRead` through the final check. The workspace holds the
 low word privately. A competing start on the same controller returns
 `Busy`. Between DWORDs of `System` or `Processing`, the idle CSR command
@@ -1295,7 +1324,7 @@ the low command for a system pair. Discard both halves on failure.
 ## Clock controls
 
 Both options default to off. Use the same definitions in the library and
-consumer. After four-wire compatibility startup with an external EEPROM,
+consumer. After four-wire SPI startup with an external EEPROM,
 coordinate a quiet interval with the peer. Keep one PDI owner and stable
 clocks, routing and ownership until the last check. Inhibit outputs that
 depend on the clock. The caller supplies the value and explicitly declares
@@ -1323,7 +1352,7 @@ on any of the three parts. This option is **bench-unverified** through
 [prompt 71](prompts/71_clock-capture.md). Have the peer keep 0980 bit 0
 clear and the unit inactive. Clear auto-activation and extension with
 the peer before starting. The [conflicting notes](reference/events-and-clocks.md#read-the-right-clock)
-matter even for a 64-bit request because compatibility SPI writes two
+matter even for a 64-bit request because both SPI modes write two
 separate DWORDs. The driver never changes assignment or activation.
 
 Before each write and each read, and once after both reads, the driver
@@ -1349,7 +1378,7 @@ Follow [recovery](#recovery) before taking another sample.
 
 ## SYNC pulses
 
-After compatibility startup, give `Controller::SyncPulses` exclusive PDI
+After SPI startup, give `Controller::SyncPulses` exclusive PDI
 access. Coordinate with the network to keep ownership, configuration
 and clock settings stable across calls. A guard read and the following
 command are separate transactions. Each new command checks the previous
@@ -1429,7 +1458,7 @@ samples with the caller.
 
 ## LATCH capture
 
-After compatibility startup, give `Controller::LatchCapture` exclusive
+After SPI startup, give `Controller::LatchCapture` exclusive
 PDI access. Keep the core clocks running and coordinate with the network
 to hold assignment, routing and modes stable through the final check.
 Use `SyncSnapshot::latchInput(channel)` from a [routing read](#sync-pulses)
@@ -2178,7 +2207,7 @@ See the [recovery table](#recovery).
 
 ## Passive diagnostics
 
-After compatibility startup, give one pass exclusive use of the controller.
+After SPI startup, give one pass exclusive use of the controller.
 The caller supplies one absolute deadline and a nonzero CSR poll limit.
 
 ```cpp
@@ -2195,8 +2224,9 @@ Each call uses at most two exchanges. The whole pass uses two host reads
 and at most `F * (csrPolls + 3)` exchanges for F core fields. F is 28
 on a two-port LAN9252 and 29 on a two-port LAN9253/54. Add three for a
 third port. The loaded descriptor must agree with the startup straps.
-The first admission reserves enough wire time for every field with one
-poll each. Allow extra time for BUSY, scheduling and transport overhead.
+On direct SPI this takes exactly F + 2 exchanges. Admission reserves
+every field, including one poll each on compatibility SPI. Allow extra
+time for BUSY, scheduling and transport overhead.
 
 | Slots in `snapshot.samples` | Read order |
 | --- | --- |

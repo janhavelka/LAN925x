@@ -1,5 +1,6 @@
 #include <LAN925x/Controller.h>
 #include "support/IrqModel.h"
+#include "support/SpiVectors.h"
 
 #include <cstdio>
 
@@ -28,9 +29,8 @@ struct Rig {
 #if defined(LAN925X_ENABLE_IRQ_CLOCK_TEST) && LAN925X_ENABLE_IRQ_CLOCK_TEST
     Controller::IrqClockTest clock{owner};
 #endif
-    explicit Rig(Part p, Word hz = 40000000, bool samples = true)
-        : chip(p.map), owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234,
-                3, hz, 80000000, true}, {0x5678, 0, 1, p.modern() ?
+    explicit Rig(Part p, Word hz = 0, bool samples = true)
+        : chip(p.map), owner(chip.port(), testSpi(p.device,p.map,hz), {0x5678, 0, 1, p.modern() ?
                     std::optional<Byte>(samples ? 4 : 0) : std::nullopt}) {
         check(owner.readIrq(deadline).detail.code == C::NotReady &&
               owner.clearIrq(irq::ready, deadline).code == C::NotReady && chip.log.empty(), "closed");
@@ -75,7 +75,7 @@ void causes(Part p) {
     check(r.snapshot && r.snapshot->status == 0x4C0A0001 && r.snapshot->pending() == 0x08000001 &&
           r.snapshot->internalIrq() && !chip.asserted(), "masked events and disabled pin");
     check(c.clearIrq(irq::ready,deadline).code == C::Success && chip.status() == 0x0C0A0001 &&
-          chip.log.back().requested == Bytes{2,0,88,0,0,0,64}, "only READY");
+          chip.log.back().requested == Bytes{2,Byte(p.map.pdi == 0x82 ? 0x30 : 0),88,0,0,0,64}, "only READY");
     chip.setPhy(0);
     check(c.consumeAlControl(deadline,1).control == 8 && chip.status() == 0xA0000,
           "PHY and AL owners released levels");
@@ -84,7 +84,7 @@ void causes(Part p) {
         chip.power = power;
         const auto count = chip.log.size();
         const auto d = c.clearIrq(irq::power | irq::timer,deadline);
-        check(d.code == C::Busy && flags(d.open) && d.offset == 0x84 && chip.log.size() == count + 1 &&
+        check(d.code == C::Busy && flags(d.open) && d.offset == (p.map.pdi == 0x82 ? 0x3084 : 0x84) && chip.log.size() == count + 1 &&
               chip.status() == 0xA0000 && c.state() == A::Ready, "PMT guard protects whole mask");
     }
     chip.power = 0x18000; // A latched, only B enabled.
@@ -180,17 +180,18 @@ void reflectedInterval(Part p) {
 
 using Frames = std::vector<Bytes>;
 Frames wire(Part p, Word hz, Op op) {
+    const Byte hi = p.map.pdi == 0x82 ? 0x30 : 0;
     const auto read = [&](Byte lo) {
-        if (hz <= 30000000) return Bytes{3,0,lo,0,0,0,Byte(p.modern() ? 255 : 0)};
+        if (hz <= 30000000) return Bytes{3,hi,lo,0,0,0,Byte(p.modern() ? 255 : 0)};
         return p.modern() ? Bytes{11,0,lo,4,0,0,0,0,0} : Bytes{11,0,lo,0,0,0,0,0};
     };
     if (op == Op::IrqRead) return {read(84),read(92),read(88)};
-    if (op == Op::IrqConfigure) return {{2,0,84,17,65,0,5}};
-    if (op == Op::IrqSources) return {read(92),{2,0,92,1,0,10,76}};
-    if (op == Op::SoftwareIrq) return {read(92),{2,0,92,0,0,0,192}};
-    if (op == Op::IrqClear) return {read(132),{2,0,88,0,0,2,64}};
-    if (op == Op::IrqClockStart) return {read(84),{2,0,84,19,1,0,7}};
-    return {{2,0,84,16,1,0,7}};
+    if (op == Op::IrqConfigure) return {{2,hi,84,17,65,0,5}};
+    if (op == Op::IrqSources) return {read(92),{2,hi,92,1,0,10,76}};
+    if (op == Op::SoftwareIrq) return {read(92),{2,hi,92,0,0,0,192}};
+    if (op == Op::IrqClear) return {read(132),{2,hi,88,0,0,2,64}};
+    if (op == Op::IrqClockStart) return {read(84),{2,hi,84,19,1,0,7}};
+    return {{2,hi,84,16,1,0,7}};
 }
 
 void prepare(Rig& r, Op op) {
@@ -291,7 +292,7 @@ void exchanges(Part p, Word hz, Op op) {
             const bool refused = fault == Refusal;
             const bool held = fault == Release || fault == Combined;
             const auto expected = fault == Reset ? A::Closed : refused && !i ? A::Ready : A::Uncertain;
-            check(result.code == code && result.operation == op && result.offset == frames[i][2] &&
+            check(result.code == code && result.operation == op && result.offset == 256u*frames[i][1]+frames[i][2] &&
                   result.phase == (write ? OperationPhase::SystemWrite : OperationPhase::SystemRead) &&
                   result.attempts == i+1 && chip.log.size() == i+1 && chip.bus.sessions == (refused ? i : i + 1) &&
                   result.nativeError == (refused ? -9 : fault == Combined ? -5 : 0) &&
@@ -300,6 +301,9 @@ void exchanges(Part p, Word hz, Op op) {
                   result.attempt.generationChanged == (fault == Reset) &&
                   flags(result.open,write && !refused,held) && bad.owner.state() == expected,
                   "fault location, independent obligations and access state");
+            if (write && fault == Short)
+                check(chip.log.back().systemWriteUncertain == (p.map.pdi == 0x82),
+                      "direct partial system write risks corruption");
             if (write && fault != Reset)
                 check(effect(bad,op) == (!refused && fault != Short), "uncertain outcome versus chip");
 #if defined(LAN925X_ENABLE_IRQ_CLOCK_TEST) && LAN925X_ENABLE_IRQ_CLOCK_TEST
@@ -327,7 +331,7 @@ void exchanges(Part p, Word hz, Op op) {
             };
             const auto stopped = run(guard,op);
             check(stopped.code == (reset ? C::Invalidated : C::Deadline) &&
-                  stopped.phase == OperationPhase::SystemWrite && stopped.offset == frames[1][2] &&
+                  stopped.phase == OperationPhase::SystemWrite && stopped.offset == 256u*frames[1][1]+frames[1][2] &&
                   !stopped.attempt.requested && stopped.attempts == 1 && flags(stopped.open) &&
                   guard.chip.bus.sessions == 1 && guard.chip.log.size() == 1 &&
                   guard.owner.state() == (reset ? A::Closed : A::Uncertain),
@@ -385,7 +389,7 @@ void lostReadiness(Part p, Word hz) {
         const auto d = run(r,Op::IrqClear);
         const auto guard = wire(p,hz,Op::IrqClear).front();
         check(d.code == C::NotReady && d.operation == Op::IrqClear &&
-              d.phase == OperationPhase::SystemRead && d.offset == 0x84 &&
+              d.phase == OperationPhase::SystemRead && d.offset == (p.map.pdi == 0x82 ? 0x3084 : 0x84) &&
               d.attempts == 1 && d.sent == guard.size() && d.received == guard.size() &&
               flags(d.open) && m.bus.sessions == 1 && m.log.size() == 1 &&
               m.log.front().requested == guard && m.log.front().released &&
@@ -478,6 +482,7 @@ void resetScopes(Part p) {
 
 void recovery(Part p) {
     Rig a(p), b(p);
+    if (p.map.pdi == 0x82) a.chip.hooks.observing = [&] { a.chip.bus.advance(1); };
     a.chip.fault(1).loseAfter = 0;
     auto d = a.owner.clearIrq(irq::ready,deadline);
     check(d.code == C::LengthMismatch && flags(d.open,true) && !a.chip.status() &&
@@ -504,6 +509,7 @@ void recovery(Part p) {
           r.chip.log.size() == 1, "do not replace active clock");
     r.chip.log.clear();
     r.chip.config = 0xFF000111;
+    if (p.map.pdi == 0x82) r.chip.hooks.observing = [&] { r.chip.bus.advance(1); };
     r.chip.fault(2).loseAfter = 0;
     d = r.clock.start(Pin::IsolatedClock,deadline);
     check(flags(d.open,true) && r.clock.previousConfig() == 0xFF000111 && r.chip.config == 0xFF000113 &&
@@ -528,14 +534,14 @@ void recovery(Part p) {
 } // namespace
 
 int main() {
-    for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}}) {
+    const auto exercise = [](Part p, std::initializer_list<Word> rates) {
         causes(p);
         intervals(p);
         reflectedInterval(p);
         recovery(p);
-        coreResetInterval(p);
-        resetScopes(p);
-        for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) {
+        if (p.map.pdi == 0x80) coreResetInterval(p);
+        if (p.map.pdi == 0x80) resetScopes(p);
+        for (Word hz : rates) {
             lostReadiness(p,hz);
             samples(p,hz,true);
             samples(p,hz,false);
@@ -546,6 +552,11 @@ int main() {
             exchanges(p,hz,Op::IrqClockRestore);
 #endif
         }
-    }
+    };
+    for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}})
+        exercise(p,{20000000u,30000000u,30000001u,40000000u,80000000u});
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) exercise(p,{10000000u,12000000u});
+#endif
     return failures ? 1 : 0;
 }

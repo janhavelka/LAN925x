@@ -1,4 +1,5 @@
 #include <LAN925x/Controller.h>
+#include "support/SpiVectors.h"
 #include "support/IrqModel.h"
 
 #include <cstdio>
@@ -35,8 +36,8 @@ struct Rig {
     Controller owner;
     Registers regs{owner};
     Pass pass{owner};
-    explicit Rig(Part p, Word hz = 40000000) : chip(p.map),
-        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80000000, true},
+    explicit Rig(Part p, Word hz = 0) : chip(p.map),
+        owner(chip.port(), testSpi(p.device,p.map,hz),
               p.first() ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0}) {
         chip.elapsed = 0;
         check(regs.startPoll(deadline,1).detail.code == C::NotReady &&
@@ -44,6 +45,7 @@ struct Rig {
         check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "startup");
         chip.log.clear();
         chip.bus.sessions = 0;
+        if (p.map.pdi == 0x82) chip.hooks.observing = [this] { chip.bus.advance(1); };
     }
 
     OperationResult finish(OperationResult d) {
@@ -91,6 +93,11 @@ Frames wire(Part p, Op op, Word hz, unsigned polls) {
     };
     Frames out;
     const auto field = [&](Byte lo, Byte hi, Byte width, bool write = false) {
+        if (p.map.pdi == 0x82) {
+            constexpr Byte data[]{0x67,0x45,0x32,0x81};
+            out.push_back(directFrame(256u*hi+lo,width,write ? data : nullptr));
+            return;
+        }
         out.push_back(read(4));
         if (write) out.push_back({2,3,0,0x67,0x45,0x32,0x81});
         out.push_back({2,3,4,lo,hi,width,Byte(write ? 128 : 192)});
@@ -153,6 +160,7 @@ void registers(Part p, Op op, Word hz) {
 }
 
 void faults(Part p, Op op) {
+    const bool direct = p.map.pdi == 0x82;
     const auto frames = wire(p,op,40000000,1);
     for (std::size_t n = 1; n <= frames.size(); ++n) for (unsigned k = 0; k < 7; ++k) {
         Rig rig(p);
@@ -167,7 +175,7 @@ void faults(Part p, Op op) {
         }
         auto& f = m.fault(n);
         if (!k) f.refuse = true;
-        if (k == 1) f.stopAfter = 3;
+        if (k == 1) f.stopAfter = direct && sweep ? 4 : 3;
         if (k == 2) f.loseAfter = 0;
         if (k == 3) f.lateAfter = 1;
         if (k == 4) f.resetAfter = frames[n-1].size();
@@ -177,9 +185,11 @@ void faults(Part p, Op op) {
         if (sweep) {
             r.detail = rig.finish(rig.pass.consumeActivations({}));
             const auto& a = rig.pass.activations();
-            const auto current = 1u << ((n-1)/4);
-            const auto phase = (n-1)%4;
-            const auto uncertain = phase == 2 || (phase == 1 && k);
+            const auto current = 1u << (direct ? n-1 : (n-1)/4);
+            const auto phase = direct ? 0 : (n-1)%4;
+            const auto uncertain = direct ? k != 0 : phase == 2 || (phase == 1 && k);
+            if (direct && k == 1)
+                check(m.log.back().activationCleared == current,"length byte can trigger activation read");
             check(a.captured == current-1 && a.changed == current-1 &&
                   a.consumed == (phase == 3 ? 2*current-1 : current-1) &&
                   a.possible == (uncertain ? current : 0u) &&
@@ -191,15 +201,16 @@ void faults(Part p, Op op) {
         const bool mask = op == Op::AlEventMaskWrite;
         const bool writing = mask && n <= 4;
         const auto step = (n-1)%4;
-        const bool launch = step == (writing ? 2u : 1u);
-        const bool outstanding = step == (writing ? 3u : 2u) || (launch && k);
-        const bool possible = (mask && (n > 3 || (n >= 2 && k))) || (launch && k);
+        const bool launch = !direct && step == (writing ? 2u : 1u);
+        const bool outstanding = !direct && (step == (writing ? 3u : 2u) || (launch && k));
+        const bool possible = direct ? mask && (n > 1 || k) : (mask && (n > 3 || (n >= 2 && k))) || (launch && k);
         check(d.code == codes[k] && d.attempts == n && m.log.size() == n &&
               m.bus.sessions == n - (k ? 0u : 1u) && !r.network && !r.al && !r.readback &&
               flags(d.open,outstanding,possible,k >= 5) && d.cleanupError == (k >= 5 ? -6 : 0) &&
               d.nativeError == (k == 6 ? -12 : k ? 0 : -9), "fault and obligations");
-        const auto effect = !mask || n < 3 || (n == 3 && !k) ? Effect::None :
-                            n <= 4 ? Effect::Possible : Effect::Completed;
+        const auto commit = direct ? 1u : 3u;
+        const auto effect = !mask || n < commit || (n == commit && !k) ? Effect::None :
+                            n <= (direct ? 1u : 4u) ? Effect::Possible : Effect::Completed;
         check(r.maskWrite == effect && rig.regs.check().detail.code == C::InvalidRequest, "write progress");
         if (n == 1 && !k) {
             check(rig.owner.state() == A::Ready, "first CS refused");
@@ -216,7 +227,7 @@ void faults(Part p, Op op) {
         const auto pending = m.changedManagers;
         check(rig.owner.startup(until,{2,1,1}).detail.code == C::Success, "revalidate");
         const auto sample = rig.finish(rig.regs.startPoll(until,1));
-        const bool written = mask && k != 4 && (n > 3 || (n == 3 && k >= 2));
+        const bool written = mask && k != 4 && (n > commit || (n == commit && k >= 2));
         check(sample.al && sample.al->mask == (written ? replacement : resetMask), "verify lost write");
         if (sweep) check(m.changedManagers == pending && sample.al &&
                          sample.al->causes == (pending ? 16u : 0u), "recovery observes without consuming");
@@ -235,16 +246,16 @@ void routing(Part p) {
           w.recheck().code == C::InvalidRequest && m.log.empty(), "silent refusals");
     check(rig.finish(w.poll(deadline,1)).code == C::Success && w.initial() &&
           w.initial()->causes == 0x70 && !w.initial()->pending(), "periodic poll without an edge");
-    check(w.consumeControl().code == C::InvalidRequest && m.log.size() == 8, "unrequested control");
+    check(w.consumeControl().code == C::InvalidRequest && m.log.size() == (p.map.pdi == 0x82 ? 2u : 8u), "unrequested control");
     check(rig.finish(rig.regs.startMask(0x70,deadline,1)).readback == 0x70 && m.asserted(),
           "explicit route");
     check(rig.finish(w.recheck()).code == C::Success && w.residual() &&
           w.residual()->pending() == 0x70 && m.core[0x220] == 0x70, "residual unhandled");
     check(w.recheck().code == C::InvalidRequest && w.poll(deadline,1).code == C::InvalidRequest &&
-          m.log.size() == 24, "no recheck loop");
+          m.log.size() == (p.map.pdi == 0x82 ? 6u : 24u), "no recheck loop");
     check(rig.finish(rig.regs.startMask(0,deadline,1)).readback == 0 && !m.asserted() &&
           m.active() && m.core[0x220] == 0x70, "mask falling edge without clear");
-    m.fault(m.log.size()+8).corruptReply = 1;
+    m.fault(m.log.size()+(p.map.pdi == 0x82 ? 2 : 8)).corruptReply = 1;
     const auto mismatch = rig.run(Op::AlEventMaskWrite);
     check(mismatch.detail.code == C::ConfigurationMismatch && mismatch.readback == 1 &&
           mismatch.maskWrite == Effect::Completed && flags(mismatch.detail.open,false,true) &&
@@ -272,7 +283,7 @@ void lostEdge(Part p) {
           left.pass.control().control == 4 && !m.asserted() && right.chip.core[0x220] == 8,
           "isolated consumption");
     check(left.finish(left.pass.recheck()).code == C::Success && left.pass.residual() &&
-          !left.pass.residual()->request && m.log.size() == 20, "timer pass finished");
+          !left.pass.residual()->request && m.log.size() == (p.map.pdi == 0x82 ? 5u : 20u), "timer pass finished");
 }
 
 void activation(Part p, unsigned fault) {
@@ -293,7 +304,7 @@ void activation(Part p, unsigned fault) {
     m.bus.sessions = 0;
     if (fault) m.fault(4*last+fault).loseAfter = 0;
     else m.hooks.selected = [&] {
-        if (m.log.size() == 4*p.count()) check(m.activateManager(0,0x41), "new activation before DATA");
+        if (m.log.size() == (p.map.pdi == 0x82 ? 1u : 4u)*p.count()) check(m.activateManager(0,0x41), "new activation before DATA");
     };
     const auto d = rig.finish(w.consumeActivations(baseline));
     m.hooks.selected = {};
@@ -612,6 +623,17 @@ void limits(Part p) {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (auto op : {Op::AlEventRead,Op::EcatEventRead,Op::AlEventMaskWrite})
+            for (Word hz : {10000000u,12000000u}) registers(p,op,hz);
+        routing(p);
+        lostEdge(p);
+        activation(p,0);
+        for (auto op : {Op::AlEventRead,Op::EcatEventRead,Op::AlEventMaskWrite,Op::ActivationConsume})
+            faults(p,op);
+    }
+#endif
     for (auto p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},Part{Device::Lan9254,compat54}}) {
         for (auto op : {Op::AlEventRead,Op::EcatEventRead,Op::AlEventMaskWrite}) {
             for (Word hz : {20000000u,30000000u,30000001u,40000000u,80000000u}) registers(p,op,hz);

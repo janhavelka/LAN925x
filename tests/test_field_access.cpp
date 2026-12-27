@@ -210,7 +210,7 @@ void lostBinding(Part p, bool stepped) {
         const auto core = read.start(E::Type, deadline, 1);
         check(host.detail.code == C::NotReady && core.detail.code == C::NotReady &&
               rig.owner.writeStationAlias(123,deadline,1).detail.code ==
-                  (p.direct() ? C::InvalidRequest : C::NotReady) &&
+                  C::NotReady &&
               !samples && chip.log.size() == calls, "no traffic after lost binding");
         chip.hooks.observing = {};
         check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&

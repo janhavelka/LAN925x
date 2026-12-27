@@ -57,7 +57,7 @@ DcResult Controller::DcRead::start(Source source, std::int64_t deadlineUs,
     const auto& p = owner_.profile_;
     const auto rule = detail::fieldRule(p.device, p.pdi, target.reg, target.index);
     const auto& f = rule.field;
-    if (p.pdi != SpiPdi::Compatibility || f.path != RegisterPath::EscCsr ||
+    if (!detail::corePath(f.path) ||
         rule.reader != detail::FieldOwner::ClockSample || f.readEffect != target.effect ||
         f.widthBytes != target.width || f.address % target.width || f.address > 0x1000u - target.width)
         return refused(Code::InvalidRequest);
@@ -90,9 +90,9 @@ DcResult Controller::DcRead::check() noexcept {
     d.operation = Operation::DcRead;
     result_.lastCommand = reply.lastCommand;
     if (!upper && field_.readEffect == R::Snapshot) {
-        if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible)
+        if (detail::coreIssued(d))
             result_.snapshotRead = CoreEffect::Possible;
-        if (d.phase == OperationPhase::CsrData) result_.snapshotRead = CoreEffect::Completed;
+        if (detail::coreCompleted(d)) result_.snapshotRead = CoreEffect::Completed;
     }
     if (d.code == Code::Success) {
         if (step_ < last) {

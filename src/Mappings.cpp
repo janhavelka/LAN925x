@@ -45,7 +45,7 @@ Plan plan(Op op) noexcept {
 
 bool allowed(Field f, const detail::FieldRule& rule) noexcept {
     const auto& info = rule.field;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != f.width ||
+    if (!detail::corePath(info.path) || info.widthBytes != f.width ||
         info.address % f.width || info.address > 0x1000u - f.width) return false;
     if (f.write)
         return f.reg == E::SmPdiControl && rule.writer == Owner::SmControl &&
@@ -241,9 +241,9 @@ MappingResult Controller::Mappings::check() noexcept {
     result_.lastCommand = reply.lastCommand;
     if (f.write || op == Op::ActivationConsume) {
         auto& effect = f.write ? result_.pdiWrite : result_.activationRead;
-        if (d.phase == OperationPhase::CsrLaunch && d.attempt.deviceEffectPossible)
+        if (detail::coreIssued(d))
             effect = CoreEffect::Possible;
-        if (d.code == Code::Success || d.phase == OperationPhase::CsrData)
+        if (detail::coreCompleted(d))
             effect = CoreEffect::Completed;
     }
     if (d.code == Code::Success) {

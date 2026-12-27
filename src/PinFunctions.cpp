@@ -62,7 +62,7 @@ Plan plan(Op op, bool first, Indicator led, StateLed state) noexcept {
 bool allowed(const SpiProfile& p, Field f) noexcept {
     const auto rule = detail::fieldRule(p.device, p.pdi, f.reg, 0);
     const auto& info = rule.field;
-    if (info.path != RegisterPath::EscCsr || info.widthBytes != f.width ||
+    if (!detail::corePath(info.path) || info.widthBytes != f.width ||
         info.address % f.width || info.address > 0x1000u - f.width) return false;
     if (f.write) return rule.writer == Owner::Pins && info.writeEffect == WriteEffect::Fields;
     const auto owner = f.reg == E::GeneralPurposeInput || f.reg == E::GeneralPurposeOutput ?
@@ -122,7 +122,7 @@ PinResult Controller::PinFunctions::start(Request r, std::int64_t until, std::ui
     const bool first = p.device == Device::Lan9252;
     const bool mii = (owner_.board_.chipMode.value_or(0) & 2) != 0;
     const auto invalid = refused(op, Code::InvalidRequest);
-    if (!polls || p.pdi != SpiPdi::Compatibility) return invalid;
+    if (!polls) return invalid;
     if (op == Op::GpioRead || op == Op::GpoWrite) {
         const auto g = r.gpio;
         if (mii || !fits(p.device,g.package) || !g.connected) return invalid;
@@ -235,9 +235,8 @@ PinResult Controller::PinFunctions::check() noexcept {
     const unsigned end = seq.hostReads + seq.count;
     const bool csrWrite = op == Op::GpoWrite || op == Op::LedOverride;
     if (step_ < seq.hostReads) {
-        const auto reads = seq.hostReads-step_-1 + 3*seq.count - unsigned(csrWrite);
-        const auto writes = seq.count + unsigned(csrWrite) + unsigned(seq.hostWrite);
-        d = hostRead(step_ ? S::HwCfg : S::PmtCtrl, reads, writes);
+        session_->reserveGroup(seq.count - unsigned(csrWrite), unsigned(csrWrite));
+        d = hostRead(step_ ? S::HwCfg : S::PmtCtrl, seq.hostReads-step_-1, seq.hostWrite);
     } else if (step_ < end) {
         const auto f = seq.fields[step_ - seq.hostReads];
         const auto info = detail::fieldRule(p.device,p.pdi,f.reg,0).field;
@@ -250,7 +249,7 @@ PinResult Controller::PinFunctions::check() noexcept {
         d = reply.detail;
         result_.lastCommand = reply.lastCommand;
         if (reply.value) observe(f.reg,*reply.value);
-        if (f.write && d.phase == Phase::CsrLaunch && d.attempt.deviceEffectPossible)
+        if (f.write && detail::coreIssued(d))
             result_.write = CoreEffect::Possible;
         if (f.write && d.code == Code::Success) result_.write = CoreEffect::Completed;
     } else {

@@ -11,7 +11,9 @@ On LAN9253/54, `LAN925X_ENABLE_DIRECT_SPI` adds
 [direct startup and passive reads](architecture.md#direct-startup)
 at 10 to 12 MHz with external EEPROM. The same option enables
 [User RAM](architecture.md#user-ram) and [direct RAM transfers](architecture.md#direct-ram-transfers)
-across the 8 KiB map. Direct timing remains preliminary.
+across the 8 KiB map. [Grouped direct operations](architecture.md#grouped-direct-operations)
+include stack spans, mapping, events, diagnostics, clocks, pins, IRQ and timers.
+Direct timing remains preliminary.
 
 Compatibility startup opens [passive field reads](reference/register-catalog.md#passive-reads)
 and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),

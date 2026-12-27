@@ -1,4 +1,5 @@
 #include <LAN925x/Controller.h>
+#include "support/SpiVectors.h"
 #include "support/IrqModel.h"
 
 #include <cstdio>
@@ -30,8 +31,8 @@ struct Rig {
     Controller owner;
     Work work{owner};
 
-    explicit Rig(Part p, Byte mode = 0, Word hz = 40000000)
-        : m(p.map), owner(m.port(),{p.device,SpiPdi::Compatibility,0x1234,3,hz,80000000,true},
+    explicit Rig(Part p, Byte mode = 0, Word hz = 0)
+        : m(p.map), owner(m.port(),testSpi(p.device,p.map,hz),
                          p.first() ? StartupBoard{0x5678,mode,1} : StartupBoard{0x5678,mode,1,0}) {
         m.elapsed = 0;
         m.setStrapInputs(std::uint16_t((p.first() ? 0 : 0xC0) | mode));
@@ -88,11 +89,16 @@ std::vector<Bytes> wire(Part p, Byte mode, Word hz, unsigned polls) {
         else if (p.first()) frames.push_back({11,hi,lo,0,0,0,0,0});
         else frames.push_back({11,hi,lo,4,0,0,0,0,0});
     };
-    read(0,0x50);
-    read(0,0x58);
+    const Byte upper = p.map.pdi == 0x82 ? 0x30 : 0;
+    read(upper,0x50);
+    read(upper,0x58);
     for (unsigned i = 2; i < std::size(reads); ++i) {
         if (absent(p,mode,i)) continue;
         const auto field = reads[i];
+        if (upper) {
+            frames.push_back(directFrame(field.address,field.width));
+            continue;
+        }
         read(3,4);
         frames.push_back({2,3,4,Byte(field.address),Byte(field.address >> 8),field.width,192});
         for (unsigned j = 0; j < polls; ++j) read(3,4);
@@ -146,7 +152,8 @@ void exact(Part p, Byte mode, Word hz) {
     const auto& d = r.detail;
     const auto& s = r.snapshot;
     const auto frames = wire(p,mode,hz,2);
-    const auto count = 2 + 5u * (32u - unsigned(p.first()) - (mode < 2 ? 3u : 0u));
+    const bool direct = p.map.pdi == 0x82;
+    const auto count = 2 + (direct ? 1u : 5u) * (32u - unsigned(p.first()) - (mode < 2 ? 3u : 0u));
     check(d.code == C::Success && d.operation == Operation::DiagnosticRead && flags(d.open) &&
           r.index == 33 && s.device == p.device && s.generation == m.generation &&
           frames.size() == count && d.attempts == count && m.bus.sessions == count &&
@@ -180,7 +187,8 @@ void exact(Part p, Byte mode, Word hz) {
         else if (i == 1) raw = pending;
         else for (unsigned j = 0; j < f.width; ++j) raw |= Word{expected[f.address+j]} << (8*j);
         check(v.state == State::Observed && v.raw == raw && v.widthBytes == f.width &&
-              v.address == f.address && v.path == (i < 2 ? RegisterPath::System : RegisterPath::EscCsr),
+              v.address == f.address + (direct && i < 2 ? 0x3000u : 0u) &&
+              v.path == (i < 2 ? RegisterPath::System : direct ? RegisterPath::EscDirect : RegisterPath::EscCsr),
               "ordered raw values and widths");
     }
     check(s.samples[11].raw == 0x01CC && s.samples[14].raw == 0x04D8,"features and vendor ID");
@@ -189,6 +197,43 @@ void exact(Part p, Byte mode, Word hz) {
     check(s.samples[22].raw == 255 && (p.first() ? !code : spi && spi->incomplete &&
           spi->termination == ReadTermination::Continued),"saturation and latest code");
 }
+
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+void arbitration(Part p) {
+    Rig rig(p,0,12000000);
+    auto& m = rig.m;
+    m.hooks.observing = [&] { m.bus.advance(1); };
+    const auto verify = [&](unsigned count, unsigned code) {
+        const auto result = rig.run();
+        const auto error = result.snapshot.pdiError();
+        const auto* spi = error ? std::get_if<MicrochipError>(&error->decoded) : nullptr;
+        check(result.detail.code == C::Success && result.snapshot.samples[22].raw == count &&
+              spi && error->raw == code && !spi->incomplete && spi->termination == ReadTermination::None &&
+              spi->commandDuringWrite == (code == 4) && spi->readNotReady == (code == 2) &&
+              spi->writeOverrun == (code == 1),"latest arbitration error from direct snapshot");
+    };
+    // These are simulated collisions. A clean transport reply cannot rule one out.
+    m.fault(1).busyAtCommand = true;
+    (void)rig.owner.readField(SystemRegister::IdRev,deadline,1);
+    verify(1,4);
+    auto& early = m.fault(m.log.size()+1);
+    early.busyAtCommand = early.busyAtFirstOutput = true;
+    (void)rig.owner.readUserRam(0,1,deadline,1);
+    verify(3,2);
+    for (unsigned width : {1u,2u,4u}) {
+        m.networkClearPdiErrors();
+        m.fault(m.log.size()+1).busyAtFirstCommit = true;
+        (void)rig.owner.writeUserRam(0,width,42,deadline,1);
+        verify(1,1);
+    }
+    m.networkClearPdiErrors();
+    verify(0,0);
+    m.core[0x140] = 0x80;
+    const auto wrong = rig.run();
+    check(wrong.detail.code == C::ConfigurationMismatch && wrong.index == 2 &&
+          !wrong.snapshot.pdiError(),"reject wrong loaded PDI before interpreting counters");
+}
+#endif
 
 void layouts() {
     check(!decodePdiError(Device{},0x80,1),"unknown device");
@@ -414,6 +459,13 @@ void boundaries(Part p) {
 
 int main() {
     layouts();
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        for (Byte mode = 0; mode < 4; ++mode)
+            for (Word hz : {10000000u,12000000u}) exact(p,mode,hz);
+        arbitration(p);
+    }
+#endif
     for (auto p : parts) {
         for (Byte mode = 0; mode < 4; ++mode) {
             if (p.first() && mode == 1) continue;

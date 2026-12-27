@@ -11,6 +11,11 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Enabled grouped register and stack access on LAN9253/54 direct SPI,
+  including events, timers, pins and clock controls. After a lost binding,
+  supported operations such as station alias writes now return `NotReady`.
+  Repeat startup before using them.
+
 - Added LAN9253/54 direct SPI User RAM access and process transfers
   through `0x2FFF` under `LAN925X_ENABLE_DIRECT_SPI`. The existing
   window calls retain their manager handoff and recovery rules.
