@@ -56,7 +56,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [49](49_wake-sources.md) | Configure PHY wake sources and PME | COMPLETE [report](../reports/prompt_49.md) |
 | [50](50_direct-timing.md) | Plan direct SPI commands and their internal waits | COMPLETE [report](../reports/prompt_50.md) |
 | [51](51_direct-reads.md) | Validate and read direct-mapped registers | COMPLETE [report](../reports/prompt_51.md) |
-| [52](52_direct-writes.md) | Write direct registers and transfer process images | NOT_STARTED |
+| [52](52_direct-writes.md) | Write direct registers and transfer process images | PARTIAL [report](../reports/prompt_52.md) |
 | [53](53_direct-parity.md) | Run the existing suites on both SPI modes | NOT_STARTED |
 | [54](54_direct-rates.md) | Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames | NOT_STARTED |
 | [55](55_lane-transport.md) | Add an optional multi-lane SPI transport | NOT_STARTED |

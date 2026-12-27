@@ -199,7 +199,11 @@ bool FieldRule::permits(FieldOwner operation, Direction direction, RegisterPath 
                         std::size_t width, std::uint32_t mask) const noexcept {
     if (operation == O::UserRam) {
         const auto full = csrMask(width);
-        if (!full || !mask || (mask & ~full) || route != RegisterPath::EscCsr ||
+        bool supported = route == RegisterPath::EscCsr;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        supported |= route == RegisterPath::EscDirect;
+#endif
+        if (!full || !mask || (mask & ~full) || !supported ||
             field.path != route || field.widthBytes != 1 || field.index > 128u - width ||
             field.address != 0xF80u + field.index || field.address % width ||
             reader != operation || field.readEffect != ReadEffect::Observe) return false;
@@ -355,7 +359,7 @@ FieldResult Controller::UserRam::start(std::size_t index, std::size_t width,
     const auto direction = value ? detail::Direction::Write : detail::Direction::Read;
     const auto bits = mask.value_or(detail::csrMask(width));
     if (!polls || (value && (*value & ~bits)) ||
-        !rule.permits(detail::FieldOwner::UserRam, direction, RegisterPath::EscCsr, width, bits))
+        !rule.permits(detail::FieldOwner::UserRam, direction, rule.field.path, width, bits))
         return outcome(Code::InvalidRequest, op);
     if (owner_.state_ != AccessState::Ready) return outcome(Code::NotReady, op);
 

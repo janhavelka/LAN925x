@@ -74,7 +74,11 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
                                         RamSpan span, std::uint16_t polls, WireBudget* budget) noexcept {
     auto& owner = session_.owner_;
     if (owner.busy_ || running_ || session_.step_ != Session::Step::Idle) return refused(Code::Busy);
-    if (!polls || !allowed(owner.profile_, span.storage.source != nullptr))
+    bool direct = false;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    direct = owner.profile_.pdi == SpiPdi::Direct;
+#endif
+    if (!polls || (!direct && !allowed(owner.profile_, span.storage.source != nullptr)))
         return refused(Code::InvalidRequest);
     if (owner.state_ != AccessState::Ready) return refused(Code::NotReady);
     if (const auto* image = std::get_if<ImageWindow>(&window)) {
@@ -93,17 +97,23 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
 
     storage_ = span.storage;
     write_ = storage_.source != nullptr;
-    // Planning above already proved space for at least one DWORD.
-    const auto header = write_ ? 3 : hostReadBytes(owner.profile_) - 4;
-    burstLimit_ = (std::min<std::size_t>)(16, (owner.port_.maxBytes - header) / 4);
     result_.address = span.address;
     result_.length = span.length;
-    words_ = static_cast<std::uint16_t>(((span.address & 3) + span.length + 3) / 4);
-    polls_ = left_ = polls;
     running_ = true;
     session_.beginGroup(budget);
     auto& system = session_.system_;
     system.watchMapping(owner.mappingEpoch_);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (direct) {
+        direct_ = detail::planDirectSpan(owner.profile_, owner.port_.maxBytes, span);
+        return moveDirect();
+    }
+#endif
+    // Planning above already proved space for at least one FIFO DWORD.
+    const auto header = write_ ? 3 : hostReadBytes(owner.profile_) - 4;
+    burstLimit_ = (std::min<std::size_t>)(16, (owner.port_.maxBytes - header) / 4);
+    words_ = static_cast<std::uint16_t>(((span.address & 3) + span.length + 3) / 4);
+    polls_ = left_ = polls;
     reserve(words_, true);
     auto& d = result_.detail;
     const auto initial = system.read(command(write_), 0, 0, 2);
@@ -130,6 +140,9 @@ PramReply Controller::PramEngine::check() noexcept {
     running_ = true;
     auto& r = result_;
     auto& d = r.detail;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (session_.owner_.profile_.pdi == SpiPdi::Direct) return moveDirect();
+#endif
     const auto remaining = words_ - r.hostWords;
     reserve(remaining, false);
     const auto poll = session_.system_.read(command(write_));
@@ -204,6 +217,8 @@ PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
     if (launched_) {
         r.possibleBytes = validBytes(r, r.hostWords + uncertainWords_ +
                                          (write_ ? 0u : 16u));
+    }
+    if (r.possibleBytes) {
         const auto effect = [&](std::size_t n) {
             return r.coreBytes >= n ? CoreEffect::Completed :
                    r.possibleBytes >= n ? CoreEffect::Possible : CoreEffect::None;

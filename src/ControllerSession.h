@@ -104,6 +104,9 @@ private:
     Key key_{};
     enum class Step { Idle, Running, Pending, WriteReady, Ended };
     detail::CoreReply launchCore(std::optional<std::uint32_t> expectedIdle = {}) noexcept;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    detail::CoreReply writeDirect() noexcept;
+#endif
     void checkpoint() noexcept;
     void releaseDiscovery(const OperationResult& detail) noexcept;
     void releaseField(const OperationResult& detail) noexcept;

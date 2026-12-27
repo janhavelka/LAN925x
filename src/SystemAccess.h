@@ -1,8 +1,20 @@
 #pragma once
 
 #include "LAN925x/FifoPlan.h"
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#include "LAN925x/DirectPlan.h"
+#endif
 
 namespace lan925x::detail {
+
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+// Two observed microsecond ticks cover a 490 ns write even at a tick boundary.
+inline constexpr std::uint32_t directHoldUs = 2;
+inline DirectRequest directRequest(std::size_t address, std::size_t length, bool write) noexcept {
+    const auto mode = length == 1 ? DirectCommand::ByteWrite : DirectCommand::DwordWrite;
+    return {write ? mode : DirectCommand::FastRead, address, length};
+}
+#endif
 
 struct SystemReply {
     OperationResult detail{}; // Cumulative within one bounded operation.
@@ -62,6 +74,9 @@ public:
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
     void publish(OperationResult& detail) noexcept;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    [[nodiscard]] OperationCode waitDirect(AttemptResult& attempt) noexcept;
+    [[nodiscard]] SystemReply transferDirect(std::size_t address, std::size_t length,
+                                             const std::uint8_t* source, std::uint8_t* destination) noexcept;
     [[nodiscard]] SystemReply readDirect(std::uint32_t address, std::uint32_t width) noexcept;
 #endif
     // One fixed-address command. Copy valid lanes only on exact success.

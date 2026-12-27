@@ -780,7 +780,7 @@ struct FifoResult {
     OperationResult detail{};
     std::size_t address{}, length{}; ///< Original span, never a silicon cursor.
     std::optional<std::uint32_t> lastCommand{};
-    std::size_t hostWords{}, hostBytes{}; ///< DWORDs and valid bytes in confirmed bursts.
+    std::size_t hostWords{}, hostBytes{}; ///< FIFO words (zero on direct SPI) and confirmed valid bytes.
     std::size_t coreBytes{}, possibleBytes{}; ///< Bounds on core progress in this span.
     CoreEffect opened{}, closed{}; ///< First and last manager bytes touched by this span.
     std::optional<ImageWindow> next{}; ///< Only after a successful managed span.
@@ -993,6 +993,9 @@ private:
     SpiObservation last_{};
     AccessState state_{AccessState::Closed};
     bool busy_{};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    bool directPending_{}; // Re-establish the write gap after recovery, even before discovery.
+#endif
     std::optional<std::uint32_t> revokedGeneration_{};
     std::uint64_t mappingEpoch_{};
 #if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
@@ -1066,7 +1069,8 @@ private:
     FifoResult publish(FifoResult result) noexcept;
 };
 
-/// One compatibility FIFO read. Keep destination exclusive until termination.
+/// A direct SPI binding uses one FASTREAD per step, at most one per payload byte.
+/// On compatibility SPI use the FIFO. Keep destination exclusive until termination.
 /// Discard all bytes on error or abandonment. A launch alone may acknowledge
 /// a manager notification (opened != None), even without a single host byte.
 /// For live continuation use only the last successful read's next window.
@@ -1078,7 +1082,8 @@ public:
     explicit FifoRead(Controller& owner) noexcept : FifoTransfer(owner, Operation::PramRead) {}
 };
 
-/// One compatibility FIFO write. Keep the source alive and immutable through
+/// A direct SPI binding uses one WRITE per step, at most one per payload byte.
+/// On compatibility SPI use the FIFO. Keep the source alive and immutable through
 /// the last check. Use only a successful result's next window to continue.
 /// Even a lost burst can reach the ESC. Never replay on failure or abandonment.
 /// Start takes up to three exchanges, check up to two. With W padded DWORDs
@@ -1088,7 +1093,7 @@ public:
     explicit FifoWrite(Controller& owner) noexcept : FifoTransfer(owner, Operation::PramWrite) {}
 };
 
-/// One mapped manager. The caller checks readManager() and supplies permission
+/// One mapped manager. Check readManager() or direct SmStatus and supply permission
 /// for each span. No implicit status read, repeat acknowledgement or retry.
 /// Same lifetime and exchange bounds per start/check as FifoRead and FifoWrite.
 class Controller::BufferTransfer final {

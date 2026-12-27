@@ -64,6 +64,8 @@ enum class Error {
 
 struct Session {
     Bytes requested, miso;
+    std::int64_t selectedUs{}, retiredUs{};
+    std::vector<std::uint16_t> directAddresses; // ESC bytes, excluding alignment clocks.
     Bytes directUnits; // Valid bytes in each internal fetch or posted write.
     std::int64_t deadline{};
     std::size_t clocked{};
@@ -1824,6 +1826,7 @@ private:
                     s.recordCore(write, 1);
                 }
             }
+            for (unsigned i = 0; i < n; ++i) s.directAddresses.push_back(std::uint16_t(a+i));
             s.directUnits.push_back(Byte(n));
         } else if (!hooks.system || !hooks.system(a, n, write, data)) return Error::Address;
         return Error::None;
@@ -2031,6 +2034,7 @@ private:
         bus.selected = this;
         selectedSession = log.size() - 1;
         ++bus.sessions;
+        s.selectedUs = bus.nowUs;
         if (hooks.selected) hooks.selected();
         s.clocked = (std::min)({n, f.stopAfter.value_or(n), f.resetAfter.value_or(n)});
         s.miso.resize(s.clocked, 0xDE); // poison address, status and dummy
@@ -2047,6 +2051,7 @@ private:
         }
         bus.advance(elapsed);
         if (reached(f.lateAfter)) bus.nowUs = (std::max)(until, bus.nowUs);
+        s.retiredUs = bus.nowUs;
         const auto received = (std::min)(s.clocked, f.loseAfter.value_or(n));
         // A model violation fails loudly even on a bus with no hardware NACK.
         const bool violation = s.error != Error::None && s.clocked == n;

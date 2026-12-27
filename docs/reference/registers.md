@@ -257,6 +257,9 @@ to the common lower window. Leave upper-window FIFO access unverified
 pending revision-specific clarification and independent boundary evidence.
 An authorized fixture should detect aliasing by checking distinct guarded
 locations on both sides of `0x2000`. Keep direct-mode evidence separate.
+[Direct transfers](../architecture.md#direct-ram-transfers) use the
+`0x3000` exclusive limit from the mapping sections and resource bytes.
+No indirect access follows from that choice.
 
 **Range check.** Select an exclusive limit for the verified path first.
 Reject zero length for a wire request, addresses below `0x1000` or at or

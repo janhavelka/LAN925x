@@ -11,9 +11,14 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added LAN9253/54 direct SPI User RAM access and process transfers
+  through `0x2FFF` under `LAN925X_ENABLE_DIRECT_SPI`. The existing
+  window calls retain their manager handoff and recovery rules.
+  The controller waits for posted writes before further traffic.
+
 - Added direct SPI startup and passive field reads for LAN9253/54 with
   external EEPROM at 10 to 12 MHz. Enable `LAN925X_ENABLE_DIRECT_SPI`
-  for this read-only path. Timing awaits physical verification.
+  for this path. Timing awaits physical verification.
 
 - Added optional offline planning for LAN9253/54 direct SPI FASTREAD
   and writes, including internal wait limits and idle time before the

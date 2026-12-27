@@ -79,6 +79,22 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
         owner.abortable_.reset();
         system_.resume(now);
     }
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (owner.directPending_) {
+        // The owner restores CS first. Its rising edge can flush another
+        // partial write, so measure a fresh interval before even BYTE_TEST.
+        system_.resume(owner.port_.observe(owner.port_.context));
+        auto& d = result_.detail;
+        d.code = system_.waitDirect(d.attempt);
+        if (d.code != OperationCode::Success) {
+            result_.status = detail::probeFailure(d);
+            owner.state_ = prior_;
+            owner.busy_ = active_ = false;
+            return;
+        }
+        owner.directPending_ = false;
+    }
+#endif
 }
 
 Controller::Session::~Session() {
@@ -157,7 +173,7 @@ OperationResult Controller::Session::beginHost(Operation op, bool valid) noexcep
     if (owner_.busy_) d.code = OperationCode::Busy;
     else if (!valid) d.code = OperationCode::InvalidRequest;
     else if (owner_.state_ != AccessState::Ready) d.code = OperationCode::NotReady;
-    // The static direct binding opens only discovery and passive field reads.
+    // Host controls still require the compatibility binding.
     else if (owner_.profile_.pdi != SpiPdi::Compatibility) d.code = OperationCode::InvalidRequest;
     else {
         beginGroup();

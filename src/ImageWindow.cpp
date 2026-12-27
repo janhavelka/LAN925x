@@ -1,4 +1,7 @@
 #include "LAN925x/Controller.h"
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#include "PramEngine.h"
+#endif
 
 namespace lan925x {
 
@@ -19,11 +22,20 @@ bool fitsFifoWindow(Device device, FifoWindow window, std::size_t address,
 }
 
 namespace {
-bool contained(Device device, FifoWindow range, std::size_t start, std::size_t length,
+bool contained(const SpiProfile& profile, FifoWindow range, std::size_t start, std::size_t length,
                RamSpan span) noexcept {
-    if (!fitsFifoWindow(device, range, start, length) ||
-        !fitsFifoWindow(device, range, span.address, span.length) ||
-        span.address < start) return false;
+    if (!span.length || span.address < start) return false;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (profile.pdi == SpiPdi::Direct) {
+        // The FIFO extension has no meaning here. Section 11.13.2 maps
+        // all 8 KiB regardless of compatibility FIFO support.
+        if (range != FifoWindow::Lower || start < 0x1000 || start >= 0x3000 ||
+            length > 0x3000 - start) return false;
+    } else
+#endif
+    {
+        if (!fitsFifoWindow(profile.device, range, start, length)) return false;
+    }
     const auto offset = span.address - start;
     return offset < length && span.length <= length - offset;
 }
@@ -34,6 +46,10 @@ bool canFrame(const SpiProfile& profile, std::size_t maxBytes, FifoWindow range,
     const bool read = direction == SmDirection::PdiRead && b.destination && !b.source;
     const bool write = direction == SmDirection::PdiWrite && b.source && !b.destination;
     if ((!read && !write) || span.length > b.capacity) return false;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (profile.pdi == SpiPdi::Direct)
+        return detail::planDirectSpan(profile, maxBytes, span).commands != 0;
+#endif
     // One credit proves that a whole DWORD fits. Real bursts need fresh credits.
     return planWindowBurst(profile, range, read ? FifoDirection::Read : FifoDirection::Write,
                            span.address, span.length, 0, 1, maxBytes).has_value();
@@ -43,7 +59,7 @@ bool canFrame(const SpiProfile& profile, std::size_t maxBytes, FifoWindow range,
 bool Controller::planScratch(ScratchWindow window, RamSpan span) noexcept {
     // A remap reported by the observer can assign this region to a manager.
     const auto epoch = mappingEpoch_;
-    return contained(profile_.device, window.range, window.start, window.length, span) &&
+    return contained(profile_, window.range, window.start, window.length, span) &&
            state() == AccessState::Ready && epoch == mappingEpoch_ &&
            canFrame(profile_, port_.maxBytes, window.range, window.direction, span);
 }
@@ -51,7 +67,7 @@ bool Controller::planScratch(ScratchWindow window, RamSpan span) noexcept {
 std::optional<ImageWindow> Controller::planSpan(ImageWindow window, RamSpan span,
                                                 CoreEffect outcome) noexcept {
     const auto& image = window.image_;
-    if (!contained(profile_.device, window.range_, image.start, image.length, span) ||
+    if (!contained(profile_, window.range_, image.start, image.length, span) ||
         window.uncertain_ || outcome > CoreEffect::Completed) return {};
     const bool first = span.address == image.start;
     if (!first && (window.opened_ != CoreEffect::Completed ||

@@ -9,6 +9,7 @@
 | Measurement handoff | [Host simulation](../tests/test_handoff.cpp) covers bounded copies, stale and mixed generations, and incomplete reads. |
 | ESP-IDF and PlatformIO packages | [Isolated clients](../examples/README.md) exercise portable code. No peripheral access. |
 | Register selectors | [Catalog tests](../tests/test_registers.cpp) exercise 19 host, 103 ESC and 10 integrated PHY selectors, including per-direction ownership and rejected combinations. |
+| Optional SPI `0x82` writes and process RAM | [Direct transfer tests](../tests/test_direct_write.cpp) check both larger parts, alignment, all 8 KiB, write holds, error recovery and manager publication in the host model. Check timing and actual CS edges on a fixture in [78](prompts/78_direct-capture.md). |
 | Optional SPI `0x82` reads | [Direct startup tests](../tests/test_direct_read.cpp) check LAN9253/54 startup, early status, exact frames and failed exchanges. [Field tests](../tests/test_field_access.cpp) repeat passive reads on both maps. Internal timing remains preliminary pending [bench 78](prompts/78_direct-capture.md). |
 | Passive SPI `0x80` reads | [Field tests](../tests/test_field_access.cpp) exercise 43 selectors after startup, exact frames, reserved requests, adjacent effects and interrupted transfers on all three models. |
 | SPI host probe | [Scripted tests](../tests/test_host_probe.cpp) for all five part/PDI combinations, cold start, READ and FASTREAD, timing, reset generation and transfer faults. |

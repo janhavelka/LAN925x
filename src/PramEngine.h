@@ -6,6 +6,12 @@ namespace lan925x {
 
 namespace detail {
 using PramReply = FifoResult;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+struct DirectSpan {
+    std::uint16_t wireBytes{}, commands{};
+};
+DirectSpan planDirectSpan(const SpiProfile& profile, std::size_t capacity, RamSpan span) noexcept;
+#endif
 bool fifoIdle(std::uint32_t sample, bool write) noexcept;
 } // namespace detail
 
@@ -30,6 +36,10 @@ private:
     std::uint16_t words_{}, polls_{}, left_{};
     std::size_t burstLimit_{}, uncertainWords_{};
     bool write_{}, first_{}, last_{}, running_{}, launched_{}, alreadyOpen_{};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    detail::DirectSpan direct_{};
+    detail::PramReply moveDirect() noexcept;
+#endif
     void reserve(std::size_t remaining, bool includePoll) noexcept;
     void moveData(std::size_t remaining, std::size_t count) noexcept;
     detail::PramReply publish(OperationPhase phase, bool active) noexcept;

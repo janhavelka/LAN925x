@@ -31,7 +31,7 @@ bool valid(CoreRequest field, const SpiProfile& profile, std::uint32_t writeMask
     const auto rule = detail::fieldRule(profile.device, profile.pdi, EscRegister::UserRam,
                                         field.address - 0xF80u);
     return rule.permits(detail::FieldOwner::UserRam, detail::Direction::Write,
-                        RegisterPath::EscCsr, width, writeMask);
+                        rule.field.path, width, writeMask);
 }
 
 std::uint32_t commandWord(CoreRequest field) noexcept {
@@ -50,7 +50,7 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     auto route = RegisterPath::Invalid;
     if (profile.pdi == SpiPdi::Compatibility) route = RegisterPath::EscCsr;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    if (profile.pdi == SpiPdi::Direct && !field.data &&
+    if (profile.pdi == SpiPdi::Direct &&
         recipe_.result().directStatus == DirectStatus::Ready) route = RegisterPath::EscDirect;
 #endif
     if (!polls || route == RegisterPath::Invalid || (field.data && !standalone_) ||
@@ -74,6 +74,14 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (route == RegisterPath::EscDirect) {
         if (standalone_) system_.sampleInterrupts((owner_.board_.spiConfiguration.value_or(0) & 4) != 0);
+        if (field.data) {
+            if (writeMask == detail::csrMask(field.width)) return writeDirect();
+            // The merged write uses the same validated width and address.
+            system_.reserve(0, 0, detail::directHoldUs, static_cast<std::uint16_t>(3 + field.width));
+            mergeMask_ = writeMask;
+            mergeValue_ = *field.data;
+            field_.data.reset();
+        }
         return publishCore(system_.readDirect(field.address, field.width), Phase::DirectRead, false);
     }
 #endif
@@ -141,6 +149,9 @@ CoreReply Controller::Session::checkCore() noexcept {
     if (step_ == Step::WriteReady) {
         step_ = Step::Running;
         system_.reserve(0, 0);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        if (owner_.profile_.pdi == SpiPdi::Direct) return writeDirect();
+#endif
         return launchCore();
     }
     if (step_ != Step::Pending)
@@ -169,6 +180,8 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
     d.operation = field_.data ? Operation::CoreWrite : Operation::CoreRead;
     d.phase = phase;
     if (d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) system_.publish(d);
+    if (phase == Phase::DirectWrite && d.code != Code::Success && d.attempt.deviceEffectPossible)
+        d.open.writePossiblyCommitted = true;
     // A clean launch or a failed poll cannot confirm a write. Retain
     // both obligations through Pending and any failed publication.
     if (field_.data && phase == Phase::CsrWait && d.code != Code::Success) outstanding = true;
@@ -236,6 +249,10 @@ void Controller::Session::releaseField(const OperationResult& d) noexcept {
     }
     if ((d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) && !d.attempt.invalidTime)
         owner_.last_ = system_.last();
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (owner_.profile_.pdi == SpiPdi::Direct && d.open.writePossiblyCommitted)
+        owner_.directPending_ = true;
+#endif
     if (d.open.busNotReleased) owner_.state_ = AccessState::Uncertain;
     else if (d.attempt.generationChanged || d.attempt.invalidTime) owner_.state_ = AccessState::Closed;
     else if (d.code != Code::Success && d.deviceEffectPossible) owner_.state_ = AccessState::Uncertain;

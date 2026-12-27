@@ -13354,6 +13354,7 @@
         "register_catalog",
         "field_access",
         "csr_write",
+        "direct_writes",
         "fixture_cases"
       ],
       "variants": {
@@ -13436,6 +13437,7 @@
       "no_case": "Requires peer-approved process RAM or proven unmapped guard space and a FIFO recovery plan.",
       "test_names": [
         "image_window",
+        "direct_writes",
         "buffer_handoff"
       ],
       "variants": {
@@ -19632,11 +19634,12 @@
       "effect": "Select host interface via configuration; no auto-detection.",
       "owner_prompt": 50,
       "disposition": "operation",
-      "reason": "The declared direct map supports offline timing checks, static FASTREAD startup and passive field reads on LAN9253/54.",
-      "no_case": "The console still assumes compatibility commands. Direct buffer handling and a verified direct fixture profile in prompts 52-53 precede capture in 78.",
+      "reason": "The declared direct map supports static FASTREAD startup, passive fields, User RAM and process transfers on LAN9253/54.",
+      "no_case": "The console still assumes compatibility commands. A direct fixture profile in prompt 53 precedes capture in 78.",
       "test_names": [
         "direct_timing",
         "direct_reads",
+        "direct_writes",
         "field_access"
       ],
       "variants": {
@@ -20196,8 +20199,8 @@
       "owner_prompt": 52,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "no_case": "Requires a direct SPI boot image and verified direct access wait timing.",
-      "test_names": [],
+      "no_case": "The compatibility console cannot safely issue direct frames. Requires a direct boot profile in 53 and approved buffer ownership.",
+      "test_names": ["direct_writes", "direct_timing", "system_frames"],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",
@@ -22477,8 +22480,8 @@
       "disposition": "operation",
       "reason": "Direct core and RAM write pacing differs from compatible CSR transfers.",
       "effect": "Address control 11b accumulates consecutive data for DWORD writes. A partial final word may commit at chip select release.",
-      "no_case": "Requires a direct SPI boot image and verified direct access wait timing.",
-      "test_names": [],
+      "no_case": "The compatibility console cannot safely issue direct frames. Requires a direct boot profile in 53 and approved buffer ownership.",
+      "test_names": ["direct_writes", "direct_timing", "system_frames"],
       "variants": {
         "LAN9253": {
           "pdi_read": "no",

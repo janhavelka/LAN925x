@@ -9,7 +9,9 @@ checks external EEPROM and SPI `0x80` observations on all three parts.
 On LAN9253/54, `LAN925X_ENABLE_DIRECT_SPI` adds
 [offline planning](spi.md#direct-timing) and
 [direct startup and passive reads](architecture.md#direct-startup)
-at 10 to 12 MHz with external EEPROM.
+at 10 to 12 MHz with external EEPROM. The same option enables
+[User RAM](architecture.md#user-ram) and [direct RAM transfers](architecture.md#direct-ram-transfers)
+across the 8 KiB map. Direct timing remains preliminary.
 
 Compatibility startup opens [passive field reads](reference/register-catalog.md#passive-reads)
 and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),

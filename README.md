@@ -60,8 +60,9 @@ checks one LAN9253/54 core or RAM frame offline. Enable
 `LAN925X_ENABLE_DIRECT_SPI` for the 10 to 12 MHz profile with reset
 dummy counts. On these two parts the same option enables
 [direct startup and passive reads](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-startup)
-with external EEPROM. Core writes and process RAM transfers remain closed
-on this map.
+with external EEPROM. Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
+and [direct process RAM transfers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-ram-transfers)
+for checked writes and buffered handoff on this map.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.
@@ -84,7 +85,7 @@ The 8 KiB figure describes capacity. LAN9253/54 data sheets give
 [conflicting limits for compatibility FIFO access](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/registers.md#process-ram-limits)
 above `0x1FFF`. [Image window planning](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#process-ram-windows)
 checks one image, mailbox spans or unassigned scratch RAM after startup
-without issuing any transfers. Upper addresses require both
+without issuing any transfers. On compatibility SPI, upper addresses require both
 `LAN925X_ENABLE_UPPER_FIFO_WINDOW` and an explicit
 `FifoWindow::ExtendedUnverified` declaration on LAN9253/54.
 See the [one-page selection sheet](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/LAN925x-selection.pdf).

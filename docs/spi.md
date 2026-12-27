@@ -361,8 +361,13 @@ RAM (`1000–2FFF`). A FASTREAD from `1003` with 127 valid bytes takes
 135 wire bytes. Use the existing aligned system path above `2FFF`.
 Planning checks address progression and timing only. Field permissions,
 startup validation, buffer ownership and electrical margins still apply.
-[Direct startup](architecture.md#direct-startup) and passive reads use
-this profile. Discovery uses upper-window system READ, starting at
+[Direct startup](architecture.md#direct-startup), passive reads,
+User RAM and [process transfers](architecture.md#direct-ram-transfers)
+use this profile. For every core or RAM write the controller reserves
+two microseconds and checks for two observed ticks after retirement.
+That covers 490 ns even when the first tick arrives immediately.
+
+Discovery uses upper-window system READ, starting at
 `3064`. The first core request is `0B 41 40 01 00 00`. It requests one
 PDI Control byte with incrementing address and one reset dummy. At
 12 MHz the nine clocks after length allow 750 ns. No WAIT_ACK level,

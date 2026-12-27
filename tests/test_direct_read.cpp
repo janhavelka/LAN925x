@@ -113,9 +113,9 @@ void startup(Map map, SpiProfile p) {
         check(owner.readField(S::CsrCmd,deadline,1).detail.code == C::InvalidRequest &&
               owner.readField(E::SmActivate,deadline,1).detail.code == C::InvalidRequest &&
               owner.readField(E::AlControl,deadline,1).detail.code == C::InvalidRequest &&
-              owner.writeUserRam(0,1,0,deadline,1).detail.code == C::InvalidRequest &&
+              owner.writeUserRam(127,2,0,deadline,1).detail.code == C::InvalidRequest &&
               owner.setSoftwareIrq(true,deadline).code == C::InvalidRequest &&
-              chip.log.size() == 18, "no indirect, consuming or writing operation");
+              chip.log.size() == 18, "no indirect, consuming or unauthorized write");
         chip.core[0x140] = 0x80;
         check(owner.readField(E::PdiControl,deadline,1).value == 0x80 &&
               owner.state() == A::Closed && chip.log.size() == 19, "changed PDI closes binding");

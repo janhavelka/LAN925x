@@ -292,7 +292,8 @@ int main() {
         refusals(t, p);
         reservations(t, p);
         faults(t, p);
-        for (auto hz : {20'000'000u, 30'000'000u, 30'000'001u, 40'000'000u, 80'000'000u}) {
+        for (auto hz : {10'000'000u, 12'000'000u, 20'000'000u, 30'000'000u,
+                        30'000'001u, 40'000'000u, 80'000'000u}) {
             p.clockHz = p.boardLimitHz = hz;
             frames(t, p);
         }

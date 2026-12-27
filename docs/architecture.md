@@ -342,8 +342,9 @@ Once ready, each [passive field](reference/register-catalog.md#passive-reads)
 takes one exchange. A failed transfer publishes no field. Resolve
 `busNotReleased` across the bus before further traffic. After uncertainty,
 restore known framing and repeat startup. There is no indirect command to
-reconcile. Direct writes, process RAM and other named operations remain
-closed. Timing is preliminary pending [bench 78](prompts/78_direct-capture.md).
+reconcile. [User RAM](#user-ram) and [direct RAM transfers](#direct-ram-transfers)
+also use this profile. Other named controls remain closed on this map.
+Timing is preliminary pending [bench 78](prompts/78_direct-capture.md).
 
 ## Private core reads
 
@@ -539,7 +540,7 @@ bool planMailbox(Controller& controller, const std::uint8_t (&bytes)[128]) {
 
 Supply a source for a PDI write or a writable destination for a PDI read
 and the available byte count for this span. The planner retains no storage pointers.
-It checks the entire image and the requested span against the FIFO range,
+On compatibility SPI it checks the image and span against the FIFO range,
 then verifies the mapping, storage and space for at least one complete
 DWORD with its header. A buffered reservation holds three copies. Only
 the first window is addressable as an image.
@@ -566,12 +567,52 @@ including backing copies, and recheck placement after any remap.
 Each controller planning call takes at most one time and generation
 sample and zero exchanges. Revocation during that sample fails the call.
 
-All three parts default to `0x1000–0x1FFF`. On LAN9253/54 only, build
+On compatibility SPI all three parts default to `0x1000–0x1FFF`. On LAN9253/54 only, build
 with `LAN925X_ENABLE_UPPER_FIFO_WINDOW=ON` (compiler definition `=1`
 for source builds) and select `FifoWindow::ExtendedUnverified` in the
 declaration to include addresses through `0x2FFF`. An unsupported
 selection fails even for lower addresses. See the [conflicting limits](reference/registers.md#process-ram-limits).
 The upper range remains bench-unverified pending [guarded tests](prompts/68_ram-capture.md).
+
+### Direct RAM transfers
+
+After [direct startup](#direct-startup), use the same `FifoRead`,
+`FifoWrite` and `BufferTransfer` calls. The binding selects direct
+FASTREAD or WRITE. Leave the FIFO option at its default (`FifoWindow::Lower`).
+On this map the entire `0x1000–0x2FFF` range is available. The explicit
+FIFO extension is rejected. There are no FIFO registers, credits or
+abort on this path. Pass a positive poll limit for API compatibility.
+
+Before permitting a span, check the configured manager with the stack.
+Use `controller.readField(EscRegister::SmStatus, deadlineUs, 1, index)`
+for passive status on this map. The grouped `readManager` call currently
+requires compatibility SPI. Follow the [handoff rules](#buffer-handoff).
+The first core byte opens the buffer. A FASTREAD fetch can reach that
+byte after length and before any usable MISO. The final access can close
+the manager even when the host never receives a complete reply.
+
+Planning checks every command against the port and [static waits](spi.md#direct-timing)
+before opening. Each start or check attempts at most one exchange.
+A span of L bytes takes at most L exchanges. Each carries up to 127
+valid bytes. Include four header bytes, one dummy and zero to three
+leading pads per read, or three header bytes per write. At each admission
+reserve remaining wire time and two microseconds per remaining write
+including the current one. The owner must budget callback overhead too.
+
+WRITE uses incrementing byte mode for one byte and incrementing DWORD
+mode otherwise. No padding is written. After each successful exchange
+that writes the core or RAM, keep ownership until the observed clock
+advances by two microsecond ticks. This covers the preliminary 490 ns
+maximum even when the first tick arrives immediately. Check at most
+64 additional observations. A stalled clock returns `NotReady`. This
+also protects unrelated system commands such as ID_REV.
+
+`hostWords` stays zero and `lastCommand` stays empty. `hostBytes` and
+`coreBytes` count confirmed payload. `possibleBytes` can include the
+whole failed command when clock activity is unknown, even with zero
+reported bytes.
+Discard the entire destination on failure. Retain the last result and
+follow [recovery](#recovery) before resuming.
 
 ### Compatibility FIFO control
 
@@ -684,14 +725,16 @@ obligations in place and does not restore readiness.
 ### Buffer handoff
 
 Use one `Controller::BufferTransfer` per active manager on the
-[compatibility path](#compatibility-fifo-control). Supply the controller,
-a current mapping token, the expected single image and optionally the
-FIFO range. Construction performs no I/O. The expected direction selects
-the FIFO. Keep the manager exclusive across spans and the bus exclusive
-through each operation. Revoke mappings on configuration changes.
+[compatibility](#compatibility-fifo-control) or [direct](#direct-ram-transfers)
+path. Supply the controller, a current mapping token, the expected single
+image and optionally the compatibility FIFO range. Construction performs
+no I/O. The expected direction selects reads or writes. Keep the manager
+exclusive across spans and the bus exclusive through each operation.
+Revoke mappings on configuration changes.
 
 The stack checks [manager status](#syncmanagers-and-fmmus) separately
-with `readManager`. Inspect the snapshot's `mailboxFull`, `lastBuffer`,
+with `readManager` on compatibility SPI or the passive `SmStatus` field
+on direct SPI. For a manager snapshot inspect `mailboxFull`, `lastBuffer`,
 open and interrupt bits. They can change before the transfer. Only the
 stack decides whether the requested access is permitted. Passing false
 rejects it before CS. No transfer reads Activate, writes Repeat Ack,
@@ -702,9 +745,9 @@ checks a mailbox header or resends a buffer.
 | `startMailbox(span, permitted, deadlineUs, N)` | One absolute `RamSpan` in a mailbox. The first span starts at the base. Forward gaps are allowed. The configured last byte closes the buffer. |
 | `startProcessImage(storage, permitted, deadlineUs, N)` | All bytes of one buffered image. Both sides address the first window. The ESC selects the backing copy. |
 
-Use the [FIFO storage rules and bounds](#compatibility-fifo-control)
-for each call. Check while pending. A successful span advances the
-internal window. For example, with a validated SM0 at `0x1000`, use this
+Use the [FIFO](#compatibility-fifo-control) or [direct](#direct-ram-transfers)
+storage rules and bounds for each call. Check while pending.
+A successful span advances the internal window. For example, with a validated SM0 at `0x1000`, use this
 helper for each separately approved read.
 
 ```cpp
@@ -2193,7 +2236,7 @@ whether it completed. Only a fresh startup can restore revoked access.
 
 ## User RAM
 
-After compatibility startup use a byte index from 0 through 127, relative
+After compatibility or direct startup use a byte index from 0 through 127, relative
 to core `0x0F80`. Choose width 1, 2 or 4 and align the index to that width.
 The whole value must fit below `0x1000`. These checks apply equally to
 LAN9252, LAN9253 and LAN9254. The [manuals](reference/README.md) on
@@ -2221,12 +2264,18 @@ this operation. Writes return no value. Inspect `target` for the core span,
 
 Use `Controller::UserRam` with `startRead` or `startWrite` and the same
 arguments for stepped access. Call `check()` only while Pending. Keep the
-controller and exclusive bus ownership across all steps. Each call uses
-at most three exchanges. One command with a nonzero poll limit N takes at
-most N + 3 exchanges. A partial write takes at most 2(N + 3) under one
+controller and exclusive bus ownership across all steps.
+On compatibility SPI each call uses at most three exchanges. One command
+with a nonzero poll limit N takes at most N + 3 exchanges. A partial write takes at most 2(N + 3) under one
 absolute deadline. It yields between reading DATA and checking idle again.
 
-The [write sequence](reference/registers.md#indirect-core-registers)
+On direct SPI, one read or full replacement uses one exchange.
+A partial mask uses two, yielding after FASTREAD with the binding held.
+Writes use `OperationPhase::DirectWrite` and the same
+[post-write wait](#direct-ram-transfers) as process RAM. A failed
+command can have changed some or all of the requested bytes.
+
+On compatibility SPI the [write sequence](reference/registers.md#indirect-core-registers)
 checks idle, stages the low DATA bits, launches CMD once and polls for
 matching completion. A busy engine at entry leaves a prior command
 outstanding and DATA untouched. On a failed `CsrStage`, a possible write
@@ -2402,6 +2451,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Interrupted PHY maintenance | Keep the port isolated. Resolve bus, CSR and MII ownership. Check each possible command, including restoration and HW_CFG. Confirm test idle, generation, current settings and partner state before a new owner-directed change. Never resume a test or replay a trigger. | Reset externally if ownership, mode or test completion cannot be established. Advance generation and revalidate. A PHY soft reset leaves NASR settings in place. |
 | Interrupted MMD or EDPD access | Follow MII recovery below. A possible address write can leave a stale PHY selection. Check each MI effect. Reconcile lost counter evidence and verify possible changes to 16 or 7.60 with the peer before a new operation. Never resume at data or repeat a consuming read. | Isolate and reset externally on unknown ownership. Advance generation and revalidate. Reset cannot restore a consumed count. |
 | `miiClaimUnresolved`, `miiCommandOutstanding` or interrupted MII access | Resolve CS and CSR first. Coordinate with the master to confirm idle, selectors, data and control before reuse. A failed stage may affect only CSR DATA. Check `writePossiblyCommitted` and the separate MI effects. Verify any possible or completed PHY update and account for lost status or interrupts. Never replay a claim, command, consuming read or release to determine delivery. | If command state or ownership remains unknown, isolate and reset externally, advance generation and revalidate startup. Recheck the external PHY separately. Startup cannot prove release or recover lost events. |
+| `writePossiblyCommitted` on direct SPI | Stop, restore CS and account for a partial write on its rising edge. After a failed write the controller waits two fresh ticks before even a probe. Revalidate startup, verify User RAM with competing writers excluded or reconcile the image with the stack. Never replay a possible write. | Reset externally and advance generation if framing or ownership remains unknown. Restore a reliable clock before recovery. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |
 | `writePossiblyCommitted` on a FIFO operation | Resolve the engine first. For a read or a write with zero possible payload bytes, account for setup register writes only under this flag. For a payload write the core may hold part of the span and a possible last byte may already have published it. Reconcile with the peer before a new write. Never resend to test delivery. | Reset externally if ownership cannot be recovered. Neither abort nor reset withdraws an image the peer already read. |
