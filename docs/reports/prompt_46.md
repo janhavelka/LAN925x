@@ -1,7 +1,7 @@
 # Prompt 46 — Run loopback, cable tests and PHY mode changes
 
-Status: PARTIAL
-Revision: dc43771836b8739230266b4b2c4ac4bd75e73931
+Status: COMPLETE
+Revision: f83cdca360ef78684940851110f7e807645ffe6d
 Output: phy-maintenance
 Checks: PASS
 
@@ -118,9 +118,9 @@ prior completed TDR result now withholds data after restoring settings.
 
 The wrapper passed inventory, whitespace, native configure and build,
 50 tests and repository checks on the phase b changes over `274d38a`.
-It verified main equal to origin/main at the revision above. Two fresh
-parallel read-only reviews covered source rights and independent wire
-vectors. Checked the full phase b diff, verified all 32 cached PDFs and
+It verified main equal to origin/main at `dc43771836b8739230266b4b2c4ac4bd75e73931`.
+Two fresh parallel read-only reviews covered source rights and independent
+wire vectors. Checked the full phase b diff, verified all 32 cached PDFs and
 compared the cited A and B register tables with the commands, detection
 guards, interrupted writes, cleanup and disabled paths. The two-poll
 TDR trace still takes 280 CSR accesses and 1,120 CS sessions.
@@ -150,12 +150,37 @@ SDK helper and process-local paths at pin 051e4c4e built the extracted
 ESP32-S3 example with maintenance enabled. Verified the component
 symbol, ELF, map and binary.
 
-### Remaining work
+### Phase d acceptance
 
-The wrapper still needs to check and publish the corrections. Phase d
-requires acceptance on the exact clean revision. Recheck the two
-KB 000014918 images before release.
-Hosted CI is deferred. No hosted Clang or ASan result, hardware access,
-physical timing, interoperability or conformance evidence. Bench 75
-retains link transitions, loop traffic, BUSY visibility, core rewrites,
-fault measurements and physical restoration.
+The wrapper passed both inventory checks, whitespace, native configure
+and build, 50 tests and repository checks on the phase c corrections
+over `dc43771`. It verified main equal to origin/main at the revision
+above. Clean acceptance there passed whitespace, strict C++17 Release
+configure and build, 50/50 tests, the LAN9253 budget example (592 B and
+640 B used), eligibility, reports, repository integrity and 17 repository
+tests.
+
+Two fresh parallel read-only reviews found no software blocker. Verified
+the 32 cached PDFs and rechecked the corrected paths against the cited
+Microchip pages for both banks. Confirmed the MODE refusals, restoration
+of 0x0100 and 0x3100, and the changed-filter failure without a second
+trigger. The independent wire counts agree with the phase b traces.
+The fault loop covers 61 launch positions per part plus four HW_CFG
+path positions on each of 53 and 54. Seven injections per position
+give 1,337 cases.
+
+Reran all eight focused suites in each of the five configurations,
+including both trapping UBSan builds. All passed. GNU nm confirmed
+that only the enabled Release archives export startMaintenance.
+The inventory self-test passed all 21 rejection cases. Rechecked all
+74 inputs in each phase c extraction, comparing the repacked component
+manifest as parsed YAML. Reran standalone clients, both CMake consumer
+modes, enabled vectors and the native PlatformIO example. Verified the
+existing ESP32-S3 component symbol, option, ELF, map and binary without
+a target rebuild.
+
+Closure changes only the ledger, index and this report. Recheck the
+two KB 000014918 images before release. Bench 75 retains link transitions,
+loop traffic, BUSY visibility, core rewrites, fault measurements and
+physical restoration. Hosted CI is deferred. No Clang, ASan, Arduino
+rebuild, hardware, interoperability or conformance evidence in this phase.
