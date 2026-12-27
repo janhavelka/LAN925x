@@ -1586,6 +1586,69 @@ the last command polls through cleanup. `restored` confirms readback
 of the old selectors and data. Only a verified release permits success.
 Retain the last result on abandonment. Destruction issues no I/O.
 
+## Extended PHY registers
+
+Enable `LAN925X_ENABLE_PHY_MMD` consistently for the library and consumer.
+Use [the same MII workspace](#mii-management) after startup. Select A or B
+and exclude other management users until release. Both PHYs have their own
+address latch. Even a non-consuming MMD access replaces its prior selection.
+
+```cpp
+using namespace lan925x;
+Controller::Mii mi(controller);
+auto result = mi.startMmdRead(MiiPhy::B, {MmdDevice::Vendor1, 8}, deadlineUs, 8, 3);
+while (result.detail.code == OperationCode::Pending) result = mi.check();
+```
+
+The table uses decimal device numbers and indices. A selector contains the device and index.
+The operation determines rights. Only address mode and data mode without
+increment are used. See [the source audit](reports/prompt_45.md).
+
+| Device | All three parts | Additional LAN9253/54 fields |
+| --- | --- | --- |
+| `Pcs` (3) | Presence 5, 6 | Capability 20. Use only `startConsumeWakeErrors` for 22, which saturates at 65535 and clears on read. |
+| `AutoNegotiation` (7) | Presence 5, 6 | Local advertisement 60 and partner advertisement 61 |
+| `Vendor1` (30) | Presence 5, 6 and device status 8 | Signal quality belongs to prompt 47. |
+
+`startEdpdRead` reads PHY register 16. `startEdpdUpdate` takes a nonzero
+mask within `0xFC0B` and a value inside that mask. It preserves unrelated
+writable fields, writes reserved bits as zero and requires independent
+mode (bit 3) with TX NLP (bit 15). It does not enter power down.
+
+**EtherCAT does not use Energy Efficient Ethernet.** Only on an isolated
+LAN9253/54 link, also enable `LAN925X_ENABLE_PHY_EEE_WRITE`. Call
+`startEeeEnable` with true first. After success, `startEeeAdvertisement`
+with true reads register 16 under a new claim and requires bit 2 before
+setting 7.60 bit 1. Neither operation restarts negotiation. Withdraw the
+advertisement with false before disabling EEE. Withdrawal also works when
+EEE is already disabled. Verify both fields after changes. Configuration
+policy, quiescing the link and restoring prior settings belong to the caller.
+
+Each request has one absolute deadline. With M polls per MI command
+(minimum two) and C per CSR (minimum one), reserve the following exchanges.
+
+| Call | Maximum exchanges |
+| --- | --- |
+| MMD read or wake error consumption | `(120 + 7*M) * (3 + C)` |
+| Advertisement change | `(132 + 8*M) * (3 + C)` |
+| EDPD read | `(39 + M) * (3 + C)` |
+| EDPD update or EEE enable change | `(50 + 2*M) * (3 + C)` |
+
+Each start uses at most two exchanges and each check at most three.
+The driver writes and checks PHY 13 in address mode, PHY 14 with the
+index, then PHY 13 in data mode. The final access uses PHY 14 once.
+Readback cannot exclude interference between samples. Stop on any
+observed loss and follow [recovery](#recovery). Address readback,
+device 30 access and EEE behavior remain bench-unverified until
+[prompt 77](prompts/77_wake-capture.md).
+
+`MiiResult::mmd` holds the selector and MI effects indexed by
+`MmdPhase`. For indirect requests `read` and `write` cover only the
+final transfer. Poll counts and statuses refer to the latest command
+of each direction. `restored` verifies ESC 0x0512 through 0x0515 only. Never reuse
+the PHY selection, including after success. No data is published until
+verified release.
+
 ## PHY observations
 
 Start with `Controller::PhyPorts ports(controller)` after startup. Call
@@ -1955,6 +2018,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
 | Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE. After possible RELOAD advance generation when the operation ends and verify routing before startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
 | Possible or completed port status clear | Preserve `beforeClear` and account for potential loss across the entire bank. Restore CS, resolve CSR and confirm MI ownership with the master. After startup take a new passive snapshot. Never repeat the clear to test delivery. | Isolate and reset externally if bus or claim state is unknown. A reset cannot recover lost evidence. |
+| Interrupted MMD or EDPD access | Follow MII recovery below. A possible address write can leave a stale PHY selection. Check each MI effect. Reconcile lost counter evidence and verify possible changes to 16 or 7.60 with the peer before a new operation. Never resume at data or repeat a consuming read. | Isolate and reset externally on unknown ownership. Advance generation and revalidate. Reset cannot restore a consumed count. |
 | `miiClaimUnresolved`, `miiCommandOutstanding` or interrupted MII access | Resolve CS and CSR first. Coordinate with the master to confirm idle, selectors, data and control before reuse. A failed stage may affect only CSR DATA. Check `writePossiblyCommitted` and the separate MI effects. Verify any possible or completed PHY update and account for lost status or interrupts. Never replay a claim, command, consuming read or release to determine delivery. | If command state or ownership remains unknown, isolate and reset externally, advance generation and revalidate startup. Recheck the external PHY separately. Startup cannot prove release or recover lost events. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |
 | `bufferPossiblyOpened` or `handshakePossiblyConsumed` | On a successful open span, keep the same session and follow the stack's next approved access. After interruption resolve the engine, discard partial reads and revalidate startup if access was lost. Have the stack reconcile passive manager status, pending events and peer state. Never probe a buffer by repeating the first or last byte. | If the stack cannot restore a known handoff, stop for coordinated reset and remapping. Reset cannot restore a notification. |

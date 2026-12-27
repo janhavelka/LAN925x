@@ -132,6 +132,9 @@ void exact(Part p, Byte mode, Word hz) {
     m.portErrors(2,false,true,false,true);
     m.busyReads = 1;
     m.advanceWatchdogs(0);
+    m.phys[1][13] = 0x4003;
+    m.phys[1][14] = 22;
+    m.extended[1].errors = 9;
     const auto phys = m.phys;
     const auto pending = m.status();
     auto expected = m.core;
@@ -157,6 +160,7 @@ void exact(Part p, Byte mode, Word hz) {
     }
     check(total == d.sent && total == d.received && m.core == expected && m.status() == pending &&
           m.changedManagers == 4 && !m.systemLatches && !m.edgeReads[0] && !m.edgeReads[2] &&
+          m.extended[1].errors == 9 && !m.extended[1].consumed &&
           !m.miReads && !m.miWrites && m.phys == phys && m.primaryInterrupts[1] == 0x12,
           "only PDI watchdog reload");
     for (unsigned i = 0; i < std::size(reads); ++i) {

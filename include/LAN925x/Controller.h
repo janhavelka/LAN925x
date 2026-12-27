@@ -209,6 +209,23 @@ struct PhyMode {
 [[nodiscard]] PhyMode phyMode(std::uint16_t special,
                               std::optional<std::uint16_t> indication = {}) noexcept;
 
+enum class MmdDevice : std::uint32_t { Pcs = 3, AutoNegotiation = 7, Vendor1 = 30 };
+struct MmdSelector {
+    MmdDevice device{};
+    std::uint32_t index{}; ///< Decimal register number, validated before narrowing.
+};
+
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+enum class MmdPhase : std::uint8_t {
+    CheckEnable, AddressMode, CheckAddressMode, Index, CheckIndex, DataMode, CheckDataMode, Transfer
+};
+struct MmdProgress {
+    MmdSelector selector{};
+    // One entry per MmdPhase. CheckEnable applies only to advertisement writes.
+    std::array<CoreEffect,8> commands{};
+};
+#endif
+
 struct MiiResult {
     OperationResult detail{};
     std::uint32_t generation{};
@@ -226,6 +243,9 @@ struct MiiResult {
     CoreEffect portClear{}; ///< One CSR write can clear bits 5 and 3 across ALL ports.
     std::optional<std::uint8_t> port{}; ///< Requested single port. Empty for a whole-bank clear.
     std::array<std::optional<std::uint8_t>,3> beforeClear{};
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    std::optional<MmdProgress> mmd{}; ///< With MMD, read/write above describe only Transfer.
+#endif
 };
 
 struct EepromReadResult {
@@ -1316,6 +1336,27 @@ public:
     [[nodiscard]] MiiResult startInterruptRecheck(MiiPhy phy, std::uint32_t flags, std::int64_t deadlineUs,
                                                   std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
 #endif
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    /// Presence, vendor status or EEE observations. Never clears a counter.
+    [[nodiscard]] MiiResult startMmdRead(MiiPhy phy, MmdSelector selector, std::int64_t deadlineUs,
+                                         std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Explicit read and clear of LAN9253/54 PCS 22.
+    [[nodiscard]] MiiResult startConsumeWakeErrors(MiiPhy phy, std::int64_t deadlineUs,
+                                                   std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] MiiResult startEdpdRead(MiiPhy phy, std::int64_t deadlineUs,
+                                          std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Update NLP and crossover fields only. Does not enter power down.
+    [[nodiscard]] MiiResult startEdpdUpdate(MiiPhy phy, std::uint32_t mask, std::uint32_t value,
+                                            std::int64_t deadlineUs, std::uint16_t miPolls,
+                                            std::uint16_t csrPolls) noexcept;
+#if defined(LAN925X_ENABLE_PHY_EEE_WRITE) && LAN925X_ENABLE_PHY_EEE_WRITE
+    [[nodiscard]] MiiResult startEeeEnable(MiiPhy phy, bool enable, std::int64_t deadlineUs,
+                                           std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Setting the advertisement requires live PHY register 16 bit 2.
+    [[nodiscard]] MiiResult startEeeAdvertisement(MiiPhy phy, bool advertise, std::int64_t deadlineUs,
+                                                  std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+#endif
+#endif
     [[nodiscard]] MiiResult check() noexcept;
 
 private:
@@ -1331,7 +1372,14 @@ private:
     OperationCode outcome_{};
     MiiResult start(Operation op, MiiPhy phy, std::uint32_t number, std::uint32_t mask,
                     std::uint32_t value, std::int64_t deadlineUs,
-                    std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+                    std::uint16_t miPolls, std::uint16_t csrPolls, MmdSelector selector = {}) noexcept;
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    bool validExtended(Operation op, MmdSelector selector, std::uint32_t mask, std::uint32_t value) const noexcept;
+    void selectMmd(MmdPhase phase) noexcept;
+    OperationCode observeExtended(std::uint16_t data) noexcept;
+    MmdPhase phase_{};
+#endif
+    void commandEffect(bool write, CoreEffect progress) noexcept;
     void observe(std::uint16_t value) noexcept;
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
     bool prepareAlternate(std::uint16_t mode) noexcept;

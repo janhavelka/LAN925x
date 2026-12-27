@@ -44,22 +44,66 @@ constexpr Action clear[]{
     Ecat, Held, Idle, Clear, Ecat, Held, Idle, Release, Released
 };
 constexpr unsigned restore = std::size(begin) + std::size(update);
-constexpr unsigned end = restore + std::size(cleanup);
 
 constexpr bool clearingPorts(Operation op) noexcept {
     return op == Operation::PhyPortClear || op == Operation::PhyBankClear;
 }
 
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+// Keep one claim. After SelectPhy repeat a guarded register access for
+// each phase. Reads skip staging, writes skip the final DATA fetch.
+constexpr Action transfer[]{
+    Ecat, Held, Idle, SelectRegister, Stage, CheckStage, CheckPhy, CheckRegister,
+    Ecat, Held, Idle, Write, PollWrite, Ecat, Held, Idle, Data
+};
+constexpr unsigned prefix = 14; // through SelectPhy
+static_assert(begin[prefix-1] == SelectPhy);
+constexpr unsigned stride = std::size(transfer);
+
+constexpr bool indirect(Operation op) noexcept {
+    return op == Operation::MmdRead || op == Operation::MmdConsume || op == Operation::EeeAdvertisement;
+}
+#endif
+
 struct Plan {
     Operation op;
     unsigned mode;
 
+    constexpr unsigned cleanupStart() const noexcept {
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+        if (indirect(op)) return prefix + stride * (op == Operation::EeeAdvertisement ? 8u : 7u);
+#endif
+        return restore;
+    }
+
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    constexpr MmdPhase phase(unsigned i) const noexcept {
+        return static_cast<MmdPhase>((i-prefix)/stride + (op == Operation::EeeAdvertisement ? 0u : 1u));
+    }
+
+    constexpr bool writing(unsigned i) const noexcept {
+        const auto p = phase(i);
+        return p == MmdPhase::AddressMode || p == MmdPhase::Index || p == MmdPhase::DataMode ||
+               (p == MmdPhase::Transfer && op == Operation::EeeAdvertisement);
+    }
+#endif
+
     constexpr unsigned size() const noexcept {
-        return clearingPorts(op) ? static_cast<unsigned>(std::size(clear)) : end;
+        if (clearingPorts(op)) return std::size(clear);
+        return cleanupStart() + static_cast<unsigned>(std::size(cleanup));
     }
 
     constexpr Action action(unsigned i) const noexcept {
         if (clearingPorts(op)) return clear[i];
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+        if (indirect(op)) {
+            if (i < prefix) return begin[i];
+            if (i >= cleanupStart()) return cleanup[i-cleanupStart()];
+            const auto a = transfer[(i-prefix)%stride];
+            if (!writing(i) && (a == Write || a == PollWrite)) return a == Write ? Read : PollRead;
+            return a;
+        }
+#endif
         if (i < std::size(begin)) return begin[i];
         if (i < restore) return update[i - std::size(begin)];
         return cleanup[i - restore];
@@ -68,6 +112,16 @@ struct Plan {
     constexpr unsigned next(unsigned i) const noexcept {
         ++i;
         if (i == size()) return i;
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+        if (indirect(op)) {
+            if (i > prefix && i < cleanupStart()) {
+                if (action(i) == Stage && !writing(i)) return i + 2;
+                if (action(i-1) == PollWrite) return i + 4;
+            }
+            return i;
+        }
+        if (op == Operation::EdpdRead && i == std::size(begin)) return restore;
+#endif
         if (clearingPorts(op)) return i + (mode < 2 && clear[i] == Port2 ? 1u : 0u);
 #if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
         // After selector verification go straight to the guarded DATA stage.
@@ -223,7 +277,8 @@ MiiResult Controller::Mii::startClearPortBank(std::int64_t deadline, std::uint16
 
 MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number, std::uint32_t mask,
                                  std::uint32_t value, std::int64_t deadline,
-                                 std::uint16_t limit, std::uint16_t csr) noexcept {
+                                 std::uint16_t limit, std::uint16_t csr,
+                                 [[maybe_unused]] MmdSelector selector) noexcept {
     if (session_ || owner_.busy_) return refused(op,Code::Busy);
     const auto& p = owner_.profile_;
     // StartupRecipe checked Product ID bits 33:32 against this immutable
@@ -236,6 +291,9 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
     if (op == Operation::PhyInterruptMode || op == Operation::PhyInterruptRecheck)
         valid = !external && number == 17;
+#endif
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    if (!external && validExtended(op,selector,mask,value)) valid = true;
 #endif
     if (external_) {
         if (mode < 2 || external_->address != (mode == 3 ? 0u : 2u))
@@ -268,6 +326,9 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     result_.detail.operation = op;
     result_.generation = owner_.last_.generation;
     result_.chipMode = mode;
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    if (indirect(op)) result_.mmd = MmdProgress{selector};
+#endif
     if (op == Operation::PhyPortClear) result_.port = static_cast<std::uint8_t>(number);
     if (!clearing) {
         result_.phyAddress = external ? static_cast<std::uint8_t>(external_->address) :
@@ -341,10 +402,9 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
             // distinguish a missed launch from a completed command.
             if (count == 1 || (v & 0x6000)) {
                 outcome_ = Code::NotReady;
-                step_ = restore;
+                step_ = Plan{d.operation,r.chipMode}.cleanupStart();
                 code = Code::Pending;
-            } else if (a == PollRead) r.read = CoreEffect::Completed;
-            else r.write = CoreEffect::Completed;
+            } else commandEffect(a == PollWrite,CoreEffect::Completed);
         }
         break;
     }
@@ -356,6 +416,20 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
     case CheckPhy: if (v != r.phyAddress) code = Code::Invalidated; break;
     case CheckRegister: if (v != r.registerNumber) code = Code::Invalidated; break;
     case Data:
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+        if (r.mmd || r.registerNumber == 16) {
+            outcome_ = observeExtended(v);
+            if (outcome_ == Code::Invalidated) {
+                code = outcome_; // Stale selection. Do not write through an uncertain claim.
+                break;
+            }
+            if (outcome_ != Code::Success) {
+                step_ = Plan{d.operation,r.chipMode}.cleanupStart();
+                code = Code::Pending;
+            }
+            break;
+        }
+#endif
         word_ = v;
         // All ones can be a valid symbol count, but cannot authorize
         // a read-modify-write or a check of the interrupt mode.
@@ -398,6 +472,17 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
     }
 }
 
+void Controller::Mii::commandEffect(bool write, CoreEffect progress) noexcept {
+    auto& r = result_;
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    if (r.mmd) {
+        r.mmd->commands[static_cast<unsigned>(phase_)] = progress;
+        if (phase_ != MmdPhase::Transfer) return;
+    }
+#endif
+    (write ? r.write : r.read) = progress;
+}
+
 MiiResult Controller::Mii::check() noexcept {
     auto& r = result_;
     auto& d = r.detail;
@@ -410,6 +495,9 @@ MiiResult Controller::Mii::check() noexcept {
     const auto a = plan.action(step_);
     const auto info = detail::fieldRule(p.device,p.pdi,field(a),index(a,r.port.value_or(0))).field;
     r.address = info.address;
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    if (r.mmd && a == SelectRegister) selectMmd(plan.phase(step_));
+#endif
     detail::CoreRequest request{info.address,info.widthBytes};
     switch (a) {
     case Claim: request.data = 1; break;
@@ -450,7 +538,9 @@ MiiResult Controller::Mii::check() noexcept {
         if (a == Clear) r.portClear = CoreEffect::Possible;
         if (a == Release) r.release = CoreEffect::Possible;
         if (a == Read || a == Write) {
-            (a == Read ? r.read : r.write) = CoreEffect::Possible;
+            commandEffect(a == Write,CoreEffect::Possible);
+            (a == Read ? r.readPolls : r.writePolls) = 0;
+            (a == Read ? r.readStatus : r.writeStatus).reset();
             d.open.miiCommandOutstanding = true;
         }
     }
@@ -467,6 +557,13 @@ MiiResult Controller::Mii::check() noexcept {
         d.code = step_ == plan.size() ? outcome_ : Code::Pending;
         if (d.code == Code::Success && !clearingPorts(op)) r.data = word_;
     }
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+    if (r.mmd) {
+        for (auto phase : {MmdPhase::AddressMode,MmdPhase::Index,MmdPhase::DataMode})
+            if (r.mmd->commands[static_cast<unsigned>(phase)] == CoreEffect::Possible)
+                d.open.writePossiblyCommitted = true;
+    }
+#endif
     if (r.write == CoreEffect::Possible) d.open.writePossiblyCommitted = true;
     if (d.code != Code::Pending) {
         session_->releaseField(d);

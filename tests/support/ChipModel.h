@@ -200,6 +200,14 @@ public:
     // MDIO address, then register number. External PHY presence is
     // independent of the host's declaration (a back-to-back link has none).
     std::array<std::array<std::uint16_t,32>,3> phys{};
+    // PHY 13 holds the function and device, 14 the retained index.
+    // Tables 11-14 / 10-15. Keep the two integrated PHYs independent.
+    struct ExtendedPhy {
+        std::uint16_t capability{}, errors{}, advertisement{}, partner{}, reservedControl{};
+        unsigned consumed{};
+        void wakeError() { if (errors != 65535) ++errors; }
+    };
+    std::array<ExtendedPhy,3> extended{};
     // Link edges drive INT9 and INT4. Seed other primary signals
     // separately from register 29's latched evidence.
     std::array<std::uint16_t,3> primaryInterrupts{};
@@ -335,7 +343,16 @@ public:
             core[0x511] = 32;
         if (!core[0x511]) {
             auto& field = phys[miTarget][miRegister];
-            if (write && !external && miRegister == 29) {
+            if (!external && miRegister == 14 && (phys[miTarget][13] & 0xC000)) {
+                accessMmd(write);
+            } else if (write && !external && miRegister == 13) {
+                if (miValue & 0xBFE0) core[0x511] = 32;
+                else field = miValue;
+            } else if (write && !external && miRegister == 16) {
+                if ((miValue & (map.part == 0x9252 ? 0x3F4 : 0x3F0)) ||
+                    ((miValue & 0x8008) == 0x8000)) core[0x511] = 32;
+                else field = miValue;
+            } else if (write && !external && miRegister == 29) {
                 // Alternate interrupt tables 11-3 / 10-3. Only selected
                 // flags with the deassertion condition met can clear.
                 if (phys[miTarget][17] & 64)
@@ -344,8 +361,11 @@ public:
                 field = std::uint16_t((field & 2) | (miValue & 0x2040));
             } else if (write) field = miValue;
             else {
-                core[0x514] = Byte(field);
-                core[0x515] = Byte(field >> 8);
+                auto sample = field;
+                if (!external && miRegister == 13)
+                    sample |= std::uint16_t(extended[miTarget].reservedControl & 0x3FE0);
+                core[0x514] = Byte(sample);
+                core[0x515] = Byte(sample >> 8);
                 if (miRegister == 1) consumeBasic(miTarget);
                 if (miRegister == 6) field &= 0xFFEDu;
                 // Primary interrupt tables pp.129/188/209. ALTINT has a
@@ -797,6 +817,9 @@ private:
         phy[5] = 1;
         phy[6] = 0x64;
         phy[8] = 0;
+        phy[13] = phy[14] = 0;
+        phy[16] = 1;
+        extended[address] = {};
         phy[26] = 0; // Symbol errors clear on reset (pp.166/227/248).
         phy[31] &= 0xEFFFu; // Autodone clears. Speed is unspecified (pp.174/234/255).
         primaryInterrupts[address] = 0;
@@ -976,6 +999,41 @@ private:
         }
         s.recordCore(write, n);
         return true;
+    }
+
+    // Only the modeled MMD fields respond. Invalid accesses signal a
+    // simulated command error so an accidental raw write fails the test.
+    void accessMmd(bool write) {
+        const auto control = phys[miTarget][13];
+        const auto index = phys[miTarget][14];
+        const auto dev = control & 31;
+        auto& e = extended[miTarget];
+        const bool newer = map.part != 0x9252;
+        if ((control & 0xFFE0) != 0x4000) {
+            core[0x511] = 32;
+            return;
+        }
+        if (write) {
+            if (newer && dev == 7 && index == 60 &&
+                (!miValue || (miValue == 2 && (phys[miTarget][16] & 4))))
+                e.advertisement = miValue;
+            else core[0x511] = 32;
+            return;
+        }
+        std::uint16_t data{};
+        if ((dev == 3 || dev == 7 || dev == 30) && (index == 5 || index == 6))
+            data = index == 5 ? 0x88 : 0x4000;
+        else if (dev == 30 && index == 8) data = 0x8000;
+        else if (newer && dev == 3 && index == 20) data = e.capability;
+        else if (newer && dev == 3 && index == 22) {
+            data = e.errors;
+            e.errors = 0;
+            ++e.consumed;
+        } else if (newer && dev == 7 && index == 60) data = e.advertisement;
+        else if (newer && dev == 7 && index == 61) data = e.partner;
+        else core[0x511] = 32;
+        core[0x514] = Byte(data);
+        core[0x515] = Byte(data >> 8);
     }
 
     // 52 pp.264-267, 53 pp.335-338, 54 pp.357-360. Only PDI bit 0

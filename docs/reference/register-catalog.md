@@ -46,6 +46,9 @@ identifiers. Unsupported device, PDI, selector and index combinations
 produce `std::nullopt`. The catalog excludes reserved `0x0144–0x0145`,
 the digital input overlay at `0x1000` (process RAM in SPI mode), raw RAM
 addresses, non-Microchip SPI modes, external PHYs and MMD subregisters.
+For the integrated PHYs use the separate
+[extended register path](../architecture.md#extended-phy-registers).
+It checks the MMD device, decimal index and operation before taking a claim.
 Use [SPI framing](../spi.md) and the [access reference](registers.md) for
 startup restrictions, deadlines, alignment, FIFO credits and sequencing.
 

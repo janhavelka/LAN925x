@@ -14404,8 +14404,8 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd", "chip_model"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14479,12 +14479,12 @@
       "space": "phy",
       "address": "0x000E",
       "name": "PHY x MMD Access Address/Data Register (PHY_MMD_ADDR_DATA)",
-      "effect": "MMD address or data; selected mode may increment index.",
+      "effect": "MMD address or data without increment. Functions 2 and 3 are reserved.",
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd", "chip_model"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14556,8 +14556,8 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "Changing link or pulse settings requires an isolated partner and a restoration plan outside the managed read case.",
+      "test_names": ["phy_mmd", "chip_model"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15606,7 +15606,7 @@
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
       "no_case": "All bits are reserved in silicon.",
-      "test_names": [],
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15679,7 +15679,7 @@
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
       "no_case": "All bits are reserved in silicon.",
-      "test_names": [],
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15988,7 +15988,7 @@
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
       "no_case": "All bits are reserved in silicon.",
-      "test_names": [],
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -16623,7 +16623,7 @@
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
       "no_case": "All bits are reserved in silicon.",
-      "test_names": [],
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -16695,8 +16695,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -16792,8 +16792,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -16874,8 +16874,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -16951,7 +16951,7 @@
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
       "no_case": "All bits are reserved in silicon.",
-      "test_names": [],
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -17004,7 +17004,7 @@
       "disposition": "excluded",
       "reason": "All bits are reserved in silicon.",
       "no_case": "All bits are reserved in silicon.",
-      "test_names": [],
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -17056,8 +17056,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd", "chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -17121,10 +17121,10 @@
       "name": "PHY x EEE Wake Error Register (PHY_EEE_WAKE_ERR_x)",
       "effect": "EEE wake error counter saturates at all ones and clears to zero on read.",
       "owner_prompt": 45,
-      "disposition": "observation",
-      "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "disposition": "operation",
+      "reason": "Only the explicit consuming call may clear this counter.",
+      "no_case": "Reading clears error evidence. The console has no isolated counter owner or loss accounting.",
+      "test_names": ["phy_mmd", "diagnostic_view"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -18300,8 +18300,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18397,8 +18397,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18479,8 +18479,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18576,8 +18576,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18658,8 +18658,8 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "Host can configure EEE with PHY mode constraints.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "Changing link or pulse settings requires an isolated partner and a restoration plan outside the managed read case.",
+      "test_names": ["phy_mmd", "chip_model"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -18717,8 +18717,8 @@
       "owner_prompt": 45,
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "The managed read case cannot authorize replacing the prior PHY 13/14 selection or report partial selection.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9253": {
           "width_bytes": 2,
@@ -21527,8 +21527,8 @@
       "owner_prompt": 45,
       "disposition": "operation",
       "reason": "53/54 EEE control and MMD negotiation fields.",
-      "no_case": "Requires a peer yielding management and an isolated EEE-capable link partner for MMD access.",
-      "test_names": [],
+      "no_case": "Changing link or pulse settings requires an isolated partner and a restoration plan outside the managed read case.",
+      "test_names": ["phy_mmd"],
       "variants": {
         "LAN9253": {
           "pdi_read": "yes",

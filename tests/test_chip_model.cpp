@@ -728,6 +728,29 @@ void miRights(Map map) {
     write(0x10,2,0x200);
     check(chip.miReads == 1 && !chip.miWrites && chip.core[0x511] == 0x81 &&
           !chip.core[0x512] && !chip.core[0x514],"MI assignment, widths and busy protection");
+    chip.finishMi();
+    auto put = [&](Byte reg, unsigned data, bool valid) {
+        write(0x13,1,reg,Error::None);
+        write(0x14,2,data,Error::None);
+        write(0x10,2,0x200,Error::None);
+        chip.finishMi();
+        check(chip.core[0x511] == (valid ? 0 : 32),"raw PHY command rights");
+    };
+    put(13,0x8003,false);
+    put(13,7,true);
+    put(14,60,true);
+    put(13,0x4007,true);
+    put(14,2,false);
+    put(16,0x8000,false);
+    put(16,5,map.part != 0x9252);
+    put(14,2,map.part != 0x9252);
+    put(14,3,false);
+    put(13,3,true);
+    put(14,20,true);
+    put(13,0x4003,true);
+    put(14,2,false);
+    check(chip.extended[0].advertisement == (map.part == 0x9252 ? 0 : 2) &&
+          chip.phys[0][14] == 20,"model enforces EEE and fixed index");
 }
 
 void extensions() {

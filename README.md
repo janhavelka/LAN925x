@@ -39,6 +39,9 @@ require `LAN925X_ENABLE_EEPROM_WRITE` and default to off.
 selects either integrated PHY or a declared third-port PHY after startup.
 [PHY observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-observations)
 separate passive ESC counters and port status from consuming PHY reads.
+[Extended PHY access](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#extended-phy-registers)
+requires `LAN925X_ENABLE_PHY_MMD`. LAN9253/54 Energy Efficient Ethernet
+writes also require `LAN925X_ENABLE_PHY_EEE_WRITE`. Both default to off.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.
