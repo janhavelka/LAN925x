@@ -90,10 +90,14 @@ struct Preparation {
         return slot < direct ? slot / 4 : 5 + command() / 7;
     }
 };
+constexpr bool signalOperation(Operation op) noexcept {
+    return op == Operation::SignalQualityPrepare || op == Operation::SignalQualityCapture ||
+           op == Operation::SignalQualityRead;
+}
 #endif
 constexpr bool indirect(Operation op) noexcept {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-    if (op == Operation::SignalQualityPrepare) return true;
+    if (signalOperation(op)) return true;
 #endif
     return op == Operation::MmdRead || op == Operation::MmdConsume || op == Operation::EeeAdvertisement;
 }
@@ -117,6 +121,7 @@ struct Plan {
 #if defined(LAN925X_MII_INDIRECT)
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
         if (op == Operation::SignalQualityPrepare) return prefix + stride * Preparation::count;
+        if (op == Operation::SignalQualityRead) return prefix + stride * 5 * 7;
 #endif
         if (indirect(op)) return prefix + stride * (op == Operation::EeeAdvertisement ? 8u : 7u);
 #endif
@@ -128,6 +133,8 @@ struct Plan {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
         if (op == Operation::SignalQualityPrepare)
             return static_cast<MmdPhase>(1 + Preparation{(i-prefix)/stride}.command() % 7);
+        if (op == Operation::SignalQualityRead)
+            return static_cast<MmdPhase>(1 + ((i-prefix)/stride) % 7);
 #endif
         return static_cast<MmdPhase>((i-prefix)/stride + (op == Operation::EeeAdvertisement ? 0u : 1u));
     }
@@ -139,7 +146,8 @@ struct Plan {
         const auto p = phase(i);
         return p == MmdPhase::AddressMode || p == MmdPhase::Index || p == MmdPhase::DataMode ||
                (p == MmdPhase::Transfer &&
-                (op == Operation::EeeAdvertisement || op == Operation::SignalQualityPrepare));
+                (op == Operation::EeeAdvertisement || op == Operation::SignalQualityPrepare ||
+                 op == Operation::SignalQualityCapture));
     }
 #endif
 
@@ -369,6 +377,12 @@ void Controller::Mii::selectMmd(MmdPhase phase) noexcept {
 
 OperationCode Controller::Mii::observeMmd(std::uint16_t data) noexcept {
     if (phase_ == MmdPhase::Transfer) {
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+        if (result_.detail.operation == Operation::SignalQualityRead) {
+            signalWords_[result_.mmd->selector.index - 16u] = data;
+            return Code::Success;
+        }
+#endif
         word_ = data; // All ones is a valid saturated wake error count.
         return Code::Success;
     }
@@ -451,8 +465,8 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
         valid = !external && number == 17;
 #endif
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-    if (op == Operation::SignalQualityPrepare) {
-        valid = phy == MiiPhy::A;
+    if (signalOperation(op)) {
+        valid = !external && (p.device == Device::Lan9253 || p.device == Device::Lan9254);
         signalReads_ = signalWrites_ = 0;
     }
 #endif
@@ -486,7 +500,7 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
         if (!allowed(p,a,number)) return refused(op,Code::InvalidRequest);
         fields += a == PollRead || a == PollWrite ? limit : 1u;
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-        if (op == Operation::SignalQualityPrepare) {
+        if (signalOperation(op)) {
             if (effect(a) != W::Unavailable) ++signalWrites_;
             else signalReads_ += a == PollRead || a == PollWrite ? 2u : 1u;
         }
@@ -502,6 +516,14 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     if (fields > (std::numeric_limits<std::uint32_t>::max)() / 9 / (std::uint32_t{csr}+3u))
         return refused(op,Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (op == Operation::SignalQualityCapture || op == Operation::SignalQualityRead) {
+        const auto bit = phy == MiiPhy::A ? 1u : 2u;
+        if (!owner_.signal_.prepared ||
+            (op == Operation::SignalQualityRead && !(owner_.signal_.captured & bit)))
+            return refused(op,Code::NotReady);
+    }
+#endif
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(Mii));
     session_ = ::new (storage_) Session(owner_,deadline);
     session_->beginGroup();
@@ -511,10 +533,10 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     result_.chipMode = mode;
 #if defined(LAN925X_MII_INDIRECT)
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-    if (op == Operation::SignalQualityPrepare) result_.signal.emplace();
-    else
+    if (signalOperation(op)) result_.signal.emplace();
 #endif
-    if (indirect(op)) result_.mmd = MmdProgress{selector};
+    if (indirect(op) && op != Operation::SignalQualityPrepare && op != Operation::SignalQualityRead)
+        result_.mmd = MmdProgress{selector};
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     if (plan.sequence.steps) result_.maintenance = PhyMaintenanceProgress{maintenance_.action};
@@ -756,6 +778,9 @@ MiiResult Controller::Mii::check() noexcept {
         else if (prep.slot < Preparation::direct || plan.phase(step_) == MmdPhase::AddressMode)
             selectSignal(prep.field());
     }
+    if (op == Operation::SignalQualityRead && a == SelectRegister &&
+        plan.phase(step_) == MmdPhase::AddressMode)
+        selectSignalRead((step_-prefix)/stride/7);
 #endif
     if (r.mmd && a == SelectRegister) selectMmd(plan.phase(step_));
 #endif
@@ -783,12 +808,12 @@ MiiResult Controller::Mii::check() noexcept {
     unsigned reads = (a == PollRead && !r.readPolls) || (a == PollWrite && !r.writePolls) ? 1u : 0u;
     unsigned writes = 0;
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-    // Avoid rescanning the long preparation on each check. Totals include
+    // Avoid rescanning the signal quality plan on each check. Totals include
     // this field. An early jump to cleanup uses the short ordinary path.
-    const bool preparing = op == Operation::SignalQualityPrepare && step_ < plan.cleanupStart();
+    const bool signalTransfer = r.signal && step_ < plan.cleanupStart();
     const unsigned readCost = effect(a) != W::Unavailable ? 0u :
                               a == PollRead || a == PollWrite ? 2u : 1u;
-    if (preparing) {
+    if (signalTransfer) {
         reads += signalReads_ - readCost;
         writes = signalWrites_ - unsigned(!readCost);
     } else
@@ -839,7 +864,7 @@ MiiResult Controller::Mii::check() noexcept {
     }
     if (d.code == Code::Success) {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-        if (preparing) {
+        if (signalTransfer) {
             signalReads_ -= readCost;
             signalWrites_ -= unsigned(!readCost);
         }
@@ -848,7 +873,8 @@ MiiResult Controller::Mii::check() noexcept {
         if (step_ < plan.size() && plan.action(step_) == Clear && outcome_ != Code::Success)
             step_ = plan.next(step_);
         d.code = step_ == plan.size() ? outcome_ : Code::Pending;
-        if (d.code == Code::Success && !clearingPorts(op)) r.data = word_;
+        if (d.code == Code::Success && !clearingPorts(op) && op != Operation::SignalQualityRead)
+            r.data = word_;
     }
 #if defined(LAN925X_MII_INDIRECT)
     if (r.mmd) {
@@ -860,19 +886,23 @@ MiiResult Controller::Mii::check() noexcept {
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     if (r.maintenance && d.code == Code::Success) publishMaintenance();
 #endif
-#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-    if (r.signal) {
-        if (op == Operation::SignalQualityPrepare && d.code == Code::Success)
-            owner_.signal_.prepared = true;
-        r.signal->state = owner_.signalQualityState();
-    }
-#endif
     if (r.write == CoreEffect::Possible) d.open.writePossiblyCommitted = true;
     if (d.code != Code::Pending) {
         session_->releaseField(d);
         session_->~Session();
         session_ = nullptr;
     }
+#if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
+    if (r.signal) {
+        if (d.code == Code::Success) {
+            if (op == Operation::SignalQualityPrepare) owner_.signal_.prepared = true;
+            if (op == Operation::SignalQualityCapture)
+                owner_.signal_.captured |= r.phyAddress == 1 ? 2u : 1u;
+            if (op == Operation::SignalQualityRead) publishSignalRead();
+        }
+        r.signal->state = owner_.signalQualityState();
+    }
+#endif
     running_ = false;
     return r;
 }

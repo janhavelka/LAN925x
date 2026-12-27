@@ -125,6 +125,7 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
             ++owner_.startupEpoch_;
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
             owner_.signal_.prepared = false;
+            owner_.signal_.captured = 0;
 #endif
             owner_.revokeMappings();
             owner_.deviceEmulation_ = recipe_.result().deviceEmulation.value_or(true);

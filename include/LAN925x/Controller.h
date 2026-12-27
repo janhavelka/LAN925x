@@ -232,11 +232,7 @@ struct MmdProgress {
 struct SignalQualityState {
     std::uint8_t touched{}, testMode{};
     bool prepared{};
-};
-
-struct SignalQualityProgress {
-    SignalQualityState state{};
-    unsigned completed{}; ///< Completed MI commands including selector checks.
+    std::uint8_t captured{}; ///< PHYs with a successful capture since preparation.
 };
 
 /// LAN9253/54 square mode. Defaults follow the register descriptions.
@@ -261,6 +257,12 @@ struct SignalQuality {
     std::uint16_t meanError{}, mseWord{}, worstMseWord{}, indexWord{}, peakWord{};
     [[nodiscard]] SignalQualityReading current() const noexcept;
     [[nodiscard]] SignalQualityReading worst() const noexcept;
+};
+
+struct SignalQualityProgress {
+    SignalQualityState state{};
+    unsigned completed{}; ///< Completed MI commands including selector checks.
+    std::optional<SignalQuality> sample{}; ///< Only after a successful five-word read and release.
 };
 #endif
 
@@ -1449,6 +1451,12 @@ public:
     [[nodiscard]] MiiResult startSignalQualityPreparation(
         std::optional<std::uint32_t> testWriteRegister, const SignalQualitySettings& settings,
         std::int64_t deadlineUs, std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Latch one prepared PHY and restart its worst-value interval.
+    [[nodiscard]] MiiResult startSignalQualityCapture(MiiPhy phy, std::int64_t deadlineUs,
+                                                      std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Read the last successful capture without triggering another one.
+    [[nodiscard]] MiiResult startSignalQualityRead(MiiPhy phy, std::int64_t deadlineUs,
+                                                   std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
 #endif
     [[nodiscard]] MiiResult check() noexcept;
 
@@ -1481,8 +1489,11 @@ private:
     std::uint16_t enabled_{};
     std::array<std::uint16_t,7> thresholds_{};
     unsigned signalReads_{}, signalWrites_{};
+    std::array<std::uint16_t,5> signalWords_{};
     void selectSignal(unsigned field) noexcept;
     void signalEffect(CoreEffect progress) noexcept;
+    void selectSignalRead(unsigned field) noexcept;
+    void publishSignalRead() noexcept;
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     PhyMaintenanceRequest maintenance_{};

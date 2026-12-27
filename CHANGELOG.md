@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added optional LAN9253/54 signal quality preparation, per-PHY capture
+  and raw readings with separate validity indications. The option defaults
+  to off. Both PHYs enter test mode and reset recovery is bench-unverified.
+
 - Added optional `Controller::ClockControls` for six LAN9253/54 settings
   and a separate `Controller::SyncStart` for a 64-bit cyclic start on
   all three parts. Both default to off. SYNC start remains bench-unverified.

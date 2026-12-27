@@ -6,6 +6,7 @@ namespace lan925x {
 SignalQualityState Controller::signalQualityState() const noexcept {
     auto state = signal_;
     if (state_ != AccessState::Ready) state.prepared = false;
+    if (!state.prepared) state.captured = 0;
     return state;
 }
 
@@ -13,6 +14,7 @@ void Controller::resetSignalQuality(std::uint8_t mask) noexcept {
     signal_.touched &= static_cast<std::uint8_t>(~mask);
     signal_.testMode &= static_cast<std::uint8_t>(~mask);
     signal_.prepared = false;
+    signal_.captured = 0;
 }
 
 MiiResult Controller::Mii::startSignalQualityPreparation(
@@ -65,9 +67,12 @@ void Controller::Mii::selectSignal(unsigned field) noexcept {
 void Controller::Mii::signalEffect(CoreEffect progress) noexcept {
     auto& r = result_;
     if (progress == CoreEffect::Completed) ++r.signal->completed;
+    const std::uint8_t bit = r.phyAddress == 1 ? 2 : 1;
+    // A possible trigger supersedes the previous capture, even on reply loss.
+    if (r.detail.operation == Operation::SignalQualityCapture && phase_ == MmdPhase::Transfer)
+        owner_.signal_.captured &= static_cast<std::uint8_t>(~bit);
     if (r.mmd) return;
     // Mark at launch, before even a failed return can abandon the workspace.
-    const std::uint8_t bit = r.phyAddress == 1 ? 2 : 1;
     owner_.signal_.touched |= bit;
     if (r.signal->completed >= 4 && word_ == 0x0400) owner_.signal_.testMode |= bit;
 }

@@ -1,7 +1,7 @@
 # Prompt 47 — Measure the PHY signal quality on LAN9253 and LAN9254
 
 Status: PARTIAL
-Revision: 02b6b189b750c22ef7e5ee9775b53f3616cc72ec
+Revision: f80082c83207e02730f934dfe7b87c3452c29b1f
 Output: signal-quality
 Checks: PASS
 
@@ -99,7 +99,7 @@ The wrapper passed inventory, whitespace, native configure and build,
 
 ### Phase b · Prepare both PHYs
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at `02b6b189b750c22ef7e5ee9775b53f3616cc72ec`.
 Eligibility selected 47 with both producers complete. Verified the cache
 and rechecked the preparation note and register fields on both editions.
 Table 10-12 leaves gaps but identifies no PHY_TSTWRITE address. Accept
@@ -144,10 +144,45 @@ on bus loss and prepared from scratch after external reset and startup.
   launcher issue required the installed SDK 6.1.1 Python and process-local
   tool paths again. The firmware example does not exercise preparation.
 
-Continue phase b with capture and read on one prepared PHY. Check
-unprepared and stale state, data publication, wire and failure vectors,
-reset interactions and enabled and disabled consumers. Repeat package
-and target checks after integration. Wrapper checks for these changes,
-independent review and acceptance remain open. Hosted CI deferred.
+The wrapper passed inventory, whitespace, native configure and build,
+51 tests, eligibility and both repository checks for preparation.
+
+### Phase b · Capture and read
+
+The wrapper verified main equal to origin/main at the revision above.
+Rechecked the 32 cached PDFs and the DCQ chapters and register pages
+listed above. Added [capture](../../src/SignalCapture.cpp) and
+[read](../../src/SignalRead.cpp) for one PHY after successful preparation
+of both in the current startup. Capture writes 0x8000 to 30.21. Read
+selects 30.16 through 30.20 separately under one claim. The shared
+[MI path](../../src/Mii.cpp) holds all five words until verified release.
+An uncertain trigger invalidates the affected capture. See the
+[operation bounds and recovery rules](../architecture.md#signal-quality).
+
+On both LAN9253 and LAN9254 the [vectors](../../tests/test_signal_quality.cpp)
+compared the full four-wire traces for each PHY, including remapped A.
+At two MI polls and one CSR poll, capture took 528 exchanges and read
+took 2,232. Delaying to three and two polls reached 695 and 2,965.
+Checked raw and decoded extrema, invalid MSE, pending and invalid peaks,
+repeat capture, stale startup, controller isolation and reset. Injected
+refusal, short transfer, lost reply, late return, reset and CS release
+failure. Lost replies after acceptance and at final release readback
+checked that neither operation replays and failed reads expose no sample.
+
+- The same seven focused suites passed in all four configurations above,
+  including trapping UBSan and libstdc++ assertions with all options.
+  Checked declarations and archive symbols for all three operations in
+  enabled and disabled builds. The inventory self-test passed.
+- PlatformIO and ESP-IDF extractions verified 77 files each. Both passed
+  enabled CMake target and direct source consumers and linked signal_quality
+  vectors. Native PlatformIO ran the default 112-byte example.
+- Built the enabled ESP32-S3 example from the extracted component and
+  verified all three operation symbols in the archive and the ELF, map
+  and binary outputs. The launcher still lacked esp-clangd. Used the
+  installed SDK 6.1.1 helper, Python and process-local Xtensa GCC 15.2
+  paths at SDK commit 051e4c4e. The example does not call the operations.
+
+Wrapper checks for capture and read, independent phase c reviews and
+phase d acceptance remain open. Hosted CI deferred.
 No Clang, ASan, Arduino rebuild or hardware evidence. The entire module,
 including reset as the test exit, remains bench-unverified until 75.

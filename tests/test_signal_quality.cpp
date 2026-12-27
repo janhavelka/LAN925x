@@ -5,6 +5,12 @@ using namespace mii_test;
 template<class T, class = void> constexpr bool hasPreparation = false;
 template<class T> constexpr bool hasPreparation<T,
     std::void_t<decltype(&T::startSignalQualityPreparation)>> = true;
+template<class T, class = void> constexpr bool hasCapture = false;
+template<class T> constexpr bool hasCapture<T,
+    std::void_t<decltype(&T::startSignalQualityCapture)>> = true;
+template<class T, class = void> constexpr bool hasRead = false;
+template<class T> constexpr bool hasRead<T,
+    std::void_t<decltype(&T::startSignalQualityRead)>> = true;
 
 void rawAccess(Part part) {
     Rig rig(part,3);
@@ -30,10 +36,10 @@ void rawAccess(Part part) {
 }
 
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
-static_assert(hasPreparation<Work>);
+static_assert(hasPreparation<Work> && hasCapture<Work> && hasRead<Work>);
 
 // Independent compatibility FASTREAD trace. One claim spans both PHYs.
-struct PreparationTrace {
+struct QualityTrace {
     std::vector<Bytes> frames;
     std::vector<std::size_t> launches;
     void csr(Byte field, std::optional<Word> value = {}) {
@@ -55,12 +61,27 @@ struct PreparationTrace {
         csr(16,value ? 512 : 256); csr(16); csr(16);
         if (!value) { guard(); csr(20); }
     }
-    void dcq(unsigned index, Word value) {
+    void dcq(unsigned index, std::optional<Word> value = {}) {
         mi(13,30); mi(13); mi(14,index); mi(14); mi(13,0x401E); mi(13); mi(14,value);
     }
-    PreparationTrace(Byte a, Byte testWrite) {
+    void claim() {
         csr(16); csr(22); csr(23); csr(23,1);
         guard(); csr(18); csr(19); csr(20);
+    }
+    void release() {
+        guard(); csr(18,17); csr(19,31); csr(20,0x1234);
+        csr(18); csr(19); csr(20);
+        guard(); csr(23,0); csr(23);
+    }
+    QualityTrace(Byte phy, Operation op) {
+        claim();
+        target(phy);
+        if (op == Operation::SignalQualityCapture) dcq(21,0x8000);
+        else for (unsigned index = 16; index <= 20; ++index) dcq(index);
+        release();
+    }
+    QualityTrace(Byte a, Byte testWrite) {
+        claim();
         for (auto value : {0x400u,0u,0x400u,0x7200u,0x4401u}) {
             const Byte reg = value == 0x7200 ? testWrite : 20;
             target(a); mi(reg,value);
@@ -72,9 +93,7 @@ struct PreparationTrace {
             for (unsigned n = 0; n < 7; ++n) dcq(23+n,300-40*n);
             dcq(22,0xAB65);
         }
-        guard(); csr(18,17); csr(19,31); csr(20,0x1234);
-        csr(18); csr(19); csr(20);
-        guard(); csr(23,0); csr(23);
+        release();
     }
 };
 
@@ -85,6 +104,10 @@ void prepare(Part p, Byte mode, Byte testWrite) {
     auto& m = rig.m;
     m.testWriteRegister = testWrite;
     auto& work = rig.work;
+    const auto unavailable = p.first() ? C::InvalidRequest : C::NotReady;
+    check(work.startSignalQualityCapture(P::A,deadline,2,1).detail.code == unavailable &&
+          work.startSignalQualityRead(P::B,deadline,2,1).detail.code == unavailable &&
+          m.log.empty(),"no capture or read before preparation");
     for (auto reg : {0u,8u,13u,14u,16u,18u,20u,24u,31u,32u,0x10015u})
         check(work.startSignalQualityPreparation(reg,config,deadline,2,1).detail.code == C::InvalidRequest,
               "no alias of known registers or narrowing");
@@ -105,7 +128,7 @@ void prepare(Part p, Byte mode, Byte testWrite) {
           work.startSignalQualityPreparation(19,{},deadline,2,1).detail.code == C::Busy,
           "bounded start and no replacement of active preparation");
     const Byte a = mode == 3 ? 2 : 0;
-    const PreparationTrace trace(a,testWrite);
+    const QualityTrace trace(a,testWrite);
     const auto r = rig.finish(start,6000);
     check(r.detail.code == C::Success && r.detail.operation == Operation::SignalQualityPrepare &&
           r.restored && r.release == Effect::Completed && flags(r.detail.open) && r.signal &&
@@ -129,6 +152,8 @@ void prepare(Part p, Byte mode, Byte testWrite) {
     Work next(rig.owner);
     check(next.startSignalQualityPreparation(testWrite,config,deadline,2,1).detail.code == C::NotReady &&
           m.log.size() == trace.frames.size(),"new workspace cannot repeat entry");
+    check(rig.finish(work.startSignalQualityCapture(P::B,deadline,2,1)).detail.code == C::Success &&
+          rig.owner.signalQualityState().captured == 2,"B has a capture before resetting A");
     for (auto scope : {ResetScope::PhyA,ResetScope::PhyB}) {
         Controller::Reset reset(rig.owner);
         auto result = reset.start(scope,deadline,2);
@@ -137,6 +162,10 @@ void prepare(Part p, Byte mode, Byte testWrite) {
             result = reset.check();
         }
         const auto state = rig.owner.signalQualityState();
+        const auto calls = m.log.size();
+        check(next.startSignalQualityCapture(P::B,deadline,2,1).detail.code == C::NotReady &&
+              next.startSignalQualityRead(P::B,deadline,2,1).detail.code == C::NotReady &&
+              !state.captured && m.log.size() == calls,"either PHY reset invalidates both channels");
         check(result.detail.code == C::Success && !state.prepared &&
               state.testMode == (scope == ResetScope::PhyA ? 2 : 0) && state.touched == state.testMode,
               "selected reset clears only its own assumed test mode");
@@ -145,7 +174,7 @@ void prepare(Part p, Byte mode, Byte testWrite) {
 
 void lostReply(Part p) {
     Rig rig(p), other(p);
-    const PreparationTrace trace(0,21);
+    const QualityTrace trace(0,21);
     auto& m = rig.m;
     m.testWriteRegister = 21;
     const auto call = trace.launches[6]+1; // CSR poll after issuing A's PHY_TSTWRITE.
@@ -169,7 +198,7 @@ void lostReply(Part p) {
 }
 
 void interruptions(Part p) {
-    const PreparationTrace trace(0,21);
+    const QualityTrace trace(0,21);
     constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                         C::Invalidated,C::CleanupError};
     // Interrupt the second rising edge and the last configuration write.
@@ -199,6 +228,208 @@ void interruptions(Part p) {
         check(rig.work.startSignalQualityPreparation(21,config,deadline,2,1).detail.code ==
               C::NotReady && m.log.size() == call,"no repeated preparation after failure");
     }
+}
+
+constexpr auto captureOp = Operation::SignalQualityCapture;
+constexpr auto readOp = Operation::SignalQualityRead;
+
+void prepareRig(Rig& rig) {
+    rig.m.testWriteRegister = 21;
+    const auto r = rig.finish(rig.work.startSignalQualityPreparation(21,config,deadline,2,1),6000);
+    check(r.detail.code == C::Success && rig.owner.signalQualityState().captured == 0,
+          "preparation alone does not capture");
+    rig.m.log.clear();
+    rig.m.bus.sessions = 0;
+}
+
+MiiResult measure(Work& work, P phy, Operation op) {
+    auto r = op == captureOp ? work.startSignalQualityCapture(phy,deadline,2,1) :
+                               work.startSignalQualityRead(phy,deadline,2,1);
+    check(r.detail.attempts <= 2,"bounded capture or read start");
+    for (unsigned n = 0; n < 1500 && r.detail.code == C::Pending; ++n) {
+        const auto attempts = r.detail.attempts;
+        check(r.signal && !r.signal->sample && !r.data &&
+              work.startSignalQualityCapture(phy,deadline,2,1).detail.code == C::Busy,
+              "private words while pending");
+        r = work.check();
+        check(r.detail.attempts-attempts <= 3,"bounded capture or read check");
+    }
+    check(r.detail.code != C::Pending && r.detail.operation == op &&
+          work.check().detail.code == C::InvalidRequest,"terminal measurement");
+    return r;
+}
+
+MiiResult exact(Rig& rig, Work& work, P phy, Byte address, Operation op) {
+    auto& m = rig.m;
+    const QualityTrace trace(address,op);
+    const auto reads = m.miReads, writes = m.miWrites;
+    const auto count = m.extended[address].dcq.captures;
+    const bool trigger = op == captureOp;
+    const auto r = measure(work,phy,op);
+    check(r.detail.code == C::Success && flags(r.detail.open) && r.signal &&
+          r.signal->completed == (trigger ? 7u : 35u) && r.signal->sample.has_value() != trigger &&
+          r.phyAddress == address && r.mmd && r.mmd->selector.index == (trigger ? 21u : 20u) &&
+          r.restored && r.release == Effect::Completed && !m.core[0x517] &&
+          (trigger ? r.write == Effect::Completed && r.data == 0x8000 :
+                     r.read == Effect::Completed && !r.data),"verified capture or full read");
+    check(m.miReads-reads == (trigger ? 3u : 20u) && m.miWrites-writes == (trigger ? 4u : 15u) &&
+          m.extended[address].dcq.captures == count + unsigned(trigger) &&
+          m.log.size() == (trigger ? 528u : 2232u) && m.log.size() == trace.frames.size() &&
+          r.detail.attempts == m.log.size() && m.bus.sessions == m.log.size(),"measurement effects and bounds");
+    std::size_t bytes{};
+    for (std::size_t n = 0; n < trace.frames.size() && n < m.log.size(); ++n) {
+        const auto& f = m.log[n];
+        bytes += trace.frames[n].size();
+        check(f.requested == trace.frames[n] && f.clocked == trace.frames[n].size() && f.released &&
+              f.reported.received == f.clocked && f.miso.size() == f.clocked && f.deadline == deadline,
+              "measurement MOSI, CS and RX");
+    }
+    check(r.detail.sent == bytes && r.detail.received == bytes,"measurement wire totals");
+    m.log.clear();
+    m.bus.sessions = 0;
+    return r;
+}
+
+void measurements(Part p, Byte mode) {
+    Rig rig(p,mode), other(p,mode);
+    prepareRig(rig);
+    auto& m = rig.m;
+    const Byte a = mode == 3 ? 2 : 0;
+    Work work(rig.owner); // Preparation belongs to the controller.
+    for (auto phy : {P::External,static_cast<P>(255)})
+        check(work.startSignalQualityCapture(phy,deadline,2,1).detail.code == C::InvalidRequest &&
+              work.startSignalQualityRead(phy,deadline,2,1).detail.code == C::InvalidRequest,
+              "integrated PHY only");
+    check(work.startSignalQualityCapture(P::A,deadline,1,1).detail.code == C::InvalidRequest &&
+          work.startSignalQualityRead(P::A,deadline,2,0).detail.code == C::InvalidRequest &&
+          work.startSignalQualityRead(P::A,deadline,2,1).detail.code == C::NotReady && m.log.empty(),
+          "invalid limits and uncaptured read silent");
+    m.signalSample(a,0,511,63);
+    m.signalSample(a,0x7654,100,2);
+    exact(rig,work,P::A,a,captureOp);
+    check(rig.owner.signalQualityState().captured == 1 && !m.extended[1].dcq.captures &&
+          work.startSignalQualityRead(P::B,deadline,2,1).detail.code == C::NotReady && m.log.empty() &&
+          other.work.startSignalQualityCapture(P::A,deadline,2,1).detail.code == C::NotReady &&
+          other.m.log.empty(),"channel and controller isolation");
+    m.signalSample(a,0xABCD,60,1);
+    m.signalSample(1,0xFFFF,0x201,64);
+    exact(rig,work,P::B,1,captureOp);
+    check(rig.owner.signalQualityState().captured == 3,"both captures retained");
+    auto r = exact(rig,work,P::A,a,readOp);
+    if (!r.signal || !r.signal->sample) return;
+    const auto sample = *r.signal->sample;
+    check(sample.meanError == 0x7654 && sample.mseWord == 100 && sample.worstMseWord == 511 &&
+          sample.indexWord == 12 && sample.peakWord == 0x3F02 && sample.worst().mseValid &&
+          sample.current().index == 6,"A captured independently of live values");
+    r = exact(rig,work,P::B,1,readOp);
+    check(r.signal && r.signal->sample && r.signal->sample->meanError == 0xFFFF &&
+          !r.signal->sample->current().mseValid && r.signal->sample->current().mse == 1 &&
+          r.signal->sample->worst().peakStatus == PeakStatus::Invalid,
+          "B invalid MSE and peak preserve raw data");
+    exact(rig,work,P::A,a,captureOp);
+    r = exact(rig,work,P::A,a,readOp);
+    check(r.signal && r.signal->sample && r.signal->sample->worstMseWord == 60 &&
+          r.signal->sample->indexWord == 0xEE && r.signal->sample->peakWord == 0x101,
+          "capture restarts the worst interval");
+    m.signalSample(1,0,0,255);
+    exact(rig,work,P::B,1,captureOp);
+    r = exact(rig,work,P::B,1,readOp);
+    check(r.signal && r.signal->sample && r.signal->sample->peakWord == 0xFFFF &&
+          r.signal->sample->current().peakStatus == PeakStatus::NotReady,"both peak bytes not ready");
+    check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success,"repeat startup");
+    const auto calls = m.log.size();
+    const auto state = rig.owner.signalQualityState();
+    check(!state.prepared && !state.captured && state.testMode == 3 &&
+          work.startSignalQualityRead(P::B,deadline,2,1).detail.code == C::NotReady &&
+          work.startSignalQualityCapture(P::A,deadline,2,1).detail.code == C::NotReady &&
+          m.log.size() == calls,"new startup invalidates samples but cannot exit test mode");
+}
+
+void measurementFaults(Part p, Operation op) {
+    const QualityTrace trace(1,op);
+    constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
+                        C::Invalidated,C::CleanupError,C::LengthMismatch,C::LengthMismatch};
+    for (unsigned k = 0; k < std::size(codes); ++k) {
+        Rig rig(p);
+        prepareRig(rig);
+        auto& m = rig.m;
+        auto& work = rig.work;
+        m.signalSample(1,77,80,21);
+        exact(rig,work,P::B,1,captureOp);
+        // A successful prior read must never leak through a failed one.
+        exact(rig,work,P::B,1,readOp);
+        m.signalSample(1,88,10,12);
+        const bool released = k == 7;
+        // Lose the reply to the CSR poll after acceptance, or the final
+        // release readback. The other faults target the last MI launch.
+        const auto call = released ? trace.frames.size() : trace.launches.back() + unsigned(k == 6);
+        auto& f = m.fault(call);
+        if (!k) f.refuse = true;
+        if (k == 1) f.stopAfter = 6;
+        if (k == 2 || k >= 6) f.loseAfter = 0;
+        if (k == 3) f.lateAfter = 1;
+        if (k == 4) f.resetAfter = 7;
+        if (k == 5) f.releaseAfter = 1;
+        const auto r = measure(work,P::B,op);
+        m.finishMi();
+        const auto& d = r.detail;
+        const bool pending = k && !released;
+        const auto progress = released ? Effect::Completed : k ? Effect::Possible : Effect::None;
+        check(d.code == codes[k] && d.attempts == call && m.log.size() == call &&
+              m.bus.sessions == call - unsigned(!k) && !r.data && r.signal && !r.signal->sample &&
+              !r.signal->state.captured && !r.signal->state.prepared && r.signal->state.testMode == 3 &&
+              r.signal->completed == trace.launches.size()-unsigned(!released) &&
+              (op == captureOp ? r.write : r.read) == progress && r.restored == released &&
+              flags(d.open,true,pending,pending,pending,k == 5) && d.attempt.lateReturn() == (k == 3) &&
+              d.nativeError == (k ? 0 : -9) && d.cleanupError == (k == 5 ? -6 : 0),
+              "failed measurement withholds data and retains recovery obligations");
+        const unsigned captures = k == 4 ? 0u : 1u + unsigned(k >= 6 && op == captureOp);
+        check(m.extended[1].dcq.captures == captures && !m.extended[0].dcq.captures &&
+              work.startSignalQualityCapture(P::B,deadline,2,1).detail.code == C::NotReady &&
+              work.startSignalQualityRead(P::B,deadline,2,1).detail.code == C::NotReady &&
+              m.log.size() == call,"no replay of possible trigger or reuse of stale sample");
+    }
+}
+
+void staleGeneration(Part p) {
+    Rig rig(p);
+    prepareRig(rig);
+    auto& m = rig.m;
+    exact(rig,rig.work,P::A,0,captureOp);
+    m.reset();
+    const auto r = rig.work.startSignalQualityRead(P::A,deadline,2,1);
+    check(r.detail.code == C::Invalidated && m.log.empty() && r.signal && !r.signal->sample &&
+          !r.signal->state.prepared && !r.signal->state.captured && r.signal->state.testMode == 3,
+          "generation change before CS cannot authorize old capture or prove test exit");
+}
+
+void delayed(Part p) {
+    Rig rig(p);
+    prepareRig(rig);
+    auto& m = rig.m;
+    auto& work = rig.work;
+    check(work.startSignalQualityCapture(P::A,m.bus.nowUs+100,2,1).detail.code == C::Deadline &&
+          m.log.empty(),"reserve the whole capture before CS");
+    m.miReadDelay = m.miWriteDelay = 2;
+    m.busyReads = 1;
+    m.signalSample(0,456,110,3);
+    auto r = rig.finish(work.startSignalQualityCapture(P::A,deadline,3,2),500);
+    check(r.detail.code == C::Success && r.detail.attempts == (118+7*3)*5 &&
+          r.readPolls == 3 && r.writePolls == 3,"capture at both poll limits");
+    const auto calls = m.log.size();
+    check(work.startSignalQualityRead(P::A,m.bus.nowUs+500,2,1).detail.code == C::Deadline &&
+          m.log.size() == calls,"reserve five reads before CS");
+    r = rig.finish(work.startSignalQualityRead(P::A,deadline,3,2),2000);
+    check(r.detail.code == C::Success && r.detail.attempts == (488+35*3)*5 &&
+          r.readPolls == 3 && r.writePolls == 3 && r.signal && r.signal->sample &&
+          r.signal->sample->meanError == 456,"read at both poll limits");
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    r = rig.finish(work.startMaintenance({P::A,Medium::Copper,PhyLink::Down,PhyAction::SoftReset},
+                                         deadline,2,3,2),1000);
+    const auto state = rig.owner.signalQualityState();
+    check(r.detail.code == C::Success && !state.prepared && !state.captured && state.testMode == 2 &&
+          state.touched == 2,"soft reset discards capture and clears A only");
+#endif
 }
 
 void settings() {
@@ -256,7 +487,7 @@ void captures() {
     reading(limits.worst(),512,7,255);
 }
 #else
-static_assert(!hasPreparation<Work>);
+static_assert(!hasPreparation<Work> && !hasCapture<Work> && !hasRead<Work>);
 #endif
 } // namespace
 
@@ -271,6 +502,12 @@ int main() {
             prepare(p,3,19);
             lostReply(p);
             interruptions(p);
+            measurements(p,0);
+            measurements(p,3);
+            measurementFaults(p,captureOp);
+            measurementFaults(p,readOp);
+            staleGeneration(p);
+            delayed(p);
         }
     }
 #endif

@@ -45,6 +45,10 @@ writes also require `LAN925X_ENABLE_PHY_EEE_WRITE`. Both default to off.
 [PHY maintenance](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-maintenance)
 adds isolated loopback, cable tests and mode changes. Enable
 `LAN925X_ENABLE_PHY_MAINTENANCE` explicitly. These operations can drop a link.
+[Signal quality](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#signal-quality)
+on LAN9253/54 requires `LAN925X_ENABLE_SIGNAL_QUALITY` and a confirmed
+PHY_TSTWRITE address. Preparation puts both PHYs in test mode. The address
+and reset procedure remain unconfirmed.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

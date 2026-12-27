@@ -1737,8 +1737,7 @@ verified release.
 
 Enable `LAN925X_ENABLE_SIGNAL_QUALITY` consistently for the library and
 consumer to work with LAN9253/54 signal quality fields. It defaults to
-off and works independently of the generic MMD option. This checkpoint
-adds preparation. Capture and read operations are still pending.
+off and works independently of the generic MMD option.
 The [test register address and reset behavior](hardware.md#documentation-conflicts-and-errata)
 remain unconfirmed. The entire feature is bench-unverified until
 [prompt 75](prompts/75_phy-capture.md).
@@ -1760,19 +1759,39 @@ while pending. One claim covers the five paired writes in A then B
 order. The driver then disables SQI, programs seven thresholds and
 enables square mode on B, followed by the same settings on A.
 
+After successful preparation, call `startSignalQualityCapture` on
+`MiiPhy::A` or `B`. This writes 0x8000 to MMD 30.21 and starts a new
+worst-value interval on that PHY. Once capture succeeds, call
+`startSignalQualityRead` for the same PHY. Each start takes the PHY,
+one absolute deadline in microseconds and MI and CSR poll limits.
+Finish each operation with `check()` while pending. Exclude other
+management users throughout. Repeated reads return the latched words
+until another capture. The driver neither waits for the filter to settle
+nor triggers a new capture for a not-ready peak.
+
 Allow at most two exchanges for start and three per check. With M MI
-polls (minimum two) and C CSR polls (minimum one), the maximum is
-`(1808 + 136*M) * (3 + C)` exchanges. This includes selector checks,
-restoration and release. `MiiResult::signal` counts completed MI commands.
-The MMD progress refers to the current or last indirect word. Successful
-completion records preparation after release. It cannot verify the
-undocumented test bus wiring.
+polls (minimum two) and C CSR polls (minimum one), reserve the following
+counts including selector checks, restoration and release.
+
+| Operation | Maximum exchanges |
+| --- | --- |
+| Prepare both PHYs | `(1808 + 136*M) * (3 + C)` |
+| Capture one PHY | `(118 + 7*M) * (3 + C)` |
+| Read five words | `(488 + 35*M) * (3 + C)` |
+
+`MiiResult::signal->completed` counts completed MI commands. MMD progress
+refers to the current or last indirect word. On a successful read,
+`result.signal->sample` holds all five words after verified release.
+`result.data` stays empty on this multiword path. A successful command
+cannot verify the undocumented test bus wiring.
 
 `controller.signalQualityState()` reports the last known state without
-I/O. Bit 0 denotes A and bit 1 denotes B in both masks. `touched` starts
+I/O. Bit 0 denotes A and bit 1 denotes B in each mask. `touched` starts
 at the first possible test write on each PHY. `testMode` starts at the
 possible second rising edge. Retain the binding and assume test mode
-persists. A new startup invalidates preparation and preserves the masks.
+persists. `captured` identifies channels with a usable capture in this
+preparation. Reset of either PHY or a new startup invalidates preparation
+and both captures. Startup alone retains `touched` and `testMode`.
 Reset every touched PHY before another preparation, including after
 an interrupted sequence. See [recovery](#recovery).
 
@@ -2152,7 +2171,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
 | Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE. After possible RELOAD advance generation when the operation ends and verify routing before startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
 | Possible or completed port status clear | Preserve `beforeClear` and account for potential loss across the entire bank. Restore CS, resolve CSR and confirm MI ownership with the master. After startup take a new passive snapshot. Never repeat the clear to test delivery. | Isolate and reset externally if bus or claim state is unknown. A reset cannot recover lost evidence. |
-| Interrupted signal quality preparation | Isolate both ports. Resolve bus, CSR and MII ownership and inspect the touched mask. Never resume or repeat a test write. Bus loss alone leaves both masks intact. | A successful selected PHY reset or verified PHY soft reset clears that PHY's bits. Chip reset or notification of external reset or power loss clears both. Reset externally if ownership is uncertain. Advance generation and revalidate before a fresh start. Test exit remains bench-unverified. |
+| Interrupted signal quality operation | Isolate both ports. Resolve bus, CSR and MII ownership and inspect the touched mask. Never resume a test write or replay a possible capture. It may have restarted the worst-value interval. Discard failed reads. Bus loss alone preserves the test masks. | A successful selected PHY reset or verified PHY soft reset clears that PHY's test bits. Chip reset or notification of external reset or power loss clears both. Reset externally if ownership is uncertain. Advance generation and revalidate before a fresh start. Test exit remains bench-unverified. |
 | Interrupted PHY maintenance | Keep the port isolated. Resolve bus, CSR and MII ownership. Check each possible command, including restoration and HW_CFG. Confirm test idle, generation, current settings and partner state before a new owner-directed change. Never resume a test or replay a trigger. | Reset externally if ownership, mode or test completion cannot be established. Advance generation and revalidate. A PHY soft reset leaves NASR settings in place. |
 | Interrupted MMD or EDPD access | Follow MII recovery below. A possible address write can leave a stale PHY selection. Check each MI effect. Reconcile lost counter evidence and verify possible changes to 16 or 7.60 with the peer before a new operation. Never resume at data or repeat a consuming read. | Isolate and reset externally on unknown ownership. Advance generation and revalidate. Reset cannot restore a consumed count. |
 | `miiClaimUnresolved`, `miiCommandOutstanding` or interrupted MII access | Resolve CS and CSR first. Coordinate with the master to confirm idle, selectors, data and control before reuse. A failed stage may affect only CSR DATA. Check `writePossiblyCommitted` and the separate MI effects. Verify any possible or completed PHY update and account for lost status or interrupts. Never replay a claim, command, consuming read or release to determine delivery. | If command state or ownership remains unknown, isolate and reset externally, advance generation and revalidate startup. Recheck the external PHY separately. Startup cannot prove release or recover lost events. |
