@@ -64,6 +64,7 @@ enum class Error {
 
 struct Session {
     Bytes requested, miso;
+    Bytes directUnits; // Valid bytes in each internal fetch or posted write.
     std::int64_t deadline{};
     std::size_t clocked{};
     std::size_t coreBytesWritten{};
@@ -368,6 +369,14 @@ public:
     // device does not release a shared bus.
     void release() {
         if (bus.selected != this) return;
+        if (tail) {
+            auto pending = *tail;
+            tail.reset();
+            Session detached{};
+            const bool retained = selectedSession < log.size() && log[selectedSession].error != Error::Refused;
+            auto& s = retained ? log[selectedSession] : detached;
+            s.error = access(pending.address, pending.width, true, pending.data, s);
+        }
         bus.selected = nullptr;
         if (!drivingReset()) waitingForRise = false;
     }
@@ -960,6 +969,13 @@ private:
     }
 
     std::deque<Fault> script;
+    struct BufferedWrite {
+        std::uint16_t address;
+        unsigned width;
+        Word data;
+    };
+    std::optional<BufferedWrite> tail;
+    std::size_t selectedSession{};
     std::array<bool,3> linkUp{};
     Word command{}, staged{}, result{};
     std::size_t pollsLeft{};
@@ -1113,6 +1129,7 @@ private:
     // Table 6-1 and section 6.2.2.2. Only an external event advances the
     // owner's generation here. Software reset checks keep the old one.
     void reload(bool chip, bool systemRegisters) {
+        tail.reset();
         command = staged = result = moduleReset = 0;
         stuck = asleep = false;
         waitingForRise = true;
@@ -1795,32 +1812,54 @@ private:
         } else if (map.pdi == 0x80 && (a < 0x40 || (a >= 0x308 && a <= 0x314))) {
             return process(a, write, data, s);
         } else if (map.pdi == 0x82 && a < 0x3000) {
-            if (!accessCore(a, n, write, data, s)) return Error::Rights;
+            if (a < 0x1000) {
+                if (!accessCore(a, n, write, data, s)) return Error::Rights;
+            } else {
+                if (n > 0x3000u - a) return Error::Address;
+                if (!write) data = 0;
+                for (unsigned i = 0; i < n; ++i) {
+                    Byte value = Byte(data >> (8*i));
+                    if (!processByte(a+i, write, false, value)) return Error::Rights;
+                    if (!write) data |= Word{value} << (8*i);
+                    s.recordCore(write, 1);
+                }
+            }
+            s.directUnits.push_back(Byte(n));
         } else if (!hooks.system || !hooks.system(a, n, write, data)) return Error::Address;
         return Error::None;
     }
 
     // DS00003421B p. 167 and DS00003422B p. 188. Direct reads fetch
     // before data clocks. Let the fetch consume an event even if CS rises
-    // before the reply. Limit FASTREAD to one DWORD for now.
-    Error directRead(std::uint16_t a, bool increment, Session& s) {
+    // before the reply. The first pad also starts the next prefetch.
+    Error directRead(std::uint16_t a, int mode, Session& s) {
         const auto& tx = s.requested;
         const auto n = s.clocked;
         Word data{};
         if (tx[0] == 11) {
             if (n < 4) return Error::Short;
-            const auto width = tx[3];
-            if (!width || width > 4) return Error::Length;
-            if (!increment && (width != 4 || (a & 3))) return Error::Address;
-            if (width > 4u - (a & 3u)) return Error::Unsupported;
-            const auto error = access(a, width, false, data, s);
-            if (error != Error::None) return error;
-            const std::size_t start = 5u + (a & 3u);
-            if (n <= start) return Error::Short;
-            for (std::size_t i = 0; i < width && i < n - start; ++i)
-                s.miso[start + i] = static_cast<Byte>(data >> (8 * i));
+            unsigned left = tx[3];
+            if (!left || left > 127) return Error::Length;
+            if (mode != 1 && ((left & 3) || (a & 3))) return Error::Address;
+            std::size_t pos = 5;
+            while (left) {
+                if (a >= 0x3000) return Error::Address;
+                const unsigned pad = a & 3u;
+                const auto width = (std::min)(left, 4 - pad);
+                data = 0;
+                const auto error = access(a, width, false, data, s);
+                if (error != Error::None) return error;
+                if (pos == 5 && n <= pos) return Error::Short;
+                for (unsigned i = 0; i < width && pos + pad + i < n; ++i)
+                    s.miso[pos + pad + i] = Byte(data >> (8*i));
+                left -= width;
+                if (left && n <= pos) return Error::Length;
+                pos += pad + width;
+                if (mode == 1) a = std::uint16_t(a + width);
+                if (mode == 2) a = std::uint16_t(a - 4);
+            }
             if (tx[4] != 0) return Error::Dummy;
-            return n - start == width ? Error::None : Error::Length;
+            return n == pos ? Error::None : Error::Length;
         }
         // READ fetches a byte at address completion and another when
         // the current shift starts with SI low.
@@ -1832,20 +1871,31 @@ private:
             s.miso[i] = static_cast<Byte>(data);
             if (tx[i] == 255) return i == n - 1 ? Error::None : Error::Si;
             if (tx[i]) return Error::Si;
-            if (increment) ++a;
+            if (mode == 1) ++a;
+            if (mode == 2) --a;
         }
     }
 
-    // BYTE buffering, DS00003421B p. 171 and DS00003422B p. 192.
-    // Each completed byte takes effect before the next address is checked.
-    Error directWrite(std::uint16_t a, bool increment, Session& s) {
+    // DS00003421B pp. 171-175 and DS00003422B pp. 192-196. In mode 11
+    // flush on lane 3 or at CS release, with no wire padding.
+    Error directWrite(std::uint16_t a, int mode, Session& s) {
         if (s.clocked == 3) return Error::Short;
-        for (std::size_t i = 3; i < s.clocked; ++i) {
+        for (std::size_t i = 3; i < s.clocked;) {
             if (a >= 0x3000) return Error::Address;
-            Word data = s.requested[i];
-            const auto error = access(a, 1, true, data, s);
+            unsigned width = 0;
+            Word data = 0;
+            do {
+                data |= Word{s.requested[i++]} << (8*width);
+                ++width;
+            } while (mode == 3 && ((a + width) & 3) && i < s.clocked);
+            if (mode == 3 && ((a + width) & 3)) {
+                tail = BufferedWrite{a, width, data};
+                return Error::None;
+            }
+            const auto error = access(a, width, true, data, s);
             if (error != Error::None) return error;
-            if (increment) ++a;
+            if (mode == 1 || mode == 3) a = std::uint16_t(a + width);
+            if (mode == 2) --a;
         }
         return Error::None;
     }
@@ -1919,8 +1969,8 @@ private:
         const auto a = static_cast<std::uint16_t>((tx[1] & 63) * 256 + tx[2]);
         const bool direct = map.pdi == 0x82 && a < 0x3000;
         if (!direct && (mode || (a & 3))) return Error::Address;
-        if (direct && mode > 1) return Error::Address;
-        if (direct) return write ? directWrite(a, mode == 1, s) : directRead(a, mode == 1, s);
+        if (direct && !write && mode == 3) return Error::Address;
+        if (direct) return write ? directWrite(a, mode, s) : directRead(a, mode, s);
         const bool fifo = map.pdi == 0x80 && !write && a < 0x20;
         std::size_t start = 3;
         if (fast) {
@@ -1977,6 +2027,7 @@ private:
             return s.reported = {0, 0, -9, 0, ClockActivity::NotStarted};
         }
         bus.selected = this;
+        selectedSession = log.size() - 1;
         ++bus.sessions;
         if (hooks.selected) hooks.selected();
         s.clocked = (std::min)({n, f.stopAfter.value_or(n), f.resetAfter.value_or(n)});

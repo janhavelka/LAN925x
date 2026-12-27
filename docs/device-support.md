@@ -6,7 +6,10 @@ It also suits existing SPI designs and fiber links. Choose LAN9254 when its
 extra parallel pins solve a board constraint. See the [host probe matrix](host-probe.md)
 for implemented combinations. [Compatibility startup](architecture.md#compatibility-startup)
 checks external EEPROM and SPI `0x80` observations on all three parts.
-It opens [passive field reads](reference/register-catalog.md#passive-reads)
+LAN9253/54 also support [offline direct SPI planning](spi.md#direct-timing)
+with `LAN925X_ENABLE_DIRECT_SPI`.
+
+Compatibility startup opens [passive field reads](reference/register-catalog.md#passive-reads)
 and enables [mapping operations](architecture.md#syncmanagers-and-fmmus),
 [process RAM window planning](architecture.md#process-ram-windows),
 [FIFO reads, writes and explicit recovery](architecture.md#compatibility-fifo-control),

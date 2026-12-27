@@ -301,6 +301,13 @@ void directAccess(Map map) {
     chip.core[0x220] = 1;
     check(send(chip, {3, 0x41, 0x20, 0}, Error::Si).acknowledged == 1,
           "bad SI cannot undo the AL read");
+    const Bytes padded{11,0x50,3,2,0,0,0,0,0,0};
+    for (std::size_t n : {5u,6u}) {
+        chip.fault(chip.log.size()+1).stopAfter = n;
+        const auto cut = send(chip, padded, n == 5 ? Error::Short : Error::Length, n);
+        check(cut.directUnits == (n == 5 ? Bytes{1} : Bytes{1,1}),
+              "first pad starts next fetch before valid data");
+    }
 }
 
 void directWrites(Map map) {
@@ -323,6 +330,24 @@ void directWrites(Map map) {
     const auto lost = send(chip, repeat, Error::None, 5, 0);
     check(lost.coreBytesWritten == 2 && !lost.reported.received && chip.core[0xF82] == 0xBB &&
           chip.core[0xF83] == neighbor, "constant address writes both bytes to the same location");
+    chip.fault(chip.log.size()+1).stopAfter = 6;
+    const auto cut = send(chip, {2,0xD0,3,1,2,4,8}, Error::None, 6);
+    check(cut.directUnits == Bytes{1,2} && cut.coreBytesWritten == 3 &&
+          chip.ram[3] == 1 && chip.ram[4] == 2 && chip.ram[5] == 4,
+          "early release commits a partial final write");
+    const auto reverse = send(chip, {3,0x90,5,0,0,255});
+    check(reverse.miso == Bytes{0xDE,0xDE,0xDE,4,2,1}, "descending READ refetches each byte");
+    chip.ram[4] = 0;
+    chip.fault(chip.log.size()+1).releaseAfter = 5;
+    const auto held = send(chip, {2,0xD0,3,7,9});
+    check(held.reported.cleanupError && !held.released && held.directUnits == Bytes{1} &&
+          chip.ram[3] == 7 && chip.ram[4] == 0, "tail buffered while CS remains low");
+    chip.release();
+    check(chip.ram[4] == 9 && chip.log.back().directUnits == Bytes{1,1},
+          "restoring CS flushes the tail");
+    chip.ram[4] = 0;
+    chip.release();
+    check(chip.ram[4] == 0, "already flushed tail cannot repeat");
 }
 
 void systemWrites(Map map, Byte high, bool direct) {

@@ -15,8 +15,8 @@ unverified.
 | LAN9252 | `0x80` | `0064 → 0074 → 0050` | `9252` | Indirect only |
 | LAN9253 | `0x80` | `0064 → 0074 → 0050` | `9253` | Indirect |
 | LAN9254 | `0x80` | `0064 → 0074 → 0050` | `9254` | Indirect |
-| LAN9253 | `0x82` | `3064 → 3074 → 3050` | `9253` | Direct timing still open |
-| LAN9254 | `0x82` | `3064 → 3074 → 3050` | `9254` | Direct timing still open |
+| LAN9253 | `0x82` | `3064 → 3074 → 3050` | `9253` | [Offline planning only](spi.md#direct-timing) |
+| LAN9254 | `0x82` | `3064 → 3074 → 3050` | `9254` | [Offline planning only](spi.md#direct-timing) |
 
 **Revision policy for every row.** The product explicitly selects a single
 expected 16-bit `ID_REV` low half for its identified hardware. An omitted

@@ -55,6 +55,10 @@ CLK_25 on LAN9253/54. SPI wake remains bench-unverified.
 [PHY wake sources and PME](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-wake-sources)
 require `LAN925X_ENABLE_WAKE` and an explicit IRQ or PME route. This
 option defaults to off. Startup leaves wake settings and causes intact.
+[Direct SPI planning](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md#direct-timing)
+checks one LAN9253/54 core or RAM frame offline. Enable
+`LAN925X_ENABLE_DIRECT_SPI` for the 10 to 12 MHz profile with reset
+dummy counts. Direct startup and live transfers remain unavailable.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

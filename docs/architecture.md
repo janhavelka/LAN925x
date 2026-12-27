@@ -153,6 +153,9 @@ and [physical placement of its four blocks](reference/process-data.md).
 - [`planFifoBurst`](spi.md#indirect-access-on-0x80) computes a single legal
   payload slice for given credits and frame capacity. It never advances an
   engine, checks live status or grants access.
+- [`planDirect`](spi.md#direct-timing) checks command size, internal waits
+  and required idle time for one LAN9253/54 direct SPI core or RAM frame.
+  Enable `LAN925X_ENABLE_DIRECT_SPI` to use the offline planner.
 
 ## Offline startup recipe
 

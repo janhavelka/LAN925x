@@ -1,0 +1,115 @@
+# Prompt 50 — Plan direct SPI commands and their internal waits
+
+Status: PARTIAL
+Revision: cc93ebaedd9b2a7fc0e9b6da1ebdc653d49b71f9
+Output: direct-timing
+Checks: PASS
+
+## Evidence
+
+### Phase b delivery
+
+The wrapper verified main equal to origin/main at the revision above.
+Eligibility selected [50](../prompts/50_direct-timing.md) with 49 complete.
+Checked [6](prompt_6.md) against SystemAccess.cpp, SystemTiming.h and
+system_frames, [8](prompt_8.md) against StartupRecipe.cpp and startup_recipe,
+and [39](prompt_39.md) against standalone reconciliation, the chip inventory
+and package inputs. Results below cover the working changes on this base.
+
+Extended [ChipModel](../../tests/support/ChipModel.h) first to record
+internal byte counts for direct reads and writes. Added
+[`planDirect`](../../include/LAN925x/DirectPlan.h) and its
+[implementation](../../src/DirectPlan.cpp), umbrella include, CMake
+option, source list, both exports and registered tests. Updated README,
+changelog, API, support and probe matrices, [timing guide](../spi.md#direct-timing)
+and the owned [PDI 0x82 row](../reference/chip-inventory.json).
+The inventory check caught extra page citations in the fixed baseline.
+Kept the original selection pages there and the timing audit here.
+
+`LAN925X_ENABLE_DIRECT_SPI` defaults off. Plan one continuous command
+on four-wire LAN9253/54 SPI 0x82 with external configuration EEPROM,
+declared revision and reset dummy counts. Only FASTREAD and writes at
+10–12 MHz with 1–127 valid bytes return frames. READ can report timing
+constraints. Pauses, WAIT_ACK, changed dummies and longer payloads
+remain for [54](../prompts/54_direct-rates.md). LAN9252 is rejected.
+Keep each command in the core or RAM window. System DWORDs stay on the
+existing path. No access grant, callbacks, deadlines, device effects,
+recovery flags or changes to compatibility startup. A live console command
+or fixture case needs the validated direct binding and ownership checks
+in 51–53 before [78](../prompts/78_direct-capture.md).
+
+### Source and timing review
+
+Verified all 32 cached PDFs. Compared normalized text of DS00003421B
+pp. 142–178 with DS00003422B pp. 163–199. The paired sections agree.
+Two parallel read-only reviews independently checked sources and rights
+and derived test vectors. Rechecked the [originals](../reference/README.md)
+and confirmed the model gaps for multiword FASTREAD and DWORD buffering.
+
+| LAN9253 | LAN9254 | Basis |
+| --- | --- | --- |
+| 13, 24, 368 | 13, 24, 390 | Tables 3-1, 3-7 and 13-2. Pin 10 shares WAIT_ACK, PME and strap functions. No handshake or assumption about a loaded pin level. AN3621 DS00003621A tables 3 and 7 establish offsets and PDI support only. |
+| 142–147, 151–153, 160–161 | 163–168, 172–174, 181–182 | Tables 9-1 to 9-3 including notes 2–5. Use single-lane SPI. FASTREAD has one initial dummy and excludes padding from length. READ and WRITE have none. No inter-data or trailing dummies. |
+| 166–172 | 187–193 | Sections 9.3.1–2. Fixed and descending FASTREAD require aligned full DWORDs. Incrementing FASTREAD can start with pads. WRITE control 11 accumulates to lane 3 or CS rise. |
+| 172–178 | 193–199 | Section 9.3.2.3 permits a slow clock with fixed dummy counts. Figures 9-19–21 and §9.4 locate request and error edges. Table 9-4 notes 11–12 limit READ to 30 MHz and separate output delay from internal waits. |
+
+Hand calculation uses floor(clocks × 1,000,000,000 / required ns)
+in Hz. The last two columns show available ns at the actual test clocks,
+rounded down. No credit for CS hold or a delayed sample.
+
+| Interval | Clocks | Required ns | Last Hz | 10 MHz | 12 MHz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| READ first | 1 | 370 | 2,702,702 | 100 | 83 |
+| READ following | 8 | 370 | 21,621,621 | 800 | 666 |
+| FASTREAD first | 9 | 610 | 14,754,098 | 900 | 750 |
+| FASTREAD following | 32 | 610 | 52,459,016 | 3,200 | 2,666 |
+| Byte write following | 8 | 250 | 32,000,000 | 800 | 666 |
+| DWORD write following full | 32 | 490 | 65,306,122 | 3,200 | 2,666 |
+| Following final byte | 8 | 490 | 16,326,530 | 800 | 666 |
+| Following final two bytes | 16 | 490 | 32,653,061 | 1,600 | 1,333 |
+| Following final three bytes | 24 | 490 | 48,979,591 | 2,400 | 2,000 |
+
+The first read has one clock to the next rising edge plus eight
+for FASTREAD's dummy. A pad starts the next fetch. Each subsequent
+DWORD has 32 clocks even when the last response is short. At 20 MHz
+the first intervals are 50 and 450 ns. Both miss despite a valid ID.
+A write starts without a prior interval. For a following partial DWORD
+count eight clocks per final byte up to CS rise. After release reserve
+250, 330, 410 or 490 ns for one through four bytes in the last internal
+write before any new instruction. Byte buffering always ends with one.
+
+### Phase b focused checks
+
+- [direct_timing](../../tests/test_direct_plan.cpp) exercised both sides
+  of every limit in Hz and ns, declaration and range refusals, capacity,
+  exact headers, padding, progression and readback. For each direct part
+  ran 1,524 model sessions across four lanes, 127 lengths and three
+  commands. `0B 50 03 7F 00` plus three pads and 127 valid bytes takes
+  135 bytes. A 128-byte request is refused. Verified the guide example
+  by compiling and running it. Independently checked the table arithmetic.
+- [chip_model](../../tests/test_chip_model.cpp) exercised prefetch on the
+  first pad and early CS. A failed-release regression initially caught
+  premature partial writes on both parts. Hold that tail until actual
+  release and commit it once. The two regressions now pass.
+- Strict GCC 15.1 C++17 Release and public headers passed with defaults,
+  direct alone and all options with trapping UBSan and libstdc++ assertions.
+  Eight suites passed in each build, including the two above, system_frames,
+  startup_recipe, compatibility_startup, spi_host_probe, probe_compatibility
+  and fifo_burst_sizes. GNU nm found the planner only in enabled archives.
+  Inventory self-test passed 309 rows, 132 selectors and 21 rejection cases.
+- Verified 82 files in each actual PlatformIO and ESP-IDF extraction.
+  Both CMake target and source consumers passed with direct enabled,
+  including dependency isolation and planner tests linked to each archive.
+  Managed PlatformIO 6.2.0 with native 1.2.1 and a process-local copy of
+  SCons 4.11.1 ran the 112-byte example. Hosted PlatformIO 6.1.19 was unrun.
+- The ESP-IDF launcher failed activation on missing esp-clangd. Used
+  the installed 6.1.1 helper, SDK Python and process-local paths at
+  workflow revision 051e4c4e. Built the extracted ESP32-S3 consumer
+  with direct enabled. Verified ELF, map, binary and planner symbol in
+  the component archive. The consumer does not call the planner.
+
+Wrapper native and repository receipt, phase c independent review and
+phase d acceptance remain pending. Hosted CI deferred. No Clang, ASan,
+Arduino, hardware, interoperability or conformance evidence. Internal
+waits remain preliminary. Verify pin margins, actual framing, CS release
+and posted write completion on an authorized fixture in 78.

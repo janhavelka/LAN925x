@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added optional offline planning for LAN9253/54 direct SPI FASTREAD
+  and writes, including internal wait limits and idle time before the
+  next command. `LAN925X_ENABLE_DIRECT_SPI` defaults to off.
+
 - Added optional PHY power-down, EtherCAT core clock control and stepped
   D1-D3 sleep and wake on compatibility SPI. Enable `LAN925X_ENABLE_POWER`
   explicitly. Wake requires a new startup.

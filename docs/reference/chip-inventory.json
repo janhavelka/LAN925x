@@ -19632,9 +19632,11 @@
       "effect": "Select host interface via configuration; no auto-detection.",
       "owner_prompt": 50,
       "disposition": "operation",
-      "reason": "PDI is declared from EEPROM and chip mode.",
-      "no_case": "Requires a direct SPI boot image and verified direct access wait timing.",
-      "test_names": [],
+      "reason": "Offline command planning requires a declared direct map and checks internal waits independently of system register timing.",
+      "no_case": "No live command in the planner. A fixture case and console transfer require direct startup and buffer ownership from prompts 51-53 before capture in 78.",
+      "test_names": [
+        "direct_timing"
+      ],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",

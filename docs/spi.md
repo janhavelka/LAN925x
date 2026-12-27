@@ -329,6 +329,46 @@ header `02 D0 00`. These are framing vectors. Both require timing review.
 
 ### Direct timing
 
+Enable `LAN925X_ENABLE_DIRECT_SPI` (off by default) for
+[`planDirect`](../include/LAN925x/DirectPlan.h). It performs zero
+exchanges. For example, on a synthetic LAN9253 profile with an external
+configuration EEPROM and an opaque 64-byte port, plan a five-byte read.
+
+```cpp
+using namespace lan925x;
+SpiProfile spi{Device::Lan9253, SpiPdi::Direct, 0x1234,
+               0, 12'000'000, 12'000'000, true};
+auto plan = planDirect(spi, {DirectCommand::FastRead, 0x1001, 5}, 64);
+```
+
+Only `plan.ready()` supplies a layout. Here `headerBytes` is four
+(`0B 50 01 05`). Shift one zero dummy, discard one alignment byte,
+then take five valid bytes. The entire session needs 11 bytes in each
+direction. With `DwordWrite` at the same address the header is `02 D0 01`,
+followed immediately by five payload bytes. The chip receives three
+bytes in the first DWORD and two in the last. Allow 490 ns from the
+third byte to CS rising, then keep CS inactive for `idleNs` (330 ns)
+before **any** command, including an ID read. The returned gap includes
+the 50 ns pin minimum. After an interrupted write the final unit can
+differ. Resolve CS and allow for a possible full write before recovery.
+
+The planner accepts FASTREAD, byte and incrementing DWORD writes at
+10 through 12 MHz with continuous clocks and reset dummy counts.
+Pass the actual clock and the complete session capacity. Limit each
+payload to 1–127 bytes within either the core (`0000–0FFF`) or process
+RAM (`1000–2FFF`). A FASTREAD from `1003` with 127 valid bytes takes
+135 wire bytes. Use the existing aligned system path above `2FFF`.
+Planning checks address progression and timing only. Field permissions,
+startup validation, buffer ownership and electrical margins still apply.
+Direct core I/O remains closed.
+
+`InsufficientClocks` identifies an internal wait violation.
+`OutsideStaticProfile` means the checked intervals fit but the rate or
+instruction lies outside the supported profile. READ is diagnostic only.
+Check the `first`, `following` and `finalPartial` intervals separately.
+Absent intervals are zero. Nondefault dummy counts, WAIT_ACK and pauses
+are refused before timing calculations.
+
 Microchip labels the §9.3.2.3 timing values **preliminary** (53 pp. 172–175,
 54 pp. 193–196). A host can wait or use a sufficiently slow clock, add dummy
 bytes or use WAIT_ACK (53 p. 173, 54 p. 194). Count any overlap with serial
@@ -341,11 +381,20 @@ edges, before output delay and receiver setup. They have not been measured.
 
 | Command with default dummy counts | Limiting interval | Highest clock |
 | --- | --- | --- |
-| FASTREAD, first data | 610 ns over 9 clocks | 14.75 MHz |
-| FASTREAD, each further full DWORD | 610 ns over 32 clocks | 52 MHz |
-| READ, first byte | 370 ns over 1 clock | 2.7 MHz |
-| WRITE, byte buffered | 250 ns over 8 clocks | 32 MHz |
-| WRITE, DWORD buffered, last DWORD with one byte | 490 ns over 8 clocks | 16.3 MHz |
+| FASTREAD, first data or pad | 610 ns over 9 clocks | 14,754,098 Hz |
+| FASTREAD, each further DWORD | 610 ns over 32 clocks | 52,459,016 Hz |
+| READ, first byte | 370 ns over 1 clock | 2,702,702 Hz |
+| READ, each further byte | 370 ns over 8 clocks | 21,621,621 Hz |
+| WRITE, each further buffered byte | 250 ns over 8 clocks | 32,000,000 Hz |
+| WRITE, each further full DWORD | 490 ns over 32 clocks | 65,306,122 Hz |
+| WRITE, following partial DWORD of 1, 2 or 3 bytes | 490 ns over 8, 16 or 24 clocks | 16,326,530 / 32,653,061 / 48,979,591 Hz |
+
+Divide clocks times one billion by the required nanoseconds and round
+down to whole hertz. Figures 9-19 to 9-21 place the first sample one
+clock after the last input bit plus any initial dummy clocks. The
+first pad starts prefetch, so the pad belongs to the 32-clock interval.
+A lone partial write has no preceding wait. Count only complete clocks
+before CS rises for a following partial write.
 
 FASTREAD at 10 to 12 MHz therefore needs only ordinary complete frames and
 no loaded WAIT_ACK setting. It is the first `0x82` profile. After a core
