@@ -113,6 +113,13 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
         const auto firstRead = planDirect(profile, {DirectCommand::FastRead, 0x140, 1}, 40);
         result_.directStatus = firstRead.status;
         if (!firstRead.ready()) return;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        if (profile.directWait == DirectWait::WaitAck &&
+            (board.spiConfiguration.value_or(0) & 3) != static_cast<unsigned>(profile.segments->pin)) {
+            result_.directStatus = DirectStatus::UnsupportedWait;
+            return;
+        }
+#endif
     }
 #else
     if (pdi_ != SpiPdi::Compatibility) return;

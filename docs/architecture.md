@@ -323,7 +323,8 @@ The CSR limit is unused on this map.
 
 `CompatibilityResult` also carries `Operation::DirectStartup`. Inspect
 `validation.directStatus` for profile admission. `UnsupportedWait` rejects
-`SpiProfile::directWait` other than `DirectWait::Continuous`.
+`SpiProfile::directWait` other than `DirectWait::Continuous` unless the
+[segmented port](#held-cs-transfers) is also declared.
 `InsufficientClocks` means the first core fetch cannot meet its internal
 wait. `OutsideStaticProfile` rejects rates outside the supported band even
 when that wait fits. `Ready` here describes the plan alone. Only a
@@ -670,7 +671,7 @@ On a declared LAN9253/54 with external EEPROM and reset framing, select
 the extensions independently before constructing the controller.
 
 - Set `spi.higherDirectClock = true` to allow a clock above 12 MHz when
-  every interval fits. The first core fetch limits reset counts to
+  every interval fits. The first core fetch limits continuous reset counts to
   **14,754,098 Hz**. The board ceiling and all
   [internal waits](spi.md#direct-timing) still apply.
 - Set `spi.setConfig = true` to program the dummy counts during startup.
@@ -685,6 +686,9 @@ the extensions independently before constructing the controller.
   wire bytes use those arrays. If a whole command cannot
   fit, span planning fails before CS. Omit the option for automatic
   chunking.
+- Select `spi.directWait` and supply `spi.segments` for [held-CS
+  transfers](#held-cs-transfers). Leave both fields at their defaults
+  for continuous clocks.
 
 At reset counts a long FASTREAD needs six bytes plus the starting address modulo four
 in addition to the payload. A WRITE needs three extra bytes. For a single
@@ -717,6 +721,49 @@ settings. After a core-only reset or bus loss, arrange a reset that
 also clears SPI before starting a new generation with this option.
 Higher clocks, pin timing and long frames await
 [physical qualification](prompts/79_rates-capture.md).
+
+### Held-CS transfers
+
+The [optional DirectPort](../include/LAN925x/HostProbe.h) uses the
+same context, clock, generation and exclusive deadline as `SpiPort`.
+Keep the ordinary exchange callback for host words and SETCFG.
+`maxBytes` still limits the whole command. Every timed gap counts
+toward that command's deadline. Use one of these profiles.
+
+| `directWait` | `segments` declaration | Operation |
+| --- | --- | --- |
+| `Pause` | `WaitPin::None`, no level callback needed | Stop SCK for two observed microsecond ticks at each internal wait. |
+| `WaitAck` | Dedicated pin 10, level callback and 1–64 polls per wait | Check for ACK after selection and at each internal wait. Use a timed pause if a WAIT pulse could have been missed. |
+
+Declare `WaitPin::LowOpenDrain` only with a verified pull-up and
+`0150[1:0] = 01`. Use `WaitPin::HighPushPull` for `10`. Check the
+pad, strap and board wiring before startup. The controller checks
+the declaration against `StartupBoard::spiConfiguration` before I/O.
+After ID_REV, WAIT_ACK adds one PMT_CTRL read before any SETCFG.
+It refuses a PME mapping to this pad or a reserved mapping. Timed
+pauses protect the first three core reads through the loaded `0150`
+check. Only then may the driver sample the pin. Preserve that exclusive
+routing for the generation. The [timing guide](spi.md#direct-timing)
+explains the polarity choices and fallback.
+
+One attempt calls `begin` once. The port acquires the bus and asserts
+CS. Only a proven refusal before selection skips `end`. Borrow both
+arrays until `end` returns. `shift` transfers one successive slice
+and returns its own retired byte counts. Keep CS asserted and SCK at
+its idle level between slices. Respect the 15 ns validity limit after
+selection and the triggering edge before sampling. The port supplies a
+raw GPIO level. It must release CS, observe hold and idle times and
+unlock in `end`, even after a timeout. Never retain either array.
+
+`planDirect` inherits the selected wait when no override is given.
+For K = `plan.waitUs / 2` gaps allow K+1 shifts. Use
+`plan.segmentBytes(i)` for each zero-based size. Each gap can require
+64 clock observations for the two-tick guard, in addition to the pin
+polls. Each begin, shift, pin sample and end has a time and generation
+check. Budget callback overhead separately. Keep the two-tick hold
+after writes. A stuck WAIT or stalled pause ends with `NotReady` if
+the poll cap expires first. On any failure discard the result, resolve
+CS and possible side effects, then follow [recovery](#recovery).
 
 ### Compatibility FIFO control
 

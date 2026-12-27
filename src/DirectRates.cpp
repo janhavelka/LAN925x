@@ -5,6 +5,120 @@
 
 namespace lan925x {
 
+bool detail::validDirectWait(const SpiProfile& p) noexcept {
+    if (p.directWait == DirectWait::Continuous) return !p.segments;
+    if (!p.segments) return false;
+    const auto& s = *p.segments;
+    if (!s.begin || !s.shift || !s.end) return false;
+    if (p.directWait == DirectWait::Pause) return s.pin == WaitPin::None;
+    return p.directWait == DirectWait::WaitAck && s.level && s.polls && s.polls <= 64 &&
+           (s.pin == WaitPin::LowOpenDrain || s.pin == WaitPin::HighPushPull);
+}
+
+// Figures 9-20/21. FASTREAD stops before the first pad. WRITE sends
+// the first group immediately. Charge gaps to the preceding group.
+std::size_t DirectPlan::segmentBytes(std::size_t index) const noexcept {
+    const auto last = waitUs / 2;
+    if (!ready() || index > last) return 0;
+    if (!last) return wireBytes;
+    const auto prefix = headerBytes + unsigned(lengthHigh != 0) + dummyBytes;
+    const bool fast = header[0] == 11;
+    const auto mode = header[1] >> 6;
+    const auto lane = header[2] & 3u;
+    if (!fast && mode != 3) {
+        const auto step = index & 3u;
+        const auto current = mode == 1 ? lane+step : mode == 2 ? lane+4-step : lane;
+        const auto gap = (current & 3) == 3 ? counts.betweenDwords : counts.withinDword;
+        return (index ? 0u : prefix) + 1u + (index == last ? 0u : gap);
+    }
+    const auto first = fast ? prefix :
+        prefix + 4-lane + (3-lane)*counts.withinDword + counts.betweenDwords;
+    const auto stride = 4u + 3u*counts.withinDword + counts.betweenDwords;
+    if (!index) return first;
+    return index == last ? wireBytes-first-(index-1)*stride : stride;
+}
+
+// DS00003421B pp. 173-178 and DS00003422B pp. 194-199. Keep ownership
+// through the final release, including a failed wait or late segment.
+SpiTransfer detail::SpiSystem::exchangeSegments(const DirectPlan& plan, const std::uint8_t* tx,
+                                                std::uint8_t* rx, OperationCode& status) noexcept {
+    using Code = OperationCode;
+    const auto& io = *profile_.segments;
+    auto* context = port_.context;
+    auto result = io.begin(context,tx,rx,plan.wireBytes,deadline_);
+    auto& attempt = progress_.attempt;
+    status = checkpoint(attempt);
+    if (result.clocks == ClockActivity::NotStarted && !result.sent && !result.received) {
+        status = Code::TransferError;
+        return result;
+    }
+    if (result.sent || result.received) status = Code::TransferError;
+    const bool pin = pinVerified_ && profile_.directWait == DirectWait::WaitAck;
+    const auto ready = [&](bool initial) {
+        if (!pin) return initial ? Code::Success : waitDirect(attempt);
+        bool sawWait = false;
+        for (unsigned i = 0; i < io.polls; ++i) {
+            bool high{};
+            result.nativeError = io.level(context,high);
+            const auto code = checkpoint(attempt);
+            if (result.nativeError) return Code::TransferError;
+            if (code != Code::Success) return code;
+            if (high == (io.pin == WaitPin::HighPushPull)) {
+                sawWait = true;
+                continue;
+            }
+            // A missed pulse and stuck ACK look alike. Cover the full
+            // interval independently unless WAIT was actually observed.
+            return initial || sawWait ? Code::Success : waitDirect(attempt);
+        }
+        return Code::NotReady;
+    };
+    std::size_t index{};
+    auto remaining = plan.waitUs;
+    while (status == Code::Success && !result.nativeError && !result.cleanupError &&
+           result.sent < plan.wireBytes) {
+        const bool initial = result.sent == 0;
+        status = ready(initial);
+        if (status != Code::Success) break;
+        const auto left = plan.wireBytes-result.sent;
+        const auto bytes = plan.segmentBytes(index++);
+        if (!bytes || bytes > left) {
+            status = Code::InvalidRequest;
+            break;
+        }
+        if (!initial) remaining -= 2;
+        const auto wire = (std::int64_t(left)*8'000'000 + profile_.clockHz-1) / profile_.clockHz;
+        if (deadline_ - previous_.nowUs <= wire + remaining + reservedHoldUs_) {
+            status = Code::Deadline;
+            break;
+        }
+        const auto part = io.shift(context,result.sent,bytes,deadline_);
+        status = checkpoint(attempt);
+        result.nativeError = part.nativeError;
+        result.cleanupError = part.cleanupError;
+        // A slice cannot prove that CS was never asserted. Preserve
+        // valid prefixes even if one of the returned counts is impossible.
+        if (part.clocks == ClockActivity::NotStarted && (part.sent || part.received)) {
+            // recordTransfer excludes a contradictory attempt. Its earlier
+            // slices have already retired and remain known progress.
+            progress_.sent += static_cast<std::uint32_t>(result.sent);
+            progress_.received += static_cast<std::uint32_t>(result.received);
+            attempt.clockConflict = true;
+            status = Code::TransferError;
+        }
+        if (part.sent <= bytes) result.sent += part.sent;
+        if (part.received <= bytes) result.received += part.received;
+        if (attempt.clockConflict) break;
+        if (part.sent != bytes || part.received != bytes) {
+            status = Code::LengthMismatch;
+            break;
+        }
+    }
+    const auto cleanup = io.end(context,deadline_);
+    if (!result.cleanupError) result.cleanupError = cleanup;
+    return result;
+}
+
 // DS00003421B pp. 142, 153 and DS00003422B pp. 163, 174. The
 // explicit bit assignments put the low seven bits in the first byte.
 std::optional<DirectLength> encodeDirectLength(std::size_t bytes) noexcept {
@@ -103,20 +217,49 @@ detail::SystemReply detail::SpiSystem::setConfig() noexcept {
     return reply;
 }
 
-CompatibilityResult Controller::Session::advanceConfig(std::uint16_t remaining) noexcept {
+CompatibilityResult Controller::Session::checkWaitMux() noexcept {
+    CompatibilityResult result{};
+    result.validation = recipe_.result();
+    const auto reply = system_.read(SystemRegister::PmtCtrl);
+    auto& d = result.detail;
+    d = reply.detail;
+    d.operation = Operation::DirectStartup;
+    d.phase = OperationPhase::SystemRead;
+    system_.publish(d);
+    if (d.code == OperationCode::Success) {
+        result.hostValue = reply.value;
+        // Both B editions pp. 52,58. Even disabled PME can take the pad.
+        const auto mux = (*reply.value >> 7) & 7;
+        if (mux == 2 || mux > 4) {
+            d.code = OperationCode::ConfigurationMismatch;
+        } else {
+            muxChecked_ = true;
+            validating_ = !owner_.profile_.setConfig || owner_.configConfirmed_;
+            d.code = OperationCode::Pending;
+        }
+    }
+    if (d.code != OperationCode::Pending) {
+        prior_ = AccessState::Closed;
+        releaseDiscovery(d);
+    }
+    return result;
+}
+
+CompatibilityResult Controller::Session::advanceConfig(std::uint16_t remaining,
+                                                         std::uint32_t pauses) noexcept {
     CompatibilityResult result{};
     result.validation = recipe_.result();
     auto& d = result.detail;
     if (!owner_.configGeneration_) {
         const auto generation = system_.last().generation;
         remaining += static_cast<std::uint16_t>(detail::hostLayout(owner_.profile_,true).read);
-        system_.reserve(0,0,0,remaining);
+        system_.reserve(0,0,pauses,remaining);
         d = system_.setConfig().detail;
         // The completion observation can already belong to a new generation.
         if (d.attempt.deviceEffectPossible) owner_.configGeneration_ = generation;
         if (d.code == OperationCode::Success) system_.configured(true);
     } else {
-        system_.reserve(0,0,0,remaining);
+        system_.reserve(0,0,pauses,remaining);
         const auto reply = system_.read(SystemRegister::ByteTest);
         d = reply.detail;
         d.phase = OperationPhase::ByteTest;

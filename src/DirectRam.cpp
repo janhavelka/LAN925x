@@ -48,6 +48,10 @@ detail::DirectSpan detail::planDirectSpan(const SpiProfile& profile, std::size_t
         const auto frame = planDirect(profile, directRequest(span.address, n, write), capacity);
         if (!frame.ready() || frame.wireBytes > 0xFFFFu - total.wireBytes) return {};
         total.wireBytes += static_cast<std::uint16_t>(frame.wireBytes);
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        // At most one stop per payload byte in the 8 KiB window.
+        total.waitUs += static_cast<std::uint16_t>(frame.waitUs);
+#endif
         ++total.commands;
         span.address += n;
         span.length -= n;
@@ -69,7 +73,12 @@ detail::PramReply Controller::PramEngine::moveDirect() noexcept {
         return publish(phase, false);
     }
     direct_.wireBytes -= static_cast<std::uint16_t>(frame.wireBytes);
-    system.reserve(0, 0, write_ ? detail::directHoldUs * direct_.commands : 0, direct_.wireBytes);
+    auto hold = write_ ? detail::directHoldUs * direct_.commands : 0;
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    direct_.waitUs -= static_cast<std::uint16_t>(frame.waitUs);
+    hold += direct_.waitUs;
+#endif
+    system.reserve(0, 0, hold, direct_.wireBytes);
     --direct_.commands;
     r.detail = system.transferDirect(address, n, write_ ? storage_.source + r.hostBytes : nullptr,
                                      write_ ? nullptr : storage_.destination + r.hostBytes).detail;

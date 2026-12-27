@@ -5,6 +5,7 @@
 #include "LAN925x/DirectPlan.h"
 #endif
 
+namespace lan925x { struct DirectPlan; }
 namespace lan925x::detail {
 
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
@@ -14,6 +15,7 @@ inline constexpr std::uint32_t directHoldUs = 2;
 bool validDirectBuffers(const DirectBuffers& buffers, const std::uint8_t* payload = nullptr,
                         std::size_t length = 0) noexcept;
 DirectCounts directCounts(std::uint32_t hz) noexcept;
+bool validDirectWait(const SpiProfile& profile) noexcept;
 #endif
 inline DirectRequest directRequest(std::size_t address, std::size_t length, bool write) noexcept {
     const auto mode = length == 1 ? DirectCommand::ByteWrite : DirectCommand::DwordWrite;
@@ -74,6 +76,7 @@ public:
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     void configured(bool enabled) noexcept { configured_ = enabled; }
+    void pinVerified() noexcept { pinVerified_ = true; }
     [[nodiscard]] SystemReply setConfig() noexcept;
 #endif
 
@@ -143,7 +146,8 @@ private:
     // Shared admission, wire accounting, retirement and optional status samples.
     SystemReply runFrame(RegisterPath space, std::uint16_t address, const std::uint8_t* tx,
                          std::uint8_t* rx, std::size_t size, bool write,
-                         std::uint16_t followingReads = 0, std::uint16_t followingWrites = 0) noexcept;
+                         std::uint16_t followingReads = 0, std::uint16_t followingWrites = 0,
+                         const DirectPlan* plan = nullptr) noexcept;
     const SpiProfile& profile_;
     SpiPort port_;
     std::int64_t deadline_;
@@ -156,6 +160,9 @@ private:
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     bool configured_{};
+    bool pinVerified_{};
+    SpiTransfer exchangeSegments(const DirectPlan& plan, const std::uint8_t* tx,
+                                 std::uint8_t* rx, OperationCode& status) noexcept;
 #else
     static constexpr bool configured_ = false;
 #endif

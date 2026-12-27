@@ -21241,9 +21241,9 @@
       "effect": "Pause transfer when declared WAIT_ACK requires it.",
       "owner_prompt": 54,
       "disposition": "operation",
-      "reason": "Documented chip function; ownership and pin constraints apply.",
-      "no_case": "Requires independent timing capture and a verified configuration recovery path.",
-      "test_names": [],
+      "reason": "Direct SPI only. Verify dedicated pin 10, PME mux and PDI Configuration before bounded in-CS waits. Use timed pauses until verified or if a pulse was missed.",
+      "no_case": "Requires qualified GPIO routing, independent timing capture and a verified configuration recovery path.",
+      "test_names": ["direct_segments", "idf_port"],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",

@@ -18,7 +18,7 @@ def check_image(name, build):
     text = link_map.read_text(encoding="utf-8", errors="replace")
     linked = text.split("Linker script and memory map", 1)[1].split("Cross Reference Table", 1)[0]
     console = name in ("read", "fast", "bench", "direct")
-    port = console or name == "declared"
+    port = console or name in ("declared", "segments")
     for symbol, expected in {
         "lan925x::": port or name == "consumer",
         "spi_device_polling_start": port,
@@ -27,6 +27,7 @@ def check_image(name, build):
         "Lan925xCli": console,
         "FixtureCases": console,
         "lan925x::planDirect(": name == "direct",
+        "lan925x::detail::SpiSystem::exchangeSegments(": name == "segments",
         "gpio_isr_handler_add": console,
         "benchFrame": name == "bench",
         "measurementFrame": name == "bench",
@@ -51,6 +52,8 @@ def main():
     boards = ROOT / "tests/boards"
     fast = ["LAN925X_EXERCISER=ON", f"LAN925X_BOARD={boards / 'exerciser.h'}"]
     configurations = [
+        ("segments", bringup, ["LAN925X_ENABLE_DIRECT_SPI=ON", "LAN925X_ENABLE_DIRECT_RATES=ON",
+                               f"LAN925X_BOARD={boards / 'segments_compile_only.h'}"]),
         ("direct", bringup, ["LAN925X_EXERCISER=ON", "LAN925X_ENABLE_DIRECT_SPI=ON",
                              f"LAN925X_BOARD={boards / 'direct10.h'}"]),
         ("consumer", library / "examples/esp_idf", []),

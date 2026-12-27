@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added bounded clock pauses and WAIT_ACK sampling under one CS on
+  LAN9253/54 direct SPI. The optional ESP32-S3 port handles a whole
+  command in multiple polling transactions, including spans over 64 bytes.
 - Added opt-in single-command direct RAM spans and continuous clocks
   through 14,754,098 Hz at reset dummy counts on LAN9253/54. With
   `LAN925X_ENABLE_DIRECT_SPI` and `LAN925X_ENABLE_DIRECT_RATES` the caller

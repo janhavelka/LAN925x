@@ -7,9 +7,6 @@
 #include "esp_random.h"
 #include "esp_rom_serial_output.h"
 #endif
-// Use the header selected by CMake even if main/ contains a private copy.
-#include <BoardConfig.h>
-
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_rom_sys.h"
@@ -24,6 +21,11 @@ namespace {
 // Exclusive SPI2 owner. No other devices, background traffic or DMA.
 struct S3 {
     gpio_num_t cs{};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    gpio_num_t waitAck{};
+    bool waitLevel() const { return gpio_get_level(waitAck) != 0; }
+#endif
     spi_device_handle_t device{};
     spi_transaction_t transaction{};
     std::uint32_t generation{}; // Changed by the serialized owner only.
@@ -40,6 +42,16 @@ struct S3 {
         config.mode = GPIO_MODE_OUTPUT;
         if (const int error = gpio_config(&config)) return error;
         delayUs(1);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        if (pins.waitAck >= 0) {
+            waitAck = static_cast<gpio_num_t>(pins.waitAck);
+            gpio_config_t input{};
+            input.pin_bit_mask = std::uint64_t{1} << pins.waitAck;
+            input.mode = GPIO_MODE_INPUT; // Board owns the strap and open-drain pull-up.
+            if (const int error = gpio_config(&input)) return error;
+        }
+#endif
 
         spi_bus_config_t bus{};
         bus.sclk_io_num = pins.sck;
@@ -84,6 +96,14 @@ struct S3 {
         return ESP_OK;
     }
 };
+
+using S3Port = bringup::Port<S3>;
+} // namespace
+
+// Use the header selected by CMake even if main/ contains a private copy.
+#include <BoardConfig.h>
+
+namespace {
 
 #ifdef LAN925X_EXERCISER
 static_assert(CONFIG_ESP_MAIN_TASK_STACK_SIZE >= 24576, "Use the exerciser stack defaults");

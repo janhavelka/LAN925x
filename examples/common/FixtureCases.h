@@ -219,7 +219,7 @@ public:
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         // The passive startup case has no authorization to write SETCFG.
-        if (setup_.profile.setConfig) return block(r, Reason::Declaration);
+        if (setup_.profile.setConfig || setup_.profile.segments) return block(r, Reason::Declaration);
 #endif
         if (!port_.observe || !port_.exchange || port_.maxBytes < (c.pdi == SpiPdi::Direct ? 9u : hostReadBytes(setup_.profile)) ||
             !StartupRecipe(setup_.profile, setup_.board, 1).next())

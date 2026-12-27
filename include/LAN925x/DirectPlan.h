@@ -22,7 +22,7 @@ struct DirectRequest {
     std::size_t address{}; ///< Unencoded ESC offset. System registers use the host path.
     std::size_t length{}; ///< Valid payload bytes only.
     DirectAddress progression{DirectAddress::Increment};
-    DirectWait wait{DirectWait::Continuous};
+    DirectWait wait{DirectWait::Continuous}; ///< Default inherits the profile. Explicit waits must agree.
     std::optional<DirectDummies> dummies{}; ///< If supplied, must match the selected profile.
 };
 
@@ -47,6 +47,10 @@ struct DirectPlan {
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     std::uint8_t lengthHigh{}; ///< If nonzero, send immediately after the headerBytes in header.
     DirectDummies counts{}; ///< Initial (also dummyBytes), within and between DWORDs.
+    DirectWait wait{}; ///< Selected by the profile.
+    std::uint32_t waitUs{}; ///< Two ticks per internal stop, excluding the posted-write hold.
+    /// Wire bytes in a zero-based slice, or zero past the end.
+    [[nodiscard]] std::size_t segmentBytes(std::size_t index) const noexcept;
 #endif
 };
 

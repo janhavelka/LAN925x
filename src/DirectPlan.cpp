@@ -82,7 +82,11 @@ bool DirectInterval::fits(std::uint32_t clockHz) const noexcept {
 
 DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t maxWireBytes) noexcept {
     // Share declaration checks only. The probe's system READ has no core waits.
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (!detail::validDirectWait(profile)) return {Status::UnsupportedWait};
+#else
     if (profile.directWait != DirectWait::Continuous) return {Status::UnsupportedWait};
+#endif
     if (profile.pdi != SpiPdi::Direct || !hostReadBytes(profile)) return {};
     if (r.command > Command::DwordWrite || r.progression > Address::Decrement ||
         (r.command == Command::DwordWrite && r.progression != Address::Increment))
@@ -95,7 +99,8 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
 #endif
     if (!r.length || r.length > maxLength) return {Status::InvalidLength};
     if (!inWindow(r)) return {Status::InvalidWindow};
-    if (r.wait != DirectWait::Continuous) return {Status::UnsupportedWait};
+    if (r.wait != DirectWait::Continuous && r.wait != profile.directWait)
+        return {Status::UnsupportedWait};
 
     // SPI reset values in table 9-3, not the SQI row.
     const bool fast = r.command == Command::FastRead;
@@ -113,7 +118,8 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
     DirectPlan plan{};
     intervals(plan, r, counts);
     const auto hz = profile.clockHz;
-    if (!plan.first.fits(hz) || !plan.following.fits(hz) || !plan.finalPartial.fits(hz)) {
+    const bool segmented = profile.directWait != DirectWait::Continuous && r.command != Command::Read;
+    if (!segmented && (!plan.first.fits(hz) || !plan.following.fits(hz) || !plan.finalPartial.fits(hz))) {
         plan.status = Status::InsufficientClocks;
     } else if (r.command == Command::Read || hz < 10'000'000 || (!higherClock && hz > 12'000'000)) {
         plan.status = Status::OutsideStaticProfile;
@@ -133,6 +139,13 @@ DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t ma
         }
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         plan.counts = counts;
+        if (segmented) {
+            plan.wait = profile.directWait;
+            const auto group = r.command == Command::ByteWrite ? 1u : 4u;
+            const auto first = group == 1 ? 1u : 4u - (r.address & 3u);
+            const auto stops = unsigned(fast) + (r.length > first ? 1+(r.length-first-1)/group : 0);
+            plan.waitUs = static_cast<std::uint32_t>(2*stops);
+        }
 #endif
         const unsigned mode = r.command == Command::DwordWrite ? 3u : unsigned(r.progression);
         plan.header[0] = fast ? 0x0B : 0x02;

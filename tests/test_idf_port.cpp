@@ -36,6 +36,11 @@ struct Fake {
     std::uintptr_t callerTx{}, callerRx{};
 
     SpiObservation observe() const { return {chip.bus.nowUs, chip.generation}; }
+    bool waitLevel() {
+        check(!pendingRx && !pendingTx,"retire before sampling pin");
+        trace += 'W';
+        return true;
+    }
     int begin(const bringup::Board&) { trace += 'B'; return 0; }
     int frequencyKHz(int& actual) { trace += 'F'; actual = khz; return freqError; }
     int acquire() {
@@ -304,6 +309,78 @@ void storage() {
     check(!probeHost(declaration.profile, port, 1000, 3).matched() &&
           probeHost(declaration.profile, second.port(), 1000, 3).matched(), "isolated invalidation");
 }
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+void segments() {
+    bringup::Board b{{Device::Lan9254,SpiPdi::Direct,0x1234,0,20'000'000,40'000'000,true},12,11,13,10};
+    b.profile.higherDirectClock = true;
+    b.profile.directWait = DirectWait::WaitAck;
+    b.profile.segments = Owner::segments(WaitPin::LowOpenDrain,8);
+    for (int bad : {-1,10,11,12,13,22,49}) {
+        b.waitAck = bad;
+        Fake invalid;
+        Owner owner(invalid);
+        check(owner.open(b) == Owner::refused && invalid.trace.empty(),"WAIT GPIO rejected before begin");
+    }
+    b.waitAck = 9;
+    Bytes tx(137), rx(tx.size()), scratch(tx.size()), spare(tx.size());
+    for (unsigned i = 0; i < tx.size(); ++i) tx[i] = Byte(i+1);
+    b.profile.longFrames = DirectBuffers{scratch.data(),spare.data(),scratch.size()};
+    const auto& io = *b.profile.segments;
+    for (unsigned fault = 0; fault < 6; ++fault) {
+        Fake sdk;
+        sdk.echo = true;
+        Owner owner(sdk);
+        check(!owner.open(b),"held port open");
+        auto p = owner.port();
+        rx.assign(tx.size(),0);
+        const auto start = io.begin(p.context,tx.data(),rx.data(),tx.size(),1000);
+        bool level{};
+        check(p.maxBytes >= tx.size() && start.clocks == ClockActivity::Possible &&
+              !start.nativeError && !io.level(p.context,level) && level,"selected initial sample");
+        const auto a = io.shift(p.context,0,5,1000);
+        check(a.sent == 5 && a.received == 5 && !io.level(p.context,level) &&
+              sdk.trace == "BFAL.WSE.W","one setup and one retired prefix");
+        if (fault == 1) sdk.startError = 21;
+        if (fault == 2) sdk.lateStart = true;
+        if (fault == 3) sdk.chip.reset();
+        if (fault == 4) sdk.chip.bus.nowUs = 0;
+        if (fault == 5) { sdk.csError = 22; sdk.unlockError = 23; }
+        const auto z = io.shift(p.context,5,64,1000);
+        if (fault == 1) check(z.nativeError == 21 && !z.sent,"SDK refusal");
+        if (fault == 2) check(z.sent == 64 && !sdk.pendingTx,"retire late shift");
+        if (fault == 3 || fault == 4) check(z.nativeError == Owner::refused && !z.sent,
+                                             "reset or reversed time interrupts held CS");
+        if (!fault || fault == 5) {
+            check(z.sent == 64 && io.shift(p.context,69,64,1000).sent == 64 &&
+                  io.shift(p.context,133,4,1000).sent == 4 && rx == tx,"held command over 64 bytes");
+        }
+        check(io.end(p.context,1000) == (fault == 5 ? 22 : 0) &&
+              !sdk.pendingRx && !sdk.pendingTx && sdk.trace.substr(sdk.trace.size()-4) == ".H.U" &&
+              std::count(sdk.trace.begin(),sdk.trace.end(),'L') == 1 &&
+              std::count(sdk.trace.begin(),sdk.trace.end(),'H') == 1 &&
+              io.level(p.context,level) == Owner::refused,"one release and no sample outside CS");
+        if (fault) check(io.begin(p.context,tx.data(),rx.data(),tx.size(),2000).clocks ==
+                         ClockActivity::NotStarted,"failed adapter stays closed");
+    }
+    b.profile.directWait = DirectWait::Continuous;
+    b.profile.segments.reset();
+    b.waitAck = -1;
+    Fake sdk;
+    sdk.echo = true;
+    Owner owner(sdk);
+    check(!owner.open(b),"long continuous setup");
+    auto p = owner.port();
+    rx.assign(tx.size(),0);
+    auto r = p.exchange(p.context,tx.data(),rx.data(),tx.size(),1000);
+    check(r.sent == tx.size() && r.received == tx.size() && rx == tx && sdk.trace == "BFAL.SESESE.H.U",
+          "three polling transactions in one CS without a wait pin");
+    sdk.lateStart = true;
+    r = p.exchange(p.context,tx.data(),rx.data(),tx.size(),1000);
+    check(r.sent == 64 && r.received == 64 && r.nativeError == Owner::refused && !sdk.pendingRx &&
+          sdk.trace == "BFAL.SESESE.H.UAL.SE.H.U","late first FIFO stops before next shift");
+}
+#endif
 } // namespace
 
 int main() {
@@ -312,5 +389,9 @@ int main() {
     faults();
     budgets();
     storage();
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    segments();
+#endif
     return failures ? 1 : 0;
 }

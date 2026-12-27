@@ -61,6 +61,9 @@ struct Fault {
     bool busyAtCommand{};
     unsigned busyAtOutput{}, busyAtCommit{}; // One-based internal units. Zero disables.
     bool incompleteWriteByte{}; // Extra 1-7 clocks after a direct WRITE cut at stopAfter.
+    std::optional<bool> stuckWaitLevel;
+    std::size_t stuckFrom{}, sampleErrorAt{};
+    std::size_t reportFrom{};
 };
 
 enum class Error {
@@ -69,6 +72,8 @@ enum class Error {
 
 struct Session {
     Bytes requested, miso;
+    std::vector<std::size_t> segments, pinOffsets;
+    std::vector<std::int64_t> segmentTimes;
     std::int64_t selectedUs{}, retiredUs{};
     std::vector<std::uint16_t> directAddresses; // ESC bytes, excluding alignment clocks.
     Bytes directUnits; // Valid bytes in each internal fetch or posted write.
@@ -358,6 +363,38 @@ public:
             return static_cast<ChipModel*>(p)->exchange(tx, rx, n, until);
         }};
     }
+
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    // Figures 9-20/21. One CS owns all shifts. Decode the actual prefix
+    // once, including a cut after length or a partial posted write.
+    lan925x::DirectPort segments(lan925x::WaitPin pin, unsigned polls = 8) {
+        return {pin,polls,
+            [](void* p, const Byte* tx, Byte* rx, std::size_t n, std::int64_t until) {
+                auto& chip = *static_cast<ChipModel*>(p);
+                auto& s = chip.log.emplace_back();
+                s.requested.assign(tx,tx+n);
+                s.deadline = until;
+                chip.heldFault = chip.fault(chip.log.size());
+                if (chip.bus.selected || chip.heldFault.refuse) {
+                    s.error = Error::Refused;
+                    return lan925x::SpiTransfer{0,0,-9,0,lan925x::ClockActivity::NotStarted};
+                }
+                chip.heldRx = rx;
+                chip.bus.selected = &chip;
+                chip.selectedSession = chip.log.size()-1;
+                ++chip.bus.sessions;
+                s.selectedUs = chip.bus.nowUs;
+                if (chip.hooks.selected) chip.hooks.selected();
+                return lan925x::SpiTransfer{0,0,0,0,lan925x::ClockActivity::Possible};
+            },
+            [](void* p, std::size_t offset, std::size_t n, std::int64_t) {
+                return static_cast<ChipModel*>(p)->shift(offset,n);
+            },
+            [](void* p, bool& high) { return static_cast<ChipModel*>(p)->samplePin(high); },
+            [](void* p, std::int64_t) { return static_cast<ChipModel*>(p)->finishSegments(); }};
+    }
+#endif
 
     void reset() {
         ++generation;
@@ -996,6 +1033,63 @@ private:
     };
     std::optional<BufferedWrite> tail;
     std::size_t selectedSession{};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    Fault heldFault{};
+    Byte* heldRx{};
+
+    void decodePrefix(Session& s) {
+        s.miso.resize(s.clocked,0xDE);
+        s.error = decode(s,heldFault);
+        std::copy_n(s.miso.begin(),(std::min)(s.clocked,heldFault.loseAfter.value_or(s.clocked)),heldRx);
+    }
+
+    lan925x::SpiTransfer shift(std::size_t offset, std::size_t n) {
+        using lan925x::ClockActivity;
+        auto& s = log.back();
+        const auto& f = heldFault;
+        if (bus.selected != this || offset != s.clocked || !n || n > s.requested.size()-offset)
+            return {0,0,-11,0,ClockActivity::Unknown};
+        s.segments.push_back(n);
+        s.segmentTimes.push_back(bus.nowUs);
+        const auto end = offset+n;
+        s.clocked = (std::min)({end,f.stopAfter.value_or(end),f.resetAfter.value_or(end)});
+        const auto received = (std::max)(offset,(std::min)(s.clocked,f.loseAfter.value_or(end)));
+        if (s.clocked == s.requested.size() || f.resetAfter == s.clocked) decodePrefix(s);
+        if (f.resetAfter == s.clocked) { reset(); s.reset = true; }
+        bus.advance(elapsed);
+        if (f.lateAfter && *f.lateAfter <= s.clocked) bus.nowUs = (std::max)(s.deadline,bus.nowUs);
+        if (f.report && offset >= f.reportFrom) return *f.report;
+        return {s.clocked-offset,received-offset,
+            s.error == Error::None || s.clocked < s.requested.size() ? 0 : -1,0,ClockActivity::Possible};
+    }
+
+    int samplePin(bool& high) {
+        auto& s = log.back();
+        const auto pad = core[0x150] & 3;
+        if (bus.selected != this || !pad || (power & 0x380) == 0x100) return -12;
+        // ACK on selection. Model an observable WAIT pulse once per
+        // fetch or posted write, and a line stuck at either physical level.
+        const bool wait = s.clocked && (s.pinOffsets.empty() || s.pinOffsets.back() != s.clocked);
+        s.pinOffsets.push_back(s.clocked);
+        if (heldFault.sampleErrorAt == s.pinOffsets.size()) return -13;
+        high = pad == 2 ? wait : !wait;
+        if (heldFault.stuckWaitLevel && s.clocked >= heldFault.stuckFrom)
+            high = *heldFault.stuckWaitLevel;
+        return 0;
+    }
+
+    int finishSegments() {
+        auto& s = log.back();
+        if (s.clocked && s.miso.empty()) decodePrefix(s);
+        heldRx = nullptr;
+        s.released = !heldFault.releaseAfter || s.clocked < *heldFault.releaseAfter;
+        if (s.released) release();
+        if (s.reset) waitingForRise = true;
+        s.retiredUs = bus.nowUs;
+        return s.released ? 0 : -6;
+    }
+#endif
     bool incompleteWrite{};
     std::array<bool,3> linkUp{};
     Word command{}, staged{}, result{};

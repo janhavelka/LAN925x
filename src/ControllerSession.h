@@ -121,7 +121,8 @@ private:
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     detail::CoreReply writeDirect() noexcept;
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-    CompatibilityResult advanceConfig(std::uint16_t remaining) noexcept;
+    CompatibilityResult advanceConfig(std::uint16_t remaining, std::uint32_t pauses) noexcept;
+    CompatibilityResult checkWaitMux() noexcept;
 #endif
 #endif
     void checkpoint() noexcept;
@@ -137,6 +138,10 @@ private:
     ProbeResult result_{};
     bool active_{};
     bool validating_{};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    bool muxChecked_{};
+#endif
     bool standalone_{};
     Step step_{Step::Idle};
     detail::CoreRequest field_{};

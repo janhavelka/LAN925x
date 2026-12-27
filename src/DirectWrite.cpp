@@ -71,7 +71,7 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
     };
     if (source) move(true);
     auto reply = runFrame(RegisterPath::EscDirect, static_cast<std::uint16_t>(address),
-                          tx, rx, plan.wireBytes, source != nullptr);
+                          tx, rx, plan.wireBytes, source != nullptr, 0, 0, &plan);
     auto& d = reply.detail;
     if (d.code != OperationCode::Success) return reply;
     if (source) {

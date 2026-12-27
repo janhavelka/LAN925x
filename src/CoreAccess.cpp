@@ -45,6 +45,8 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs) noexcep
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     system_.configured(owner.configConfirmed_);
+    // Standalone operations also require a Ready binding before I/O.
+    system_.pinVerified();
 #endif
 }
 
@@ -120,8 +122,12 @@ void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned
         const auto& profile = owner_.profile_;
         const auto read = planDirect(profile,detail::directRequest(0,4,false),40);
         const auto write = planDirect(profile,detail::directRequest(0,4,true),40);
+        auto hold = detail::directHoldUs * (writes + unsigned(currentWrite));
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        hold += read.waitUs * reads;
+#endif
         system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites),
-                        detail::directHoldUs * (writes + unsigned(currentWrite)),
+                        hold,
                         static_cast<std::uint16_t>(read.wireBytes * reads + write.wireBytes * writes));
         return;
     }

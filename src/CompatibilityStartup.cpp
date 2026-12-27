@@ -82,7 +82,13 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
             return result;
         }
         auto remaining = *bytes;
+        std::uint32_t pauses{};
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        // Every recipe field fits one DWORD. Include the timed bootstrap
+        // before WAIT_ACK can be trusted, and a fallback for every read.
+        if (owner_.profile_.segments)
+            pauses = 2u * (recipe_.minimumReads() - unsigned(validating_));
+        const bool mux = owner_.profile_.directWait == DirectWait::WaitAck && !muxChecked_;
         if (owner_.profile_.setConfig && !owner_.configConfirmed_ && !validating_) {
             if (owner_.port_.maxBytes < 40) {
                 d.code = Code::FrameTooLarge;
@@ -90,11 +96,17 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
                 releaseDiscovery(d);
                 return result;
             }
-            if (result_.matched()) return advanceConfig(remaining);
+            if (result_.matched() && !mux) return advanceConfig(remaining,pauses);
             remaining += static_cast<std::uint16_t>(40 + detail::hostLayout(owner_.profile_,true).read);
         }
+        if (mux && result_.matched()) {
+            system_.reserve(0,0,pauses,remaining);
+            return checkWaitMux();
+        }
+        if (mux) remaining += static_cast<std::uint16_t>(
+            detail::hostLayout(owner_.profile_,owner_.configConfirmed_).read);
 #endif
-        system_.reserve(0, 0, 0, remaining);
+        system_.reserve(0, 0, pauses, remaining);
     } else
 #endif
     {
@@ -111,7 +123,8 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
             validating_ = true;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-            if (owner_.profile_.setConfig && !owner_.configConfirmed_) validating_ = false;
+            if ((owner_.profile_.setConfig && !owner_.configConfirmed_) ||
+                owner_.profile_.directWait == DirectWait::WaitAck) validating_ = false;
 #endif
             d.code = Code::Pending;
         } else if (d.code != Code::Pending) {
@@ -131,6 +144,8 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
                                       recipe_.result().status == StartupStatus::Pending;
             d.open.writePossiblyCommitted = !owner_.configConfirmed_;
         }
+        if (muxChecked_ && d.code == Code::Success && d.offset == 0x150 &&
+            recipe_.result().status == StartupStatus::Pending) system_.pinVerified();
 #endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
         if (direct && d.code == Code::Success && d.offset == 0x150 &&

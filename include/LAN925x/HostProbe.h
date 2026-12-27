@@ -21,6 +21,29 @@ struct DirectBuffers {
     std::uint8_t* rx{};
     std::size_t capacity{};
 };
+
+/// Pin 10 dedicated to WAIT_ACK, with routing and pulls verified by the owner.
+/// Values 1 and 2 correspond to PDI Configuration bits 1:0.
+enum class WaitPin : std::uint8_t { None, LowOpenDrain, HighPushPull };
+struct SpiTransfer;
+
+/// Optional synchronous CS session on SpiPort::context. All operations
+/// must be bounded. begin borrows the entire frame through end, acquires
+/// the bus, selects the chip, allows >=15 ns for pin validity and returns
+/// zero counts. Only a proven NotStarted refusal skips end.
+struct DirectPort {
+    WaitPin pin{};
+    unsigned polls{}; ///< Maximum samples per wait, including the initial ACK.
+    SpiTransfer (*begin)(void*, const std::uint8_t* tx, std::uint8_t* rx,
+                         std::size_t bytes, std::int64_t deadlineUs){};
+    /// Retire this slice before returning its own byte counts. Keep CS
+    /// active, clock idle and allow >=15 ns from the last sampling edge.
+    SpiTransfer (*shift)(void*, std::size_t offset, std::size_t bytes, std::int64_t deadlineUs){};
+    std::int32_t (*level)(void*, bool& high){}; ///< Raw level, zero return on success.
+    /// Observe hold and inactive times, release CS and bus even on error.
+    /// End the buffer loan unconditionally. Return the first cleanup error.
+    std::int32_t (*end)(void*, std::int64_t deadlineUs){};
+};
 #endif
 #endif
 
@@ -39,6 +62,7 @@ struct SpiProfile {
     bool higherDirectClock{}; ///< Permit rates above 12 MHz only if every interval fits.
     std::optional<DirectBuffers> longFrames{}; ///< Require one command per direct RAM span.
     bool setConfig{}; ///< Program and confirm planner-selected counts during direct startup.
+    std::optional<DirectPort> segments{}; ///< Required only for Pause or WaitAck.
 #endif
 #endif
 };

@@ -95,6 +95,17 @@ struct Rig {
 
 void admission() {
     check(selectMode(nullptr,"console") == Mode::Offline, "no board");
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    auto scaled = declaration({Device::Lan9254,fixture::direct54},false);
+    scaled.board.profile.setConfig = true;
+    check(!admitted(&scaled),"static exerciser cannot issue SETCFG");
+    fixture::ChipModel chip(fixture::direct54);
+    scaled.board.profile.setConfig = false;
+    scaled.board.profile.directWait = DirectWait::Pause;
+    scaled.board.profile.segments = chip.segments(WaitPin::None);
+    check(!admitted(&scaled),"static exerciser excludes segmented commands");
+#endif
     for (unsigned i = 0; i < 11; ++i) {
         auto f = declaration(parts[1],true);
         switch (i) {

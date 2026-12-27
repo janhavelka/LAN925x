@@ -119,6 +119,17 @@ failure of this indefinite non-DMA end enters the fatal path without
 returning a transfer. The independent watchdog or reset must cover stuck
 calls and isolate the device. A supervisor timeout never proves retirement.
 
+For [optional direct transfers](../../examples/esp_idf_bringup/README.md#optional-direct-transfers)
+the port acquires SPI2 once. Hardware CS remains disabled. Manual CS stays
+low across successive polling transactions. In v6.1.1
+[polling end](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1413-L1449)
+clears the polling state while retaining the explicitly acquired bus.
+Retire each slice before reusing the 64-byte staging arrays. Check the
+deadline and generation again before starting another slice. A GPIO
+sample after software and driver delay can miss a short WAIT pulse.
+Include the [timed fallback](../spi.md#direct-timing) in the budget.
+The same independent supervisor requirement applies across the entire CS.
+
 ## Exerciser waits
 
 The [exerciser](../../examples/esp_idf_bringup/README.md#fixture-exerciser)

@@ -8,10 +8,13 @@ namespace lan925x {
 
 std::size_t hostReadBytes(const SpiProfile& p) noexcept {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    if (p.directWait != DirectWait::Continuous) return 0;
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
-    if ((p.higherDirectClock || p.longFrames || p.setConfig) && p.pdi != SpiPdi::Direct) return 0;
+    if (!detail::validDirectWait(p)) return 0;
+    if ((p.higherDirectClock || p.longFrames || p.setConfig || p.segments) &&
+        p.pdi != SpiPdi::Direct) return 0;
     if (p.longFrames && !detail::validDirectBuffers(*p.longFrames)) return 0;
+#else
+    if (p.directWait != DirectWait::Continuous) return 0;
 #endif
 #endif
     if (!p.externalEepromDefaults || !p.revision || *p.revision == 0xFFFF ||
@@ -87,8 +90,8 @@ void recordTransfer(OperationResult& detail, const SpiTransfer& transfer, std::s
     attempt.received = transfer.received;
     attempt.clocks = transfer.clocks;
     attempt.lengthMismatch = transfer.sent != size || transfer.received != size;
-    attempt.clockConflict = transfer.clocks == ClockActivity::NotStarted &&
-                            (transfer.sent != 0 || transfer.received != 0);
+    attempt.clockConflict |= transfer.clocks == ClockActivity::NotStarted &&
+                             (transfer.sent != 0 || transfer.received != 0);
     // Even a read can wake the part or change access-error diagnostics.
     attempt.deviceEffectPossible = transfer.clocks != ClockActivity::NotStarted || attempt.clockConflict;
     detail.deviceEffectPossible |= attempt.deviceEffectPossible;
@@ -171,7 +174,8 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
 
 SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const std::uint8_t* tx,
                                 std::uint8_t* rx, std::size_t size, bool write,
-                                std::uint16_t followingReads, std::uint16_t followingWrites) noexcept {
+                                std::uint16_t followingReads, std::uint16_t followingWrites,
+                                const DirectPlan* plan) noexcept {
     auto& d = progress_;
     if (failed_) return {d};
     d.attempt = {};
@@ -210,18 +214,32 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
                          static_cast<std::int64_t>(readSize) * (std::int64_t{followingReads} + reservedReads_) +
                          static_cast<std::int64_t>(writeSize) * (std::int64_t{followingWrites} + reservedWrites_);
     const auto total = std::int64_t{wireBytes_} + pending;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    const auto pauses = plan ? plan->waitUs : 0u;
+#else
+    (void)plan;
+    constexpr unsigned pauses = 0;
+#endif
     constexpr auto maxBytes = (std::numeric_limits<std::uint32_t>::max)();
     if (total > maxBytes || pending > maxBytes - d.sent ||
-        deadline_ - previous_.nowUs <= wireUs(pending) + reservedHoldUs_ ||
-        deadline_ - start_ <= wireUs(total) + reservedHoldUs_ + elapsedHoldUs_)
+        deadline_ - previous_.nowUs <= wireUs(pending) + reservedHoldUs_ + pauses ||
+        deadline_ - start_ <= wireUs(total) + reservedHoldUs_ + pauses + elapsedHoldUs_)
         return fail(OperationCode::Deadline);
 
     const auto admittedUs = previous_.nowUs;
     ++d.attempts;
-    const auto op = port_.exchange(port_.context, tx, rx, size, deadline_);
+    auto status = OperationCode::Success;
+    const auto op =
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        plan && plan->wait != DirectWait::Continuous ? exchangeSegments(*plan,tx,rx,status) :
+#endif
+        port_.exchange(port_.context, tx, rx, size, deadline_);
     recordTransfer(d, op, size);
     const auto completion = checkpoint(d.attempt);
     if (op.nativeError || d.attempt.clockConflict) d.code = OperationCode::TransferError;
+    else if (status != OperationCode::Success) d.code = status;
     else if (d.attempt.lengthMismatch) d.code = OperationCode::LengthMismatch;
     else if (op.cleanupError) d.code = OperationCode::CleanupError;
     else d.code = completion;
@@ -231,6 +249,7 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     }
 
     wireBytes_ += static_cast<std::uint32_t>(size);
+    elapsedHoldUs_ += pauses;
     SystemReply reply{d};
     reply.admittedUs = admittedUs;
     if (sample_) {

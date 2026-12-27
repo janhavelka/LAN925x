@@ -163,13 +163,47 @@ On uncertainty, isolate the fixture, resolve CS and possible effects,
 and complete a fresh startup after recovery. No
 automatic recovery traffic or second frame. The session ends here.
 
+## Optional direct transfers
+
+Build both the library and port with `LAN925X_ENABLE_DIRECT_SPI=ON`
+and `LAN925X_ENABLE_DIRECT_RATES=ON`. The [compile-only
+declaration](../../tests/boards/segments_compile_only.h) shows the
+profile fields and GPIO selection. Never flash this synthetic input.
+The one-shot application still performs only a host probe. Use the
+port with a persistent controller for [direct startup and transfers](../../docs/architecture.md#held-cs-transfers).
+Open the port first, then obtain `owner.port()` and pass the same
+board profile to the controller. Existing fixture modes exclude
+segmented profiles, SETCFG and long frames.
+
+- Set `profile.directWait` to `DirectWait::Pause` and
+  `profile.segments` to `S3Port::segments(WaitPin::None, 0)` for timed
+  pauses with the four SPI wires.
+- For `DirectWait::WaitAck` supply the verified `WaitPin` choice, a
+  1–64 sample cap and a separate input GPIO in `board.waitAck`.
+  The input has no internal pull. Check pin 10 routing, strap,
+  external pull-up, polarity and loading on the board. The port allows
+  1 µs after selection and between polling transactions before a GPIO
+  sample. A short pulse can disappear in this interval. The controller
+  then uses the full timed guard.
+- Opt into `profile.longFrames` separately. This raises the port
+  command limit to 32,768 bytes, enough for a configured 8 KiB span.
+  Supply the [two wire arrays](../../docs/architecture.md#direct-rate-options)
+  and budget all transfers and delays. Each SDK transaction remains
+  at most 64 bytes. One acquisition and manual CS assertion cover
+  the entire command. Each successful polling start must retire before
+  the next shift or CS release. A failed prefix closes the port.
+
+The direct example accepts 10, 20 and 40 MHz in mode 0, with actual
+divider verification. The planner also checks the selected timing
+method. No GPIO path, SCK or WAIT_ACK timing is qualified.
+
 ## Port contract
 
 - Dedicate SPI2 to this device and this task for the whole boot. Keep the
   port, SDK object and transaction storage alive. No other user, background
   transfers, DMA, automatic retry or teardown. On failure leave the host
   isolated until reset. Restore inactive CS before reuse.
-- [Port.h](main/Port.h) admits one complete 1–64 byte full-duplex frame.
+- [Port.h](main/Port.h) normally admits one complete 1–64 byte full-duplex frame.
   It checks the remaining wire and delay budget before acquisition, before
   CS and after setup. It requests 1 µs each for setup, hold and idle.
   The private aligned buffers separate SDK storage from caller memory.

@@ -9,6 +9,9 @@ using PramReply = FifoResult;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
 struct DirectSpan {
     std::uint16_t wireBytes{}, commands{};
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    std::uint16_t waitUs{};
+#endif
 };
 DirectSpan planDirectSpan(const SpiProfile& profile, std::size_t capacity, RamSpan span) noexcept;
 #endif

@@ -11,6 +11,10 @@ namespace bringup {
 struct Board {
     lan925x::SpiProfile profile;
     int sck, mosi, miso, cs;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    int waitAck{-1};
+#endif
 
     constexpr Board(lan925x::SpiProfile settings, int clock, int out, int in, int select)
         : profile(settings), sck(clock), mosi(out), miso(in), cs(select) {}
@@ -31,6 +35,12 @@ inline bool valid(const Board& board) {
     }
     if (p.mode != 0 || !lan925x::hostReadBytes(p)) return false;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (p.directWait == lan925x::DirectWait::WaitAck) {
+        if (!validPin(board.waitAck)) return false;
+        for (auto pin : pins) if (pin == board.waitAck) return false;
+    } else if (board.waitAck != -1) return false;
+#endif
     if (p.pdi == lan925x::SpiPdi::Direct && p.clockHz == 10'000'000) return true;
 #endif
     // Existing host-only probes on either map. The exerciser also
@@ -57,6 +67,11 @@ public:
         if (const int error = sdk.frequencyKHz(actual)) return error;
         if (actual != static_cast<int>(board.profile.clockHz / 1000)) return wrongClock;
         hz = board.profile.clockHz;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        if (board.profile.longFrames) limit = 32'768; // Includes gaps for an entire 8 KiB span.
+        usePin = board.profile.directWait == lan925x::DirectWait::WaitAck;
+#endif
         generation = sdk.observe().generation;
         ready = true;
         return 0;
@@ -78,7 +93,7 @@ public:
     std::int64_t firstCsUs() const { return firstCs; }
 
     lan925x::SpiPort port() {
-        return {this, capacity, [](void* p) { return static_cast<Port*>(p)->sdk.observe(); },
+        return {this, limit, [](void* p) { return static_cast<Port*>(p)->sdk.observe(); },
                 [](void* p, const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
                    std::int64_t deadline) {
                     return static_cast<Port*>(p)->exchange(tx, rx, n, deadline);
@@ -86,6 +101,28 @@ public:
     }
 
     static constexpr int refused = -1001, wrongClock = -1002;
+
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    static constexpr lan925x::DirectPort segments(lan925x::WaitPin pin, unsigned polls) {
+        return {pin,polls,
+            [](void* p, const std::uint8_t* tx, std::uint8_t* rx, std::size_t n, std::int64_t deadline) {
+                return static_cast<Port*>(p)->beginFrame(tx,rx,n,deadline);
+            },
+            [](void* p, std::size_t offset, std::size_t n, std::int64_t deadline) {
+                return static_cast<Port*>(p)->shift(offset,n,deadline);
+            },
+            [](void* p, bool& high) -> std::int32_t {
+                auto& port = *static_cast<Port*>(p);
+                if (!port.active || !port.usePin || port.failed) return refused;
+                high = port.sdk.waitLevel();
+                return 0;
+            },
+            [](void* p, std::int64_t deadline) -> std::int32_t {
+                return static_cast<Port*>(p)->endFrame(deadline);
+            }};
+    }
+#endif
 
 private:
     Backend& sdk;
@@ -95,65 +132,100 @@ private:
     std::uint32_t hz{}, generation{};
     alignas(4) std::uint8_t outgoing[capacity]{};
     alignas(4) std::uint8_t incoming[capacity]{};
+    std::size_t limit{capacity}, size{}, pos{};
+    const std::uint8_t* source{};
+    std::uint8_t* destination{};
+    bool active{}, failed{}, usePin{};
+    std::int64_t last{};
 
-    lan925x::SpiTransfer exchange(const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
-                                 std::int64_t deadline) {
+    bool fits(std::int64_t deadline, unsigned delays) {
+        const auto now = sdk.observe();
+        const auto wire = (static_cast<std::int64_t>(size-pos) * 8'000'000 + hz-1) / hz;
+        if (now.generation != generation || now.nowUs < last || now.nowUs >= deadline ||
+            deadline-now.nowUs <= wire+delays) return false;
+        last = now.nowUs;
+        return true;
+    }
+
+    lan925x::SpiTransfer beginFrame(const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
+                                    std::int64_t deadline) {
         using lan925x::ClockActivity;
-        lan925x::SpiTransfer result{0, 0, refused, 0, ClockActivity::NotStarted};
-        if (!ready || !tx || !rx || !n || n > capacity) return result;
+        lan925x::SpiTransfer result{0,0,refused,0,ClockActivity::NotStarted};
+        if (!ready || !tx || !rx || !n || n > limit) return result;
         ready = false;
-        const auto wire = (static_cast<std::int64_t>(n) * 8'000'000 + hz - 1) / hz;
-        std::int64_t admission{};
-        const auto fits = [&](int delays) {
-            const auto sample = sdk.observe();
-            admission = sample.nowUs;
-            return sample.generation == generation && sample.nowUs >= 0 &&
-                   sample.nowUs < deadline && deadline - sample.nowUs > wire + delays;
-        };
-        if (!fits(3)) return result;
-        std::memcpy(outgoing, tx, n);
+        size = n;
+        pos = 0;
+        if (!fits(deadline,3)) return result;
         if (const int error = sdk.acquire()) {
             result.nativeError = error;
             return result;
         }
-        if (fits(3)) {
-            result.clocks = ClockActivity::Possible; // Even a CS edge may wake the ESC.
-            result.nativeError = sdk.select(true);
-            if (!result.nativeError && firstCs < 0) firstCs = admission;
-            if (!result.nativeError) {
-                sdk.delayUs(1);
-                if (fits(2)) {
-                    result.nativeError = sdk.start(outgoing, incoming, n);
-                    if (!result.nativeError) {
-                        // Even a late start needs retirement before CS rises.
-                        const auto transfer = sdk.finish();
-                        result.sent = transfer.sent;
-                        result.received = transfer.received;
-                        result.nativeError = transfer.nativeError;
-                        result.cleanupError = transfer.cleanupError;
-                        // CS was asserted, even if the backend reports no progress.
-                        // Preserve contradictory counts for the caller's clockConflict check.
-                        if (transfer.clocks == ClockActivity::NotStarted &&
-                            (transfer.sent || transfer.received))
-                            result.clocks = ClockActivity::NotStarted;
-                    }
-                } else {
-                    result.nativeError = refused;
-                }
-            }
-            sdk.delayUs(1);
-            const int deselect = sdk.select(false);
-            if (!result.cleanupError) result.cleanupError = deselect;
+        if (!fits(deadline,3)) {
+            result.cleanupError = sdk.release();
+            return result;
+        }
+        source = tx;
+        destination = rx;
+        active = true;
+        result.clocks = ClockActivity::Possible;
+        result.nativeError = sdk.select(true);
+        failed = result.nativeError != 0;
+        if (!failed) {
+            if (firstCs < 0) firstCs = last;
             sdk.delayUs(1);
         }
-        const int unlock = sdk.release();
-        if (!result.cleanupError) result.cleanupError = unlock;
-        if (result.received <= n) std::memcpy(rx, incoming, result.received);
+        return result;
+    }
+
+    lan925x::SpiTransfer shift(std::size_t offset, std::size_t n, std::int64_t deadline) {
+        using lan925x::ClockActivity;
+        lan925x::SpiTransfer r{0,0,refused,0,ClockActivity::Possible};
+        if (!active || failed || offset != pos || !n || n > capacity || n > size-pos) return r;
+        failed = true;
+        std::memcpy(outgoing,source+pos,n);
+        if (!fits(deadline,2)) return r;
+        r.nativeError = sdk.start(outgoing,incoming,n);
+        if (r.nativeError) return r;
+        // Even a late start needs retirement before CS rises.
+        r = sdk.finish();
+        if (r.received <= n) std::memcpy(destination+pos,incoming,r.received);
+        if (r.clocks == ClockActivity::NotStarted && (r.sent || r.received)) return r;
+        r.clocks = ClockActivity::Possible;
+        if (!r.nativeError && !r.cleanupError && r.sent == n && r.received == n) {
+            pos += n;
+            failed = false;
+            if (usePin && pos < size) sdk.delayUs(1); // Cover tSCK_WAIT before GPIO sampling.
+        }
+        return r;
+    }
+
+    int endFrame(std::int64_t deadline) {
+        if (!active) return refused;
+        sdk.delayUs(1);
+        const auto deselect = sdk.select(false);
+        sdk.delayUs(1);
+        const auto unlock = sdk.release();
+        source = destination = nullptr;
+        active = false;
+        ready = !failed && pos == size && !deselect && !unlock && fits(deadline,0);
+        return deselect ? deselect : unlock;
+    }
+
+    lan925x::SpiTransfer exchange(const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
+                                 std::int64_t deadline) {
+        using lan925x::ClockActivity;
+        auto result = beginFrame(tx,rx,n,deadline);
         if (result.clocks == ClockActivity::NotStarted) return result;
-        const auto end = sdk.observe();
-        ready = !result.nativeError && !result.cleanupError && result.sent == n &&
-                result.received == n && end.generation == generation &&
-                end.nowUs >= 0 && end.nowUs < deadline;
+        while (!result.nativeError && !failed && pos < size) {
+            const auto part = shift(pos,size-pos > capacity ? capacity : size-pos,deadline);
+            result.nativeError = part.nativeError;
+            result.cleanupError = part.cleanupError;
+            result.clocks = part.clocks;
+            result.sent += part.sent;
+            result.received += part.received;
+        }
+        const auto cleanup = endFrame(deadline);
+        if (!result.cleanupError) result.cleanupError = cleanup;
         return result;
     }
 };

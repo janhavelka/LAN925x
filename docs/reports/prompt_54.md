@@ -1,7 +1,7 @@
 # Prompt 54 — Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames
 
 Status: PARTIAL
-Revision: 78f21bbe118f31a61b1ce8b6f69c1287c0cf8755
+Revision: 712096a9c9995d10db9be4d9e2d3f112c01d1cec
 Output: direct-rates
 Checks: PASS
 
@@ -108,7 +108,7 @@ in Release. These results cover this checkpoint only.
 
 ### Phase b, SETCFG startup and recovery
 
-The wrapper verified main equal to origin/main at the revision above.
+The SETCFG checkpoint started from `78f21bbe118f31a61b1ce8b6f69c1287c0cf8755`.
 Its preceding checkpoint receipt passed 57 native suites, inventory,
 whitespace, eligibility and repository checks. The results here cover
 changes on top of that revision. Rechecked the cached editions and the
@@ -182,15 +182,99 @@ and the extra poll.
   against each extracted library built with both options. Inventory
   self-tests passed for 309 rows, 132 selectors and 21 rejection cases.
 
+### Phase b, timed pauses, WAIT_ACK and ESP32-S3
+
+The wrapper verified main equal to origin/main at the revision above.
+Its receipt for the SETCFG checkpoint passed 57 default native suites,
+inventory, whitespace, eligibility and repository checks. Results below
+cover the new working changes. Rechecked eligibility, [53](prompt_53.md),
+current direct framing, startup, reset, PME and the example port.
+Verified the source cache and compared the paired instruction and
+timing pages again. Two fresh parallel reviews checked source constraints
+and reconstructed independent wire and fault vectors. Checked the
+findings against figures 9-20, 9-21 and 9-24, table 9-4 and the diff.
+
+- Both B editions pp. 13, 24, 52 and 58, plus 53 pp. 141, 145, 315
+  and 54 pp. 162, 166, 336, establish pin 10 sharing, PME selection,
+  LAN9252 board conflicts and the polarity restriction. PMT_CTRL
+  bits 9:7 can take the pad even with PME disabled. Reject `010` and
+  reserved mappings. Use active-low WAIT for open drain (`01`) and
+  active-high WAIT for push-pull (`10`). The initial ACK-high notes
+  conflict with the figure captions. Tables 3-7 and §9.2.3 support
+  declining `00` and ambiguous `11` for pin use pending bench evidence.
+- Extended the [model](../../tests/support/ChipModel.h) before the
+  library. It records CS ownership, slices, times and raw pin samples,
+  and decodes the clocked prefix once. Pulses and clock steps are
+  synthetic. No timing trace or electrical margin is inferred.
+- [DirectPort](../../include/LAN925x/HostProbe.h) adds optional
+  callbacks through the profile. The original SpiPort stays unchanged.
+  Startup checks the pin declaration, samples PMT_CTRL after ID_REV
+  and uses timed stops through the loaded `0150` check. Only then can
+  [DirectRates](../../src/DirectRates.cpp) use WAIT_ACK. No sample
+  outside CS. An unseen WAIT pulse costs the full two-tick guard.
+  A stuck WAIT stops at the configured 1–64 sample cap or the deadline.
+  DirectPlan, SystemAccess, CoreAccess and DirectRam budget the stops
+  and preserve the separate hold after a posted write.
+- [Hand calculation](../spi.md#direct-timing) for six bytes at `1003`
+  and 80 MHz gives reset-count read slices 5/4/4/1 and write slices
+  4/4/1. With SETCFG they become 10/7/7/1 and 8/14/1. Three leading
+  read pads belong to the first data group. The header includes the
+  last length byte and initial dummies. Dummies between words precede
+  the stop. One CS covers all slices including the final partial word.
+- [ESP32-S3 port](../../examples/esp_idf_bringup/main/Port.h) keeps
+  manual CS and the exclusive acquisition across polling transactions.
+  The ordinary limit stays 64 bytes. Long spans allow commands through
+  32,768 bytes with caller storage. S3 configures the optional input
+  without internal pulls. The [SDK audit](../reference/esp-idf.md#polling-port-waits)
+  still requires independent supervision. Checked the local v6.1.1
+  source at `051e4c4eb20346e043cdd47bc388fde75ff8af63`, S3 buffer
+  capacity and polling lock and retirement behavior.
+
+### Held-CS checks
+
+- [direct_segments](../../tests/test_direct_segments.cpp) checks both
+  parts, both pin modes and pauses. Tested 12, 14.75, 20, 40 and 80 MHz
+  with neighboring legal rates, SETCFG and long spans together, exact
+  MOSI, RX counts, CS, holds and deadlines. Covered mismatched `0150`,
+  invalid declarations, PME conflicts, a lost mux read on a shared bus,
+  both stuck levels, missed pulses and stalled time. Injected pre-CS
+  refusal, short and lost replies, late prefix and final slice, reset,
+  contradictory progress, GPIO error and failed release. Checked all
+  open flags, no replay and possible mailbox prefetch before usable RX.
+  Resolve bus ownership first and apply [recovery](../architecture.md#recovery).
+- [idf_port](../../tests/test_idf_port.cpp) checks input conflicts,
+  manual CS across 137 bytes, private staging and retirement before
+  sampling or release. Includes late start, failed shift, generation and
+  time faults, and simultaneous CS and unlock errors. Static fixture and
+  exerciser tests reject segmented startup.
+- Extracted 86 files per package. Both standalone consumer settings
+  passed. Default archives omit rate symbols. Rebuilt both extracted
+  libraries with both direct options and passed `direct_rates`,
+  `direct_segments` and `idf_port` linked to each.
+- Strict GCC C++17 Release headers and 11 focused suites passed
+  with direct alone, rates alone and both. This adds `direct_segments`,
+  `idf_port` and `idf_exerciser` to the eight SETCFG suites. All 58
+  passed with all features and maintenance in Release and in Debug
+  with trapping UBSan and libstdc++ assertions. The inventory self-test
+  passed for 309 rows, 132 selectors and 21 rejection cases.
+- The 6.1.1 launcher lacked esp-clangd. Used the existing process-local
+  environment helper and pinned SDK Python. Built the extracted ESP-IDF
+  example with GNU 15.2.0 for ESP32-S3. All nine
+  [map and binary checks](../../scripts/build_idf_examples.py) passed,
+  including the synthetic LAN9254 40 MHz WAIT_ACK selection, the
+  LAN9253 static direct selection without rates and the LAN9252 builds.
+  These are build checks only. The wrapper owns the default native
+  build, repository checks and publication of this checkpoint.
+
 ### Remaining work
 
-Continue phase b. Add bounded held-CS
-segments, WAIT_ACK wiring and loaded configuration checks, stuck levels,
-late segment and pause tests. Exercise changed framing throughout the
-direct parity suites individually and together. Extend and build the
-ESP32-S3 port with pinned 6.1.1 in both settings. A live case or
-console command needs a port that can hold CS, verified board timing
-and safe framing recovery. Keep the existing passive case read-only.
+Continue phase b. Run the existing direct parity suites with the
+individual runtime options and their combinations, including both
+ways of waiting. Compare values, effects, fault progress, wire budgets
+and call limits. The all-options build alone still uses static profiles
+in those suites. The synthetic segmented board compiles the port and
+retains the read-only probe. No live rate case or console command until
+pin timing, routing and framing recovery are verified on a fixture.
 
 Full independent phase c review and clean phase d acceptance remain.
 Hosted CI is deferred. No Clang or AddressSanitizer result, hardware,

@@ -31,6 +31,11 @@ struct Fixture {
 inline bool admitted(const Fixture* f) {
     if (!f || !f->verified || !f->firmware || !valid(f->board)) return false;
     const auto& b = f->board;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    // The existing fixture procedures assume static framing and no WAIT_ACK GPIO.
+    if (b.profile.segments || b.profile.setConfig || b.profile.longFrames) return false;
+#endif
     for (int pin : {f->irq.pin, f->sync.pin}) {
         if (!validPin(pin) ||
             pin == b.sck || pin == b.mosi || pin == b.miso || pin == b.cs) return false;

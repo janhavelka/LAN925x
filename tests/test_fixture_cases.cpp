@@ -309,6 +309,10 @@ void refusals(Part p) {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     s = p.setup(); s.profile.setConfig = true; refuse(s,Reason::Declaration);
+    s = p.setup();
+    s.profile.directWait = DirectWait::Pause;
+    s.profile.segments = m.segments(WaitPin::None);
+    refuse(s,Reason::Declaration);
 #endif
     s = p.setup(); s.board.siliconRevision.reset(); refuse(s,Reason::Declaration);
     s = p.setup(); s.profile.device = {}; refuse(s,Reason::Declaration);

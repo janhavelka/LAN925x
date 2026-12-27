@@ -63,10 +63,11 @@ dummy counts. On these two parts the same option enables
 with external EEPROM. Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
 and [direct process RAM transfers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-ram-transfers)
 for checked writes and buffered handoff on this map.
-Add `LAN925X_ENABLE_DIRECT_RATES` for [long frames, higher clocks and
-SETCFG](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-rate-options).
+Add `LAN925X_ENABLE_DIRECT_RATES` for [long frames, higher clocks, SETCFG
+and held-CS transfers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-rate-options).
 Select each separately. With SETCFG enabled, startup programs the SPI
 dummy counts and checks the new framing before opening the controller.
+Segmented transfers can use timed pauses or a dedicated WAIT_ACK input.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

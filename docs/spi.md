@@ -392,7 +392,8 @@ decoding the word.
 instruction lies outside the supported profile. READ is diagnostic only.
 Check the `first`, `following` and `finalPartial` intervals separately.
 Absent intervals are zero. Explicit dummy counts must match the selected
-profile. WAIT_ACK and pauses are refused before timing calculations.
+profile. With [held CS](architecture.md#held-cs-transfers), the reported
+clock intervals exclude stops. Include `waitUs` for the additional budget.
 
 Microchip labels the §9.3.2.3 timing values **preliminary** (53 pp. 172–175,
 54 pp. 193–196). A host can wait or use a sufficiently slow clock, add dummy
@@ -489,6 +490,28 @@ For a paused clock, the first data bit can appear asynchronously. Check
 the actual sampling edge even with WAIT_ACK. CS release removes the drive,
 so a level between commands cannot prove completion. See §§9.2.3, 9.3.2.1,
 9.5 (53 pp. 145, 167–168, 177–178, 54 pp. 166, 188–189, 198–199).
+
+Check PMT_CTRL bits 9:7 even when PME is disabled. A mapping of `010`
+can remove the normal output (both pp. 52, 58). Figures 9-20/21 show
+ACK high in the initial interval despite their active-high captions.
+Use table 3-7, §9.2.3 and `0150` (53 p. 315, 54 p. 336) for the active
+WAIT level. With open drain WAIT pulls low. Only push-pull has selectable
+polarity. The driver declines the ambiguous `11` combination and the
+disabled `00` combination for handshakes. Confirm levels and settling
+on the actual board. If only ACK is sampled, the driver independently
+waits two microsecond ticks before further data clocks. A stuck ACK
+therefore cannot shorten the internal wait.
+
+At 80 MHz with reset counts, a six-byte FASTREAD from `1003` sends
+`0B 50 03 06 00` before the first stop. Receive three pads and one
+byte, then four bytes, then one. Stop before each group. The first
+nine clocks cover 112.5 ns, leaving 497.5 ns. Each further 32 clocks
+leaves 210 ns. For WRITE send `02 D0 03` and the first byte together,
+then four bytes, then one. The next DWORD needs another 90 ns, and
+the final byte needs 390 ns more before CS rises. Waiting before
+shifting that tail also covers an interrupted transfer. With SETCFG,
+shift boundary dummies with the previous group so their clocks can
+overlap the internal wait. See figures 9-19 to 9-21 and table 9-4.
 
 At 80 MHz a single-lane DWORD takes 400 ns. Consecutive words alone
 cannot cover either 610 ns or 490 ns. Slowing to 20 MHz still leaves
