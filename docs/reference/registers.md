@@ -141,14 +141,15 @@ and the effects of manual reload under [bench 76](../prompts/76_eeprom-capture.m
 ### Offline read order
 
 After separate host identification, the [offline recipe](../architecture.md#offline-startup-recipe)
-accepts only these indirect ESC observations in order. All are readable
+accepts these ESC observations in order. Use `EscCsr` for compatibility
+and `EscDirect` for [direct startup](../architecture.md#direct-startup). All are readable
 through the PDI. Each offset denotes a separate read. The PDI read of DL
 Status does not consume the network's DL Status event. The EEPROM command
 and acknowledgement bits are observed without a write.
 
 | ESC offsets | Bytes each | Required comparison |
 | --- | ---: | --- |
-| `0140` | 1 | PDI Control exactly `80`. Keep the part-specific name on a mismatch. |
+| `0140` | 1 | PDI Control exactly `80` or `82` as declared. Keep the part-specific name on a mismatch. |
 | `0141` | 1 | Always read. Report device emulation in bit 0, which controls AL Status handling. |
 | `0150` on 53/54 only | 1 | Compare bits 2–0 against the declared event enable, WAIT_ACK active high and open drain bits. |
 | `0110`, `0502` | 2 | Take a fresh pair each poll. Once idle, require DL bit 0 and compare EEPROM mask `98A0` with `0000` or `0080` for one or two address bytes. |

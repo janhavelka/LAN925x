@@ -274,6 +274,10 @@ void pollFaults(Map map) {
 
 void directAccess(Map map) {
     ChipModel chip(map);
+    // 0064h is an unassigned core location here. Only the upper map has BYTE_TEST.
+    send(chip, {11,0x40,0x64,4,0,0,0,0,0}, Error::Rights);
+    check(send(chip, {3,0x30,0x64,0,0,0,255}).miso ==
+          Bytes{0xDE,0xDE,0xDE,0x21,0x43,0x65,0x87}, "upper BYTE_TEST");
     // On this map 0304h is a PDI read-only RX counter, not a command.
     send(chip, readPdi, Error::Rights);
     check(!chip.busy(), "no indirect command engine on direct map");
@@ -283,7 +287,7 @@ void directAccess(Map map) {
     check(send(chip, {11, 0x4F, 0x82, 2, 0, 0, 0, 0, 0}).miso ==
           Bytes{0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0xDE, 0x34, 0x12}, "padding excluded");
     chip.core[0x220] = 3;
-    chip.fault(6).loseAfter = 3;
+    chip.fault(chip.log.size()+1).loseAfter = 3;
     const auto& s = send(chip, {3, 0x41, 0x20, 0, 255}, Error::None, 5, 3);
     check(s.acknowledged == 1 && s.reported.received == 3 && chip.core[0x220] == 2,
           "lost direct reply still consumes AL control");

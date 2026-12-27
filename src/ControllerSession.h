@@ -22,6 +22,10 @@ struct CoreReply {
     CoreRequest field{};
     std::optional<std::uint32_t> value{};
     std::optional<std::uint32_t> lastCommand{}; // Last trustworthy CMD sample.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    std::optional<std::uint16_t> earlyAlEvents{}; ///< Address phase after verified event enable.
+    std::optional<std::uint8_t> earlyStatus{}; ///< Packed INT_STS during the first dummy.
+#endif
 };
 } // namespace detail
 

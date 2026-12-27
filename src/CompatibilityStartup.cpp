@@ -6,9 +6,18 @@ namespace lan925x {
 namespace {
 using Code = OperationCode;
 
-CompatibilityResult outcome(Code code) noexcept {
+Operation startupOperation(SpiPdi pdi) noexcept {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (pdi == SpiPdi::Direct) return Operation::DirectStartup;
+#else
+    (void)pdi;
+#endif
+    return Operation::CompatibilityStartup;
+}
+
+CompatibilityResult outcome(SpiPdi pdi, Code code) noexcept {
     CompatibilityResult result{};
-    result.detail.operation = Operation::CompatibilityStartup;
+    result.detail.operation = startupOperation(pdi);
     result.detail.code = code;
     return result;
 }
@@ -19,15 +28,15 @@ Controller::Startup::~Startup() {
 }
 
 CompatibilityResult Controller::Startup::start(std::int64_t deadlineUs, StartupLimits limits) noexcept {
-    if (session_ || owner_.busy_) return outcome(Code::Busy);
+    if (session_ || owner_.busy_) return outcome(owner_.profile_.pdi, Code::Busy);
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(Startup));
     session_ = ::new (storage_) Session(owner_, deadlineUs, limits);
     return check();
 }
 
 CompatibilityResult Controller::Startup::check() noexcept {
-    if (running_) return outcome(Code::Busy);
-    if (!session_) return outcome(Code::InvalidRequest);
+    if (running_) return outcome(owner_.profile_.pdi, Code::Busy);
+    if (!session_) return outcome(owner_.profile_.pdi, Code::InvalidRequest);
     running_ = true;
     auto result = session_->advanceStartup();
     if (result.detail.code != Code::Pending) {
@@ -46,18 +55,35 @@ CompatibilityResult Controller::startup(std::int64_t deadlineUs, StartupLimits l
 }
 
 CompatibilityResult Controller::Session::advanceStartup() noexcept {
-    if (!active_) return outcome(result_.detail.code);
-    CompatibilityResult result{};
+    auto result = outcome(owner_.profile_.pdi, result_.detail.code);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    const bool direct = owner_.profile_.pdi == SpiPdi::Direct;
+    if (direct) result.validation = recipe_.result();
+#endif
+    if (!active_) return result;
     auto& d = result.detail;
     if (validating_) {
         result.target = recipe_.next();
-        if (!result.target) return outcome(Code::InvalidRequest);
+        if (!result.target) return outcome(owner_.profile_.pdi, Code::InvalidRequest);
     }
 
-    // Reserve one idle, launch, completion and DATA per later field. The
-    // current host or core step budgets its own remaining frames separately.
-    const auto later = static_cast<std::uint16_t>(recipe_.minimumReads() - (validating_ ? 1 : 0));
-    system_.reserve(static_cast<std::uint16_t>(3 * later), later);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (direct) {
+        const auto bytes = recipe_.directBytes(owner_.profile_, owner_.port_.maxBytes, validating_);
+        if (!bytes) {
+            result.detail.code = Code::FrameTooLarge;
+            result.validation.directStatus = DirectStatus::FrameTooLarge;
+            releaseDiscovery(result.detail);
+            return result;
+        }
+        system_.reserve(0, 0, 0, *bytes);
+    } else
+#endif
+    {
+        // Reserve one idle, launch, completion and DATA per later CSR field.
+        const auto later = static_cast<std::uint16_t>(recipe_.minimumReads() - (validating_ ? 1 : 0));
+        system_.reserve(static_cast<std::uint16_t>(3 * later), later);
+    }
     if (!validating_) {
         result_ = discovery_.advance(owner_.profile_, system_, limits_.host);
         if (result_.detail.space == RegisterPath::System) checkpoint();
@@ -74,22 +100,33 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
             : startCore({result.target->address, result.target->widthBytes}, limits_.csr);
         d = reply.detail;
         result.lastCommand = reply.lastCommand;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        if (direct && d.code == Code::Success && d.offset == 0x150 &&
+            recipe_.result().status == StartupStatus::Pending)
+            system_.sampleInterrupts((*reply.value & 4) != 0);
+#endif
         if (d.code == Code::Success) {
-            // publishCore has already checked and consumed this DATA sample.
+            // publishCore has already checked and consumed this sample.
             const auto verdict = recipe_.result().status;
             if (verdict == StartupStatus::Pending) {
                 d.code = Code::Pending;
             } else {
                 if (verdict == StartupStatus::BusyLimit) d.code = Code::NotReady;
                 else if (verdict != StartupStatus::Matched) d.code = Code::ConfigurationMismatch;
-                // Check the final DATA phase again after evaluating the recipe.
+                // Check the final read again after evaluating the recipe.
                 // A concurrent fault must not erase a mismatch or publish Ready.
                 system_.publish(d);
                 releaseDiscovery(d);
             }
         }
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        if (d.code == Code::Success || d.code == Code::Pending) {
+            result.earlyAlEvents = reply.earlyAlEvents;
+            result.earlyStatus = reply.earlyStatus;
+        }
+#endif
     }
-    d.operation = Operation::CompatibilityStartup;
+    d.operation = startupOperation(owner_.profile_.pdi);
     result.validation = recipe_.result();
     return result;
 }

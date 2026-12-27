@@ -183,7 +183,11 @@ FieldRule fieldRule(Device device, SpiPdi pdi, FieldSelector reg, std::size_t in
         if (reg == FieldSelector{P::SpecialStatus}) rule.writer = O::Unavailable;
         if (reg == FieldSelector{E::DcSystemTime} && device != Device::Lan9252)
             rule.writer = O::ClockControl;
-        if (a.passiveMask && pdi == SpiPdi::Compatibility && info->readEffect == ReadEffect::Observe) {
+        bool supported = pdi == SpiPdi::Compatibility;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        supported |= pdi == SpiPdi::Direct;
+#endif
+        if (a.passiveMask && supported && info->readEffect == ReadEffect::Observe) {
             rule.reader = O::Passive;
             rule.passiveMask = a.passiveMask;
         }
@@ -206,7 +210,7 @@ bool FieldRule::permits(FieldOwner operation, Direction direction, RegisterPath 
     return direction == Direction::Read && operation == O::Passive && reader == operation &&
            field.readEffect == ReadEffect::Observe && route == field.path &&
            ((route == RegisterPath::System && width == 4) ||
-            (route == RegisterPath::EscCsr && (width == 1 || width == 2 || width == 4))) &&
+            ((route == RegisterPath::EscCsr || route == RegisterPath::EscDirect) && csrMask(width))) &&
            width == field.widthBytes && mask && mask == passiveMask &&
            (width == 4 || mask < (std::uint32_t{1} << (8 * width)));
 }
@@ -226,6 +230,10 @@ FieldResult outcome(Code code, Operation op = Operation::FieldRead) noexcept {
 detail::SystemReply Controller::Session::readSystem(SystemRegister reg) noexcept {
     owner_.busy_ = active_ = true;
     system_.resume(owner_.last_);
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (owner_.profile_.pdi == SpiPdi::Direct)
+        system_.sampleInterrupts((owner_.board_.spiConfiguration.value_or(0) & 4) != 0);
+#endif
     auto reply = system_.read(reg);
     auto& d = reply.detail;
     d.phase = OperationPhase::SystemRead;
@@ -254,7 +262,12 @@ FieldResult Controller::FieldRead::start(FieldSelector reg, std::int64_t deadlin
     const auto& profile = owner_.profile_;
     const auto rule = detail::fieldRule(profile.device, profile.pdi, reg, index);
     const auto* host = std::get_if<SystemRegister>(&reg);
-    const auto route = host ? RegisterPath::System : RegisterPath::EscCsr;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (profile.pdi == SpiPdi::Direct &&
+        StartupRecipe(profile, owner_.board_, 1).result().status != StartupStatus::Pending)
+        return outcome(Code::InvalidRequest);
+#endif
+    const auto route = host ? RegisterPath::System : rule.field.path;
     if (!polls || !rule.permits(detail::FieldOwner::Passive, detail::Direction::Read,
                                 route, rule.field.widthBytes, rule.passiveMask))
         return outcome(Code::InvalidRequest);
@@ -267,11 +280,20 @@ FieldResult Controller::FieldRead::start(FieldSelector reg, std::int64_t deadlin
     session_ = ::new (storage_) Session(owner_, deadlineUs);
     if (host) {
         const auto reply = session_->readSystem(*host);
-        return finishStep({reply.detail, target_, reply.value, mask_});
+        FieldResult result{reply.detail, target_, reply.value, mask_};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        if (reply.detail.code == Code::Success) result.earlyAlEvents = reply.addressSample;
+#endif
+        return finishStep(result);
     }
     core_ = std::get<EscRegister>(reg);
     const auto reply = session_->startCore({target_.address, target_.widthBytes}, polls);
-    return finishStep({reply.detail, target_, reply.value, mask_, reply.lastCommand});
+    FieldResult result{reply.detail, target_, reply.value, mask_, reply.lastCommand};
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    result.earlyAlEvents = reply.earlyAlEvents;
+    result.earlyStatus = reply.earlyStatus;
+#endif
+    return finishStep(result);
 }
 
 FieldResult Controller::FieldRead::check() noexcept {
@@ -286,8 +308,9 @@ FieldResult Controller::FieldRead::finishStep(FieldResult result) noexcept {
     result.detail.operation = Operation::FieldRead;
     if (result.detail.code != Code::Success) result.value.reset();
     else {
-        if (target_.path == RegisterPath::EscCsr &&
-            detail::contradictsStartup(owner_.profile_.device, owner_.board_, core_, *result.value))
+        if (target_.path != RegisterPath::System &&
+            detail::contradictsStartup(owner_.profile_.device, owner_.board_, core_, *result.value,
+                                       false, owner_.profile_.pdi))
             owner_.state_ = AccessState::Closed;
         *result.value &= mask_;
     }

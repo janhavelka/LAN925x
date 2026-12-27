@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LAN925x/HostProbe.h"
+#include "LAN925x/DirectPlan.h"
 
 #include <cstdint>
 #include <optional>
@@ -44,6 +45,9 @@ struct StartupResult {
     std::optional<std::uint16_t> eepromStatus{}; ///< Latest word including command and historical errors.
     std::optional<std::uint16_t> straps{}; ///< Complete Product ID bits 47:32.
     std::uint16_t polls{}; ///< Number of EEPROM status words consumed.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    std::optional<DirectStatus> directStatus{}; ///< Direct profile admission, independent of the transcript.
+#endif
 };
 
 /// One transcript, no port, no access grant. The caller must separately match ID_REV.
@@ -65,7 +69,14 @@ public:
     [[nodiscard]] const StartupResult& result() const noexcept { return result_; }
 
 private:
+    friend class Controller;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    // Reserve all remaining direct frames through an idle EEPROM sample.
+    std::optional<std::uint16_t> directBytes(const SpiProfile& profile, std::size_t capacity,
+                                              bool skipCurrent) const noexcept;
+#endif
     Device device_;
+    SpiPdi pdi_;
     StartupBoard board_;
     std::uint16_t limit_;
     std::uint8_t step_{};

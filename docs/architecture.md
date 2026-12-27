@@ -112,7 +112,8 @@ and [physical placement of its four blocks](reference/process-data.md).
 - [`Controller`](../include/LAN925x/Controller.h) binds one SPI port, profile
   and startup board declaration. Its member probe checks the declaration
   and keeps ownership through a final time and generation check.
-  [Compatibility startup](#compatibility-startup) also reads the core fields.
+  [Compatibility startup](#compatibility-startup) and optional
+  [direct startup](#direct-startup) also read the core fields.
 - After startup, `controller.readField` and `Controller::FieldRead` read one
   [passive field](reference/register-catalog.md#passive-reads) by selector.
   Keep the bus exclusive across checks and inspect the operation result
@@ -148,7 +149,7 @@ and [physical placement of its four blocks](reference/process-data.md).
 - [User RAM](#user-ram) has named read and write calls after startup.
   A partial mask preserves the other bits of an assigned RAM value.
 - [`StartupRecipe`](#offline-startup-recipe) checks one ordered transcript
-  for the declared compatibility profile. `pdiName` also decodes modes the
+  for the declared SPI profile. `pdiName` also decodes modes the
   recipe refuses.
 - [`planFifoBurst`](spi.md#indirect-access-on-0x80) computes a single legal
   payload slice for given credits and frame capacity. It never advances an
@@ -160,7 +161,8 @@ and [physical placement of its four blocks](reference/process-data.md).
 ## Offline startup recipe
 
 Use [StartupRecipe.h](../include/LAN925x/StartupRecipe.h) with a four-wire
-SPI `0x80` profile and an external configuration EEPROM. The [host probe](host-probe.md)
+SPI `0x80` or [static `0x82`](#direct-startup) profile and an external
+configuration EEPROM. The [host probe](host-probe.md)
 checks the part and the exact design revision in `SpiProfile::revision`.
 The recipe checks the separate Product ID silicon revision. Obtain both
 expectations independently of the replies. These synthetic LAN9253 values
@@ -215,7 +217,8 @@ This guard does not synchronize threads. An ISR signals the owner.
 
 Call `controller.probeHost(deadlineUs, pollsPerPhase)` for the
 [read-only host check](host-probe.md) with the external EEPROM and
-four-wire SPI `0x80` declaration. The free probe still supports all five
+four-wire SPI declaration. The member probe requires a supported startup
+profile. The free probe still supports all five
 host maps. Both allow at most twice the poll limit plus one exchanges.
 For N exchanges the member probe normally samples time and generation
 2N + 2 times, once at entry, around each exchange and before publication.
@@ -299,6 +302,48 @@ remain available. EEPROM poll exhaustion reports `NotReady` with
 `BusyLimit`. Even a matching transcript is diagnostic if the final
 deadline or generation check fails. Startup grants no application state,
 image identity or permission to drive outputs.
+
+## Direct startup
+
+Enable `LAN925X_ENABLE_DIRECT_SPI` consistently in the library and client.
+On LAN9253/54 use the same `Startup`, `startup` and `readField` calls with
+`SpiPdi::Direct`, mode 0 or 3, external EEPROM and 10 to 12 MHz actual SCK.
+Declare both revisions, chip mode, address size and `spiConfiguration`.
+The caller guarantees reset dummy counts and no pending write. Allow at
+least nine bytes per exchange. Keep all three poll limits positive.
+The CSR limit is unused on this map.
+
+`CompatibilityResult` also carries `Operation::DirectStartup`. Inspect
+`validation.directStatus` for profile admission. `UnsupportedWait` rejects
+`SpiProfile::directWait` other than `DirectWait::Continuous`.
+`InsufficientClocks` means the first core fetch cannot meet its internal
+wait. `OutsideStaticProfile` rejects rates outside the supported band even
+when that wait fits. `Ready` here describes the plan alone. Only a
+successful startup opens the binding.
+
+The three upper-window system reads precede the
+[ordered fields](reference/registers.md#offline-read-order). Each core
+step uses one [FASTREAD](spi.md#direct-access-on-0x82) with
+`RegisterPath::EscDirect` and `OperationPhase::DirectRead`.
+`lastCommand` stays empty. At most `2H + 1 + 11 + 2E` exchanges run
+for host limit H and EEPROM pair limit E. One successful pass without
+polling takes 16 exchanges and 113 bytes each way. Each extra host poll
+adds seven bytes and each extra DL/EEPROM pair adds 16. Admission reserves
+all remaining mandatory frames under the same deadline and generation.
+
+After the loaded `0150` matches with bit 2 set, subsequent successful
+reads can supply `earlyAlEvents` during address and `earlyStatus` during
+the first dummy. The latter is absent on system READ. Each startup step
+reports only its own samples. These [interrupt observations](#host-interrupts)
+precede the payload and cannot validate it. A timely transfer alone
+cannot detect a wrong bit that happens to pass all comparisons.
+
+Once ready, each [passive field](reference/register-catalog.md#passive-reads)
+takes one exchange. A failed transfer publishes no field. Resolve
+`busNotReleased` across the bus before further traffic. After uncertainty,
+restore known framing and repeat startup. There is no indirect command to
+reconcile. Direct writes, process RAM and other named operations remain
+closed. Timing is preliminary pending [bench 78](prompts/78_direct-capture.md).
 
 ## Private core reads
 

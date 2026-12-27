@@ -98,7 +98,8 @@ omits bit 7. Use only bits 4–0 and write all upper bits zero.
 
 ## Passive reads
 
-After [compatibility startup](../architecture.md#compatibility-startup), read
+After [compatibility startup](../architecture.md#compatibility-startup)
+or [direct startup](../architecture.md#direct-startup), read
 one field with its typed selector. This example reads SM3 Status without
 acknowledging the adjacent Activate byte.
 
@@ -115,8 +116,9 @@ The third argument is a nonzero CSR poll limit. The optional fourth is
 the index. For scheduled work, construct `Controller::FieldRead read(controller)`,
 call `read.start` with the same arguments and call `read.check()` while
 the code is `Pending`. Keep the controller and bus exclusive throughout.
-Both forms use one absolute deadline. A system read takes one exchange.
-A core read takes at most the poll limit plus three exchanges, with at
+Both forms use one absolute deadline. System and direct core reads take
+one exchange. Keep the poll limit positive even on the direct map.
+An indirect core read takes at most the poll limit plus three exchanges, with at
 most two per step. See [CSR completion and recovery](../architecture.md#private-core-reads).
 
 `target` identifies the requested register. The physical host phase and
@@ -136,7 +138,7 @@ no value and leaves access uncertain. Check the hardware and repeat
 startup before further field reads. Keep reporting resets and reloads
 through the [generation](../architecture.md#controller-lifetime).
 
-| Selectors for four-wire SPI `0x80` and external EEPROM | Returned bits |
+| Selectors for four-wire SPI `0x80` or `0x82` and external EEPROM | Returned bits |
 | --- | --- |
 | System `ByteTest`, `IdRev` | Full DWORD |
 | System `HwCfg` | `08000000` on 52, `0F80001F` on 53/54 |

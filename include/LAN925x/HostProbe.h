@@ -11,6 +11,10 @@
 
 namespace lan925x {
 
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+enum class DirectWait : std::uint8_t { Continuous, WaitAck, Pause };
+#endif
+
 /// Explicit physical settings. The owner establishes these before calling probeHost.
 struct SpiProfile {
     Device device{}; ///< Expected part.
@@ -20,6 +24,9 @@ struct SpiProfile {
     std::uint32_t clockHz{}; ///< Actual configured clock, not the requested rate.
     std::uint32_t boardLimitHz{}; ///< Caller limit for this board, route and load.
     bool externalEepromDefaults{}; ///< External EEPROM, reset SPI dummy counts and no pending write.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    DirectWait directWait{}; ///< Static SPI accepts only Continuous, independent of pin configuration.
+#endif
 };
 
 /// All three reads use this many wire bytes per command. Zero means unsupported.

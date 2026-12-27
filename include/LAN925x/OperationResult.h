@@ -52,11 +52,12 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       EdpdRead, EdpdWrite, EeeEnable, EeeAdvertisement, PhyMaintenance,
                                       SignalQualityPrepare, SignalQualityCapture, SignalQualityRead,
                                       PhyPower, PhyPowerCheck, PowerSelect, Sleep, Wake, CoreDisable, CoreEnable,
-                                      WakeArm, WakeObserve, WakeAcknowledge, WakeMode, WakeRead, WakeWrite };
+                                      WakeArm, WakeObserve, WakeAcknowledge, WakeMode, WakeRead, WakeWrite,
+                                      DirectStartup };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,
-    FifoData, FifoComplete, FifoAbort, SystemWrite
+    FifoData, FifoComplete, FifoAbort, SystemWrite, DirectRead
 };
 
 /// Only a positive refusal before CS rules out both clocks and a wake cycle.

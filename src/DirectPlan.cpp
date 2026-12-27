@@ -63,6 +63,7 @@ bool DirectInterval::fits(std::uint32_t clockHz) const noexcept {
 
 DirectPlan planDirect(const SpiProfile& profile, DirectRequest r, std::size_t maxWireBytes) noexcept {
     // Share declaration checks only. The probe's system READ has no core waits.
+    if (profile.directWait != DirectWait::Continuous) return {Status::UnsupportedWait};
     if (profile.pdi != SpiPdi::Direct || !hostReadBytes(profile)) return {};
     if (r.command > Command::DwordWrite || r.progression > Address::Decrement ||
         (r.command == Command::DwordWrite && r.progression != Address::Increment))

@@ -58,7 +58,10 @@ option defaults to off. Startup leaves wake settings and causes intact.
 [Direct SPI planning](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md#direct-timing)
 checks one LAN9253/54 core or RAM frame offline. Enable
 `LAN925X_ENABLE_DIRECT_SPI` for the 10 to 12 MHz profile with reset
-dummy counts. Direct startup and live transfers remain unavailable.
+dummy counts. On these two parts the same option enables
+[direct startup and passive reads](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-startup)
+with external EEPROM. Core writes and process RAM transfers remain closed
+on this map.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

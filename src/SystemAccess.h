@@ -61,6 +61,9 @@ public:
     void watchMapping(const std::uint64_t& epoch) noexcept { mapping_ = &epoch; epoch_ = epoch; }
     OperationCode checkpoint(AttemptResult& attempt) noexcept;
     void publish(OperationResult& detail) noexcept;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    [[nodiscard]] SystemReply readDirect(std::uint32_t address, std::uint32_t width) noexcept;
+#endif
     // One fixed-address command. Copy valid lanes only on exact success.
     [[nodiscard]] OperationResult readFifo(const FifoBurst& burst, std::uint8_t* destination) noexcept {
         return exchange(SystemRegister::PramReadData, 0, std::nullopt, 0, 0, &burst, destination).detail;
@@ -80,11 +83,11 @@ public:
                deadline_ - previous_.nowUs > us;
     }
     void reserve(std::uint16_t reads, std::uint16_t writes, std::uint32_t holdUs = 0,
-                 std::uint16_t fifoBytes = 0) noexcept {
+                 std::uint16_t wireBytes = 0) noexcept {
         reservedHoldUs_ = holdUs;
         reservedReads_ = reads;
         reservedWrites_ = writes;
-        reservedFifoBytes_ = fifoBytes;
+        reservedWireBytes_ = wireBytes;
     }
 
 private:
@@ -98,18 +101,27 @@ private:
                          const FifoBurst* burst, std::uint8_t* destination,
                          const std::uint8_t* source = nullptr) noexcept;
 
+    SystemReply fail(OperationCode code) noexcept {
+        failed_ = true;
+        progress_.code = code;
+        return {progress_};
+    }
+    // Shared admission, wire accounting, retirement and optional status samples.
+    SystemReply runFrame(RegisterPath space, std::uint16_t address, const std::uint8_t* tx,
+                         std::uint8_t* rx, std::size_t size, bool write,
+                         std::uint16_t followingReads = 0, std::uint16_t followingWrites = 0) noexcept;
     SpiProfile profile_;
     SpiPort port_;
     std::int64_t deadline_;
-    bool sample_;
     SpiObservation previous_{};
     std::int64_t start_{};
     OperationResult progress_{};
+    bool sample_;
     bool failed_{};
     bool anchored_{};
     std::uint16_t reservedReads_{};
     std::uint16_t reservedWrites_{};
-    std::uint16_t reservedFifoBytes_{};
+    std::uint16_t reservedWireBytes_{};
     std::uint32_t reservedHoldUs_{};
     std::uint32_t elapsedHoldUs_{};
     std::uint32_t wireBytes_{}; // Successful bytes since start_, independent of operation progress.

@@ -125,7 +125,8 @@ ProbeResult Controller::Session::finish() noexcept {
 }
 
 void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
-    if (d.space == RegisterPath::System && !d.attempt.invalidTime) owner_.last_ = system_.last();
+    if ((d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) && !d.attempt.invalidTime)
+        owner_.last_ = system_.last();
     auto next = prior_;
     if (d.open.busNotReleased) next = AccessState::Uncertain;
     else if (d.attempt.generationChanged || (d.attempt.invalidTime && !d.deviceEffectPossible))
@@ -156,6 +157,8 @@ OperationResult Controller::Session::beginHost(Operation op, bool valid) noexcep
     if (owner_.busy_) d.code = OperationCode::Busy;
     else if (!valid) d.code = OperationCode::InvalidRequest;
     else if (owner_.state_ != AccessState::Ready) d.code = OperationCode::NotReady;
+    // The static direct binding opens only discovery and passive field reads.
+    else if (owner_.profile_.pdi != SpiPdi::Compatibility) d.code = OperationCode::InvalidRequest;
     else {
         beginGroup();
         d.code = OperationCode::Success;

@@ -11,6 +11,10 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Added direct SPI startup and passive field reads for LAN9253/54 with
+  external EEPROM at 10 to 12 MHz. Enable `LAN925X_ENABLE_DIRECT_SPI`
+  for this read-only path. Timing awaits physical verification.
+
 - Added optional offline planning for LAN9253/54 direct SPI FASTREAD
   and writes, including internal wait limits and idle time before the
   next command. `LAN925X_ENABLE_DIRECT_SPI` defaults to off.

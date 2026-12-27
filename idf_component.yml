@@ -44,6 +44,7 @@ files:
     - "src/DcRead.cpp"
     - "src/Diagnostics.cpp"
     - "src/DirectPlan.cpp"
+    - "src/DirectRead.cpp"
     - "src/EepromAccess.h"
     - "src/EepromRead.cpp"
     - "src/EepromReload.cpp"

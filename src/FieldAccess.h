@@ -41,6 +41,7 @@ struct FieldRule {
 // A passive observation may revoke, but can never establish, readiness.
 [[nodiscard]] bool contradictsStartup(Device device, const StartupBoard& board,
                                       EscRegister reg, std::uint32_t value,
-                                      bool productStraps = false) noexcept;
+                                      bool productStraps = false,
+                                      SpiPdi pdi = SpiPdi::Compatibility) noexcept;
 
 } // namespace lan925x::detail

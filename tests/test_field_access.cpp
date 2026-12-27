@@ -40,7 +40,8 @@ struct Rig {
     ChipModel chip;
     Controller owner;
     explicit Rig(Part p, Word hz = 40'000'000) : chip(p.map),
-        owner(chip.port(), {p.device, SpiPdi::Compatibility, 0x1234, 3, hz, 80'000'000, true}, p.board()) {
+        owner(chip.port(), {p.device, static_cast<SpiPdi>(p.map.pdi), 0x1234, 3, hz, 80'000'000, true},
+              p.board()) {
         check(owner.readField(E::Type, deadline, 1).detail.code == C::NotReady &&
               chip.log.empty(), "closed before startup");
         check(owner.startup(deadline, {1,1,1}).detail.code == C::Success, "startup");
@@ -100,11 +101,12 @@ bool flags(const OpenConditions& o, bool outstanding = false, bool write = false
 }
 
 void success(Part part, Word hz, bool stepped) {
+    const bool direct = part.map.pdi == 0x82;
     Rig rig(part, hz);
     auto& chip = rig.chip;
     Controller::FieldRead read(rig.owner);
     const auto frame = [&](Byte hi, Byte lo) {
-        if (hz == 20'000'000) return Bytes{3,hi,lo,0,0,0,Byte(part.first() ? 0 : 255)};
+        if (direct || hz == 20'000'000) return Bytes{3,hi,lo,0,0,0,Byte(part.first() ? 0 : 255)};
         return part.first() ? Bytes{11,hi,lo,0,0,0,0,0} : Bytes{11,hi,lo,4,0,0,0,0,0};
     };
     chip.busyReads = 1;
@@ -132,7 +134,7 @@ void success(Part part, Word hz, bool stepped) {
             const auto before = chip.core;
             auto r = stepped ? read.start(v.reg, deadline, 2, index)
                              : rig.owner.readField(v.reg, deadline, 2, index);
-            if (stepped && !host) {
+            if (stepped && !host && !direct) {
                 for (unsigned attempts : {2u,3u}) {
                     check(r.detail.code == C::Pending && !r.value && r.detail.attempts == attempts &&
                           flags(r.detail.open, true) && chip.log.size() == attempts, "bounded step");
@@ -142,12 +144,17 @@ void success(Part part, Word hz, bool stepped) {
             const auto& d = r.detail;
             const auto cmd = frame(3,4);
             const Bytes launch{2,3,4,Byte(address),Byte(address >> 8),v.width,0xC0};
-            const std::vector<Bytes> expected = host ? std::vector<Bytes>{frame(0,Byte(address))}
-                : std::vector<Bytes>{cmd,launch,cmd,cmd,frame(3,0)};
-            const auto bytes = host ? cmd.size() : 4 * cmd.size() + 7;
+            std::vector<Bytes> expected;
+            if (host) expected = {frame(direct ? 0x30 : 0,Byte(address))};
+            else if (direct) {
+                Bytes tx{11,Byte(0x40 | (address >> 8)),Byte(address),v.width,0};
+                tx.resize(5 + (address & 3) + v.width);
+                expected = {tx};
+            } else expected = {cmd,launch,cmd,cmd,frame(3,0)};
+            const auto bytes = expected.size() == 1 ? expected.front().size() : 4 * cmd.size() + 7;
             check(d.operation == Operation::FieldRead && d.code == C::Success &&
-                  r.target && r.target->path == (host ? R::System : R::EscCsr) &&
-                  r.target->address == address && r.target->index == index &&
+                  r.target && r.target->path == (host ? R::System : direct ? R::EscDirect : R::EscCsr) &&
+                  r.target->address == address + (host && direct ? 0x3000u : 0u) && r.target->index == index &&
                   r.target->widthBytes == v.width && r.mask == v.mask && r.value == (raw & v.mask) &&
                   d.sent == bytes && d.received == bytes && d.attempts == expected.size() &&
                   flags(d.open) && chip.core == before && chip.changedManagers == (part.first() ? 15 : 255),
@@ -159,7 +166,7 @@ void success(Part part, Word hz, bool stepped) {
                 check(s.requested == expected[i] && s.miso.size() == expected[i].size() &&
                       s.reported.received == expected[i].size() && s.deadline == deadline &&
                       s.released && !s.acknowledged && !s.coreWrite && !s.staged &&
-                      s.launched == (i == 1) && s.coreRead == (i == 3), "wire and effects");
+                      s.launched == (i == 1) && s.coreRead == (direct ? !host : i == 3), "wire and effects");
             }
         }
     }
@@ -400,5 +407,11 @@ int main() {
         faults(p, false);
         lifetime(p);
     }
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (bool stepped : {false,true}) {
+        success({Device::Lan9253,direct53}, 10'000'000, stepped);
+        success({Device::Lan9254,direct54}, 12'000'000, stepped);
+    }
+#endif
     return failures ? 1 : 0;
 }

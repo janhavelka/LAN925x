@@ -12,7 +12,6 @@ namespace lan925x {
 
 enum class DirectCommand : std::uint8_t { FastRead, Read, ByteWrite, DwordWrite };
 enum class DirectAddress : std::uint8_t { Fixed = 0, Increment = 1, Decrement = 2 };
-enum class DirectWait : std::uint8_t { Continuous, WaitAck, Pause };
 
 struct DirectDummies {
     std::uint8_t initial{}, withinDword{}, betweenDwords{};

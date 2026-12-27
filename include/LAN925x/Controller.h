@@ -31,9 +31,13 @@ struct StartupLimits {
 struct CompatibilityResult {
     OperationResult detail{}; ///< Last physical phase and cumulative wire counts.
     std::optional<std::uint32_t> hostValue{}; ///< Host sample during discovery.
-    std::optional<StartupRead> target{}; ///< Current indirect read, even if DATA was lost.
+    std::optional<StartupRead> target{}; ///< Current core read, even if the reply was lost.
     std::optional<std::uint32_t> lastCommand{}; ///< Last trustworthy CMD sample for target.
     StartupResult validation{}; ///< Includes the first mismatching field and raw value.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    std::optional<std::uint16_t> earlyAlEvents{}; ///< Address phase after verified event enable.
+    std::optional<std::uint8_t> earlyStatus{}; ///< Packed INT_STS during the first dummy.
+#endif
 };
 
 /// A selector preserves its address space. There is no numeric address form.
@@ -45,6 +49,10 @@ struct FieldResult {
     std::optional<std::uint32_t> value{}; ///< Only on success, in place under mask.
     std::uint32_t mask{}; ///< Reviewed bits. Zero for a refused selector.
     std::optional<std::uint32_t> lastCommand{}; ///< Last trustworthy CSR command sample.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    std::optional<std::uint16_t> earlyAlEvents{}; ///< Address phase after verified event enable.
+    std::optional<std::uint8_t> earlyStatus{}; ///< Packed INT_STS during the first dummy.
+#endif
 };
 
 /// Sequential observations, not a simultaneous sample. Bit n in each
@@ -877,7 +885,7 @@ public:
     [[nodiscard]] SpanResult writeSpan(RamSpan span, std::int64_t deadlineUs, std::uint16_t polls,
                                        SpanOptions options = {}) noexcept;
 
-    /// Four-wire compatibility SPI with external EEPROM. Read-only host check,
+    /// Four-wire SPI with external EEPROM. Read-only host check,
     /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
     [[nodiscard]] ProbeResult probeHost(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept;
 
@@ -886,7 +894,7 @@ public:
     [[nodiscard]] CompatibilityResult startup(std::int64_t deadlineUs, StartupLimits limits) noexcept;
 
     class FieldRead;
-    /// One passive field after startup. One system exchange or at most polls + 3 for CSR.
+    /// One passive field after startup. One system or direct exchange or at most polls + 3 for CSR.
     /// A successful sample that contradicts startup closes access and retains its value.
     [[nodiscard]] FieldResult readField(FieldSelector reg, std::int64_t deadlineUs,
                                         std::uint16_t polls, std::size_t index = 0) noexcept;

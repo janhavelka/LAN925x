@@ -1832,7 +1832,7 @@ private:
     // DS00003421B p. 167 and DS00003422B p. 188. Direct reads fetch
     // before data clocks. Let the fetch consume an event even if CS rises
     // before the reply. The first pad also starts the next prefetch.
-    Error directRead(std::uint16_t a, int mode, Session& s) {
+    Error directRead(std::uint16_t a, int mode, Session& s, const Fault& fault) {
         const auto& tx = s.requested;
         const auto n = s.clocked;
         Word data{};
@@ -1849,6 +1849,8 @@ private:
                 data = 0;
                 const auto error = access(a, width, false, data, s);
                 if (error != Error::None) return error;
+                // Allow a bad first fetch even when the host clocks the full frame.
+                if (pos == 5 && fault.corruptReply) data = *fault.corruptReply;
                 if (pos == 5 && n <= pos) return Error::Short;
                 for (unsigned i = 0; i < width && pos + pad + i < n; ++i)
                     s.miso[pos + pad + i] = Byte(data >> (8*i));
@@ -1970,7 +1972,7 @@ private:
         const bool direct = map.pdi == 0x82 && a < 0x3000;
         if (!direct && (mode || (a & 3))) return Error::Address;
         if (direct && !write && mode == 3) return Error::Address;
-        if (direct) return write ? directWrite(a, mode, s) : directRead(a, mode, s);
+        if (direct) return write ? directWrite(a, mode, s) : directRead(a, mode, s, f);
         const bool fifo = map.pdi == 0x80 && !write && a < 0x20;
         std::size_t start = 3;
         if (fast) {

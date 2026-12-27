@@ -19632,10 +19632,12 @@
       "effect": "Select host interface via configuration; no auto-detection.",
       "owner_prompt": 50,
       "disposition": "operation",
-      "reason": "Offline command planning requires a declared direct map and checks internal waits independently of system register timing.",
-      "no_case": "No live command in the planner. A fixture case and console transfer require direct startup and buffer ownership from prompts 51-53 before capture in 78.",
+      "reason": "The declared direct map supports offline timing checks, static FASTREAD startup and passive field reads on LAN9253/54.",
+      "no_case": "The console still assumes compatibility commands. Direct buffer handling and a verified direct fixture profile in prompts 52-53 precede capture in 78.",
       "test_names": [
-        "direct_timing"
+        "direct_timing",
+        "direct_reads",
+        "field_access"
       ],
       "variants": {
         "LAN9253": {

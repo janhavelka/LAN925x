@@ -7,6 +7,9 @@
 namespace lan925x {
 
 std::size_t hostReadBytes(const SpiProfile& p) noexcept {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (p.directWait != DirectWait::Continuous) return 0;
+#endif
     if (!p.externalEepromDefaults || !p.revision || *p.revision == 0xFFFF ||
         (p.mode != 0 && p.mode != 3) || !p.clockHz || p.clockHz > p.boardLimitHz ||
         p.clockHz > detail::spiLimitHz || !registerInfo(p.device, p.pdi, SystemRegister::ByteTest)) {
@@ -104,11 +107,6 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
                                 const std::uint8_t* source) noexcept {
     auto& d = progress_;
     if (failed_) return {d};
-    const auto fail = [&](OperationCode code) {
-        failed_ = true;
-        d.code = code;
-        return SystemReply{d};
-    };
     d.attempt = {};
     d.space = RegisterPath::Invalid;
     d.offset = 0;
@@ -132,8 +130,29 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     if (size > port_.maxBytes || (followingReads && readSize > port_.maxBytes))
         return fail(OperationCode::FrameTooLarge);
 
-    d.space = info->path;
-    d.offset = info->address;
+    const auto tx = encode(profile_.device, info->address, readSize, size, data, burst, source);
+    Frame rx{};
+    auto reply = runFrame(info->path, info->address, tx.data(), rx.data(), size, write,
+                          followingReads, followingWrites);
+    if (reply.detail.code != OperationCode::Success) return reply;
+    if (destination) {
+        const auto start = readSize - 4 + burst->firstLane;
+        for (std::size_t i = 0; i < burst->imageBytes; ++i)
+            destination[burst->imageOffset + i] = rx[start + i];
+    } else if (!write) reply.value = payload(rx.data() + size - 4);
+    return reply;
+}
+
+SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const std::uint8_t* tx,
+                                std::uint8_t* rx, std::size_t size, bool write,
+                                std::uint16_t followingReads, std::uint16_t followingWrites) noexcept {
+    auto& d = progress_;
+    if (failed_) return {d};
+    d.attempt = {};
+    d.space = space;
+    d.offset = address;
+    const auto readSize = hostReadBytes(profile_);
+    constexpr std::size_t writeSize = 7;
     if (!d.attempts) {
         if (anchored_) {
             const auto entry = checkpoint(d.attempt);
@@ -160,7 +179,7 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         wireBytes_ = 0;
     }
     // Widen before multiplying even when size_t and int are both 16 bits.
-    const auto pending = static_cast<std::int64_t>(size) + reservedFifoBytes_ +
+    const auto pending = static_cast<std::int64_t>(size) + reservedWireBytes_ +
                          static_cast<std::int64_t>(readSize) * (std::int64_t{followingReads} + reservedReads_) +
                          static_cast<std::int64_t>(writeSize) * (std::int64_t{followingWrites} + reservedWrites_);
     const auto total = std::int64_t{wireBytes_} + pending;
@@ -171,10 +190,8 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         return fail(OperationCode::Deadline);
 
     const auto admittedUs = previous_.nowUs;
-    const auto tx = encode(profile_.device, info->address, readSize, size, data, burst, source);
-    Frame rx{};
     ++d.attempts;
-    const auto op = port_.exchange(port_.context, tx.data(), rx.data(), size, deadline_);
+    const auto op = port_.exchange(port_.context, tx, rx, size, deadline_);
     recordTransfer(d, op, size);
     const auto completion = checkpoint(d.attempt);
     if (op.nativeError || d.attempt.clockConflict) d.code = OperationCode::TransferError;
@@ -189,11 +206,6 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     wireBytes_ += static_cast<std::uint32_t>(size);
     SystemReply reply{d};
     reply.admittedUs = admittedUs;
-    if (destination) {
-        const auto start = readSize - 4 + burst->firstLane;
-        for (std::size_t i = 0; i < burst->imageBytes; ++i)
-            destination[burst->imageOffset + i] = rx[start + i];
-    } else if (!write) reply.value = payload(rx.data() + size - 4);
     if (sample_) {
         // Section 9.2.7. These observations precede the register payload.
         reply.addressSample = static_cast<std::uint16_t>(rx[1] | (std::uint16_t{rx[2]} << 8));

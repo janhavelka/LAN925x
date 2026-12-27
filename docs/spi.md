@@ -2,7 +2,8 @@
 
 The [host probe](host-probe.md) uses the system read vectors.
 [Compatibility startup](architecture.md#compatibility-startup) adds the required
-indirect core reads. Process RAM commands below are design examples.
+indirect core reads. [Direct startup](architecture.md#direct-startup)
+uses one FASTREAD per core field.
 No board captures or timing qualifications are available. The [register
 reference](reference/registers.md) gives field meanings, access effects,
 source pages and worked CSR and FIFO transactions. Throughout this guide
@@ -55,7 +56,7 @@ needed for validation. Check idle before issuing each command, poll busy
 with a bound and read the data only on completion. Use legal widths of
 1, 2 or 4 bytes with the required alignment. Read the three capability
 bytes individually or as an aligned pair and a byte. A size of 3 is invalid.
-For 0x82 use the separately reviewed [direct path](prompts/51_direct-reads.md).
+For 0x82 use the [direct path](architecture.md#direct-startup).
 Keep general writes and image transfers closed until the PDI, EEPROM load
 and resource checks pass for this reset generation. An ambiguous timeout
 leaves the outstanding command to reconcile.
@@ -360,7 +361,16 @@ RAM (`1000–2FFF`). A FASTREAD from `1003` with 127 valid bytes takes
 135 wire bytes. Use the existing aligned system path above `2FFF`.
 Planning checks address progression and timing only. Field permissions,
 startup validation, buffer ownership and electrical margins still apply.
-Direct core I/O remains closed.
+[Direct startup](architecture.md#direct-startup) and passive reads use
+this profile. Discovery uses upper-window system READ, starting at
+`3064`. The first core request is `0B 41 40 01 00 00`. It requests one
+PDI Control byte with incrementing address and one reset dummy. At
+12 MHz the nine clocks after length allow 750 ns. No WAIT_ACK level,
+event output or loaded configuration bit is needed. Compare `82`
+before interpreting `0150`. Its polarity and drive bits describe the
+pin even when the host never uses it. EEPROM status at `0502` uses
+`0B 45 02 02 00 00 00 00 00`. Discard the dummy and two pads before
+decoding the word.
 
 `InsufficientClocks` identifies an internal wait violation.
 `OutsideStaticProfile` means the checked intervals fit but the rate or

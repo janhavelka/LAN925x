@@ -46,8 +46,15 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs) noexcep
 CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
                                           std::uint32_t writeMask) noexcept {
     if (step_ != Step::Idle || (standalone_ && owner_.busy_)) return reject(field, Code::Busy);
-    if (!polls || owner_.profile_.pdi != SpiPdi::Compatibility || (field.data && !standalone_) ||
-        !valid(field, owner_.profile_, writeMask))
+    const auto& profile = owner_.profile_;
+    auto route = RegisterPath::Invalid;
+    if (profile.pdi == SpiPdi::Compatibility) route = RegisterPath::EscCsr;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (profile.pdi == SpiPdi::Direct && !field.data &&
+        recipe_.result().directStatus == DirectStatus::Ready) route = RegisterPath::EscDirect;
+#endif
+    if (!polls || route == RegisterPath::Invalid || (field.data && !standalone_) ||
+        !valid(field, profile, writeMask))
         return reject(field, Code::InvalidRequest);
     if (standalone_) {
         if (owner_.state_ != AccessState::Ready) return reject(field, Code::NotReady);
@@ -55,7 +62,7 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
         system_.resume(owner_.last_);
     } else {
         const auto next = recipe_.next();
-        if (!active_ || !validating_ || !next || next->path != RegisterPath::EscCsr ||
+        if (!active_ || !validating_ || !next || next->path != route ||
             next->address != field.address || next->widthBytes != field.width)
             return reject(field, Code::InvalidRequest);
     }
@@ -64,6 +71,12 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     field_ = field;
     command_.reset();
     left_ = polls;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (route == RegisterPath::EscDirect) {
+        if (standalone_) system_.sampleInterrupts((owner_.board_.spiConfiguration.value_or(0) & 4) != 0);
+        return publishCore(system_.readDirect(field.address, field.width), Phase::DirectRead, false);
+    }
+#endif
     if (field.data && writeMask != detail::csrMask(field.width)) {
         // Only ordinary User RAM can enter this read/merge/write path.
         // Reserve a second idle, DATA stage, launch and completion poll.
@@ -155,7 +168,7 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
     auto& d = reply.detail;
     d.operation = field_.data ? Operation::CoreWrite : Operation::CoreRead;
     d.phase = phase;
-    if (d.space == RegisterPath::System) system_.publish(d);
+    if (d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) system_.publish(d);
     // A clean launch or a failed poll cannot confirm a write. Retain
     // both obligations through Pending and any failed publication.
     if (field_.data && phase == Phase::CsrWait && d.code != Code::Success) outstanding = true;
@@ -173,7 +186,11 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
         return result;
     }
     if (d.code == Code::Success && !field_.data) {
-        // All four DATA bytes update even for narrow reads. Ignore the rest.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        result.earlyAlEvents = reply.addressSample;
+        result.earlyStatus = reply.dummySample;
+#endif
+        // All four CSR DATA bytes update even for narrow reads. Ignore the rest.
         const auto value = *reply.value & detail::csrMask(field_.width);
         if (mergeMask_) {
             field_.data = (value & ~mergeMask_) | mergeValue_;
@@ -184,7 +201,8 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
         }
         result.value = value;
         if (validating_) {
-            (void)recipe_.observe(RegisterPath::EscCsr, static_cast<std::uint16_t>(field_.address),
+            const auto path = phase == Phase::DirectRead ? RegisterPath::EscDirect : RegisterPath::EscCsr;
+            (void)recipe_.observe(path, static_cast<std::uint16_t>(field_.address),
                                   static_cast<std::uint8_t>(field_.width), *result.value);
             step_ = Step::Idle;
             return result;
@@ -216,7 +234,8 @@ void Controller::Session::releaseField(const OperationResult& d) noexcept {
         budget_->startUs = system_.startUs();
         budget_->sent = system_.wireBytes();
     }
-    if (d.space == RegisterPath::System && !d.attempt.invalidTime) owner_.last_ = system_.last();
+    if ((d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) && !d.attempt.invalidTime)
+        owner_.last_ = system_.last();
     if (d.open.busNotReleased) owner_.state_ = AccessState::Uncertain;
     else if (d.attempt.generationChanged || d.attempt.invalidTime) owner_.state_ = AccessState::Closed;
     else if (d.code != Code::Success && d.deviceEffectPossible) owner_.state_ = AccessState::Uncertain;

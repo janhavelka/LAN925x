@@ -17,10 +17,10 @@ constexpr E order[]{
     E::ProductId, E::ProductId
 };
 
-std::optional<StartupRead> checkFor(Device device, const StartupBoard& board,
+std::optional<StartupRead> checkFor(Device device, SpiPdi pdi, const StartupBoard& board,
                                     E reg, bool straps = false) noexcept {
-    const auto info = registerInfo(device, SpiPdi::Compatibility, reg);
-    if (!info || info->path != RegisterPath::EscCsr || info->readEffect != ReadEffect::Observe)
+    const auto info = registerInfo(device, pdi, reg);
+    if (!info || info->readEffect != ReadEffect::Observe)
         return std::nullopt;
     const auto* part = capabilities(device);
     const bool first = device == Device::Lan9252;
@@ -28,7 +28,7 @@ std::optional<StartupRead> checkFor(Device device, const StartupBoard& board,
     StartupRead read{info->path, info->address, info->widthBytes,
                      static_cast<std::uint16_t>(info->widthBytes == 1 ? 0xFF : 0xFFFF), 0};
     switch (reg) {
-    case E::PdiControl: read.expected = 0x80; break;
+    case E::PdiControl: read.expected = static_cast<std::uint8_t>(pdi); break;
     case E::EscConfiguration: read.mask = 0; break;
     case E::PdiConfiguration:
         read.mask = 7;
@@ -65,12 +65,13 @@ std::optional<StartupRead> checkFor(Device device, const StartupBoard& board,
 } // namespace
 
 bool detail::contradictsStartup(Device device, const StartupBoard& board,
-                                EscRegister reg, std::uint32_t value, bool productStraps) noexcept {
+                                EscRegister reg, std::uint32_t value, bool productStraps,
+                                SpiPdi pdi) noexcept {
     // The recipe checks chip mode through Product ID. A later descriptor
     // must agree with those straps (pp. 229/299/320), even on a single read.
     if (reg == E::PortDescriptor) return value != ((*board.chipMode & 2) ? 0x3Fu : 0x1Fu);
     // Product ID has one startup check in each aligned DWORD.
-    const auto read = checkFor(device, board, reg, productStraps);
+    const auto read = checkFor(device, pdi, board, reg, productStraps);
     return read && (value & read->mask) != read->expected;
 }
 
@@ -104,9 +105,19 @@ std::string_view pdiName(Device device, std::uint8_t value) noexcept {
 
 StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
                              std::uint16_t pollLimit) noexcept
-    : device_(profile.device), board_(board), limit_(pollLimit) {
+    : device_(profile.device), pdi_(profile.pdi), board_(board), limit_(pollLimit) {
     const bool first = device_ == Device::Lan9252;
-    if (!limit_ || profile.pdi != SpiPdi::Compatibility || !hostReadBytes(profile) ||
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    if (pdi_ == SpiPdi::Direct) {
+        // Admission uses only the declared clock and reset framing. No pin or loaded bit.
+        const auto firstRead = planDirect(profile, {DirectCommand::FastRead, 0x140, 1}, 9);
+        result_.directStatus = firstRead.status;
+        if (!firstRead.ready()) return;
+    }
+#else
+    if (pdi_ != SpiPdi::Compatibility) return;
+#endif
+    if (!limit_ || !hostReadBytes(profile) ||
         !board.siliconRevision || !board.chipMode || *board.chipMode > 3 ||
         (first && *board.chipMode == 1) ||
         (board.addressBytes != 1 && board.addressBytes != 2) ||
@@ -116,8 +127,24 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
 
 std::optional<StartupRead> StartupRecipe::next() const noexcept {
     if (result_.status != S::Pending) return std::nullopt;
-    return checkFor(device_, board_, order[step_], step_ == std::size(order) - 1);
+    return checkFor(device_, pdi_, board_, order[step_], step_ == std::size(order) - 1);
 }
+
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+std::optional<std::uint16_t> StartupRecipe::directBytes(const SpiProfile& profile,
+                                                         std::size_t capacity, bool skipCurrent) const noexcept {
+    std::size_t total{};
+    for (std::size_t i = step_ + unsigned(skipCurrent); i < std::size(order); ++i) {
+        const auto field = checkFor(device_, pdi_, board_, order[i], i + 1 == std::size(order));
+        if (!field) return std::nullopt;
+        const auto plan = planDirect(profile, {DirectCommand::FastRead, field->address, field->widthBytes},
+                                     capacity);
+        if (!plan.ready()) return std::nullopt;
+        total += plan.wireBytes;
+    }
+    return static_cast<std::uint16_t>(total); // At most 13 nine-byte frames.
+}
+#endif
 
 std::uint8_t StartupRecipe::minimumReads() const noexcept {
     if (result_.status != S::Pending) return 0;
@@ -154,7 +181,7 @@ StartupStatus StartupRecipe::observe(RegisterPath path, std::uint16_t address,
             return S::Pending;
         }
         if (!(*r.dlStatus & 1)) {
-            r.field = *checkFor(device_, board_, E::DlStatus);
+            r.field = *checkFor(device_, pdi_, board_, E::DlStatus);
             r.value = *r.dlStatus;
             return r.status = S::Mismatch;
         }
