@@ -218,6 +218,44 @@ void matches(Part p) {
           !(m.phys[0][17] & 8192),"disarm without clearing");
 }
 
+void wireLimits(Part p) {
+    for (Word hz : {20000000u,40000000u,80000000u}) {
+        Rig rig(p,0,{},hz);
+        auto& m = rig.m;
+        Wake w(rig.owner);
+        // Count host reads and writes independently, including PMT. Every
+        // guarded CSR read costs three reads and a write, each write two of each.
+        const auto boundary = [&](unsigned reads, unsigned writes, auto start) {
+            const Word bytes = reads * (hz == 20000000 ? 7u : p.first() ? 8u : 9u) + writes * 7u;
+            const auto until = m.bus.nowUs + (bytes * 8000000LL + hz - 1) / hz;
+            const auto n = m.log.size();
+            const auto refused = start(until);
+            check(refused.detail.code == C::Deadline && !refused.detail.attempts && m.log.size() == n,
+                  "exclusive wire limit refuses before CS");
+            const auto done = finish(rig,w,start(until+1));
+            check(done.detail.code == C::Success && done.detail.attempts == reads+writes &&
+                  done.detail.sent == bytes && done.detail.received == bytes && flags(done.detail.open),
+                  "one more microsecond admits the complete sequence");
+        };
+        boundary(6526,2739,[&](auto end) { return w.startArm(request(p,127),end,2,1); });
+        m.packet(0,packet());
+        boundary(1104,461,[&](auto end) { return w.startObserve(P::A,end,2,1); });
+        // A started acknowledgement consumes the saved sample even on a
+        // deadline refusal. Observe afresh before testing the passing side.
+        const Word bytes = 1772u * (hz == 20000000 ? 7u : p.first() ? 8u : 9u) + 740u * 7u;
+        const auto until = m.bus.nowUs + (bytes * 8000000LL + hz - 1) / hz;
+        const auto n = m.log.size();
+        check(w.startAcknowledge(until,2,1).detail.code == C::Deadline && m.log.size() == n &&
+              w.startAcknowledge(deadline,2,1).detail.code == C::InvalidRequest,"single-use acknowledgement");
+        m.energy(0,false);
+        m.energy(0,true);
+        check(finish(rig,w,w.startObserve(P::A,deadline,2,1)).interrupts == 128,"fresh energy sample");
+        const auto r = finish(rig,w,w.startAcknowledge(until+1,2,1));
+        check(r.detail.code == C::Success && r.detail.sent == bytes && r.detail.attempts == 2512,
+              "complete acknowledgement at minimum wire time");
+    }
+}
+
 void guards(Part p) {
     Rig rig(p);
     Wake w(rig.owner);
@@ -344,6 +382,13 @@ void notification(Part p) {
 }
 
 void duringArm(Part p) {
+    Rig sticky(p);
+    Wake rearm(sticky.owner);
+    sticky.m.extended[0].wol = 0x10;
+    check(finish(sticky,rearm,rearm.startArm(request(p,wake::broadcast),deadline,2,1)).detail.code ==
+          C::Success && sticky.m.extended[0].wol == 0x111 && sticky.m.phys[0][29] == 256 &&
+          sticky.m.power == 0x14000,"enabling a retained cause raises WOL_INT");
+
     Rig rig(p);
     auto& m = rig.m;
     auto& e = m.extended[0];
@@ -389,6 +434,42 @@ void duringArm(Part p) {
           l.phys[0][30] == 256 && l.power == 0x4000,"service and mask retained energy");
 }
 
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+void sleepAndDetect(Part p) {
+    for (auto mode : {PowerMode::D1,PowerMode::D2}) for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        Rig rig(p,3);
+        auto& m = rig.m;
+        const bool energy = mode == PowerMode::D2;
+        const auto phy = energy ? P::B : P::A;
+        const unsigned address = energy ? 1 : 2;
+        const Word status = energy ? 0x20000u : 0x10000u;
+        m.energy(address,false);
+        Wake w(rig.owner);
+        const auto q = request(p,energy ? wake::energy : wake::address,phy);
+        check(finish(rig,w,w.startArm(q,deadline,2,1)).detail.code == C::Success,"arm before sleep");
+        // Model a port with its interrupt enabled but only the peer's PMT gate open.
+        if (scenario == 2) m.power = energy ? 0x4000 : 0x8000;
+        Controller::Power power(rig.owner);
+        const auto run = [&](PowerResult r) {
+            while (r.detail.code == C::Pending) r = power.check();
+            return r.detail.code == C::Success;
+        };
+        const SleepRequest sleep{mode,scenario != 1};
+        check(run(power.startSelect(sleep,deadline)) && run(power.startSleep(sleep,deadline)) &&
+              m.asleep && !(m.power & status),"enter sleep without a pending cause");
+        if (energy) m.energy(address,true);
+        else m.packet(address,packet());
+        check(m.asleep == (scenario != 0) && (m.power & status) && rig.owner.state() == AccessState::Closed,
+              "only PM_WAKE with the matching gate returns to D0");
+        check(run(power.startWake(deadline,2)) && rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success,
+              "resume and revalidate after automatic or manual wake");
+        const auto r = finish(rig,w,w.startObserve(phy,deadline,2,1));
+        check(r.detail.code == C::Success && r.interrupts == (energy ? 128 : 256) &&
+              r.control == (energy ? 0 : 0x188) && (m.power & status),"cause survives wake and startup");
+    }
+}
+#endif
+
 void delayedAndReset(Part p) {
     Rig rig(p);
     auto& m = rig.m;
@@ -402,6 +483,11 @@ void delayedAndReset(Part p) {
     r = finish(rig,w,w.startObserve(P::A,deadline,3,2));
     check(r.detail.code == C::Success && r.control == 0x1CF && r.detail.attempts == 2041,
           "delayed observation");
+    r = finish(rig,w,w.startAcknowledge(deadline,3,2));
+    check(r.detail.code == C::Success && r.detail.attempts == 3294 && flags(r.detail.open),
+          "delayed acknowledgement with INT7 mask, both W1C words and PMT clear");
+    m.packet(0,packet());
+    check(finish(rig,w,w.startObserve(P::A,deadline,3,2)).control == 0x1CF,"saved before PHY reset");
     m.busyReads = 0;
     Controller::Reset reset(rig.owner);
     auto result = reset.start(ResetScope::PhyA,deadline,2);
@@ -413,6 +499,23 @@ void delayedAndReset(Part p) {
     check(result.detail.code == C::Success && rig.owner.state() == AccessState::Ready &&
           w.startAcknowledge(deadline,2,1).detail.code == C::Invalidated && m.log.size() == n,
           "selected PHY reset invalidates saved reason even with unchanged generation");
+    const auto& e = m.extended[0];
+    check(!e.wol && !e.filter && !e.crc && !e.masks[0] && e.mac[0] == 65535,
+          "RESET_CTL clears wake registers under the NASR notes");
+
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    Rig soft(p);
+    Wake keep(soft.owner);
+    check(finish(soft,keep,keep.startArm(request(p,wake::filter),deadline,2,1)).detail.code == C::Success,
+          "program before Basic Control reset");
+    soft.m.packet(0,packet());
+    const auto& retained = soft.m.extended[0];
+    const auto resetPhy = soft.work.startMaintenance({P::A,Medium::Copper,PhyLink::Down,PhyAction::SoftReset},
+                                                      deadline,2,2,1);
+    check(soft.finish(resetPhy,700).detail.code == C::Success && retained.wol == 0x144 &&
+          retained.filter == 0xC70E && retained.crc == 0xECD2 && retained.masks[0] == 0x8000 &&
+          retained.mac[0] == 17,"Basic Control reset retains wake registers under the NASR notes");
+#endif
 
     Rig abandoned(p);
     {
@@ -495,9 +598,13 @@ int main() {
         transcript(p,P::A);
         transcript(p,P::B);
         matches(p);
+        wireLimits(p);
         guards(p);
         saved(p);
         duringArm(p);
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+        sleepAndDetect(p);
+#endif
         notification(p);
         delayedAndReset(p);
         faults(p);

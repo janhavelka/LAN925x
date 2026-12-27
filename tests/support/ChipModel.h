@@ -402,6 +402,21 @@ public:
     void latchPower(unsigned address) {
         power |= address == 1 ? 0x20000u : 0x10000u;
         if (hooks.powerAccess) hooks.powerAccess();
+        if (power & (address == 1 ? 0x8000u : 0x4000u)) wakeEvent();
+    }
+
+    // Tables 11-2 and 10-2, note 2. Either a packet or a change to the
+    // enables can raise WOL_INT. Reading PHY 29 alone leaves this level high.
+    void updateWol(unsigned address) {
+        const auto word = extended[address].wol;
+        const bool previous = wakeInterrupt[address];
+        wakeInterrupt[address] = (word & (word >> 4) & 15) != 0;
+        if (!wakeInterrupt[address]) primaryInterrupts[address] &= 0xFEFF;
+        else if (!previous && (phys[address][30] & 256)) {
+            phys[address][29] |= 256;
+            primaryInterrupts[address] |= 256;
+            latchPower(address);
+        }
     }
 
     void energy(unsigned address, bool on) {
@@ -457,14 +472,7 @@ public:
             }
         }
         e.wol |= std::uint16_t((events & e.wol) << 4);
-        if (!wakeInterrupt[address] && (e.wol & (e.wol >> 4) & 15)) {
-            wakeInterrupt[address] = true;
-            if (phys[address][30] & 256) {
-                phys[address][29] |= 256;
-                primaryInterrupts[address] |= 256;
-                latchPower(address);
-            }
-        }
+        updateWol(address);
     }
 
     // Qualified ESC events. Supply only open Auto/Auto-Close losses.
@@ -1277,8 +1285,7 @@ private:
                 core[0x515] = Byte(field >> 8);
             } else if (index == 32784) {
                 field = std::uint16_t((field & 240 & ~miValue) | (miValue & 271));
-                wakeInterrupt[miTarget] = (field & (field >> 4) & 15) != 0;
-                if (!wakeInterrupt[miTarget]) primaryInterrupts[miTarget] &= 0xFEFF;
+                updateWol(miTarget);
             } else if (index == 32785)
                 field = std::uint16_t((field & 16384 & ~miValue) | (miValue & 0x87FF));
             else field = miValue;

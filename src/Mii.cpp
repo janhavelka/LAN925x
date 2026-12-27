@@ -572,8 +572,9 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
 #endif
 #if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
     if (wakeBudget_) budget = wakeBudget_;
-    // An intervening PHY operation may consume flags, reset or reconfigure either port.
+    // Signal quality preparation starts on A and selects both PHYs under one claim.
     if (!external) ++owner_.wakeEpoch_[phy == MiiPhy::B ? 1 : 0];
+    if (op == Operation::SignalQualityPrepare) ++owner_.wakeEpoch_[1];
 #endif
     session_->beginGroup(budget);
     result_ = {};

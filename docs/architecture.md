@@ -1594,6 +1594,10 @@ SPI 0x80 profile with external configuration EEPROM, primary PHY
 interrupts and exclusive management ownership across the entire call.
 Keep the board and peer quiescent during reconfiguration. Coordinate
 link changes and possible packet loss before enabling energy detection.
+Exclude autonomous PHY resets while programming and from observation
+through acknowledgement. Enhanced link detection can reset a PHY on
+an error in LAN9252 fiber mode or LAN9253/54 fixed 100 Mb/s full duplex.
+Report an observed reset through the generation and start up again.
 
 1. Choose PHY A or B in a `WakeRequest`. Combine `wake::energy`,
    `linkUp`, `linkDown`, `magic`, `broadcast`, `address` and `filter`
@@ -1629,7 +1633,8 @@ link changes and possible packet loss before enabling energy detection.
    copies packed words before any exchange. Call `w.check()` while
    Pending. Arming gates the selected port, programs PHY controls
    with zero in W1C lanes, then sets and verifies PMT_CTRL. Sticky
-   reasons survive. Observe and service old events before rearming.
+   reasons survive. Enabling a retained packet flag can raise INT8
+   immediately. Observe and service old events before rearming.
    [Sleep and wake](#power-states) are separate operations.
 5. After startup, `startObserve(phy, deadlineUs, miPolls, csrPolls)`
    samples PMT_CTRL, PHY mode, mask, WUCSR and filter A. Its final
@@ -1640,10 +1645,13 @@ link changes and possible packet loss before enabling energy detection.
 6. On the same workspace call
    `startAcknowledge(deadlineUs, miPolls, csrPolls)` once. Startup,
    reset or another management access to that PHY invalidates the
-   saved observation. Mask serviced INT7 until explicit rearm. Clear
-   saved filter and packet flags, check for remaining causes and
-   clear only the saved port's PMT status if sampled set. Read back
-   PMT. A new edge can keep status asserted. PHY 29 is left for the
+   saved observation. Signal quality preparation accesses both PHYs.
+   An admitted acknowledgement uses up the sample even if its deadline
+   prevents the first exchange. The driver masks serviced INT7 until
+   explicit rearm. It clears saved filter and packet flags, checks for
+   remaining causes and clears the selected port's PMT status only
+   if it was set in the sample. It reads back PMT to detect a status
+   bit held high by a new event. PHY 29 is left for the
    next observation. Clear host `irq::power` last after servicing
    both ports. Identical repeated causes may coalesce before W1C.
    Check again before sleep. Never infer retention from WoL Configured.

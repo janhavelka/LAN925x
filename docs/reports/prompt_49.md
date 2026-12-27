@@ -1,7 +1,7 @@
 # Prompt 49 — Configure PHY wake sources and PME
 
 Status: PARTIAL
-Revision: 99d4dc98ff6c2a52241ff39b6241d36f059c7ea7
+Revision: bf7c65188ed4a777d4c906946d1f938d46a890aa
 Output: wake-sources
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b delivery
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at
+`99d4dc98ff6c2a52241ff39b6241d36f059c7ea7`.
 Eligibility selected [49](../prompts/49_wake-sources.md). Checked
 [45](prompt_45.md) against MMD selection, [48](prompt_48.md) against
 power, readiness and IRQ handling, and both against the current
@@ -88,7 +89,7 @@ non-replay and external reset recovery with a new deadline. The
 [combined test](../../tests/test_signal_quality.cpp) checks PHY power
 mode writes invalidate both captures and preserve test masks.
 
-### Focused checks and remaining work
+### Phase b focused checks
 
 - Strict GCC C++17 Release and public headers passed with defaults,
   wake alone and all options with trapping UBSan and libstdc++ assertions.
@@ -107,8 +108,74 @@ mode writes invalidate both captures and preserve test masks.
   and wake enabled. Verified ELF, map, binary and all three starts in
   the component archive. The example does not exercise wake.
 
-Phase c still requires independent review of the integrated checkpoint.
-Wrapper native and repository checks and clean acceptance remain pending.
+### Phase c independent review and fixes
+
+The wrapper verified main equal to origin/main at the revision above.
+The native receipt for the phase b edits on `99d4dc98` passed both
+inventory checks, whitespace, configure, build, 53 tests, eligibility,
+reports and both repository checks. Eligibility still selects 49.
+
+Two fresh parallel read-only reviews covered the 22-file change,
+one for sources and rights and one for independent vectors. Reverified
+the 32 cached PDFs and checked the three editions, pin assignments,
+register tables and footnotes above against the implementation.
+Rebuilt the MAC, mask and filter A words and confirmed filter B
+`ECD2` from the external MODBUS check above. Confirmed the primary
+INT7 service rule, PHY-before-PMT clear order, preservation of the
+other port and the single consuming read. Rechecked open flags and
+recovery against the MII, reset and power paths from 45 and 48.
+
+Reproduced three failures before the corrections below. The checks
+cover the working changes on top of the revision above.
+
+- [Mii.cpp](../../src/Mii.cpp) now invalidates both saved observations
+  when signal quality preparation starts on A and also programs B.
+  [signal_quality](../../tests/test_signal_quality.cpp) verifies that
+  acknowledgement of the old B sample returns Invalidated before CS
+  on 53/54. Documented the caller's duty to exclude autonomous resets
+  during service per 52 p. 205 and 53/54 pp. 272/293.
+- [ChipModel](../../tests/support/ChipModel.h) now evaluates WOL_INT
+  edges on WUCSR writes as well as packets. Re-enabling a retained
+  broadcast flag raises INT8 under its mask, per tables 11-2 and 10-2
+  note 2. A PHY event now reaches automatic wake through the selected
+  PMT gate and PM_WAKE per section 6.3.2 and figure 6-1.
+- [wake_sources](../../tests/test_wake.cpp) checks address match in D1
+  on remapped A and energy in D2 on B, manual wake and peer-only gates,
+  fresh startup and retained causes on all parts. Checked both reset
+  paths in the model. Basic Control preserves the wake words and
+  RESET_CTL clears them under the NASR notes. The conflicting
+  hardware descriptions remain unresolved.
+
+### Phase c checks
+
+- At 20, 40 and 80 MHz checked refusal before CS at the exclusive
+  wire limit and success one microsecond later with a fixed model
+  clock. At M=2 and C=1, arm used 6,526 reads and 2,739 writes,
+  observe 1,104 and 461, acknowledge 1,772 and 740. The full
+  acknowledgement took 2,512 exchanges and reached 3,294 at M=3
+  and C=2. A deadline refusal after admission uses up the saved sample.
+- Public headers and 13 focused suites passed in strict GCC 15.1
+  C++17 Release with defaults, wake alone and all options. The last
+  used trapping UBSan and libstdc++ assertions. Covered the nine
+  phase b suites plus chip_model, pin_functions, sync_pulses and
+  latch_capture. GNU nm confirmed the three public starts only in
+  enabled archives. Inventory self-test passed 309 rows, 132 selectors
+  and 21 rejection cases.
+- Verified 80 files per fresh PlatformIO and ESP-IDF extraction.
+  Both CMake consumer modes and archive-linked wake and signal quality
+  tests passed with wake, power, signal quality and PHY maintenance
+  enabled under trapping UBSan. Managed PlatformIO native ran the
+  112-byte example using a process-local copy of SCons 4.11.1.
+- The launcher could not activate esp-clangd. Used the installed
+  ESP-IDF 6.1.1 helper, SDK Python and process-local paths, including
+  the ROM ELF directory on the final build. Git ownership checks
+  prevented automatic SDK revision lookup. Verified SDK HEAD directly
+  at the workflow pin `051e4c4e`. Built the extracted ESP32-S3 example
+  with wake, power and signal quality enabled. Verified the three
+  definitions, 11 component start symbols, ELF, map and binary.
+  The example does not exercise those operations.
+
+Wrapper checks on these edits and phase d clean acceptance remain pending.
 Hosted CI deferred. No Clang, ASan, Arduino, physical, interoperability
 or conformance result. Verify pin drive, reset retention, packet ordering,
 interrupt races and timing on an authorized fixture in prompt 77.

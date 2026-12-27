@@ -410,7 +410,13 @@ void phyPower(Part p) {
 #if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
 void energyDetection(Part p) {
     Rig rig(p,3);
+    Controller::Wake saved(rig.owner);
+    auto observation = saved.startObserve(P::B,deadline,2,1);
+    while (observation.detail.code == C::Pending) observation = saved.check();
+    check(observation.detail.code == C::Success,"save B before preparing both PHYs");
     prepareRig(rig);
+    check(saved.startAcknowledge(deadline,2,1).detail.code == C::Invalidated && rig.m.log.empty(),
+          "preparation also invalidates B without an acknowledgement exchange");
     exact(rig,rig.work,P::A,2,captureOp);
     exact(rig,rig.work,P::B,1,captureOp);
     Controller::Wake w(rig.owner);
