@@ -1,7 +1,7 @@
 # Prompt 54 — Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames
 
-Status: PARTIAL
-Revision: f0da70b9b6a64c7695e80674dc7ad3ff7bd87743
+Status: COMPLETE
+Revision: ddb6e7b1e10302cb44b6e6e034910e318100bd66
 Output: direct-rates
 Checks: PASS
 
@@ -350,7 +350,8 @@ still run. Inventory self-tests passed for 309 rows, 132 selectors and
 
 ### Phase c review and fixes
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at the review base
+`f0da70b9b6a64c7695e80674dc7ad3ff7bd87743`.
 The preceding edit receipt on `5535d22` passed inventory, whitespace,
 the native build and 58 suites, eligibility and repository checks.
 The following review covers prompt 54 since `08fcaa2` and the corrections
@@ -426,14 +427,52 @@ still rejects SETCFG and segmented transfers.
   remains selected. The wrapper owns the default native and repository
   checks, commit and synchronization for this edit.
 
-### Remaining work
+### Phase d acceptance
 
-The synthetic segmented board compiles the port and retains the
-read-only probe.
-No live rate case or console command until pin timing, routing and
-framing recovery are verified on a fixture.
+The wrapper verified main equal to origin/main at the revision above.
+The phase c edits on `f0da70b` passed the wrapper's inventory, whitespace,
+native build, 58 suites, eligibility and repository checks. The clean
+acceptance receipt for `ddb6e7b` passed strict C++17 Release configure
+and build with default options, 58 suites, the offline budget example,
+whitespace, eligibility, reports, repository integrity and 17 repository
+tests. The LAN9253 example used 592 B for 96 B of input and 640 B for
+112 B of input, each with four SyncManagers.
 
-Clean phase d acceptance remains on the corrected checkpoint.
+Two fresh parallel read-only reviews covered source and access rights
+and independent vectors for the 75 changed files since `08fcaa2`.
+Neither found a closure blocker. Reverified the cached editions and
+compared all 14 paired pages in the source audit plus 53 pp. 151,
+153, 160 and 166 with 54 pp. 172, 174, 181 and 187. Checked the hand
+calculations above against the final code. At 80 MHz the configured
+six-byte read and write from `1003` use slices 10/7/7/1 and 8/14/1.
+The two-command deadline check includes both nine-byte frames after
+selection and pin polling. An impossible FIFO count cannot establish
+completion of the remaining frame.
+
+- Rebuilt the all-option Release configuration with CLI maintenance.
+  All 35 selected suites passed, including the 26 parity suites,
+  direct framing, model, fixture, exerciser and S3 port checks.
+  Inventory self-tests passed for 309 rows, 132 selectors and 21
+  rejection cases.
+- Matched all 86 inputs in each phase c extraction, comparing the
+  reserialized ESP-IDF manifest as YAML. Both default archives omit
+  the direct planner and segmented exchange symbols. Fresh strict
+  C++17 Release links of `direct_rates`, `direct_segments`, `idf_port`
+  and `stack_access` passed against each archive with both options on.
+- Rechecked the pinned SDK revision, example and board inputs, compiler
+  definitions, maps and binaries of the phase c ESP32-S3 builds.
+  The LAN9253 direct build excludes rates and the LAN9254 segmented
+  build includes them. No firmware rebuild was needed in this phase.
+
+Closure changes only the ledger, report and index. Eligibility selects
+[55](../prompts/55_lane-transport.md) with 54 complete.
+
+### Evidence limits
+
+The synthetic segmented board retains the read-only probe. No live
+rate case or console command until pin timing, routing and framing
+recovery are verified on a fixture. WAIT polarity and retention of
+configured counts after a core-only reset remain bench assumptions.
 Hosted CI is deferred. No Clang or AddressSanitizer result, hardware,
 interoperability or conformance evidence. Physical qualification of
 these options belongs to [79](../prompts/79_rates-capture.md).
