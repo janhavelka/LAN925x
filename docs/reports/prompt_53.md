@@ -1,7 +1,7 @@
 # Prompt 53 — Run the existing suites on both SPI modes
 
-Status: PARTIAL
-Revision: 615f181e4c9e823642a0d11c999a2ae0c9f0f07b
+Status: COMPLETE
+Revision: 05f3c7c02e8dce3c687e0e77a13f1d257827cef1
 Output: direct-parity
 Checks: PASS
 
@@ -235,7 +235,7 @@ the direct planner in each matrix. Synthetic inputs are compile-only.
 
 ### Phase c independent review and fixes
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at `615f181e4c9e823642a0d11c999a2ae0c9f0f07b`.
 Its receipt for the console changes on `1283fae` passed inventory,
 whitespace, native configure and build, all 56 tests, eligibility,
 repository and metadata checks. Two fresh parallel read-only reviews
@@ -297,7 +297,41 @@ process. The extracted ESP-IDF component compiled with direct and wake
 enabled. The LAN9253 ESP32-S3 direct image passed map and binary checks.
 This build does not exercise wake on a board.
 
-### Remaining work
+### Phase d acceptance
+
+The wrapper verified main equal to origin/main at the revision above.
+The phase c edits on `615f181` passed the wrapper's inventory, whitespace,
+native build, 56 tests and repository checks. The clean acceptance
+receipt for `05f3c7c` passed whitespace, strict C++17 Release configure
+and build with default options, all 56 suites, the offline budget example,
+eligibility, reports, repository integrity and 17 repository tests.
+The LAN9253 example used 592 B for 96 B of input and 640 B for 112 B
+of input, each with four SyncManagers.
+
+Two fresh parallel read-only reviews covered source and access rights
+and independent test vectors across the 89 files changed since `0331017`.
+Neither found a closure blocker. Reverified the primary cache and checked
+the findings against the diff, direct timing and AL event ownership.
+
+- The direct cyclic exchange uses 21 bytes for the read and 64 and
+  54 bytes for the two writes. The compatibility totals remain 14 CS
+  and 222 or 230 bytes as tabulated above. Checked the cut at `116D`,
+  held IRQ, lost timestamp halves, sequential `030E` errors, LAN9252
+  refusal and separation from the indirect engines.
+- Matched all 85 inputs in each phase c extraction, comparing the
+  reserialized ESP-IDF manifest as YAML. Confirmed the default archives
+  omit the direct planner and wake arm symbols. With both options on,
+  freshly linked stack access, buffer handoff, AL events, DC reads,
+  diagnostics, wake, fixture cases and reset tests passed against
+  each archive. The host console passed all 19 offline replay tests
+  with each archive. Maintenance was off for the PlatformIO extraction
+  and on for the ESP-IDF extraction.
+- Rechecked the existing ESP32-S3 direct map, binary and compiler
+  definitions, and the offline, compatibility and direct Arduino
+  console selections against unchanged inputs. No firmware rebuild
+  or hardware access in this phase.
+
+### Refused features and evidence limits
 
 | Refused or pending | Owner |
 | --- | --- |
@@ -308,8 +342,8 @@ This build does not exercise wake on a board.
 | EEPROM emulation | 62 and 63 |
 | LAN9252 direct SPI, indirect engines on 82h | Unsupported by silicon. No enabling prompt. |
 
-Phase c review is complete. Wrapper checks on these edits and clean
-phase d acceptance remain pending. The ledger remains PARTIAL and
-selects 53. Hosted CI is deferred. Clang and AddressSanitizer
-jobs remain unverified. No fixture, electrical timing, interoperability
-or conformance evidence. Direct timing remains preliminary until [78](../prompts/78_direct-capture.md).
+Closure changes only the ledger, report and index. Eligibility selects
+[54](../prompts/54_direct-rates.md) with 53 complete. Hosted CI is
+deferred. Clang and AddressSanitizer jobs remain unverified. No fixture,
+electrical timing, interoperability or conformance evidence. Direct
+timing remains preliminary until [78](../prompts/78_direct-capture.md).
