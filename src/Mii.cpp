@@ -1,5 +1,6 @@
 #include "ControllerSession.h"
 #include "FieldAccess.h"
+#include "PhyMaintenance.h"
 
 #include <iterator>
 #include <limits>
@@ -20,6 +21,7 @@ enum Action {
     SelectPhy, SelectRegister, CheckPhy, CheckRegister, Read, PollRead, Data,
     Stage, CheckStage, Write, PollWrite, RestorePhy, RestoreRegister, RestoreData,
     PriorPhy, PriorRegister, PriorData, Release, Released,
+    Configuration, Link, HardwareRead, HardwareWrite,
     Descriptor, Port0, Port1, Port2, Clear, Repoint
 };
 constexpr Action begin[]{
@@ -49,7 +51,8 @@ constexpr bool clearingPorts(Operation op) noexcept {
     return op == Operation::PhyPortClear || op == Operation::PhyBankClear;
 }
 
-#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
+#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+    (defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE)
 // Keep one claim. After SelectPhy repeat a guarded register access for
 // each phase. Reads skip staging, writes skip the final DATA fetch.
 constexpr Action transfer[]{
@@ -59,7 +62,9 @@ constexpr Action transfer[]{
 constexpr unsigned prefix = 14; // through SelectPhy
 static_assert(begin[prefix-1] == SelectPhy);
 constexpr unsigned stride = std::size(transfer);
-
+static_assert(transfer[stride-1] == Data && transfer[3] == SelectRegister);
+#endif
+#if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
 constexpr bool indirect(Operation op) noexcept {
     return op == Operation::MmdRead || op == Operation::MmdConsume || op == Operation::EeeAdvertisement;
 }
@@ -68,8 +73,18 @@ constexpr bool indirect(Operation op) noexcept {
 struct Plan {
     Operation op;
     unsigned mode;
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    detail::PhySequence sequence{};
+    static constexpr unsigned first = prefix + 2; // Insert configuration and link after Initial.
+    constexpr detail::PhyStep step(unsigned i) const noexcept {
+        return sequence.steps[(i-first)/stride];
+    }
+#endif
 
     constexpr unsigned cleanupStart() const noexcept {
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+        if (sequence.steps) return first + stride * sequence.count;
+#endif
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
         if (indirect(op)) return prefix + stride * (op == Operation::EeeAdvertisement ? 8u : 7u);
 #endif
@@ -95,6 +110,25 @@ struct Plan {
 
     constexpr Action action(unsigned i) const noexcept {
         if (clearingPorts(op)) return clear[i];
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+        if (sequence.steps) {
+            if (i == 0) return Initial;
+            if (i == 1) return Configuration;
+            if (i == 2) return Link;
+            if (i < first) return begin[i-2];
+            if (i >= cleanupStart()) return cleanup[i-cleanupStart()];
+            const auto a = transfer[(i-first)%stride];
+            using S = detail::PhyStep;
+            if (a == SelectRegister) {
+                if (step(i) == S::Link) return Link;
+                if (step(i) == S::Hardware || step(i) == S::VerifyHardware) return HardwareRead;
+                if (step(i) == S::UpdateHardware) return HardwareWrite;
+            }
+            if (!sequence.writing((i-first)/stride) && (a == Write || a == PollWrite))
+                return a == Write ? Read : PollRead;
+            return a;
+        }
+#endif
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
         if (indirect(op)) {
             if (i < prefix) return begin[i];
@@ -112,6 +146,18 @@ struct Plan {
     constexpr unsigned next(unsigned i) const noexcept {
         ++i;
         if (i == size()) return i;
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+        if (sequence.steps) {
+            if (i > first && i < cleanupStart()) {
+                const auto previous = action(i-1);
+                if (previous == Link || previous == HardwareRead || previous == HardwareWrite)
+                    return i + stride - 4; // One guarded ESC or host access.
+                if (action(i) == Stage && !sequence.writing((i-first)/stride)) return i + 2;
+                if (previous == PollWrite) return i + 4;
+            }
+            return i;
+        }
+#endif
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
         if (indirect(op)) {
             if (i > prefix && i < cleanupStart()) {
@@ -136,6 +182,10 @@ struct Plan {
 
 constexpr E field(Action a) noexcept {
     switch (a) {
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    case Configuration: return E::EscConfiguration;
+    case Link: return E::DlStatus;
+#endif
     case Descriptor: return E::PortDescriptor;
     case Port0: case Port1: case Port2: case Clear: return E::PhyPortStatus;
     case Ecat: return E::MiiEcatAccess;
@@ -152,6 +202,9 @@ constexpr E field(Action a) noexcept {
 
 constexpr W effect(Action a) noexcept {
     switch (a) {
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    case HardwareWrite: return W::Fields;
+#endif
     case Clear: return W::ClearOnWrite;
     case Repoint: return W::Stage;
     case Claim: case Release: return W::Fields;
@@ -168,12 +221,23 @@ unsigned index(Action a, unsigned target) noexcept {
 }
 
 bool allowed(const SpiProfile& p, Action a, unsigned target) noexcept {
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (a == HardwareRead || a == HardwareWrite) {
+        const auto hw = detail::fieldRule(p.device,p.pdi,SystemRegister::HwCfg,0);
+        return hw.writer == Owner::HardwareConfig && hw.field.writeEffect == W::Fields &&
+               hw.permits(Owner::Passive,detail::Direction::Read,RegisterPath::System,4,0x0F80001F);
+    }
+#endif
     const auto reg = field(a);
     const auto rule = detail::fieldRule(p.device, p.pdi, reg, index(a,target));
     const auto& info = rule.field;
-    const unsigned width = reg == E::MiiControlStatus || reg == E::MiiData ? 2u : 1u;
+    const unsigned width = reg == E::MiiControlStatus || reg == E::MiiData || reg == E::DlStatus ? 2u : 1u;
     if (info.path != RegisterPath::EscCsr || info.widthBytes != width ||
         info.address % width || info.address > 0x1000u - width) return false;
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (a == Configuration || a == Link)
+        return rule.permits(Owner::Passive,detail::Direction::Read,info.path,width,a == Link ? 0x3F77 : 0x7F);
+#endif
     if (a == Descriptor)
         return rule.permits(Owner::Passive,detail::Direction::Read,info.path,width,0xFF);
     const auto owner = reg == E::PhyPortStatus ? Owner::PhyStatus : Owner::Mii;
@@ -285,7 +349,7 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     // declaration. Tables 14-1/13-1 and external routing pp.203/270/291.
     const auto mode = owner_.board_.chipMode.value_or(255);
     const bool external = phy == MiiPhy::External;
-    const Plan plan{op,mode};
+    Plan plan{op,mode};
     const bool clearing = clearingPorts(op);
     bool valid = clearing ? number < (mode < 2 ? 2u : 3u) : permitted(op,external,number,mask,value);
 #if defined(LAN925X_ENABLE_PHY_ALTINT) && LAN925X_ENABLE_PHY_ALTINT
@@ -294,6 +358,12 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
 #endif
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
     if (!external && validExtended(op,selector,mask,value)) valid = true;
+#endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (op == Operation::PhyMaintenance && !external) {
+        plan.sequence = detail::maintenanceSequence(maintenance_.action);
+        valid = true;
+    }
 #endif
     if (external_) {
         if (mode < 2 || external_->address != (mode == 3 ? 0u : 2u))
@@ -310,12 +380,19 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
         (phy != MiiPhy::A && phy != MiiPhy::B && !external) ||
         (external && (!external_ || (op == Operation::MiiWrite && !external_->pauseAdvertisement))) ||
         !valid || (!clearing && limit < 2) || !csr) return refused(op,Code::InvalidRequest);
-    unsigned fields = 0;
+    std::uint64_t fields = 0;
     for (unsigned i = 0; i < plan.size(); i = plan.next(i)) {
         const auto a = plan.action(i);
         if (!allowed(p,a,number)) return refused(op,Code::InvalidRequest);
         fields += a == PollRead || a == PollWrite ? limit : 1u;
     }
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    // Each additional device poll repeats a single guarded MDIO read.
+    const auto task = maintenance_.action;
+    if (plan.sequence.steps && (task == PhyAction::TdrTx || task == PhyAction::TdrRx ||
+                                task == PhyAction::SoftReset || task == PhyAction::Restart))
+        fields += std::uint64_t{phyLimit_-1u} * (std::uint32_t{14} + limit);
+#endif
     if (fields > (std::numeric_limits<std::uint32_t>::max)() / 9 / (std::uint32_t{csr}+3u))
         return refused(op,Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);
@@ -328,6 +405,9 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     result_.chipMode = mode;
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
     if (indirect(op)) result_.mmd = MmdProgress{selector};
+#endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (plan.sequence.steps) result_.maintenance = PhyMaintenanceProgress{maintenance_.action};
 #endif
     if (op == Operation::PhyPortClear) result_.port = static_cast<std::uint8_t>(number);
     if (!clearing) {
@@ -349,8 +429,29 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
     auto& r = result_;
     auto& d = r.detail;
     auto& code = d.code;
-    const auto a = Plan{d.operation,r.chipMode}.action(step_);
+    Plan plan{d.operation,r.chipMode};
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (r.maintenance) plan.sequence = detail::maintenanceSequence(r.maintenance->action);
+#endif
+    const auto a = plan.action(step_);
     switch (a) {
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    case Configuration:
+        if (v & (2u | (16u << r.phyAddress))) code = Code::ConfigurationMismatch;
+        break;
+    case Link:
+        if (v == 0xFFFF) code = Code::FloatingBus;
+        else if (!(v & 1)) code = Code::NotReady;
+        else if (bool(v & (16u << r.phyAddress)) != (maintenance_.link != PhyLink::Down)) {
+            if (!d.open.miiClaimUnresolved) code = Code::NotReady;
+            else {
+                outcome_ = Code::NotReady;
+                step_ = plan.cleanupStart();
+                code = Code::Pending;
+            }
+        }
+        break;
+#endif
     case Descriptor:
         if (detail::contradictsStartup(owner_.profile_.device,owner_.board_,E::PortDescriptor,v))
             code = Code::ConfigurationMismatch;
@@ -383,7 +484,11 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
             ++count;
             (a == PollRead ? r.readStatus : r.writeStatus) = v;
         }
-        const bool requireDetectionOff = (r.registerNumber == 4 && mask_) ||
+        const bool requireDetectionOff =
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+            r.maintenance.has_value() ||
+#endif
+            (r.registerNumber == 4 && mask_) ||
             (external_ && external_->medium == ExternalPhy::Medium::Fiber);
         if (v == 0xFFFF) code = Code::FloatingBus;
         else if ((v & 0xFA) != 2 || ((v ^ *r.initialStatus) & 4) ||
@@ -402,7 +507,7 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
             // distinguish a missed launch from a completed command.
             if (count == 1 || (v & 0x6000)) {
                 outcome_ = Code::NotReady;
-                step_ = Plan{d.operation,r.chipMode}.cleanupStart();
+                step_ = plan.cleanupStart();
                 code = Code::Pending;
             } else commandEffect(a == PollWrite,CoreEffect::Completed);
         }
@@ -416,6 +521,20 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
     case CheckPhy: if (v != r.phyAddress) code = Code::Invalidated; break;
     case CheckRegister: if (v != r.registerNumber) code = Code::Invalidated; break;
     case Data:
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+        if (r.maintenance) {
+            const auto status = observeMaintenance(v);
+            if (status == Code::Pending) {
+                step_ -= stride - 1; // Data is the final action of a guarded read.
+                code = Code::Pending;
+            } else if (status != Code::Success) {
+                outcome_ = status;
+                step_ = plan.cleanupStart();
+                code = Code::Pending;
+            }
+            break;
+        }
+#endif
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
         if (r.mmd || r.registerNumber == 16) {
             outcome_ = observeExtended(v);
@@ -480,6 +599,9 @@ void Controller::Mii::commandEffect(bool write, CoreEffect progress) noexcept {
         if (phase_ != MmdPhase::Transfer) return;
     }
 #endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (write && r.maintenance) maintenanceEffect(progress);
+#endif
     (write ? r.write : r.read) = progress;
 }
 
@@ -491,12 +613,21 @@ MiiResult Controller::Mii::check() noexcept {
     if (!session_) return refused(op,Code::InvalidRequest);
     running_ = true;
     const auto& p = owner_.profile_;
-    const Plan plan{op,r.chipMode};
+    Plan plan{op,r.chipMode};
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (r.maintenance) {
+        plan.sequence = detail::maintenanceSequence(r.maintenance->action);
+        r.maintenance->testActive = false;
+    }
+#endif
     const auto a = plan.action(step_);
     const auto info = detail::fieldRule(p.device,p.pdi,field(a),index(a,r.port.value_or(0))).field;
     r.address = info.address;
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
     if (r.mmd && a == SelectRegister) selectMmd(plan.phase(step_));
+#endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (r.maintenance && a == SelectRegister && step_ >= Plan::first) selectMaintenance(plan.step(step_));
 #endif
     detail::CoreRequest request{info.address,info.widthBytes};
     switch (a) {
@@ -523,7 +654,17 @@ MiiResult Controller::Mii::check() noexcept {
         if (effect(later) != W::Unavailable) ++writes;
         else reads += later == PollRead || later == PollWrite ? 2u : 1u;
     }
-    const auto reply = session_->advanceGroup(request,csrPolls_,reads,writes,r.lastCommand);
+    detail::CoreReply reply{};
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (a == HardwareRead || a == HardwareWrite) {
+        r.address = 0x74;
+        reply.detail = hardwareDefaults(a == HardwareWrite,reads,writes);
+        reply.lastCommand = r.lastCommand;
+    } else
+#endif
+    {
+        reply = session_->advanceGroup(request,csrPolls_,reads,writes,r.lastCommand);
+    }
     const auto prior = d.open;
     d = reply.detail;
     d.operation = op;
@@ -563,6 +704,9 @@ MiiResult Controller::Mii::check() noexcept {
             if (r.mmd->commands[static_cast<unsigned>(phase)] == CoreEffect::Possible)
                 d.open.writePossiblyCommitted = true;
     }
+#endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    if (r.maintenance && d.code == Code::Success) publishMaintenance();
 #endif
     if (r.write == CoreEffect::Possible) d.open.writePossiblyCommitted = true;
     if (d.code != Code::Pending) {

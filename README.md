@@ -42,6 +42,9 @@ separate passive ESC counters and port status from consuming PHY reads.
 [Extended PHY access](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#extended-phy-registers)
 requires `LAN925X_ENABLE_PHY_MMD`. LAN9253/54 Energy Efficient Ethernet
 writes also require `LAN925X_ENABLE_PHY_EEE_WRITE`. Both default to off.
+[PHY maintenance](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-maintenance)
+adds isolated loopback, cable tests and mode changes. Enable
+`LAN925X_ENABLE_PHY_MAINTENANCE` explicitly. These operations can drop a link.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

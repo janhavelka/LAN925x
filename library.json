@@ -85,6 +85,8 @@
       "src/PhyAlternate.cpp",
       "src/PhyEee.cpp",
       "src/PhyIdentity.cpp",
+      "src/PhyMaintenance.cpp",
+      "src/PhyMaintenance.h",
       "src/PhyMmd.cpp",
       "src/PhyPorts.cpp",
       "src/PinFunctions.cpp",

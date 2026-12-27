@@ -49,6 +49,9 @@ addresses, non-Microchip SPI modes, external PHYs and MMD subregisters.
 For the integrated PHYs use the separate
 [extended register path](../architecture.md#extended-phy-registers).
 It checks the MMD device, decimal index and operation before taking a claim.
+[PHY maintenance](../architecture.md#phy-maintenance) owns copper
+cable testing, loopback and link configuration. A passive observation
+cannot launch a PHY test.
 Use [SPI framing](../spi.md) and the [access reference](registers.md) for
 startup restrictions, deadlines, alignment, FIFO credits and sequencing.
 

@@ -1586,6 +1586,86 @@ the last command polls through cleanup. `restored` confirms readback
 of the old selectors and data. Only a verified release permits success.
 Retain the last result on abandonment. Destruction issues no I/O.
 
+## PHY maintenance
+
+Enable `LAN925X_ENABLE_PHY_MAINTENANCE` on both sides of the library
+boundary. Isolate the chosen integrated port and coordinate the link
+partner, traffic, reset generation and exclusive PDI ownership first.
+The [MII rules](#mii-management) apply. The caller supplies the medium
+and current link state. Check the [straps and connector routing](hardware.md#port-and-strap-review)
+independently. A third external PHY has no maintenance path.
+
+```cpp
+using namespace lan925x;
+Controller::Mii mi(controller);
+PhyMaintenanceRequest tx{MiiPhy::A, ExternalPhy::Medium::Copper,
+                         PhyLink::Down, PhyAction::TdrTx};
+auto result = mi.startMaintenance(tx, deadlineUs, 32, 8, 3);
+```
+
+While pending, schedule `mi.check()` under the original absolute
+deadline. For either loopback, pause after the pending result with
+`maintenance->testActive`. Use the caller's independent test equipment
+during that interval. The next check begins restoration. A successful
+loopback operation verifies the mode and its restoration. It cannot
+verify returned packets. Never abandon the workspace to end a test.
+
+The driver checks MI link detection at 0510 bit 2, all-port and
+selected-port enhanced detection at 0141 and readiness and physical
+link at 0110 before claiming MI. It rejects active detection for that
+port even with fixed-mode straps. In mode 11 PHY A uses port 2.
+PHY B always uses port 1. Exclude changes between samples. First-load
+detection settings can survive a manual EEPROM reload. The driver
+checks PHY 18 for address and LAN9252 fiber mode, leaves MODE untouched,
+and refuses busy control or TDR, power-down, collision test and existing
+loopback. Loopback and TDR also require energy detect power-down off.
+LAN9252 fiber allows only soft reset, forced 100 full and near-end 100.
+
+| Action | Behavior |
+| --- | --- |
+| `SoftReset` | Write Basic Control bit 15 once and poll for self-clear. NASR fields survive. Expect loss of other settings and interrupt evidence. Recheck the PHY before service. |
+| `Restart` | Enable and restart autonegotiation with 100 full selected. Wait for bit 9 to clear. Check negotiation and link separately. |
+| `Force10Half`, `Force10Full`, `Force100Half`, `Force100Full` | Leave the selected speed and duplex in effect with negotiation off. Only 100 full applies to EtherCAT. |
+| `Near10`, `Near100` | Require down. Force full duplex and enable internal loopback with the transmitter disabled. |
+| `Connector10`, `Connector100` | Require down. Force full duplex with internal loopback clear. The caller provides the correctly wired external loop and checks the physical path. |
+| `TdrTx`, `TdrRx` | Require down. Select manual MDI or MDIX in 27, force 100 full in 0 and verify both. Recheck the link before starting 25 once. Keep its filter setting. Test each pair separately. |
+| `MatchedLength` | Require `Up100`. Bracket the PHY 28 sample with speed checks in 31, requiring Autodone when negotiating. Check link again. No PHY writes. |
+
+Supply zero for `value` above. The following explicit updates take one
+complete setting, verify it and leave it in place. None restarts AN.
+
+| Action | Input |
+| --- | --- |
+| `Advertisement` | PHY 4 under 0xADFF with selector 1. Leave extended next page clear. EtherCAT uses only 100 full and no pause. |
+| `NextPage` | PHY 7 under 0xB7FF. Toggle is read-only. |
+| `TdrPattern` | All 16 bits of PHY 24, including delay and both patterns. Account for the programmed line break in the deadline. |
+| `Crossover` | PHY 27 under 0xE800 including SQE disable. Never set both AMDIXEN and AMDIXSTATE. LAN9252 retains FEFI. |
+| `LinkDefaults` | LAN9253/54 only. Input bits 0 and 1 disable AN and Auto-MDIX respectively for this PHY in HW_CFG. Preserve the other PHY and LED polarity. With detection off the standard PHY controls can override these defaults. |
+
+On success inspect `result.maintenance`. For TDR, `faultType` is 0 for
+inconclusive, 1 for short, 2 for open and 3 for match. Only a short
+or open supplies `distance`, an electrical count. An unchanged sticky
+completion on the very first poll returns `NotReady` after restoration.
+For matched length use the four-bit `matchedLength` code. Neither code
+is a distance in metres. See [KB 000014918](hardware.md#documentation-conflicts-and-errata)
+and [bench 75](prompts/75_phy-capture.md). The successful `data` word is
+the sampled control, TDR or length register, or the verified setting
+(the two input bits for `LinkDefaults`).
+
+Loopback restores Basic Control. TDR restores Basic Control and the
+indication settings, leaving the new diagnostic status in 25.
+`settingsRestored` confirms PHY readback. `result.restored` independently
+confirms ESC staging. Keep the saved fields and individual write effects
+on failure. A timeout, conflicting state or interrupted command can
+leave `restoreRequired` set. Follow [recovery](#recovery).
+
+Start takes at most two exchanges and check at most three. For PHY polls
+P ≥ 1, MI polls M ≥ 2 and CSR polls C ≥ 1, budget at most
+`(34 + (9 + P) * (14 + M) + 5 * (12 + M)) * (3 + C)` exchanges for
+any action. This covers the TDR path with guarded reads, writes and
+cleanup. Each plan checks its own 32-bit wire count at nine bytes per
+exchange. A paused test still consumes deadline time.
+
 ## Extended PHY registers
 
 Enable `LAN925X_ENABLE_PHY_MMD` consistently for the library and consumer.
@@ -2018,6 +2098,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
 | Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE. After possible RELOAD advance generation when the operation ends and verify routing before startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
 | Possible or completed port status clear | Preserve `beforeClear` and account for potential loss across the entire bank. Restore CS, resolve CSR and confirm MI ownership with the master. After startup take a new passive snapshot. Never repeat the clear to test delivery. | Isolate and reset externally if bus or claim state is unknown. A reset cannot recover lost evidence. |
+| Interrupted PHY maintenance | Keep the port isolated. Resolve bus, CSR and MII ownership. Check each possible command, including restoration and HW_CFG. Confirm test idle, generation, current settings and partner state before a new owner-directed change. Never resume a test or replay a trigger. | Reset externally if ownership, mode or test completion cannot be established. Advance generation and revalidate. A PHY soft reset leaves NASR settings in place. |
 | Interrupted MMD or EDPD access | Follow MII recovery below. A possible address write can leave a stale PHY selection. Check each MI effect. Reconcile lost counter evidence and verify possible changes to 16 or 7.60 with the peer before a new operation. Never resume at data or repeat a consuming read. | Isolate and reset externally on unknown ownership. Advance generation and revalidate. Reset cannot restore a consumed count. |
 | `miiClaimUnresolved`, `miiCommandOutstanding` or interrupted MII access | Resolve CS and CSR first. Coordinate with the master to confirm idle, selectors, data and control before reuse. A failed stage may affect only CSR DATA. Check `writePossiblyCommitted` and the separate MI effects. Verify any possible or completed PHY update and account for lost status or interrupts. Never replay a claim, command, consuming read or release to determine delivery. | If command state or ownership remains unknown, isolate and reset externally, advance generation and revalidate startup. Recheck the external PHY separately. Startup cannot prove release or recover lost events. |
 | `fifoEngineActive` after interruption or abandonment | Restore exclusive control and known framing first. For this binding's launch in the same generation use one bounded `Controller::FifoAbort`. A confirmed idle clears only the engine flag. Revalidate startup before further accesses. Discard partial data, reconcile any buffer or notification with the stack and verify possible writes before deciding on a new transfer. | Reset externally on failed or abandoned abort, unknown ownership (including non-idle entry or unexpected ABORT) or a host reboot that lost track of a possible FIFO operation. Advance generation and revalidate. Neither abort nor reset reverses earlier effects. |

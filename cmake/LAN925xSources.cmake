@@ -39,6 +39,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyAlternate.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyEee.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyIdentity.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/PhyMaintenance.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyMmd.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyPorts.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PinFunctions.cpp"
@@ -57,6 +58,7 @@ set(LAN925X_PRIVATE_HEADERS
     "${CMAKE_CURRENT_LIST_DIR}/../src/ControllerSession.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/EepromAccess.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/FieldAccess.h"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/PhyMaintenance.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PramEngine.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.h"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemTiming.h")

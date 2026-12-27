@@ -50,7 +50,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [43](43_eeprom-maintenance.md) | Write one EEPROM word and request a reload | COMPLETE [report](../reports/prompt_43.md) |
 | [44](44_clock-controls.md) | Expose the remaining PDI-owned clock settings | COMPLETE [report](../reports/prompt_44.md) |
 | [45](45_phy-mmd.md) | Access reviewed extended PHY registers | COMPLETE [report](../reports/prompt_45.md) |
-| [46](46_phy-maintenance.md) | Run loopback, cable tests and PHY mode changes | NOT_STARTED |
+| [46](46_phy-maintenance.md) | Run loopback, cable tests and PHY mode changes | PARTIAL [report](../reports/prompt_46.md) |
 | [47](47_signal-quality.md) | Measure the PHY signal quality on LAN9253 and LAN9254 | NOT_STARTED |
 | [48](48_power-states.md) | Enter and leave low-power states | NOT_STARTED |
 | [49](49_wake-sources.md) | Configure PHY wake sources and PME | NOT_STARTED |

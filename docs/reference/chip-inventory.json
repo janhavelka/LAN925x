@@ -13514,7 +13514,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "phy_maintenance"
       ],
       "variants": {
         "LAN9252": {
@@ -13907,7 +13908,8 @@
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
       "test_names": [
-        "register_catalog"
+        "register_catalog",
+        "phy_maintenance"
       ],
       "variants": {
         "LAN9252": {
@@ -14229,7 +14231,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14754,7 +14758,9 @@
       "disposition": "observation",
       "reason": "The mode must be preserved. Prompt 29 owns the PHY address refusal.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14845,7 +14851,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -14930,7 +14938,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15097,7 +15107,10 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": ["phy_observations"],
+      "test_names": [
+        "phy_observations",
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -15197,7 +15210,9 @@
       "disposition": "observation",
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -20220,7 +20235,9 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -20375,7 +20392,9 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -20421,7 +20440,9 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -20461,7 +20482,9 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -20500,7 +20523,9 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -22169,7 +22194,9 @@
       "disposition": "operation",
       "reason": "53/54 link control fields; strap defaults.",
       "no_case": "Requires an isolated PHY link and a controlled partner for mode changes or cable tests.",
-      "test_names": [],
+      "test_names": [
+        "phy_maintenance"
+      ],
       "variants": {
         "LAN9253": {
           "pdi_read": "yes",

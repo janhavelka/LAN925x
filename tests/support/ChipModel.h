@@ -208,6 +208,17 @@ public:
         void wakeError() { if (errors != 65535) ++errors; }
     };
     std::array<ExtendedPhy,3> extended{};
+    struct Cable {
+        std::array<std::uint16_t,2> result{}; // MDI / MDIX, type and electrical length
+        unsigned delay{1}, remaining{}, starts{}, resets{}, restarts{};
+        bool stuck{};
+    };
+    std::array<Cable,3> cables{};
+    std::optional<Word> phyDefaults{};
+    Word linkDefaults() const {
+        return phyDefaults.value_or(((core[0xE05] & 1) ? 0x02800000u : 0u) |
+                                    ((core[0xE05] & 16) ? 0x05000000u : 0u));
+    }
     // Link edges drive INT9 and INT4. Seed other primary signals
     // separately from register 29's latched evidence.
     std::array<std::uint16_t,3> primaryInterrupts{};
@@ -343,7 +354,27 @@ public:
             core[0x511] = 32;
         if (!core[0x511]) {
             auto& field = phys[miTarget][miRegister];
-            if (!external && miRegister == 14 && (phys[miTarget][13] & 0xC000)) {
+            if (!external && write && miRegister == 0) {
+                field = miValue;
+                cables[miTarget].remaining = cables[miTarget].delay;
+                if (field & 0x8000) ++cables[miTarget].resets;
+                else if (field & 0x200) ++cables[miTarget].restarts;
+            } else if (!external && write && miRegister == 25 && (miValue & 0x8000)) {
+                auto& phy = phys[miTarget];
+                // Figures 11-5 and 10-5. Starting clears even a sticky old completion.
+                if ((field & 0x8000) || (phy[0] & 0xFB80) != 0x2100 || (phy[27] & 0xC000) != 0x8000 ||
+                    (map.part == 0x9252 && (phy[18] & 0x400))) core[0x511] = 32;
+                else {
+                    field = miValue & 0xC000;
+                    auto& cable = cables[miTarget];
+                    cable.remaining = cable.delay;
+                    ++cable.starts;
+                }
+            } else if (!external && write && miRegister == 7) {
+                field = std::uint16_t((field & 0x800) | (miValue & 0xB7FF));
+            } else if (!external && write && miRegister == 27) {
+                field = std::uint16_t((field & 16) | (miValue & (map.part == 0x9252 ? 0xE820 : 0xE800)));
+            } else if (!external && miRegister == 14 && (phys[miTarget][13] & 0xC000)) {
                 accessMmd(write);
             } else if (write && !external && miRegister == 13) {
                 if (miValue & 0xBFE0) core[0x511] = 32;
@@ -361,6 +392,7 @@ public:
                 field = std::uint16_t((field & 2) | (miValue & 0x2040));
             } else if (write) field = miValue;
             else {
+                if (!external) advancePhy();
                 auto sample = field;
                 if (!external && miRegister == 13)
                     sample |= std::uint16_t(extended[miTarget].reservedControl & 0x3FE0);
@@ -803,6 +835,34 @@ private:
             primaryInterrupts[address] &= 0xFFCFu;
     }
 
+    // Independent stimulus advances one selected self-clearing command.
+    void advancePhy() {
+        auto& phy = phys[miTarget];
+        auto& c = cables[miTarget];
+        if (c.stuck) return;
+        if (miRegister == 25 && (phy[25] & 0x8000)) {
+            if (c.remaining) { --c.remaining; return; }
+            const auto code = c.result[(phy[27] & 0x2000) ? 1 : 0];
+            phy[25] = std::uint16_t((phy[25] & 0x4000) | 0x100 | (code & 0x6FF));
+        }
+        if (miRegister != 0 || !(phy[0] & 0x8200)) return;
+        if (c.remaining) { --c.remaining; return; }
+        if (phy[0] & 0x8000) {
+            const auto saved = phy;
+            resetPhyStatus(miTarget);
+            for (unsigned n : {16u,18u,24u,25u}) phy[n] = saved[n];
+            phy[17] |= std::uint16_t(saved[17] & 64);
+            phy[27] = saved[27] & 0xE800;
+            if (map.part == 0x9252 && (phy[18] & 0x400)) {
+                phy[0] = 0x2100;
+                phy[27] |= 32;
+            }
+        } else {
+            phy[0] &= 0xFDFFu;
+            phy[31] &= 0xEFFFu;
+        }
+    }
+
     // Chip or selected PHY reset, never core or digital reset
     // (pp.135/194/215). The external PHY has its own reset domain.
     void resetPhyStatus(unsigned address) {
@@ -810,6 +870,11 @@ private:
         // Link starts latched low. The independent linkUp input is
         // sampled on consumption, never overwritten by the reset.
         auto& phy = phys[address];
+        phy[0] = linkDefaults() & (address == 1 ? 0x1000000u : 0x800000u) ? 0x2100 : 0x3100;
+        phy[4] = 0x101;
+        phy[7] = 0x2001;
+        phy[24] = 0x9B9D;
+        phy[25] = 0;
         phy[1] = 0x7809;
         // Identification pp.148-149/210-211/231-232. Synthetic revision zero.
         phy[2] = 7;
@@ -848,6 +913,7 @@ private:
             if (!(strapInputs & 2))
                 core[0xE05] = Byte((core[0xE05] & 0xFE) | (strapInputs & 1));
         }
+        phyDefaults.reset();
         resetPhyStatus(phyA());
         resetPhyStatus(1);
     }
@@ -1451,10 +1517,7 @@ private:
             data = readyLowReads ? 0u : 0x08000000u | polarity;
             // 53 pp.377-378, 54 pp.399-400. 100FD disables both
             // auto-negotiation and Auto-MDIX for the selected PHY.
-            if (data && map.part != 0x9252) {
-                if (core[0xE05] & 1) data |= 0x02800000u;
-                if (core[0xE05] & 16) data |= 0x05000000u;
-            }
+            if (data && map.part != 0x9252) data |= linkDefaults();
             if (readyLowReads) --readyLowReads;
         } else if (!write && map.pdi == 0x80 && a == 0x84 && hooks.system) {
             // PMT_CTRL remains readable while READY is low (pp. 49/59/59).
@@ -1465,10 +1528,8 @@ private:
             }
         } else if (readyLowReads) return Error::NotReady;
         else if (write && a == map.hwCfg && map.part != 0x9252 && map.pdi == 0x80) {
-            // This model only accepts LED changes. PHY settings must survive.
-            const Word phyBits = ((core[0xE05] & 1) ? 0x02800000u : 0u) |
-                                 ((core[0xE05] & 16) ? 0x05000000u : 0u);
-            if ((data & ~31u) != phyBits) return Error::Rights;
+            if (data & ~0x0780001Fu) return Error::Rights;
+            phyDefaults = data & 0x07800000u;
             polarity = Byte(data & 31);
         }
         else if (a == map.idRev || a == map.byteTest || a == map.hwCfg) {

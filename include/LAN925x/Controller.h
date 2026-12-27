@@ -226,6 +226,34 @@ struct MmdProgress {
 };
 #endif
 
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+enum class PhyAction : std::uint8_t {
+    None, SoftReset, Restart, Force10Half, Force10Full, Force100Half, Force100Full,
+    Near10, Near100, Connector10, Connector100, TdrTx, TdrRx, MatchedLength,
+    Advertisement, NextPage, TdrPattern, Crossover, LinkDefaults
+};
+enum class PhyLink : std::uint8_t { Unknown, Down, Up10, Up100 };
+struct PhyMaintenanceRequest {
+    MiiPhy phy{MiiPhy::External}; ///< Explicit integrated A or B.
+    ExternalPhy::Medium medium{static_cast<ExternalPhy::Medium>(255)};
+    PhyLink link{};
+    PhyAction action{};
+    std::uint32_t value{}; ///< Only for explicit configuration operations.
+};
+
+struct PhyMaintenanceProgress {
+    PhyAction action{};
+    std::optional<std::uint16_t> originalControl{}, originalIndication{}, originalSetting{};
+    std::optional<std::uint32_t> originalHardware{};
+    std::uint16_t polls{};
+    CoreEffect crossover{}, control{}, trigger{}, setting{}, restoreControl{}, restoreCrossover{};
+    bool testActive{}; ///< Verified loopback. Next check starts restoration.
+    bool restoreRequired{}, settingsRestored{};
+    std::optional<std::uint8_t> faultType{}, distance{}, matchedLength{}; ///< Raw codes on success.
+};
+namespace detail { enum class PhyStep : std::uint8_t; }
+#endif
+
 struct MiiResult {
     OperationResult detail{};
     std::uint32_t generation{};
@@ -245,6 +273,9 @@ struct MiiResult {
     std::array<std::optional<std::uint8_t>,3> beforeClear{};
 #if defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD
     std::optional<MmdProgress> mmd{}; ///< With MMD, read/write above describe only Transfer.
+#endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    std::optional<PhyMaintenanceProgress> maintenance{};
 #endif
 };
 
@@ -1357,6 +1388,12 @@ public:
                                                   std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
 #endif
 #endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    /// One isolated PHY. Keep the link partner and wiring under caller control.
+    [[nodiscard]] MiiResult startMaintenance(PhyMaintenanceRequest request, std::int64_t deadlineUs,
+                                              std::uint16_t phyPolls, std::uint16_t miPolls,
+                                              std::uint16_t csrPolls) noexcept;
+#endif
     [[nodiscard]] MiiResult check() noexcept;
 
 private:
@@ -1378,6 +1415,16 @@ private:
     void selectMmd(MmdPhase phase) noexcept;
     OperationCode observeExtended(std::uint16_t data) noexcept;
     MmdPhase phase_{};
+#endif
+#if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
+    PhyMaintenanceRequest maintenance_{};
+    std::uint16_t phyLimit_{}, sample_{};
+    detail::PhyStep phyStep_{};
+    void selectMaintenance(detail::PhyStep step) noexcept;
+    void maintenanceEffect(CoreEffect progress) noexcept;
+    OperationCode observeMaintenance(std::uint16_t data) noexcept;
+    OperationResult hardwareDefaults(bool write, unsigned reads, unsigned writes) noexcept;
+    void publishMaintenance() noexcept;
 #endif
     void commandEffect(bool write, CoreEffect progress) noexcept;
     void observe(std::uint16_t value) noexcept;

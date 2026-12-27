@@ -67,8 +67,8 @@ struct Rig {
         }
     }
 
-    MiiResult finish(MiiResult r) {
-        for (unsigned i = 0; i < 300 && r.detail.code == C::Pending; ++i) {
+    MiiResult finish(MiiResult r, unsigned checks = 300) {
+        for (unsigned i = 0; i < checks && r.detail.code == C::Pending; ++i) {
             check(!r.data && owner.state() == AccessState::Validating &&
                   owner.readUserRam(0,1,deadline,1).detail.code == C::Busy &&
                   work.startRead(P::B,2,deadline,2,1).detail.code == C::Busy,"exclusive pending");
