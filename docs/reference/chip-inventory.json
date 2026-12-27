@@ -14666,7 +14666,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17194,7 +17196,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17300,7 +17304,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17394,7 +17400,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17470,7 +17478,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17549,7 +17559,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17628,7 +17640,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17707,7 +17721,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17786,7 +17802,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17862,7 +17880,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -17938,7 +17958,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18014,7 +18036,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18090,7 +18114,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18166,7 +18192,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -18242,7 +18270,9 @@
       "disposition": "operation",
       "reason": "Host can use the documented function under its preconditions.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "width_bytes": 2,
@@ -20567,7 +20597,9 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -21597,7 +21629,9 @@
       "disposition": "operation",
       "reason": "Required for energy wake.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9252": {
           "pdi_read": "yes",
@@ -21842,7 +21876,9 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires a wake stimulus and independent PME or link capture during power changes.",
-      "test_names": [],
+      "test_names": [
+        "wake_sources"
+      ],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",

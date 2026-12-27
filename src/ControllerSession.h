@@ -56,6 +56,9 @@ private:
     detail::SystemReply readCheckedWord(SystemRegister reg, std::uint16_t laterReads = 0,
                                     std::uint16_t laterWrites = 0) noexcept;
     OperationResult finishHost(Operation op, OperationResult result, bool write, bool blocked = false) noexcept;
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    friend class Controller::Wake;
+#endif
     friend class Controller::Reset;
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
     friend class Controller::Power;
@@ -90,7 +93,7 @@ private:
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
                                    unsigned laterReads, unsigned laterWrites,
                                    std::optional<std::uint32_t> expectedIdle = {},
-                                   bool finalHostWrite = false, unsigned finalHostReads = 0) noexcept;
+                                   unsigned finalHostWrite = 0, unsigned finalHostReads = 0) noexcept;
     WireBudget* budget_{};
     bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };

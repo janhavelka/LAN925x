@@ -57,6 +57,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/SyncStart.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/SystemAccess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/UpperFifoWindow.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/Wake.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/Watchdogs.cpp")
 set(LAN925X_PRIVATE_HEADERS
     "${CMAKE_CURRENT_LIST_DIR}/../src/ClockAccess.h"

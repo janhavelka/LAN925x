@@ -289,6 +289,9 @@ public:
     // Tables 11-14 / 10-15. Keep the two integrated PHYs independent.
     struct ExtendedPhy {
         Dcq dcq{};
+        std::uint16_t wol{}, filter{}, crc{};
+        std::array<std::uint16_t,8> masks{}; // ascending PCS register order
+        std::array<std::uint16_t,3> mac{{65535,65535,65535}};
         std::uint16_t capability{}, errors{}, advertisement{}, partner{}, reservedControl{};
         unsigned consumed{};
         void wakeError() { if (errors != 65535) ++errors; }
@@ -386,12 +389,81 @@ public:
         const unsigned edge = up ? 0x200u : reportedUp ? 0x10u : 0u;
         const auto enabled = std::uint16_t(phy[30] & edge);
         phy[29] |= enabled;
+        if (enabled) latchPower(address);
         if (!(phy[17] & 64)) {
             auto& signals = primaryInterrupts[address];
             // Link loss releases link up, parallel detection fault and
             // page received. Their source flags survive until read.
             if (!up) signals &= 0xFDF9u;
             signals |= enabled;
+        }
+    }
+
+    void latchPower(unsigned address) {
+        power |= address == 1 ? 0x20000u : 0x10000u;
+        if (hooks.powerAccess) hooks.powerAccess();
+    }
+
+    void energy(unsigned address, bool on) {
+        auto& phy = phys.at(address);
+        const bool rising = on && !(phy[17] & 2);
+        phy[17] = std::uint16_t((phy[17] & 0xFFFD) | (on ? 2 : 0));
+        if (!on) primaryInterrupts[address] &= 0xFF7F;
+        if (rising && (phy[17] & 8192) && (phy[30] & 128)) {
+            phy[29] |= 128;
+            primaryInterrupts[address] |= 128;
+            latchPower(address);
+        }
+    }
+
+    // Frame excludes FCS. Supply the receiver's length and FCS verdict.
+    // Tables 11-4 and 10-4. Use the parallel byte equations independently
+    // of the driver's serial CRC and reconstruct the MAC from the words.
+    void packet(unsigned address, const Bytes& frame, bool valid = true) {
+        auto& e = extended.at(address);
+        if (!valid || frame.size() < 60) return;
+        Bytes mac;
+        for (auto v : e.mac) {
+            mac.push_back(Byte(v >> 8));
+            mac.push_back(Byte(v));
+        }
+        const Bytes sync(6,255);
+        const bool broadcast = std::equal(sync.begin(),sync.end(),frame.begin());
+        const bool exact = std::equal(mac.begin(),mac.end(),frame.begin());
+        const bool group = (frame[0] & 1) != 0;
+        unsigned events = (exact ? 8u : 0u) | (broadcast ? 1u : 0u);
+        if (broadcast || (exact && !group)) {
+            auto magic = sync;
+            for (int i = 0; i < 16; ++i) magic.insert(magic.end(),mac.begin(),mac.end());
+            if (std::search(frame.begin()+12,frame.end(),magic.begin(),magic.end()) != frame.end())
+                events |= 2;
+        }
+        const bool accept = broadcast ? (e.filter & 256) != 0 :
+            (exact && (e.filter & 1024)) || (group ? (e.filter & 512) : !(e.filter & 1024));
+        if (accept && (e.filter & 32768) && (e.wol & 4)) {
+            Word crc = 65535;
+            for (unsigned j = 0; j < 128; ++j) {
+                if (!(e.masks[7-j/16] & (1u << (j%16)))) continue;
+                const auto i = (e.filter & 255u) + j;
+                if (i >= frame.size()) { crc = 65536; break; }
+                Word f{};
+                for (unsigned b = 0; b < 8; ++b)
+                    f = (f << 1) | (((crc >> (15-b)) ^ (Word{frame[i]} >> b) ^ f) & 1);
+                crc = ((crc & 255) << 8) ^ ((f & 1) << 15) ^ (f << 2) ^ f;
+            }
+            if (crc == e.crc) {
+                e.filter |= 16384;
+                events |= 4;
+            }
+        }
+        e.wol |= std::uint16_t((events & e.wol) << 4);
+        if (!wakeInterrupt[address] && (e.wol & (e.wol >> 4) & 15)) {
+            wakeInterrupt[address] = true;
+            if (phys[address][30] & 256) {
+                phys[address][29] |= 256;
+                primaryInterrupts[address] |= 256;
+                latchPower(address);
+            }
         }
     }
 
@@ -485,7 +557,12 @@ public:
                 if (phys[miTarget][17] & 64)
                     field &= std::uint16_t(~(miValue & ~activeSources(miTarget) & 0x3FE));
             } else if (write && !external && miRegister == 17) {
+                const bool present = (field & 0x2002) == 2 && (miValue & 8192);
                 field = std::uint16_t((field & 2) | (miValue & 0x2040));
+                if (present) {
+                    field &= 0xFFFD;
+                    energy(miTarget,true);
+                }
             } else if (write) field = miValue;
             else {
                 if (!external) advancePhy();
@@ -945,7 +1022,17 @@ private:
         if (c.remaining) { --c.remaining; return; }
         if (phy[0] & 0x8000) {
             const auto saved = phy;
+            const auto prior = extended[miTarget];
+            const bool wol = wakeInterrupt[miTarget];
             resetPhyStatus(miTarget);
+            // Basic Control reset retains the WoL NASR fields.
+            auto& e = extended[miTarget];
+            e.wol = prior.wol;
+            e.filter = prior.filter;
+            e.crc = prior.crc;
+            e.masks = prior.masks;
+            e.mac = prior.mac;
+            wakeInterrupt[miTarget] = wol;
             for (unsigned n : {16u,18u,24u,25u}) phy[n] = saved[n];
             phy[17] |= std::uint16_t(saved[17] & 64);
             phy[27] = saved[27] & 0xE800;
@@ -981,6 +1068,7 @@ private:
         phy[13] = phy[14] = 0;
         phy[16] = 1;
         extended[address] = {};
+        wakeInterrupt[address] = false;
         phy[26] = 0; // Symbol errors clear on reset (pp.166/227/248).
         phy[31] &= 0xEFFFu; // Autodone clears. Speed is unspecified (pp.174/234/255).
         primaryInterrupts[address] = 0;
@@ -1178,6 +1266,22 @@ private:
         const bool newer = map.part != 0x9252;
         if ((control & 0xFFE0) != 0x4000) {
             core[0x511] = 32;
+            return;
+        }
+        if (dev == 3 && ((index >= 32784 && index <= 32786) ||
+            (index >= 32801 && index <= 32808) || (index >= 32865 && index <= 32867))) {
+            auto& field = index == 32784 ? e.wol : index == 32785 ? e.filter :
+                          index == 32786 ? e.crc : index < 32865 ? e.masks[index-32801u] : e.mac[index-32865u];
+            if (!write) {
+                core[0x514] = Byte(field);
+                core[0x515] = Byte(field >> 8);
+            } else if (index == 32784) {
+                field = std::uint16_t((field & 240 & ~miValue) | (miValue & 271));
+                wakeInterrupt[miTarget] = (field & (field >> 4) & 15) != 0;
+                if (!wakeInterrupt[miTarget]) primaryInterrupts[miTarget] &= 0xFEFF;
+            } else if (index == 32785)
+                field = std::uint16_t((field & 16384 & ~miValue) | (miValue & 0x87FF));
+            else field = miValue;
             return;
         }
         const bool dcq = newer && dev == 30 && index >= 16 && index <= 29;
@@ -1642,6 +1746,9 @@ private:
         const bool disable = (data & 0x200000) != 0;
         power = (data & fields) | (power & 0x30000u & ~data) |
                 (disable && disableArmed ? 0x200000u : 0u);
+        // A live PHY interrupt defeats an early PMT status clear.
+        for (unsigned a : {phyA(),1u})
+            if (primaryInterrupts[a] & phys[a][30]) latchPower(a);
         disableArmed = disable;
         if (sleep) {
             power |= 0x10000000;

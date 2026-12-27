@@ -107,6 +107,7 @@
       "src/SystemAccess.h",
       "src/SystemTiming.h",
       "src/UpperFifoWindow.cpp",
+      "src/Wake.cpp",
       "src/Watchdogs.cpp"
     ]
   }

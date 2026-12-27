@@ -1586,6 +1586,78 @@ the last command polls through cleanup. `restored` confirms readback
 of the old selectors and data. Only a verified release permits success.
 Retain the last result on abandonment. Destruction issues no I/O.
 
+## PHY wake sources
+
+Enable `LAN925X_ENABLE_WAKE` explicitly. The option works independently
+of power transitions and generic MMD access. Use a validated four-wire
+SPI 0x80 profile with external configuration EEPROM, primary PHY
+interrupts and exclusive management ownership across the entire call.
+Keep the board and peer quiescent during reconfiguration. Coordinate
+link changes and possible packet loss before enabling energy detection.
+
+1. Choose PHY A or B in a `WakeRequest`. Combine `wake::energy`,
+   `linkUp`, `linkDown`, `magic`, `broadcast`, `address` and `filter`
+   in `sources`. Each arm replaces **all** interrupt enables on this
+   PHY because any enabled PHY interrupt can latch a power event.
+   Record and restore ordinary interrupt policy separately. Arming
+   writes PHY 17.13 even for disarm and invalidates optional signal
+   quality preparation and both captures. A present carrier may
+   immediately assert INT7. Link edges are separate from energy.
+2. Declare the package and `WakePin`. LAN9252 supports IRQ only.
+   Configure [IRQ](#host-interrupts) and its `irq::power` source
+   separately. PME on 53/54 also requires the occupied pad mask,
+   including board wiring and EEPROM functions. Bits 0 to 3 mean
+   ERRLED, WAIT_ACK, SYNC0/LATCH0 and SYNC1/LATCH1. Zero explicitly
+   declares all four free. Check initial drive, pull resistors and
+   strap values. Disable competing functions in the EEPROM. ERRLED
+   can be forced on by a load error. PME defaults to continuous
+   open-drain low. Push-pull permits active high and either driver
+   can pulse for 50 ms. An enabled peer must use the same route.
+   Zero sources disarms the selected PHY and leaves the shared pad
+   mapped and its driver unchanged. Select IRQ when arming to remove
+   PME mapping once the peer is disarmed.
+3. Give the MAC in frame order. For the one filter use bank zero,
+   offset 0 to 255 from destination byte zero and a 1 to 128 byte
+   sample **starting at the offset**. Bit `j % 8` of mask byte
+   `j / 8` selects sample byte `j`. Select at least one byte and
+   none past the sample. With the filter off use zero length and
+   an empty mask. Exact address comparison replaces unrestricted
+   unicast. Any multicast and broadcast are independent additions.
+   The CRC covers selected bytes in order. CRC collisions are possible.
+4. Use `Controller::Wake w(controller)` and
+   `w.startArm(request, deadlineUs, miPolls, csrPolls)`. The workspace
+   copies packed words before any exchange. Call `w.check()` while
+   Pending. Arming gates the selected port, programs PHY controls
+   with zero in W1C lanes, then sets and verifies PMT_CTRL. Sticky
+   reasons survive. Observe and service old events before rearming.
+   [Sleep and wake](#power-states) are separate operations.
+5. After startup, `startObserve(phy, deadlineUs, miPolls, csrPolls)`
+   samples PMT_CTRL, PHY mode, mask, WUCSR and filter A. Its final
+   read **consumes all primary PHY 29 flags**. Save the result. Bits
+   9, 8, 7 and 4 indicate link up, WoL, energy and link down. WUCSR
+   bits 7 to 4 distinguish address, filter, magic and broadcast.
+   Samples are sequential. Acquisition alone can set ENERGYON.
+6. On the same workspace call
+   `startAcknowledge(deadlineUs, miPolls, csrPolls)` once. Startup,
+   reset or another management access to that PHY invalidates the
+   saved observation. Mask serviced INT7 until explicit rearm. Clear
+   saved filter and packet flags, check for remaining causes and
+   clear only the saved port's PMT status if sampled set. Read back
+   PMT. A new edge can keep status asserted. PHY 29 is left for the
+   next observation. Clear host `irq::power` last after servicing
+   both ports. Identical repeated causes may coalesce before W1C.
+   Check again before sleep. Never infer retention from WoL Configured.
+
+At most three exchanges per call. For MI limit M >= 2 and CSR limit
+C >= 1, use R = (39 + M)(3 + C) for a direct read, U = (50 + 2M)(3 + C)
+for a direct update, P = (120 + 7M)(3 + C) for a PCS read and
+W = (118 + 7M)(3 + C) for a PCS write. Each includes a fresh claim
+and verified restoration. Maximum totals are 5 + R + 3U + 16W for
+arming, 1 + 3R + 2P for observation and 4 + R + U + 2W + 2P for
+acknowledgement. Limits that risk cumulative byte overflow are refused.
+All steps share an absolute deadline and reserve the remaining minimum
+wire time. See [source review and vectors](reports/prompt_49.md).
+
 ## Power states
 
 Build both the library and client with `LAN925X_ENABLE_POWER=1` for
@@ -2261,6 +2333,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | --- | --- | --- |
 | `busNotReleased` | Stop every chip on the bus. Inspect saved results and restore CS inactive and exclusive control within the adapter bound. Invalidate every binding that may have seen unintended clocks or lost ownership. A known unaffected chip may resume only after bus recovery. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
+| Interrupted wake configuration or acknowledgement | Isolate the pad and peer. Check completed steps, the latest MI claim, consumed flags and both host write effects. Resolve CS, CSR and MI obligations. Revalidate startup and observe both ports again. A lost PHY 29 sample cannot be reconstructed. | Never replay an enable or clear. Reset externally if ownership or routing is unknown. Recheck retained events and configure explicitly before relying on wake. |
 | Possible sleep write | Restore CS and ownership. Assume sleep even after a lost reply. Only an explicit bounded wake can precede startup. Never probe for sleep or replay the command. | If wake may have started and fails or is abandoned, or clock or generation is uncertain, reset externally. Notify the controller of external reset or power loss, advance generation and validate startup. Bus loss alone keeps access blocked. |
 | Possible ECAT_DIS write | Account for a partial pair. After bus recovery, only an explicit verified enable can clear the counter or restore clocks. Revalidate startup before accessing the core. | Reset externally if block state cannot safely resume or enable cannot be confirmed. Notify and advance generation before startup. |
 | Interrupted mode selection or PHY power change | Resolve CS, CSR and MI obligations. After startup verify the PHY control and link or explicitly select a known mode again before deciding whether to sleep. Keep dependent outputs isolated. | Reset externally if ownership or PHY state remains unknown. Never infer that a transceiver reset restored register defaults. |

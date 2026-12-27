@@ -51,7 +51,8 @@ constexpr bool clearingPorts(Operation op) noexcept {
     return op == Operation::PhyPortClear || op == Operation::PhyBankClear;
 }
 
-#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+#if (defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE) || \
+    (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
     (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
 #define LAN925X_MII_INDIRECT 1
 #endif
@@ -98,6 +99,9 @@ constexpr bool signalOperation(Operation op) noexcept {
 constexpr bool indirect(Operation op) noexcept {
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     if (signalOperation(op)) return true;
+#endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    if (op == Operation::WakeRead || op == Operation::WakeWrite) return true;
 #endif
     return op == Operation::MmdRead || op == Operation::MmdConsume || op == Operation::EeeAdvertisement;
 }
@@ -156,6 +160,7 @@ struct Plan {
         return p == MmdPhase::AddressMode || p == MmdPhase::Index || p == MmdPhase::DataMode ||
                (p == MmdPhase::Transfer &&
                 (op == Operation::EeeAdvertisement || op == Operation::SignalQualityPrepare ||
+                 op == Operation::WakeWrite ||
                  op == Operation::SignalQualityCapture));
     }
 #endif
@@ -238,7 +243,7 @@ struct Plan {
             }
             return i;
         }
-        if (op == Operation::EdpdRead && i == std::size(begin)) return restore;
+        if ((op == Operation::EdpdRead || op == Operation::WakeMode) && i == std::size(begin)) return restore;
 #endif
         if (clearingPorts(op)) return i + (mode < 2 && clear[i] == Port2 ? 1u : 0u);
 #if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
@@ -330,6 +335,11 @@ bool permitted(Operation op, bool external, std::uint32_t number,
 #if defined(LAN925X_ENABLE_PHY_ID_WRITE) && LAN925X_ENABLE_PHY_ID_WRITE
     if (op == Operation::PhyIdentityWrite)
         return !external && (number == 2 || number == 3) && value <= 0xFFFFu;
+#endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    if (op == Operation::WakeMode) return !external && number == 17 && !mask && !value;
+    if (op == Operation::WakeArm)
+        return !external && number == 17 && mask == 8192 && !(value & ~mask);
 #endif
     if (op == Operation::MiiWrite) {
         // Integrated interrupt enables (pp.172-173,232-233,253-254)
@@ -500,6 +510,14 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
         valid = true;
     }
 #endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    if (op == Operation::WakeRead || op == Operation::WakeWrite) {
+        const auto i = selector.index;
+        valid = !external && selector.device == MmdDevice::Pcs && number == 14 &&
+                (i == 32784 || i == 32785 || (op == Operation::WakeWrite &&
+                 (i == 32786 || (i >= 32801 && i <= 32808) || (i >= 32865 && i <= 32867))));
+    }
+#endif
     if (external_) {
         if (mode < 2 || external_->address != (mode == 3 ? 0u : 2u))
             return refused(op,Code::InvalidRequest);
@@ -548,10 +566,16 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(Mii));
     session_ = ::new (storage_) Session(owner_,deadline);
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
-    session_->beginGroup(powerBudget_);
+    auto* budget = powerBudget_;
 #else
-    session_->beginGroup();
+    WireBudget* budget = nullptr;
 #endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    if (wakeBudget_) budget = wakeBudget_;
+    // An intervening PHY operation may consume flags, reset or reconfigure either port.
+    if (!external) ++owner_.wakeEpoch_[phy == MiiPhy::B ? 1 : 0];
+#endif
+    session_->beginGroup(budget);
     result_ = {};
     result_.detail.operation = op;
     result_.generation = owner_.last_.generation;
@@ -749,6 +773,16 @@ void Controller::Mii::observe(std::uint16_t v) noexcept {
             break;
         }
 #endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+        if (d.operation == Operation::WakeArm || d.operation == Operation::WakeMode) {
+            if (v & 64) {
+                outcome_ = Code::ConfigurationMismatch; // Require primary IRQ semantics.
+                step_ = restore;
+                code = Code::Pending;
+            } else if (mask_) word_ = value_; // 17.13 only, never echo ENERGYON or reserved bits.
+            break;
+        }
+#endif
         if (mask_) {
             if (r.registerNumber == 30) word_ &= 0x03FE; // Reserved bits write zero.
             else if ((v & 0x521F) != 1) {
@@ -784,6 +818,11 @@ void Controller::Mii::commandEffect(bool write, CoreEffect progress) noexcept {
 #if defined(LAN925X_MII_INDIRECT)
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     if (r.signal) signalEffect(progress);
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    // Energy detection can take the transceiver down without a further host command.
+    if (write && r.detail.operation == Operation::WakeArm && progress == CoreEffect::Possible)
+        owner_.resetSignalQuality(0);
+#endif
 #endif
     if (r.mmd) {
         r.mmd->commands[static_cast<unsigned>(phase_)] = progress;
@@ -899,7 +938,14 @@ MiiResult Controller::Mii::check() noexcept {
     } else
 #endif
     {
-        reply = session_->advanceGroup(request,csrPolls_,reads,writes,r.lastCommand,hostReads != 0,hostReads);
+        unsigned hostWrites = hostReads != 0;
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+        reads += laterReads_;
+        writes += laterWrites_;
+        hostReads += hostReads_;
+        hostWrites += hostWrites_;
+#endif
+        reply = session_->advanceGroup(request,csrPolls_,reads,writes,r.lastCommand,hostWrites,hostReads);
     }
     const auto prior = d.open;
     d = reply.detail;

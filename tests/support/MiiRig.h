@@ -125,4 +125,44 @@ inline std::vector<Bytes> wire(Part p, Word hz, Byte phy, Byte reg, std::optiona
     return frames;
 }
 
+struct MmdTrace {
+    std::vector<Bytes> frames;
+    std::vector<std::size_t> commands; // CSR field offsets, starting at zero
+    MmdTrace(Part p, Word hz, Byte phy, MmdSelector s, std::optional<Word> payload = {}) {
+        auto read = [&](Byte lo) {
+            if (hz <= 30000000) return Bytes{3,3,lo,0,0,0,Byte(p.first() ? 0 : 255)};
+            return p.first() ? Bytes{11,3,lo,0,0,0,0,0} : Bytes{11,3,lo,4,0,0,0,0,0};
+        };
+        auto csr = [&](Byte offset, std::optional<Word> data = {}) {
+            const Byte width = offset == 16 || offset == 20 ? 2 : 1;
+            frames.push_back(read(4));
+            if (data) frames.push_back({2,3,0,Byte(*data),Byte(*data>>8),0,0});
+            frames.push_back({2,3,4,offset,5,width,Byte(data ? 128 : 192)});
+            frames.push_back(read(4));
+            if (!data) frames.push_back(read(0));
+        };
+        auto guard = [&] { csr(22); csr(23); csr(16); };
+        auto mi = [&](Byte reg, std::optional<Word> data = {}) {
+            guard(); csr(19,reg);
+            if (data) { csr(20,data); csr(20); }
+            csr(18); csr(19); guard();
+            commands.push_back(frames.size()/4);
+            csr(16,data ? 512 : 256); csr(16); csr(16);
+            if (!data) { guard(); csr(20); }
+        };
+        csr(16); csr(22); csr(23); csr(23,1);
+        guard(); csr(18); csr(19); csr(20);
+        guard(); csr(18,phy);
+        if (payload && s.device == MmdDevice::AutoNegotiation) mi(16);
+        const auto device = static_cast<Word>(s.device);
+        mi(13,device); mi(13);
+        mi(14,s.index); mi(14);
+        mi(13,16384+device); mi(13);
+        mi(14,payload);
+        guard(); csr(18,17); csr(19,31); csr(20,0x1234);
+        csr(18); csr(19); csr(20);
+        guard(); csr(23,0); csr(23);
+    }
+};
+
 } // namespace mii_test

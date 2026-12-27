@@ -1,0 +1,507 @@
+#include "support/MiiRig.h"
+#include "support/IrqModel.h"
+
+namespace {
+using namespace mii_test;
+template<class T, class = void> constexpr bool enabled = false;
+template<class T> constexpr bool enabled<T,std::void_t<typename T::Wake>> = true;
+
+void ordinary(Part p) {
+    Rig rig(p);
+    auto& m = rig.m;
+    auto& e = m.extended[0];
+    e.wol = 0x111;
+    e.filter = 0xC0FF;
+    e.masks[7] = 123;
+    m.power = 0x14000;
+    check(rig.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
+          e.wol == 0x111 && e.filter == 0xC0FF && e.masks[7] == 123 &&
+          !m.miReads && !m.miWrites && m.power == 0x14000,"startup preserves armed and pending sources");
+}
+
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+static_assert(enabled<Controller>);
+using Wake = Controller::Wake;
+static_assert(!std::is_copy_constructible_v<Wake> && !std::is_move_constructible_v<Wake>);
+
+WakeRequest request(Part p, Word sources, P target = P::A) {
+    WakeRequest r{};
+    r.phy = target;
+    r.sources = sources;
+    r.route = {WakePin::Irq,p.device == Device::Lan9254 ? PinPackage::Tqfp80 : PinPackage::Qfn64};
+    r.mac = {0,17,34,51,68,85};
+    if (sources & wake::filter) {
+        auto& f = r.filter;
+        f.offset = 14;
+        f.length = 128;
+        f.matchAddress = true;
+        f.anyMulticast = true;
+        f.broadcast = true;
+        // Outside check input "123456789" scattered across all eight words.
+        unsigned i = 0;
+        for (auto j : {0u,10u,17u,34u,51u,68u,85u,102u,127u}) {
+            f.sample[j] = Byte(49+i++);
+            f.mask[j/8] |= Byte(1u << (j%8));
+        }
+    }
+    return r;
+}
+
+WakeResult finish(Rig& rig, Wake& w, WakeResult r) {
+    for (unsigned i = 0; i < 10000 && r.detail.code == C::Pending; ++i) {
+        check(rig.owner.state() == AccessState::Validating &&
+              rig.work.startRead(P::A,2,deadline,2,1).detail.code == C::Busy &&
+              w.startObserve(P::A,deadline,2,1).detail.code == C::Busy,"exclusive during and between claims");
+        const auto n = r.detail.attempts;
+        r = w.check();
+        check(r.detail.attempts >= n && r.detail.attempts-n <= 3,"bounded next call");
+    }
+    check(r.detail.code != C::Pending,"finite sequence");
+    return r;
+}
+
+struct Expected {
+    Part p;
+    Byte phy;
+    std::vector<Bytes> frames{};
+    void append(const std::vector<Bytes>& v) { frames.insert(frames.end(),v.begin(),v.end()); }
+    void direct(Byte reg, std::optional<Word> v = {}) { append(wire(p,40000000,phy,reg,v,1)); }
+    void pcs(Word index, std::optional<Word> v = {}) {
+        append(MmdTrace(p,40000000,phy,{MmdDevice::Pcs,index},v).frames);
+    }
+    void power() {
+        frames.push_back(p.first() ? Bytes{11,0,132,0,0,0,0,0} : Bytes{11,0,132,4,0,0,0,0,0});
+    }
+    void write(Byte enables, Byte clear) { frames.push_back({2,0,132,0,enables,clear,44}); }
+    void compare(ChipModel& m, const WakeResult& r) {
+        const auto& d = r.detail;
+        check(d.code == C::Success && d.attempts == frames.size() && flags(d.open) &&
+              m.bus.sessions == frames.size() && m.log.size() == frames.size(),"exact frame count");
+        std::size_t n{};
+        for (std::size_t i = 0; i < frames.size() && i < m.log.size(); ++i) {
+            const auto& s = m.log[i];
+            n += frames[i].size();
+            check(s.requested == frames[i] && s.clocked == frames[i].size() && s.miso.size() == s.clocked &&
+                  s.reported.received == s.clocked && s.released && s.deadline == deadline &&
+                  s.error == Error::None,"exact MOSI RX CS deadline");
+        }
+        check(d.sent == n && d.received == n,"aggregate progress");
+        m.log.clear();
+        m.bus.sessions = 0;
+        frames.clear();
+    }
+};
+
+Bytes packet() {
+    Bytes b(150);
+    const Bytes mac{0,17,34,51,68,85};
+    std::copy(mac.begin(),mac.end(),b.begin());
+    Byte digit = 49;
+    for (auto i : {14u,24u,31u,48u,65u,82u,99u,116u,141u}) b[i] = digit++;
+    return b;
+}
+
+void transcript(Part p, P target) {
+    Rig rig(p,3);
+    auto& m = rig.m;
+    const Byte a = target == P::A ? 2 : 1;
+    const Byte peer = a == 1 ? 2 : 1;
+    const Byte other = a == 1 ? 64 : 128;
+    const Byte status = a == 1 ? 2 : 1;
+    auto& e = m.extended[a];
+    m.power = 0x2C00C000u | (a == 1 ? 0x10000u : 0x20000u);
+    m.energy(a,false);
+    Wake w(rig.owner);
+    auto r = finish(rig,w,w.startArm(request(p,127,target),deadline,2,1));
+    Expected x{p,a};
+    x.power(); x.direct(17); x.write(other,0); x.direct(30,0);
+    x.pcs(32784,0); x.pcs(32785,0);
+    x.pcs(32865,17); x.pcs(32866,0x2233); x.pcs(32867,0x4455);
+    // RevEng CRC-16/MODBUS check 0x4B37, reverse the final register bits.
+    x.pcs(32808,1025); x.pcs(32807,2); x.pcs(32806,4); x.pcs(32805,8);
+    x.pcs(32804,16); x.pcs(32803,32); x.pcs(32802,64); x.pcs(32801,32768);
+    x.pcs(32786,0xECD2); x.pcs(32785,0x870E);
+    x.direct(30,0x390); x.pcs(32784,0x10F); x.direct(17,8192);
+    x.power(); x.write(192,0); x.power();
+    check(e.crc == 0xECD2 && e.filter == 0x870E && e.wol == 0x10F &&
+          !m.extended[peer].wol && m.phys[peer][30] == 0x82 && r.completed == 25 &&
+          r.powerWrite == Effect::Completed,"one bank and one target only");
+    x.compare(m,r);
+
+    m.packet(a,packet());
+    m.energy(a,true);
+    m.setPhyLink(a,true);
+    check(e.wol == 0x1CF && e.filter == 0xC70E && m.power == 0x2C03C000u,"simultaneous causes");
+    // A deliberately wrong-order raw model write cannot dismiss a live interrupt.
+    auto port = m.port();
+    Byte tx[]{2,0,132,0,192,status,44}, rx[7]{};
+    (void)port.exchange(port.context,tx,rx,7,deadline);
+    check(m.log.back().error == Error::None && m.power == 0x2C03C000u,"PHY first");
+    m.log.clear();
+    m.bus.sessions = 0;
+    r = finish(rig,w,w.startObserve(target,deadline,2,1));
+    x.power(); x.direct(17); x.direct(30); x.pcs(32784); x.pcs(32785); x.direct(29);
+    x.compare(m,r);
+    check(r.control == 0x1CF && r.filter == 0xC70E && r.consumed == Effect::Completed &&
+          r.interrupts == 0x380 && r.mask == 0x390 && r.mode == 8194 && !m.phys[a][29] &&
+          e.wol == 0x1CF && m.power == 0x2C03C000u,"save consuming flags before acknowledging");
+    r = finish(rig,w,w.startAcknowledge(deadline,2,1));
+    x.power(); x.direct(17); x.direct(30,0x310); x.pcs(32785,0xC70E); x.pcs(32784,0x1CF);
+    x.pcs(32785); x.pcs(32784); x.power(); x.write(192,status); x.power();
+    x.compare(m,r);
+    check(e.wol == 0x10F && e.filter == 0x870E && m.phys[a][30] == 0x310 &&
+          m.power == (a == 1 ? 0x2C01C000u : 0x2C02C000u) &&
+          w.startAcknowledge(deadline,2,1).detail.code == C::InvalidRequest && m.log.empty(),
+          "one acknowledgement, retain rearm fields, peer status and clock selections");
+}
+
+void matches(Part p) {
+    for (Word source : {wake::magic,wake::address,wake::broadcast,wake::filter,
+                        wake::energy,wake::linkUp,wake::linkDown}) {
+        Rig rig(p);
+        auto& m = rig.m;
+        auto& e = m.extended[0];
+        m.energy(0,false);
+        if (source == wake::linkUp) {
+            m.setPhyLink(0,true);
+            m.phys[0][1] |= 4;
+        }
+        Wake w(rig.owner);
+        auto r = finish(rig,w,w.startArm(request(p,source),deadline,2,1));
+        check(r.detail.code == C::Success && !(m.power & 0x10000),"one source");
+        if (source == wake::energy) {
+            m.setPhyLink(0,true);
+            check(!m.primaryInterrupts[0] && (m.phys[0][17] & 8192),"link is not energy");
+            m.energy(0,true);
+        } else if (source & (wake::linkUp | wake::linkDown)) {
+            const bool rising = source == wake::linkUp;
+            m.setPhyLink(0,!rising);
+            m.phys[0][1] |= 4;
+            check(!m.primaryInterrupts[0] && !(m.phys[0][17] & 8192),"opposite link edge masked");
+            m.setPhyLink(0,rising);
+        } else {
+            auto b = packet();
+            unsigned changed = 5;
+            if (source == wake::magic) {
+                std::fill_n(b.begin()+20,6,Byte{255});
+                for (int i = 0; i < 16; ++i) std::copy_n(b.begin(),6,b.begin()+26+6*i);
+                changed = 121;
+            } else if (source == wake::broadcast) std::fill_n(b.begin(),6,Byte{255});
+            else if (source == wake::filter) {
+                changed = 141;
+                b[140] ^= 32; // Ignored hole.
+                b[1] ^= 1;
+                m.packet(0,b);
+                check(!(e.wol & 240),"incorrect unicast but correct CRC");
+                b[1] ^= 1;
+                m.packet(0,Bytes(b.begin(),b.begin()+141));
+                check(!(e.wol & 240),"short filter window");
+            }
+            m.packet(0,b,false);
+            b[changed] ^= 1;
+            m.packet(0,b);
+            check(!(e.wol & 240) && !(m.power & 0x10000),"bad FCS or one-bit near miss");
+            b[changed] ^= 1;
+            m.packet(0,b);
+            check((e.wol & 240u) == source*16,"exact packet source");
+        }
+        check((m.power & 0x14000) == 0x14000 && m.primaryInterrupts[0] == m.phys[0][30],
+              "event follows selected mask");
+    }
+    Rig rig(p);
+    auto& m = rig.m;
+    Wake w(rig.owner);
+    auto r = finish(rig,w,w.startArm(request(p,wake::energy),deadline,2,1));
+    check(r.detail.code == C::Success && m.power == 0x14000,"energy already present");
+    r = finish(rig,w,w.startArm(request(p,0),deadline,2,1));
+    check(r.detail.code == C::Success && m.power == 0x10000 && !m.phys[0][30] &&
+          !(m.phys[0][17] & 8192),"disarm without clearing");
+}
+
+void guards(Part p) {
+    Rig rig(p);
+    Wake w(rig.owner);
+    auto& m = rig.m;
+    unsigned samples{};
+    m.hooks.observing = [&] { ++samples; };
+    for (unsigned i = 0; i < 12; ++i) {
+        auto q = request(p,wake::filter);
+        if (!i) q.filter.length = 129;
+        if (i == 1) q.filter.length = 0;
+        if (i == 2) q.filter.length = 127;
+        if (i == 3) q.filter.bank = 1;
+        if (i == 4) q.filter.mask = {};
+        if (i == 5) q.filter.offset = 256;
+        if (i == 6) q.phy = P::External;
+        if (i == 7) q.sources = 128;
+        if (i == 8) q.route.pin = WakePin::Undeclared;
+        if (i == 9) q.route.package = PinPackage::Unknown;
+        if (i == 10) q.route.pin = static_cast<WakePin>(255);
+        if (i == 11) q.route.activeHigh = true;
+        check(w.startArm(q,deadline,2,1).detail.code == C::InvalidRequest,"invalid request");
+    }
+    check(w.startObserve(P::External,deadline,2,1).detail.code == C::InvalidRequest &&
+          w.startObserve(P::A,deadline,1,1).detail.code == C::InvalidRequest &&
+          w.startObserve(P::A,deadline,2,0).detail.code == C::InvalidRequest &&
+          w.startObserve(P::A,deadline,65535,65535).detail.code == C::InvalidRequest &&
+          !samples && m.log.empty(),"silent limits");
+    check(w.startArm(request(p,127),m.bus.nowUs+5000,2,1).detail.code == C::Deadline &&
+          m.log.empty(),"full minimum reserved before CS");
+    for (unsigned n = 1; n <= 4; ++n) {
+        auto q = request(p,wake::broadcast);
+        q.route.pin = static_cast<WakePin>(n+1);
+        check(w.startArm(q,deadline,2,1).detail.code == C::InvalidRequest,"missing board roles");
+        q.route.occupied = Byte(1u << (n-1));
+        check(w.startArm(q,deadline,2,1).detail.code == C::InvalidRequest,"pad busy");
+        q.route.activeHigh = true;
+        q.route.occupied = 0;
+        check(w.startArm(q,deadline,2,1).detail.code == C::InvalidRequest && m.log.empty(),
+              "open drain always low");
+        q.route.pushPull = q.route.pulse50ms = true;
+        if (p.first()) {
+            check(w.startArm(q,deadline,2,1).detail.code == C::InvalidRequest && m.log.empty(),"IRQ only");
+        } else {
+            Rig good(p);
+            Wake out(good.owner);
+            const auto r = finish(good,out,out.startArm(q,deadline,2,1));
+            check(r.detail.code == C::Success && good.m.power == (0x404Eu | (n << 7)),"PME pin fields");
+        }
+    }
+    m.phys[0][17] |= 64;
+    const auto r = finish(rig,w,w.startArm(request(p,1),deadline,2,1));
+    check(r.detail.code == C::ConfigurationMismatch && !m.miWrites && !m.power,"primary interrupts only");
+}
+
+void saved(Part p) {
+    Rig rig(p), other(p);
+    Wake a(rig.owner), b(rig.owner), independent(other.owner);
+    auto& m = rig.m;
+    m.power = 0x3C000;
+    m.extended[0].wol = 0x111;
+    m.extended[1].wol = 0x122;
+    auto r = a.startObserve(P::A,deadline,2,1);
+    check(finish(other,independent,independent.startArm(request(p,1),deadline,2,1)).detail.code == C::Success &&
+          other.m.power == 0x4000 && m.power == 0x3C000,"independent bindings");
+    check(finish(rig,a,r).control == 0x111 &&
+          finish(rig,b,b.startObserve(P::B,deadline,2,1)).control == 0x122 &&
+          finish(rig,a,a.startAcknowledge(deadline,2,1)).detail.code == C::Success &&
+          m.power == 0x2C000 && m.extended[1].wol == 0x122,"two saved causes");
+    const auto n = m.log.size();
+    m.reset();
+    r = b.startAcknowledge(deadline,2,1);
+    check(r.detail.code == C::Invalidated && r.detail.attempt.generationChanged && m.log.size() == n &&
+          rig.owner.state() == AccessState::Closed,"reset before acknowledgement");
+
+    Rig race(p);
+    Wake c(race.owner);
+    auto& chip = race.m;
+    chip.power = 0x14000;
+    chip.extended[0].wol = 0x113;
+    r = finish(race,c,c.startObserve(P::A,deadline,2,1));
+    chip.extended[0].wol |= 32;
+    r = finish(race,c,c.startAcknowledge(deadline,2,1));
+    check(r.detail.code == C::NotReady && r.control == 0x123 && chip.power == 0x14000 &&
+          r.powerWrite == Effect::None && r.detail.open.writePossiblyCommitted,"new cause keeps PMT latched");
+}
+
+void notification(Part p) {
+    IrqModel chip(p.map);
+    Controller owner(chip.port(),{p.device,SpiPdi::Compatibility,0x1234,3,40000000,80000000,true},
+                     {0x5678,0,1,p.first() ? std::nullopt : std::optional<Byte>(0)});
+    chip.elapsed = 0;
+    chip.reset();
+    check(owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
+          owner.configureIrq(IrqPin::OpenDrainLow,true,0,false,deadline).code == C::Success &&
+          owner.setIrqSources(irq::power,deadline).code == C::Success,"explicit IRQ path");
+    Wake w(owner);
+    auto run = [&](WakeResult r) {
+        while (r.detail.code == C::Pending) r = w.check();
+        return r;
+    };
+    auto q = request(p,wake::filter);
+    q.filter.matchAddress = false;
+    check(run(w.startArm(q,deadline,2,1)).detail.code == C::Success,"notification configured");
+    for (auto dest : {0u,1u,255u}) {
+        auto frame = packet();
+        if (dest == 255) std::fill_n(frame.begin(),6,Byte{255});
+        else frame[0] = Byte(dest);
+        frame[1] = Byte(dest);
+        chip.packet(0,frame);
+        check(chip.asserted() && owner.clearIrq(irq::power,deadline).code == C::Busy &&
+              run(w.startObserve(P::A,deadline,2,1)).control == 0x144 &&
+              run(w.startAcknowledge(deadline,2,1)).detail.code == C::Success &&
+              chip.asserted() && owner.clearIrq(irq::power,deadline).code == C::Success &&
+              !chip.asserted(),"unicast multicast broadcast and IRQ last");
+    }
+    if (!p.first()) {
+        q.phy = P::B;
+        q.route.pin = WakePin::WaitAck;
+        q.route.occupied = 0;
+        const auto writes = chip.miWrites;
+        check(run(w.startArm(q,deadline,2,1)).detail.code == C::ConfigurationMismatch &&
+              chip.miWrites == writes && chip.power == 0x4000,"no peer rerouting");
+    }
+}
+
+void duringArm(Part p) {
+    Rig rig(p);
+    auto& m = rig.m;
+    auto& e = m.extended[0];
+    Wake w(rig.owner);
+    auto r = w.startArm(request(p,wake::address),deadline,2,1);
+    while (r.detail.code == C::Pending && !(e.wol & 8)) r = w.check();
+    m.packet(0,packet());
+    r = finish(rig,w,r);
+    check(r.detail.code == C::Success && (m.power & 0x14000) == 0x14000,
+          "first packet after enabling detection reaches PMT");
+
+    Rig retained(p);
+    auto& chip = retained.m;
+    auto& phy = chip.phys[0];
+    Wake work(retained.owner);
+    chip.extended[0].mac = {17,0x2233,0x4455};
+    chip.extended[0].wol = 0x108;
+    phy[30] = 0;
+    chip.packet(0,packet());
+    phy[30] = 256;
+    r = finish(retained,work,work.startObserve(P::A,deadline,2,1));
+    check(r.control == 0x188 && !chip.power,"masked flag retained without host interrupt");
+    r = finish(retained,work,work.startAcknowledge(deadline,2,1));
+    check(r.detail.code == C::Success && r.powerWrite == Effect::None &&
+          chip.extended[0].wol == 0x108,"clear only saved PHY flags");
+    chip.packet(0,packet());
+    check(chip.power == 0x10000,"next packet can raise WOL_INT");
+
+    Rig late(p);
+    auto& l = late.m;
+    Wake service(late.owner);
+    l.power = 0x14000;
+    l.phys[0][17] = 8192;
+    l.phys[0][30] = 384;
+    check(finish(late,service,service.startObserve(P::A,deadline,2,1)).interrupts == 0,"quiet at sample");
+    l.energy(0,true);
+    r = finish(late,service,service.startAcknowledge(deadline,2,1));
+    check(r.detail.code == C::NotReady && l.power == 0x14000 && l.phys[0][29] == 128 &&
+          r.consumed == Effect::None,"late energy remains available for dedicated service");
+    check(late.owner.startup(deadline,{2,1,1}).detail.code == C::Success &&
+          finish(late,service,service.startObserve(P::A,deadline,2,1)).interrupts == 128 &&
+          finish(late,service,service.startAcknowledge(deadline,2,1)).detail.code == C::Success &&
+          l.phys[0][30] == 256 && l.power == 0x4000,"service and mask retained energy");
+}
+
+void delayedAndReset(Part p) {
+    Rig rig(p);
+    auto& m = rig.m;
+    Wake w(rig.owner);
+    m.busyReads = 1;
+    m.miReadDelay = m.miWriteDelay = 2;
+    auto r = finish(rig,w,w.startArm(request(p,127),deadline,3,2));
+    check(r.detail.code == C::Success && r.detail.attempts == 12175 &&
+          m.bus.sessions == 12175 && flags(r.detail.open),"three MI polls and two CSR polls at every step");
+    m.packet(0,packet());
+    r = finish(rig,w,w.startObserve(P::A,deadline,3,2));
+    check(r.detail.code == C::Success && r.control == 0x1CF && r.detail.attempts == 2041,
+          "delayed observation");
+    m.busyReads = 0;
+    Controller::Reset reset(rig.owner);
+    auto result = reset.start(ResetScope::PhyA,deadline,2);
+    while (result.detail.code == C::Pending) {
+        m.bus.advance(102);
+        result = reset.check();
+    }
+    const auto n = m.log.size();
+    check(result.detail.code == C::Success && rig.owner.state() == AccessState::Ready &&
+          w.startAcknowledge(deadline,2,1).detail.code == C::Invalidated && m.log.size() == n,
+          "selected PHY reset invalidates saved reason even with unchanged generation");
+
+    Rig abandoned(p);
+    {
+        Wake operation(abandoned.owner);
+        auto pending = operation.startArm(request(p,1),deadline,2,1);
+        while (pending.detail.code == C::Pending && pending.disable == Effect::None) pending = operation.check();
+        check(pending.detail.code == C::Pending && pending.detail.open.writePossiblyCommitted &&
+              pending.completed == 3,"incomplete programming visible between claims");
+    }
+    check(abandoned.owner.state() == AccessState::Uncertain,"abandonment closes access");
+}
+
+void faults(Part p) {
+    constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
+                        C::Invalidated,C::CleanupError};
+    // Broadcast arm. Three direct updates, one direct read, three PCS writes,
+    // five host frames. Observe consumes PHY 29 after two direct and two PCS reads.
+    constexpr unsigned arm = 3*216+164+3*528+5;
+    constexpr unsigned consume = 1+2*164+2*536+83;
+    constexpr unsigned ack = 1+164+528+2*536+2;
+    for (unsigned path = 0; path < 4; ++path) for (unsigned k = 0; k < 6; ++k) {
+        Rig rig(p);
+        auto& m = rig.m;
+        Wake w(rig.owner);
+        if (path == 2 || path == 3) {
+            m.extended[0].wol = 0x111;
+            m.power = 0x14000;
+            m.phys[0][29] = 256;
+        }
+        if (path == 3) {
+            check(finish(rig,w,w.startObserve(P::A,deadline,2,1)).control == 0x111,"saved before fault");
+            m.log.clear();
+            m.bus.sessions = 0;
+        }
+        const unsigned n = !path ? arm-1 : path == 1 ? 1+164+1+216+4*115+3 :
+                           path == 2 ? consume : ack;
+        auto& f = m.fault(n);
+        if (!k) f.refuse = true;
+        if (k == 1) f.stopAfter = 6;
+        if (k == 2) f.loseAfter = 0;
+        if (k == 3) f.lateAfter = 1;
+        if (k == 4) f.resetAfter = 7;
+        if (k == 5) f.releaseAfter = 1;
+        auto r = finish(rig,w,path == 3 ? w.startAcknowledge(deadline,2,1) :
+            path == 2 ? w.startObserve(P::A,deadline,2,1) : w.startArm(request(p,1),deadline,2,1));
+        const auto& d = r.detail;
+        const bool mi = path == 1 || path == 2;
+        const bool possible = mi && k;
+        check(d.code == codes[k] && d.attempts == n && m.log.size() == n &&
+              flags(d.open,mi,possible,possible,path != 2 || possible,k == 5) &&
+              d.nativeError == (k ? 0 : -9) && d.cleanupError == (k == 5 ? -6 : 0) &&
+              d.attempt.lateReturn() == (k == 3) && m.bus.sessions == n-(k ? 0u : 1u),
+              "fault and open obligations");
+        if (mi) {
+            check(m.log.back().requested == Bytes{2,3,4,16,5,2,128} && r.access &&
+                  (path == 1 ? r.access->write : r.consumed) == (k ? Effect::Possible : Effect::None),
+                  "command progress at launch");
+        } else {
+            check(r.powerWrite == (k ? Effect::Possible : Effect::None) &&
+                  (k == 4 || (path == 3 ? !(m.power & 0x10000) : bool(m.power & 0x4000)) == (k >= 2)),
+                  "final host write acceptance");
+        }
+        check(w.check().detail.code == C::InvalidRequest && rig.owner.state() ==
+              (k == 4 ? AccessState::Closed : AccessState::Uncertain) &&
+              w.startObserve(P::A,deadline,2,1).detail.code == C::NotReady && m.log.size() == n,"no replay");
+        if (k == 5) m.release();
+        m.reset();
+        check(rig.owner.startup(m.bus.nowUs+deadline,{2,1,1}).detail.code == C::Success,"reset and revalidate");
+    }
+}
+#else
+static_assert(!enabled<Controller>);
+#endif
+} // namespace
+
+int main() {
+    for (auto p : parts) {
+        ordinary(p);
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+        transcript(p,P::A);
+        transcript(p,P::B);
+        matches(p);
+        guards(p);
+        saved(p);
+        duringArm(p);
+        notification(p);
+        delayedAndReset(p);
+        faults(p);
+#endif
+    }
+    return failures ? 1 : 0;
+}

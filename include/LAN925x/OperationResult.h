@@ -51,7 +51,8 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
                                       ClockWrite, SyncStartWrite, MmdRead, MmdConsume,
                                       EdpdRead, EdpdWrite, EeeEnable, EeeAdvertisement, PhyMaintenance,
                                       SignalQualityPrepare, SignalQualityCapture, SignalQualityRead,
-                                      PhyPower, PhyPowerCheck, PowerSelect, Sleep, Wake, CoreDisable, CoreEnable };
+                                      PhyPower, PhyPowerCheck, PowerSelect, Sleep, Wake, CoreDisable, CoreEnable,
+                                      WakeArm, WakeObserve, WakeAcknowledge, WakeMode, WakeRead, WakeWrite };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,
     ResetRequest, ResetHold, ResetPoll, FifoIdle, FifoStage, FifoLaunch, FifoCredits,

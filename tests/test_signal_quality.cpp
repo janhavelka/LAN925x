@@ -407,6 +407,23 @@ void phyPower(Part p) {
 }
 #endif
 
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+void energyDetection(Part p) {
+    Rig rig(p,3);
+    prepareRig(rig);
+    exact(rig,rig.work,P::A,2,captureOp);
+    exact(rig,rig.work,P::B,1,captureOp);
+    Controller::Wake w(rig.owner);
+    WakeRequest q{P::A,wake::energy,
+                  {WakePin::Irq,p.device == Device::Lan9254 ? PinPackage::Tqfp80 : PinPackage::Qfn64}};
+    auto r = w.startArm(q,deadline,2,1);
+    while (r.detail.code == C::Pending) r = w.check();
+    const auto state = rig.owner.signalQualityState();
+    check(r.detail.code == C::Success && state.testMode == 3 && state.touched == 3 &&
+          !state.prepared && !state.captured,"energy mode invalidates captures and retains test state");
+}
+#endif
+
 void measurementFaults(Part p, Operation op) {
     const QualityTrace trace(1,op);
     constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
@@ -576,6 +593,9 @@ int main() {
             measurements(p,3);
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
             phyPower(p);
+#endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+            energyDetection(p);
 #endif
             measurementFaults(p,captureOp);
             measurementFaults(p,readOp);

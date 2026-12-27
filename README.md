@@ -52,6 +52,9 @@ and reset procedure remain unconfirmed.
 [Power transitions](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#power-states)
 require `LAN925X_ENABLE_POWER`. The option defaults to off. D3 stops
 CLK_25 on LAN9253/54. SPI wake remains bench-unverified.
+[PHY wake sources and PME](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-wake-sources)
+require `LAN925X_ENABLE_WAKE` and an explicit IRQ or PME route. This
+option defaults to off. Startup leaves wake settings and causes intact.
 The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
 records identity, status, events and error counters without acknowledging
 pending requests. It can restart the PDI watchdog.

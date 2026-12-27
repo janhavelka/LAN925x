@@ -215,7 +215,8 @@ struct MmdSelector {
     std::uint32_t index{}; ///< Decimal register number, validated before narrowing.
 };
 
-#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+#if (defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE) || \
+    (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
     (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
 enum class MmdPhase : std::uint8_t {
     CheckEnable, AddressMode, CheckAddressMode, Index, CheckIndex, DataMode, CheckDataMode, Transfer
@@ -311,7 +312,8 @@ struct MiiResult {
     CoreEffect portClear{}; ///< One CSR write can clear bits 5 and 3 across ALL ports.
     std::optional<std::uint8_t> port{}; ///< Requested single port. Empty for a whole-bank clear.
     std::array<std::optional<std::uint8_t>,3> beforeClear{};
-#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+#if (defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE) || \
+    (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
     (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
     std::optional<MmdProgress> mmd{}; ///< With MMD, read/write above describe only Transfer.
 #endif
@@ -840,6 +842,9 @@ public:
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
     class Power;
 #endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    class Wake;
+#endif
     class Reset;
     class FifoAbort;
     class FifoRead;
@@ -982,6 +987,9 @@ private:
     bool busy_{};
     std::optional<std::uint32_t> revokedGeneration_{};
     std::uint64_t mappingEpoch_{};
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    std::array<std::uint64_t,2> wakeEpoch_{};
+#endif
     std::uint64_t startupEpoch_{}; ///< A new startup also ends any paused event pass.
     bool deviceEmulation_{true}; // Valid only in Ready, refreshed by startup.
     std::optional<FifoDirection> abortable_{};
@@ -1490,11 +1498,17 @@ private:
     bool validExtended(Operation op, MmdSelector selector, std::uint32_t mask, std::uint32_t value) const noexcept;
     OperationCode observeExtended(std::uint16_t data) noexcept;
 #endif
-#if (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
+#if (defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE) || \
+    (defined(LAN925X_ENABLE_PHY_MMD) && LAN925X_ENABLE_PHY_MMD) || \
     (defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY)
     void selectMmd(MmdPhase phase) noexcept;
     OperationCode observeMmd(std::uint16_t data) noexcept;
     MmdPhase phase_{};
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    friend class Controller::Wake;
+    WireBudget* wakeBudget_{};
+    unsigned laterReads_{}, laterWrites_{}, hostReads_{}, hostWrites_{};
+#endif
 #endif
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     std::uint8_t testWrite_{};
@@ -1528,6 +1542,82 @@ private:
     bool prepareAlternate(std::uint16_t mode) noexcept;
 #endif
 };
+
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+namespace wake {
+inline constexpr std::uint32_t broadcast = 1, magic = 2, filter = 4, address = 8,
+                               energy = 16, linkDown = 32, linkUp = 64;
+}
+
+struct WakeFilter {
+    std::uint32_t bank{}, offset{}, length{}; ///< Bank zero. Sample begins at offset, length 1..128.
+    std::array<std::uint8_t,128> sample{};
+    std::array<std::uint8_t,16> mask{}; ///< Low bit of byte zero selects sample[0].
+    bool matchAddress{}, anyMulticast{}, broadcast{};
+};
+
+enum class WakePin : std::uint8_t { Undeclared, Irq, ErrLed, WaitAck, Sync0Latch0, Sync1Latch1 };
+struct WakeRouting {
+    WakePin pin{};
+    PinPackage package{};
+    std::optional<std::uint8_t> occupied{}; ///< Other board/EEPROM functions, bits 0..3 in PME selector order.
+    bool pushPull{}, activeHigh{}, pulse50ms{}; ///< PME only. IRQ uses configureIrq.
+};
+
+struct WakeRequest {
+    MiiPhy phy{MiiPhy::External};
+    std::uint32_t sources{}; ///< Replaces PHY interrupt enables. Zero disarms.
+    WakeRouting route{};
+    std::array<std::uint8_t,6> mac{}; ///< Destination in frame order.
+    WakeFilter filter{};
+};
+
+struct WakeResult {
+    OperationResult detail{};
+    MiiPhy phy{MiiPhy::External};
+    std::optional<MiiResult> access{}; ///< Latest claim, including any unresolved selector or command.
+    std::optional<std::uint32_t> power{};
+    std::optional<std::uint16_t> mode{}, mask{}, control{}, filter{}, interrupts{};
+    CoreEffect disable{}, powerWrite{}, consumed{};
+    unsigned completed{}; ///< Finished steps, including PMT accesses.
+};
+
+/// Use the same workspace to acknowledge a successful observation once.
+class Controller::Wake final {
+public:
+    explicit Wake(Controller& owner) noexcept : owner_(owner), mi_(owner) {}
+    ~Wake();
+    Wake(const Wake&) = delete;
+    Wake& operator=(const Wake&) = delete;
+    [[nodiscard]] WakeResult startArm(const WakeRequest&, std::int64_t deadlineUs,
+                                      std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    /// Saves primary PHY 29 (read to clear). Leaves WoL reasons and PMT status intact.
+    [[nodiscard]] WakeResult startObserve(MiiPhy phy, std::int64_t deadlineUs,
+                                          std::uint16_t miPolls, std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] WakeResult startAcknowledge(std::int64_t deadlineUs, std::uint16_t miPolls,
+                                              std::uint16_t csrPolls) noexcept;
+    [[nodiscard]] WakeResult check() noexcept;
+private:
+    enum class Kind { Power, Disable, Commit, Verify, Mode, Energy, Mask, SetMask, Consume, Read, Write };
+    struct Step { Kind kind; std::uint16_t index, value; };
+    Controller& owner_;
+    Mii mi_;
+    WireBudget budget_{};
+    std::array<Step,28> plan_{};
+    unsigned count_{};
+    WakeResult result_{};
+    std::int64_t deadline_{};
+    std::uint16_t polls_{}, csr_{};
+    std::uint32_t attempts_{}, sent_{}, route_{}, expected_{};
+    std::uint64_t epoch_{}, startup_{};
+    bool running_{}, active_{}, saved_{}, changed_{}, enable_{};
+    void add(Kind, unsigned index = 0, unsigned value = 0) noexcept;
+    WakeResult start(Operation, MiiPhy, std::int64_t, std::uint16_t, std::uint16_t) noexcept;
+    void reserve(unsigned first) noexcept;
+    OperationResult host(Kind) noexcept;
+    OperationResult access(Step) noexcept;
+};
+#endif
 
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
 enum class PowerMode : std::uint8_t { D0, D1, D2, D3 };

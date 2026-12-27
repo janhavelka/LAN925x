@@ -247,6 +247,10 @@ ResetResult Controller::Reset::check() noexcept {
     else recover();
     auto& d = result_.detail;
     d.operation = Operation::Reset;
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    if (d.code == Code::Success && phy(result_.scope))
+        ++owner_.wakeEpoch_[result_.scope == Scope::PhyA ? 0 : 1];
+#endif
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
     if (d.code == Code::Success) {
         if (result_.scope == Scope::Chip) owner_.resetSignalQuality(3);
