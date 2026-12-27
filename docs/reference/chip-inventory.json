@@ -20229,8 +20229,8 @@
       "owner_prompt": 52,
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
-      "no_case": "The compatibility console cannot safely issue direct frames. Requires a direct boot profile in 53 and approved buffer ownership.",
-      "test_names": ["direct_writes", "direct_timing", "system_frames"],
+      "no_case": "The direct console checks core fields. Process images require an approved manager mapping, buffer ownership and an isolated peer.",
+      "test_names": ["direct_writes", "direct_timing", "system_frames", "stack_access", "buffer_handoff", "al_events"],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",
@@ -22510,8 +22510,8 @@
       "disposition": "operation",
       "reason": "Direct core and RAM write pacing differs from compatible CSR transfers.",
       "effect": "Address control 11b accumulates consecutive data for DWORD writes. A partial final word may commit at chip select release.",
-      "no_case": "The compatibility console cannot safely issue direct frames. Requires a direct boot profile in 53 and approved buffer ownership.",
-      "test_names": ["direct_writes", "direct_timing", "system_frames"],
+      "case_names": ["scratch"],
+      "test_names": ["direct_writes", "direct_timing", "system_frames", "fixture_cases", "diagnostic_view"],
       "variants": {
         "LAN9253": {
           "pdi_read": "no",

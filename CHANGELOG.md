@@ -207,6 +207,9 @@ EtherCAT cycle has been qualified.
 
 ### Fixed
 
+- On LAN9253/54, arming PME on the WAIT_ACK pad now returns
+  `InvalidRequest` before I/O if the declared SPI configuration enables
+  WAIT_ACK. Disable WAIT_ACK in the EEPROM or select a free wake route.
 - Corrected guidance on the register wait table, direct SPI at a slow clock,
   reset scopes, Product ID straps, stale EEPROM command errors, AL event
   mask default, LATCH modes, clock ownership and time bases, wake flags on

@@ -58,7 +58,9 @@ struct Fault {
     std::optional<Word> corruptReply;
     // Force busy at a particular sampling edge, independently of transfer status.
     // DS00003421B pp. 176,327 and DS00003422B pp. 197,349.
-    bool busyAtCommand{}, busyAtFirstOutput{}, busyAtFirstCommit{};
+    bool busyAtCommand{};
+    unsigned busyAtOutput{}, busyAtCommit{}; // One-based internal units. Zero disables.
+    bool incompleteWriteByte{}; // Extra 1-7 clocks after a direct WRITE cut at stopAfter.
 };
 
 enum class Error {
@@ -382,6 +384,10 @@ public:
             auto& s = retained ? log[selectedSession] : detached;
             if (pending.busy) pdiError(1);
             s.error = access(pending.address, pending.width, true, pending.data, s);
+        }
+        if (incompleteWrite) {
+            pdiError(8);
+            incompleteWrite = false;
         }
         bus.selected = nullptr;
         if (!drivingReset()) waitingForRise = false;
@@ -983,6 +989,7 @@ private:
     };
     std::optional<BufferedWrite> tail;
     std::size_t selectedSession{};
+    bool incompleteWrite{};
     std::array<bool,3> linkUp{};
     Word command{}, staged{}, result{};
     std::size_t pollsLeft{};
@@ -1137,6 +1144,7 @@ private:
     // owner's generation here. Software reset checks keep the old one.
     void reload(bool chip, bool systemRegisters) {
         tail.reset();
+        incompleteWrite = false;
         command = staged = result = moduleReset = 0;
         stuck = asleep = false;
         waitingForRise = true;
@@ -1859,8 +1867,8 @@ private:
                 data = 0;
                 const auto error = access(a, width, false, data, s);
                 if (error != Error::None) return error;
-                // Allow a bad first fetch even when the host clocks the full frame.
-                if (pos == 5 && n > pos && fault.busyAtFirstOutput) pdiError(2);
+                // A prefetch alone does not clock the next output unit.
+                if (n > pos && fault.busyAtOutput == s.directUnits.size()) pdiError(2);
                 if (pos == 5 && fault.corruptReply) data = *fault.corruptReply;
                 if (pos == 5 && n <= pos) return Error::Short;
                 for (unsigned i = 0; i < width && pos + pad + i < n; ++i)
@@ -1879,7 +1887,7 @@ private:
         for (std::size_t i = 3; ; ++i) {
             if (a >= 0x3000) return Error::Address;
             const auto error = access(a, 1, false, data, s);
-            if (i == 3 && i < n && fault.busyAtFirstOutput) pdiError(2);
+            if (i < n && fault.busyAtOutput == i-2) pdiError(2);
             if (i == n) return n == 3 ? Error::Short : Error::Si;
             if (error != Error::None) return error;
             s.miso[i] = static_cast<Byte>(data);
@@ -1893,6 +1901,7 @@ private:
     // DS00003421B pp. 171-175 and DS00003422B pp. 192-196. In mode 11
     // flush on lane 3 or at CS release, with no wire padding.
     Error directWrite(std::uint16_t a, int mode, Session& s, const Fault& fault) {
+        incompleteWrite = fault.incompleteWriteByte && s.clocked < s.requested.size();
         if (s.clocked == 3) return Error::Short;
         for (std::size_t i = 3; i < s.clocked;) {
             if (a >= 0x3000) return Error::Address;
@@ -1902,7 +1911,7 @@ private:
                 data |= Word{s.requested[i++]} << (8*width);
                 ++width;
             } while (mode == 3 && ((a + width) & 3) && i < s.clocked);
-            const bool busyAtCommit = i == 3u + width && fault.busyAtFirstCommit;
+            const bool busyAtCommit = fault.busyAtCommit == s.directUnits.size()+1;
             if (mode == 3 && ((a + width) & 3)) {
                 tail = BufferedWrite{a, width, data, busyAtCommit};
                 return Error::None;

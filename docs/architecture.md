@@ -167,7 +167,7 @@ checks the part and the exact design revision in `SpiProfile::revision`.
 The recipe checks the separate Product ID silicon revision. Obtain both
 expectations independently of the replies. These synthetic LAN9253 values
 illustrate a two-port board with one EEPROM address byte, event output
-enabled and active-low push-pull WAIT_ACK.
+enabled and WAIT_ACK disabled.
 
 ```cpp
 using namespace lan925x;
@@ -1747,7 +1747,11 @@ Report an observed reset through the generation and start up again.
    separately. PME on 53/54 also requires the occupied pad mask,
    including board wiring and EEPROM functions. Bits 0 to 3 mean
    ERRLED, WAIT_ACK, SYNC0/LATCH0 and SYNC1/LATCH1. Zero explicitly
-   declares all four free. Check initial drive, pull resistors and
+   declares all four free. Both SPI modes reject arming PME on WAIT_ACK
+   if either bit 1 or bit 0 of the verified `0150` is set, even with a
+   zero mask. Bit 2 enables event output independently. See DS00003421B
+   pp. 24, 52, 58, 315 and DS00003422B pp. 24, 52, 58, 336.
+   Check initial drive, pull resistors and
    strap values. Disable competing functions in the EEPROM. ERRLED
    can be forced on by a load error. PME defaults to continuous
    open-drain low. Push-pull permits active high and either driver

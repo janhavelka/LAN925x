@@ -220,6 +220,40 @@ void matches(Part p) {
 }
 
 void wireLimits(Part p) {
+    if (p.direct()) {
+        for (Word hz : {10000000u,12000000u}) {
+            Rig rig(p,0,{},hz);
+            auto& m = rig.m;
+            Wake w(rig.owner);
+            // Advance only during posted write waits. The accumulated wire
+            // budget has to survive the transition between every MI claim.
+            unsigned samples{};
+            m.hooks.selected = [&] { samples = 0; };
+            m.hooks.observing = [&] {
+                if (!m.log.empty() && ++samples == 2 && m.log.back().requested[0] == 2 &&
+                    m.log.back().requested[1] >= 0x40) m.bus.advance(2);
+            };
+            // With two MI polls, arm needs 16 PCS writes, three masked
+            // updates, one PHY read and five PMT accesses. Observation
+            // takes two PCS reads, three PHY reads and one PMT access.
+            const auto boundary = [&](unsigned reads, unsigned writes, unsigned host, auto start) {
+                const auto bytes = 9*reads + 7*(writes+host);
+                const auto until = m.bus.nowUs + (bytes*8000000LL + hz-1)/hz + 2*writes;
+                const auto n = m.log.size();
+                const auto refused = start(until);
+                check(refused.detail.code == C::Deadline && !refused.detail.attempts && m.log.size() == n,
+                      "direct wire and posted waits reserved before CS");
+                const auto done = finish(rig,w,start(until+1));
+                check(done.detail.code == C::Success && done.detail.attempts == reads+writes+host &&
+                      m.log.size() == n+reads+writes+host && flags(done.detail.open),
+                      "one more microsecond admits all direct claims");
+            };
+            boundary(1893,422,5,[&](auto end) { return w.startArm(request(p,127),end,2,1); });
+            m.packet(0,packet());
+            boundary(321,70,1,[&](auto end) { return w.startObserve(P::A,end,2,1); });
+        }
+        return;
+    }
     for (Word hz : {20000000u,40000000u,80000000u}) {
         Rig rig(p,0,{},hz);
         auto& m = rig.m;
@@ -341,6 +375,38 @@ void saved(Part p) {
     r = finish(race,c,c.startAcknowledge(deadline,2,1));
     check(r.detail.code == C::NotReady && r.control == 0x123 && chip.power == 0x14000 &&
           r.powerWrite == Effect::None && r.detail.open.writePossiblyCommitted,"new cause keeps PMT latched");
+}
+
+void waitAckRouting(Part p) {
+    for (Byte config = 0; config < 8; ++config) {
+        ChipModel m(p.map);
+        m.elapsed = 0;
+        m.core[0x150] = config;
+        m.interruptOutput = (config & 4) != 0;
+        Controller owner(m.port(),testSpi(p.device,p.map,0),{0x5678,0,1,config});
+        check(owner.startup(deadline,{1,1,1}).detail.code == C::Success,"declared SPI configuration");
+        m.log.clear();
+        unsigned samples{};
+        m.hooks.observing = [&] { ++samples; m.bus.advance(1); };
+        Wake w(owner);
+        auto q = request(p,wake::broadcast);
+        q.route.pin = WakePin::WaitAck;
+        q.route.occupied = 0;
+        auto r = w.startArm(q,deadline,2,1);
+        if (config & 3) {
+            check(r.detail.code == C::InvalidRequest && !r.detail.attempts && !samples && m.log.empty() &&
+                  flags(r.detail.open),"EEPROM enables WAIT_ACK despite a free pad declaration");
+            q.sources = 0;
+            r = w.startArm(q,deadline,2,1);
+            while (r.detail.code == C::Pending) r = w.check();
+            check(r.detail.code == C::Success && !(m.power & 0x382) && flags(r.detail.open),
+                  "disarming does not select the pad");
+        } else {
+            while (r.detail.code == C::Pending) r = w.check();
+            check(r.detail.code == C::Success && m.power == 0x4102 && flags(r.detail.open),
+                  "event output alone leaves the WAIT_ACK pad free for PME");
+        }
+    }
 }
 
 void notification(Part p) {
@@ -602,8 +668,9 @@ int main() {
         transcript(p,P::A);
         transcript(p,P::B);
         matches(p);
-        if (!p.direct()) wireLimits(p);
+        wireLimits(p);
         guards(p);
+        if (!p.first()) waitAckRouting(p);
         saved(p);
         duringArm(p);
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER

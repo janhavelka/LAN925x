@@ -1,7 +1,7 @@
 # Prompt 53 — Run the existing suites on both SPI modes
 
 Status: PARTIAL
-Revision: 1283fae8afa8ab5948e86f0fd78bee88892b5202
+Revision: 615f181e4c9e823642a0d11c999a2ae0c9f0f07b
 Output: direct-parity
 Checks: PASS
 
@@ -170,7 +170,7 @@ whitespace and eligibility passed. Prompt 53 remains selected.
 
 ### Phase b, console and interrupted operations
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at `1283fae8afa8ab5948e86f0fd78bee88892b5202`.
 Its receipt for the service changes on `879a538` passed inventory,
 whitespace, native configure, build and all 56 tests, eligibility,
 repository and metadata checks. This checkpoint adds the following
@@ -233,6 +233,70 @@ PlatformIO wrapper built offline, compatibility and LAN9254 direct
 Arduino images using installed packages. Only the direct image linked
 the direct planner in each matrix. Synthetic inputs are compile-only.
 
+### Phase c independent review and fixes
+
+The wrapper verified main equal to origin/main at the revision above.
+Its receipt for the console changes on `1283fae` passed inventory,
+whitespace, native configure and build, all 56 tests, eligibility,
+repository and metadata checks. Two fresh parallel read-only reviews
+covered source and access rights and independent transfer vectors across
+all three checkpoints since `0331017`. Rechecked the diff, findings and
+primary cache. The cyclic counts above agree with the 64-byte port limit.
+Rechecked direct map isolation, LAN9252 refusal, ownership of consuming
+reads, lost timestamp halves, partial writes and the console case limits.
+
+- Found a common error on both SPI paths. A caller could declare all
+  pads free and arm PME on an enabled WAIT_ACK output. The new
+  [wake test](../../tests/test_wake.cpp) reproduced this before the fix.
+  [Wake](../../src/Wake.cpp) now rejects the conflict before any callback.
+  Covered all eight SPI configurations on both paths of both larger
+  parts, including disarm. Configuration 4 enables event output alone.
+  Checked DS00003421B and DS00003422B table 3-7 p. 24, mux guidance
+  p. 52, PMT_CTRL p. 58 and note 15 on pp. 315 and 336 respectively.
+  At 10 and 12 MHz the tests also check exclusive deadlines for the
+  complete direct arm and observation plans including posted waits.
+- The [AL event test](../../tests/test_al_events.cpp) holds AL control and SM2
+  pending together and injects a watchdog event during service. A
+  64-byte direct image takes two CS and 77 wire bytes. Check withdrawal,
+  lost final reply, failed release and the residual event after recovery.
+  [Stack access](../../tests/test_stack_access.cpp) now interrupts both
+  direct mailbox tails at six fault points. A pre-CS refusal preserves
+  the earlier opening. A short read can already have closed the mailbox.
+- [Diagnostics](../../tests/test_diagnostics.cpp) now injects busy on
+  the second output and the second commit, both full and partial.
+  Check sequential counts and the last reason at `030E`. In the model
+  five complete write bytes leave a legal tail. Extra clocks into an
+  incomplete byte set bit 3 on CS release. Verify deferred release,
+  single commit and startup before sampling again. See section 9.4
+  and section 11.16.40, DS00003421B pp. 176, 327 and DS00003422B
+  pp. 197, 349. These injected conditions establish software behavior.
+- Corrected the inventory links for direct buffering and process
+  images. The scratch case exercises buffered writes. A process image
+  still requires an approved mapping, buffer ownership and isolated peer.
+
+### Phase c checks
+
+Passed 16 focused suites in each strict C++17 Release build with all
+options off and with direct alone. All 56 suites passed in Release
+and in Debug with trapping UBSan and libstdc++ assertions, both with
+all options and CLI maintenance. Inventory self-tests passed for 309
+rows, 132 selectors and 21 rejection checks. Whitespace and eligibility
+checks passed.
+
+Both package extractions verified 85 files each. The omitted client,
+headers, archive audits and both consumer settings passed. Built each
+extraction again with direct and wake enabled and ran the wake suite
+against each archive. The managed PlatformIO wrapper passed all three
+Arduino console builds and selection checks.
+
+The pinned launcher still could not activate esp-clangd. Used the
+6.1.1 environment helper and SDK Python locally. The first temporary
+example copy omitted `sdkconfig.defaults` and the process lacked the ROM
+ELF path. Restored the unchanged defaults and set the path in that
+process. The extracted ESP-IDF component compiled with direct and wake
+enabled. The LAN9253 ESP32-S3 direct image passed map and binary checks.
+This build does not exercise wake on a board.
+
 ### Remaining work
 
 | Refused or pending | Owner |
@@ -244,9 +308,8 @@ the direct planner in each matrix. Synthetic inputs are compile-only.
 | EEPROM emulation | 62 and 63 |
 | LAN9252 direct SPI, indirect engines on 82h | Unsupported by silicon. No enabling prompt. |
 
-Continue with independent phase c review across all three checkpoints.
-Wrapper checks on this checkpoint and clean phase d acceptance remain
-pending. Whitespace and eligibility checks passed. The ledger remains
-PARTIAL and selects 53. Hosted CI is deferred. Clang and AddressSanitizer
+Phase c review is complete. Wrapper checks on these edits and clean
+phase d acceptance remain pending. The ledger remains PARTIAL and
+selects 53. Hosted CI is deferred. Clang and AddressSanitizer
 jobs remain unverified. No fixture, electrical timing, interoperability
 or conformance evidence. Direct timing remains preliminary until [78](../prompts/78_direct-capture.md).

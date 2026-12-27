@@ -336,9 +336,12 @@ void race(Part p, unsigned mode) {
     m.enabled = 1;
     m.config = 256;
     check(rig.finish(rig.regs.startMask(0x441,deadline,1)).readback == 0x441,"enable watchdog");
-    constexpr ManagerSpan sm{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,16};
-    Bytes payload(16,0x42), out(16,0xA7);
-    check(m.configureBuffer(2,0x1100,16,false,true) && m.networkAccess(2,true,0,payload) &&
+    // Force a second direct command so the caller can withdraw after opening.
+    const bool direct = p.map.pdi == 0x82;
+    const auto length = direct ? 64u : 16u;
+    const ManagerSpan sm{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,length};
+    Bytes payload(length,0x42), out(length,0xA7);
+    check(m.configureBuffer(2,0x1100,length,false,true) && m.networkAccess(2,true,0,payload) &&
           m.requestAl(8) && m.asserted(), "simultaneous events");
     const auto token = rig.owner.bindMapping(sm);
     const auto before = m.log.size();
@@ -358,55 +361,73 @@ void race(Part p, unsigned mode) {
     const auto start = m.log.size();
     check(w.readImage(*token,sm,storage,false).code == C::InvalidRequest &&
           m.log.size() == start, "no buffer permission");
+    const auto launch = start + (direct ? 1 : 3);
     m.hooks.selected = [&] {
-        if (m.log.size() == start+3) {
+        if (m.log.size() == launch) {
             check(m.asserted(), "still asserted at launch");
             m.core[0x220] |= 64;
         }
     };
-    if (mode == 2) m.fault(start+3).loseAfter = 0;
-    if (mode == 3) m.fault(start+4).releaseAfter = 1;
+    if (mode == 2) m.fault(direct ? launch+1 : launch).loseAfter = 0;
+    if (mode == 3) m.fault(launch+1).releaseAfter = 1;
     auto d = w.readImage(*token,sm,storage,permit);
     m.hooks.selected = {};
-    check(m.log.size() == start+3 && m.log.back().requested == Bytes{2,3,12,0,0,0,128} &&
-          w.image().handshakePossiblyConsumed && w.image().opened == Effect::Possible &&
+    const auto first = direct ? directFrame(0x1100,59) : Bytes{2,3,12,0,0,0,128};
+    check(m.log.size() == launch && m.log.back().requested == first &&
+          w.image().handshakePossiblyConsumed && w.image().opened == (direct ? Effect::Completed : Effect::Possible) &&
           !w.image().imageValid() && m.asserted() && !m.start && !m.core[0x221], "prefetch at launch");
+    if (direct)
+        check(d.code == C::Pending && d.attempts == 1 && d.sent == 64 && d.received == 64 &&
+              w.image().hostBytes == 59 && w.image().closed == Effect::None && !m.buffers[2].reads &&
+              d.open.bufferPossiblyOpened && !d.open.fifoEngineActive, "SM2 open after first FASTREAD");
     if (mode == 1 || mode == 3) check(w.discardImage(), "withdraw destination after launch");
     d = rig.finish(d);
     const auto end = m.log.size();
+    if (direct)
+        check(end == start+2 && m.bus.sessions == end && m.log.back().requested == directFrame(0x113B,5) &&
+              d.attempts == 2 && d.sent == 77 && d.received == (mode == 2 ? 64u : 77u) &&
+              !w.image().lastCommand && w.image().possibleBytes == 64 &&
+              w.image().closed == (mode >= 2 ? Effect::Possible : Effect::Completed),
+              "last five bytes after three pads, no indirect command");
     check(w.readImage(*token,sm,storage,true).code == C::InvalidRequest && !w.discardImage() &&
           w.consumeControl().code == C::InvalidRequest && m.log.size() == end &&
           m.buffers[2].reads == 1 && w.control().control == 8, "no duplicate acknowledgement");
     if (mode >= 2) {
         check(d.code == (mode == 2 ? C::LengthMismatch : C::CleanupError) && !w.image().imageValid() &&
-              w.image().handshakePossiblyConsumed && d.open.fifoEngineActive && d.open.bufferPossiblyOpened &&
-              d.open.busNotReleased == (mode == 3) && d.open.writePossiblyCommitted == (mode == 2) &&
+              w.image().handshakePossiblyConsumed && d.open.fifoEngineActive == !direct && d.open.bufferPossiblyOpened &&
+              d.open.busNotReleased == (mode == 3) && d.open.writePossiblyCommitted == (!direct && mode == 2) &&
               !d.open.transferNotRetired && !d.open.csrCommandOutstanding && !w.residual() &&
               w.recheck().code == C::InvalidRequest && rig.run(Op::AlEventRead).detail.code == C::NotReady &&
               m.log.size() == end, "stop on bus fault");
         if (mode == 3) m.release();
         Controller::FifoAbort abort(rig.owner);
-        check(abort.start(deadline,1).detail.code == C::Pending && abort.check().detail.code == C::Success &&
-              rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success, "recover and revalidate");
+        if (direct)
+            check(abort.start(deadline,1).detail.code == C::InvalidRequest && m.log.size() == end &&
+                  w.image().hostBytes == 59 && out.back() == 0xA7, "no FIFO abort or failed tail publication");
+        else check(abort.start(deadline,1).detail.code == C::Pending &&
+                   abort.check().detail.code == C::Success, "recover FIFO");
+        check(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success, "revalidate");
         const auto fresh = rig.run(Op::AlEventRead);
         check(fresh.al && fresh.al->pending() == 64 && m.buffers[2].reads == 1, "fresh poll after recovery");
         return;
     }
     check(d.code == (mode ? C::Invalidated : C::Success) && flags(d.open) &&
           w.image().imageValid() == !mode && bool(w.image().next) == !mode &&
-          w.image().handshakePossiblyConsumed && out == payload && end == start+6,
+          w.image().handshakePossiblyConsumed && out == payload && end == start+(direct ? 2 : 6),
           "retire once, discard even a complete image on withdrawal");
     check(rig.finish(w.recheck()).code == C::Success && w.residual() && w.residual()->pending() == 64 &&
-          m.log.size() == end+8 && m.asserted() && m.core[0x220] == 64 && m.buffers[2].reads == 1,
+          m.log.size() == end+(direct ? 2 : 8) && m.asserted() && m.core[0x220] == 64 && m.buffers[2].reads == 1,
           "bounded held-level recheck");
 }
 
 void passBudget(Part p) {
+    const bool direct = p.map.pdi == 0x82;
     // Frozen clock at 20 MHz. Every CSR read needs four seven-byte
     // exchanges. The first pair alone consumes 22.4 us of wire time.
     for (unsigned action = 0; action < 4; ++action) {
-        Rig rig(p,20000000);
+        Rig rig(p,direct ? 12000000 : 20000000);
         auto& m = rig.chip;
+        m.hooks.observing = {};
         auto& w = rig.pass;
         constexpr ManagerSpan sm{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,16};
         Bytes data(16,0x42), out(16,0xA7);
@@ -414,32 +435,38 @@ void passBudget(Part p) {
         check(token && m.configureBuffer(2,0x1100,16,false,true) && m.networkAccess(2,true,0,data) &&
               m.requestAl(4) && m.activateManager(0,1), "all actions pending");
         if (!token) return;
-        const auto until = m.bus.nowUs + (action == 2 ? 12*p.count()+1 : 24);
+        // On direct SPI the initial two reads alone cost 12 us at 12 MHz.
+        // Activation needs 8 + 7*9 reserved bytes before its first read.
+        const auto until = m.bus.nowUs + (direct ? (action == 2 ? 48u : 13u) :
+                                          (action == 2 ? 12*p.count()+1 : 24));
         check(rig.finish(w.poll(until,1)).code == C::Success, "initial pair fits");
         const auto d = rig.finish(action == 0 ? w.recheck() :
                                   action == 1 ? w.consumeControl() :
                                   action == 2 ? w.consumeActivations({}) :
                                   w.readImage(*token,sm,{out.data(),nullptr,out.size()},true));
         check(d.code == C::Deadline && !d.attempts && flags(d.open) &&
-              m.log.size() == 8 && w.initial() && w.initial()->request == 0x411 &&
+              m.log.size() == (direct ? 2u : 8u) && w.initial() && w.initial()->request == 0x411 &&
               !w.residual() && m.core[0x220] == 17 && m.core[0x221] == 4 &&
               !m.buffers[2].reads && !w.activations().possible && !w.activations().consumed &&
               w.control().controlRead == Effect::None && rig.owner.state() == A::Ready,
               "earlier traffic counts before the next action");
     }
-    // Round only once. 112 bytes take 44.8 us, so the exclusive
-    // deadline must be at least 46 us after entry.
-    for (int us : {45,46}) {
-        Rig rig(p,20000000);
+    // Round only once. Two pairs take 112 bytes at 20 MHz on 80h
+    // or 36 bytes at 12 MHz on 82h. Require an exclusive deadline.
+    const int limit = direct ? 24 : 45;
+    for (int us : {limit,limit+1}) {
+        Rig rig(p,direct ? 12000000 : 20000000);
         auto& w = rig.pass;
         auto& m = rig.chip;
+        m.hooks.observing = {};
         const auto until = m.bus.nowUs + us;
         check(rig.finish(w.poll(until,1)).code == C::Success, "frozen poll");
         const auto d = rig.finish(w.recheck());
-        check(d.code == (us == 45 ? C::Deadline : C::Success) &&
-              d.attempts == (us == 45 ? 0u : 8u) && bool(w.residual()) == (us == 46) &&
+        check(d.code == (us == limit ? C::Deadline : C::Success) &&
+              d.attempts == (us == limit ? 0u : direct ? 2u : 8u) && bool(w.residual()) == (us > limit) &&
               m.log.back().deadline == until, "one exclusive wire deadline, separate progress");
     }
+    if (direct) return; // Remaining cases exercise BUSY polls and FIFO draining.
     // A long pause spends the time before it. Freeze again with room
     // for the minimum four exchanges but not a fifth after a BUSY poll.
     {
@@ -630,6 +657,8 @@ int main() {
         routing(p);
         lostEdge(p);
         activation(p,0);
+        passBudget(p);
+        for (unsigned mode = 0; mode < 4; ++mode) race(p,mode);
         for (auto op : {Op::AlEventRead,Op::EcatEventRead,Op::AlEventMaskWrite,Op::ActivationConsume})
             faults(p,op);
     }

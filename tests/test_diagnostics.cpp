@@ -208,7 +208,8 @@ void arbitration(Part p) {
         const auto error = result.snapshot.pdiError();
         const auto* spi = error ? std::get_if<MicrochipError>(&error->decoded) : nullptr;
         check(result.detail.code == C::Success && result.snapshot.samples[22].raw == count &&
-              spi && error->raw == code && !spi->incomplete && spi->termination == ReadTermination::None &&
+              spi && error->raw == code && spi->incomplete == (code == 8) &&
+              spi->termination == ReadTermination::None &&
               spi->commandDuringWrite == (code == 4) && spi->readNotReady == (code == 2) &&
               spi->writeOverrun == (code == 1),"latest arbitration error from direct snapshot");
     };
@@ -217,14 +218,62 @@ void arbitration(Part p) {
     (void)rig.owner.readField(SystemRegister::IdRev,deadline,1);
     verify(1,4);
     auto& early = m.fault(m.log.size()+1);
-    early.busyAtCommand = early.busyAtFirstOutput = true;
+    early.busyAtCommand = true;
+    early.busyAtOutput = 1;
     (void)rig.owner.readUserRam(0,1,deadline,1);
     verify(3,2);
     for (unsigned width : {1u,2u,4u}) {
         m.networkClearPdiErrors();
-        m.fault(m.log.size()+1).busyAtFirstCommit = true;
+        m.fault(m.log.size()+1).busyAtCommit = 1;
         (void)rig.owner.writeUserRam(0,width,42,deadline,1);
         verify(1,1);
+    }
+    // Section 9.4 also covers the next fetch, full DWORD and CS-rise commit.
+    // Drive the internal busy condition independently of the SPI reply.
+    Bytes bytes{1,2,3,4,5,6,7,8};
+    for (unsigned width : {5u,8u}) {
+        m.networkClearPdiErrors();
+        Controller::FifoWrite write(rig.owner);
+        m.fault(m.log.size()+1).busyAtCommit = 2;
+        const auto tx = write.startScratch({0x1000,8,SmDirection::PdiWrite},
+            {0x1000,width,{nullptr,bytes.data(),8}},deadline,1);
+        check(tx.detail.code == C::Success && flags(tx.detail.open) && tx.detail.attempts == 1 &&
+              tx.detail.sent == width+3 && tx.detail.received == width+3 &&
+              m.log.back().requested == directFrame(0x1000,width,bytes.data()) &&
+              m.log.back().directUnits == Bytes{4,Byte(width-4)}, "second write collision");
+        verify(1,1);
+        Controller::FifoRead read(rig.owner);
+        Bytes out(width);
+        m.fault(m.log.size()+1).busyAtOutput = 2;
+        const auto rx = read.startScratch({0x1000,8,SmDirection::PdiRead},
+            {0x1000,width,{out.data(),nullptr,width}},deadline,1);
+        check(rx.detail.code == C::Success && flags(rx.detail.open) && rx.detail.attempts == 1 &&
+              rx.detail.sent == width+5 && rx.detail.received == width+5 &&
+              m.log.back().requested == directFrame(0x1000,width) &&
+              m.log.back().directUnits == Bytes{4,Byte(width-4)}, "subsequent read not ready");
+        verify(2,2);
+    }
+    // A cut after five whole payload bytes leaves a legal partial DWORD.
+    // Only the additional fractional byte causes the incomplete-byte flag.
+    for (bool fractional : {false,true}) {
+        m.networkClearPdiErrors();
+        Controller::FifoWrite write(rig.owner);
+        const auto n = m.log.size()+1;
+        auto& cut = m.fault(n);
+        cut.stopAfter = 8;
+        cut.incompleteWriteByte = fractional;
+        cut.releaseAfter = 8;
+        const auto r = write.startScratch({0x1000,8,SmDirection::PdiWrite},
+            {0x1000,8,{nullptr,bytes.data(),8}},deadline,1);
+        check(r.detail.code == C::LengthMismatch && flags(r.detail.open,false,true,true) &&
+              r.detail.cleanupError == -6 && r.detail.sent == 8 && r.detail.received == 8 &&
+              r.possibleBytes == 8 && !r.coreBytes && m.log.size() == n &&
+              m.log.back().directUnits == Bytes{4} && !m.core[0x30D], "tail waits for CS repair");
+        m.release();
+        check(m.log.back().directUnits == Bytes{4,1} && write.check().detail.code == C::InvalidRequest &&
+              m.log.size() == n && rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success,
+              "resolve tail once and revalidate");
+        verify(unsigned(fractional),fractional ? 8u : 0u);
     }
     m.networkClearPdiErrors();
     verify(0,0);

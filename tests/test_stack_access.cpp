@@ -329,25 +329,33 @@ void interrupted(Part p) {
         const auto header = run(rig.owner,{0x1000,6,write},bytes,{fx::bufferStart,token});
         check(header.fifo.next.has_value(),"retain cursor");
         if (!header.fifo.next) continue;
-        const auto n = m.log.size() + (write ? 5 : 3);
+        const auto n = m.log.size() + (p.direct() ? 1 : write ? 5 : 3);
+        const auto size = p.direct() ? (write ? 4u : 9u) : 7u;
         auto& f = m.fault(n);
         if (!k) f.refuse = true;
-        if (k == 1) f.stopAfter = 6;
+        if (k == 1) f.stopAfter = size-1;
         if (k == 2) f.loseAfter = 0;
-        if (k == 3) f.lateAfter = 7;
-        if (k == 4) f.resetAfter = 7;
-        if (k == 5) f.releaseAfter = 7;
+        if (k == 3) f.lateAfter = size;
+        if (k == 4) f.resetAfter = size;
+        if (k == 5) f.releaseAfter = size;
         const SpanOptions tail{fx::bufferEnd,*header.fifo.next};
         const auto r = run(rig.owner,{0x107F,1,write},bytes,tail);
         constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
                             C::Invalidated,C::CleanupError};
         check(r.detail.code == codes[k] && r.fifo.detail.code == codes[k] &&
-              flags(r.detail.open,write || k,true,k != 0,k == 5) &&
+              flags(r.detail.open,!p.direct() && (write || k),true,k && (write || !p.direct()),k == 5) &&
               r.fifo.handshakePossiblyConsumed && !r.fifo.next && !r.completed &&
               r.possible == unsigned(k != 0) && r.possibleEffects == (k ? fx::bufferEnd : 0) &&
               !r.completedEffects && m.log.size() == n,"failed close and recovery obligations");
-        if (k != 4) check((write ? m.buffers[0].writes : m.buffers[0].reads) == unsigned(k >= 2),
-                          "actual handoff despite lost reply");
+        const bool closed = k >= 2 || (k == 1 && p.direct() && !write);
+        if (k != 4) check((write ? m.buffers[0].writes : m.buffers[0].reads) == unsigned(closed),
+                          "actual handoff despite short or lost reply");
+        if (p.direct() && !k) {
+            // No clocks on the only frame. The prior header remains open.
+            check(rig.owner.state() == AccessState::Ready && m.bus.sessions == n-1 &&
+                  !r.detail.deviceEffectPossible, "refused before direct close");
+            continue;
+        }
         check(run(rig.owner,{0x107F,1,write},bytes,tail).detail.code == C::NotReady &&
               m.log.size() == n,"failed span cannot replay");
     }
@@ -645,6 +653,7 @@ int main() {
         replay(p);
         images(p,false);
         images(p,true);
+        interrupted(p);
         rights(p);
         banks(p);
         syncOwnership(p);
