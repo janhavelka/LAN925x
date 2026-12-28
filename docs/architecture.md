@@ -344,6 +344,33 @@ in SQI for a core-only reset, EEPROM reload or loss of bus ownership,
 establish SPI defaults by an independent reset. Every new generation
 starts in SPI and requires startup.
 
+## Parallel bus cycles
+
+With `LAN925X_ENABLE_PARALLEL_BUS`, [ParallelBus.h](../include/LAN925x/ParallelBus.h)
+declares the synchronous port and plans pin cycles offline. Declare the part,
+sampled CHIP_MODE, PDI, bus width, addressing method, strobe wiring, signal
+levels, ALE qualification, byte order and WAIT_ACK behavior. The caller
+establishes that these match the board and loaded EEPROM configuration.
+
+`planParallel` returns the address phases, data lane and strobe levels,
+nanosecond timing and the unit that completes each system DWORD. For indexed
+cycles it also describes any required index writes. Set the declared order
+in HBI_CFG before using an indexed pair or the FIFO bypass. Polling permits
+a single read of BYTE_TEST, HW_CFG, PMT_CTRL or RESET_CTL. An indexed
+startup can first read index 0, then program the pointer to BYTE_TEST.
+The host must observe a completed read after initialization or return to D0
+before planning writes. Supply the actual inactive interval since the last
+strobe and allow the same recovery between the plan's units.
+
+The four port callbacks accept one absolute deadline in monotonic
+microseconds. The adapter applies the nanosecond timing, ends the strobe
+and reports progress and unresolved effects through `OperationResult`.
+The planner never invokes these callbacks or advances caller state.
+Treat an uncertain unit or interrupted DWORD as an unknown HBI counter
+and close the current access before recovery. The chip counts strobes,
+including repeated addresses. A second attempt cannot establish what the
+first one did.
+
 ## Compatibility startup
 
 For four-wire SPI `0x80` with external EEPROM, use the declarations above

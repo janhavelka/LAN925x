@@ -61,7 +61,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [54](54_direct-rates.md) | Raise the direct SPI rate with SETCFG, WAIT_ACK and longer frames | COMPLETE [report](../reports/prompt_54.md) |
 | [55](55_lane-transport.md) | Add an optional multi-lane SPI transport | COMPLETE [report](../reports/prompt_55.md) |
 | [56](56_lane-port.md) | Drive four data lines from ESP32-S3 | COMPLETE [report](../reports/prompt_56.md) |
-| [57](57_parallel-cycles.md) | Define the parallel bus port and plan its cycles | NOT_STARTED |
+| [57](57_parallel-cycles.md) | Define the parallel bus port and plan its cycles | COMPLETE [report](../reports/prompt_57.md) |
 | [58](58_parallel-legacy.md) | Run the driver over the LAN9252-compatible parallel bus | NOT_STARTED |
 | [59](59_parallel-direct.md) | Use direct mapped access on the parallel bus | NOT_STARTED |
 | [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | NOT_STARTED |

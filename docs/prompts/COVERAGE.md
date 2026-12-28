@@ -41,8 +41,8 @@ supply the starting inventory.
 | Direct SPI `0x82` on 53/54 | 50–53 | 78 | |
 | SETCFG, WAIT_ACK, long frames and higher direct clocks | 54 | 79 | Port that can pause a command |
 | Dual, quad and SQI transfers on `0x80` and `0x82` | 55, 56 | 80 | Four routed data lines |
-| Parallel bus, compatible modes `0x88–0x8F` | 57, 58, 60 | 81 | Bus port and pins |
-| Parallel bus, direct mapped modes `0x90–0x97` on 53/54 | 59, 60 | 81 | Bus port and pins |
+| Parallel bus, compatible modes `0x88–0x8F` | 57, 58, 60 | 81 | `bus-cycles` covers offline plans. Controller and pin operation remain open. |
+| Parallel bus, direct mapped modes `0x90–0x97` on 53/54 | 57, 59, 60 | 81 | `bus-cycles` covers offline plans. Controller and pin operation remain open. |
 | Beckhoff SPI `0x05` on 53/54 | 61 | 82 | |
 | EEPROM emulation on 53/54, all boot interfaces | 62, 63 | 83 | Storage and content |
 | Access for a slave stack | 34 | 69 | The stack and its adapter |
