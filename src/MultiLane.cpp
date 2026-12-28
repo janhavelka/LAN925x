@@ -28,15 +28,24 @@ OperationResult SpiSystem::changeMode(bool enable) noexcept {
 
 namespace {
 // Cover every possible predecessor, even across operations or after
-// a missing reply. No credit for setup, length or dummy clocks.
+// a missing reply. No credit for length or dummy clocks.
 bool fits(const LanePort& port, LaneFormat format, const SpiProfile& profile) noexcept {
     const auto op = detail::instruction(format);
     if (!op.data || (port.pins != 2 && port.pins != 4) || op.data > port.pins ||
         port.inactiveNs < 50 || !port.observe || !port.exchange) return false;
     const auto clocks = 8u/op.command + 16u/op.address;
+    // Figures 10-17 and 9-22. The header samples span clocks-1
+    // periods. Between frames allow only CS hold and setup (5 ns
+    // each) and one high (mode 0) or low (mode 3) time of at least
+    // 5.5 ns. Round down and cap that credit at one SCK period.
+    const auto covers = [&](std::uint32_t ns) {
+        const auto remaining = ns > port.inactiveNs ? ns - port.inactiveNs : 0u;
+        return detail::intervalFits(remaining,0,clocks,profile.clockHz) &&
+               detail::intervalFits(remaining,15,clocks-1,profile.clockHz);
+    };
     for (const auto& rule : detail::readDelays)
-        if (!detail::intervalFits(rule.ns,port.inactiveNs,clocks,profile.clockHz)) return false;
-    return detail::intervalFits(detail::defaultWriteDelayNs,port.inactiveNs,clocks,profile.clockHz);
+        if (!covers(rule.ns)) return false;
+    return covers(detail::defaultWriteDelayNs);
 }
 } // namespace
 

@@ -166,13 +166,22 @@ EQIO (`38`) takes eight clocks on SIO0. RSTQIO (`FF`) takes eight
 clocks in SPI or two clocks on all four lines in SQI.
 
 The [wait calculator](../src/SystemTiming.h) checks every dependent
-read using only guaranteed inactive time plus the next opcode and
-address. The longest requirement is 180 ns. At 80 MHz the shortest
-SPI header in this table takes 12 clocks, giving 200 ns with 50 ns
-inactive. SQI gives only 125 ns under the same conditions. Declare
-and enforce at least 105 ns inactive for 80 MHz SQI. At 40 MHz SQI
-the 50 ns minimum suffices. The board and instruction limits still
-apply. See [source pages and hand calculations](reports/prompt_55.md).
+read against the guaranteed interval from the previous command's final
+sample to the last address sample. For N header samples, count N−1 full
+periods, CS inactive time and up to one more period for the transition.
+The [lane check](../src/MultiLane.cpp) credits at most 15 ns for it.
+CS hold and setup contribute 5 ns each. Mode 0 includes the final
+high phase and mode 3 the first low phase, each at least 5.5 ns.
+Round down to whole nanoseconds. Ignore length and dummy clocks.
+See DS00001909A figure 10-17 and table 10-3 (p. 119), DS00003421B
+and DS00003422B figure 9-22 and table 9-4 (pp. 177–178 and 198–199).
+
+The longest requirement is 180 ns. At 80 MHz with 50 ns inactive,
+the shortest SPI header gives 200 ns and SQI gives only 125 ns.
+Declare and enforce at least 105 ns inactive for 80 MHz SQI.
+At 46 MHz SQI the check requires 57 ns inactive. At 40 MHz the
+50 ns minimum suffices. The board and instruction limits still apply.
+See [source pages and hand calculations](reports/prompt_55.md).
 
 #### Direct lane timing
 

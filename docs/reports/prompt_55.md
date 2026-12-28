@@ -1,7 +1,7 @@
 # Prompt 55 — Add an optional multi-lane SPI transport
 
 Status: PARTIAL
-Revision: 75f7117e6b6b291753c70d030088d60c777eff21
+Revision: 5e01170c8da122811c0346f774aa6aadd75a290b
 Output: lane-transport
 Checks: PASS
 
@@ -69,7 +69,7 @@ Rebuilt these transfers by hand and checked the [pin samples](../../tests/test_l
   then `0 0 5 4` and `1 1 0 1 0 0 A 5` on SIO3 through SIO0.
   All 20 clocks are host-driven. No length, dummy or direction
   reversal. The model accepts `0xA5000111`.
-- At 80 MHz the SQI header gives six clocks or 75 ns before the next
+- At 80 MHz the SQI header allows a 75 ns timing credit before the next
   register access. INT_STS to IRQ_CFG needs 180 ns. The existing
   [calculator](../../src/SystemTiming.h) rejects entry at 104 ns
   inactive and admits 105 ns. No credit for the length or dummy phase.
@@ -130,11 +130,11 @@ precomputing SQI eligibility brought the fixture from 544 through
 
 ### Phase b, direct SPI
 
-The wrapper verified main equal to origin/main at the revision above.
-Eligibility still selects 55. The earlier wrapper receipt for the
+The wrapper verified main equal to origin/main at `dd912da`.
+Eligibility selected 55. The earlier wrapper receipt for the
 compatibility changes reports 59 native suites and repository checks
 passing. The following evidence covers the direct changes on top of
-the current revision.
+`dd912da`, committed as `75f7117`.
 
 Verified the 32 cached documents again. Checked the original B editions
 of DS00003421 and DS00003422, especially tables 9-1 to 9-4 and the
@@ -240,12 +240,85 @@ On the working diff over `75f7117`, all 59 suites passed in default
 and all-option Release and in all-option Debug with trapping UBSan
 and libstdc++ assertions. The lane-only suite passed. Both direct
 configurations passed six focused suites each. These checks cover
-host simulation only. The full phase c review remains open.
+host simulation only. The wrapper's native receipt covers the working
+diff over `75f7117` with 59 passing suites and repository checks.
+
+### Phase c independent review and fixes
+
+Reviewed the entire change from `26db6eb` through the dispatch revision
+above, including the recovered poll and wake changes. Two fresh parallel
+read-only reviews covered sources and rights, and independent pin vectors
+and test coverage. Rechecked the findings against the implementation,
+the original figures and notes in the verified cache and the contracts
+of [21](prompt_21.md) and [54](prompt_54.md). No outside code or private
+inputs were added.
+
+- Rebuilt the LAN9253 dual I/O read and write from DS00003421B
+  figures 9-11 and 9-17 (pp. 157 and 164). For BYTE_TEST send `BB`
+  serially, then `00001210` and `0010` as pairs, followed by eight
+  zero pairs.
+  Release after rising edge 28 before the falling edge. The next
+  16 pairs are `0201100312112013` for 44 clocks in one CS.
+  For IRQ_CFG send `B2` serially, then `00001110` and
+  `0101000100002211` on both lines. All 32 clocks are host-driven.
+  Rechecked the quad and direct SQI examples above, the programmed
+  gaps and held-CS waits on both direct maps.
+- The source review found that six rising SQI header samples span
+  five periods. At 46 MHz, 50% duty, minimum CS setup and hold and
+  50 ns inactive, the previous write sample to the final address
+  sample can take only 179.57 ns. Table 5-2 requires 180 ns from
+  INT_STS to IRQ_CFG. The new regression reproduced the premature
+  SQI entry before the fix. The [lane check](../../src/MultiLane.cpp)
+  now also bounds the time across CS using
+  [the input timing figures](../spi.md#multi-lane-instructions).
+  At 46 MHz the conservative whole-nanosecond calculation rejects
+  56 ns inactive before EQIO and accepts 57 ns. Tested modes 0 and
+  3 on all five maps, including maximum declared inactive time.
+  The 40 and 80 MHz thresholds are unchanged.
+- The vector review found serial-only cases in
+  [field_access](../../tests/test_field_access.cpp). Replayed binding
+  loss, post-startup probes, refusals and generation changes in all
+  five formats on each supported map. Replayed CSR abandonment and
+  poll exhaustion on all three compatibility parts. Direct fields
+  finish in one exchange. Verified the complete buffer suite, silent
+  board and passive fixture gates, uncertain mode recovery, chip and
+  digital reset to SPI and retained core-only framing.
+- Rechecked the compatibility poll limits with 11- and 12-byte reads
+  and the shorter SQI counts. At 80 MHz the direct wake reservation
+  includes 1,896 reads of 32 slots and 424 writes of 34 slots. The
+  75,088 slots plus 422 posted holds require 8,353 microseconds.
+  Equality fails before CS. One more tick admits the first PMT read.
+
+### Phase c checks
+
+On the working changes over `5e01170` the following checks passed.
+
+- All 59 registered suites with all options and CLI maintenance in
+  strict C++17 Release and again in Debug with trapping UBSan and
+  libstdc++ assertions. The inventory self-test passed 309 rows,
+  132 selectors and 21 rejection cases. The offline source check
+  verified all 32 cached PDFs.
+- Fifteen selected Release suites per build with lanes alone, lanes
+  and static direct SPI, and four-wire SPI with both direct options.
+  These include the disabled-feature cases where applicable.
+- Both 87-file PlatformIO and ESP-IDF extractions, standalone headers,
+  omitted client, default archive audit and both consumer builds.
+  Default archives omit the lane symbols. With lanes, both direct
+  options, wake, power and EEPROM writes enabled, freshly linked
+  and ran `lane_transport`, `field_access`, `host_irq`, `buffer_handoff`,
+  `direct_rates` and `direct_segments` against each extraction.
+- Extracted ESP32-S3 offline consumer with both direct options and
+  lanes on and off. Verified each map and binary, `planDirectConfig`
+  in both archives and `setSqi` only with lanes enabled. The 6.1.1
+  launcher could not find esp-clangd. Used the process-local SDK
+  environment helper, SDK Python and GNU 15.2.0 at the verified
+  revision `051e4c4eb20346e043cdd47bc388fde75ff8af63`.
 
 ### Remaining work
 
-Hand off the full prompt for independent phase c review, then phase d
-acceptance against the exact clean revision.
+Phase c review is complete. Keep 55 PARTIAL for phase d acceptance
+on the exact clean revision after the wrapper checks and commits this
+change. The prior native receipt does not cover this correction.
 
 No live case or console command until bidirectional routing, bus
 turnaround and independent recovery are verified. The example port

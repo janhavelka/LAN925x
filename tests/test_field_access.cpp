@@ -32,6 +32,10 @@ struct Part {
     LaneCase lanes{};
     bool first() const { return map.part == 0x9252; }
     bool direct() const { return map.pdi == 0x82; }
+    Word testClock() const {
+        if (!direct()) return 40'000'000;
+        return lanes.active() ? 10'000'000 : 12'000'000;
+    }
     StartupBoard board() const {
         StartupBoard b{0x5678, 0, 1};
         if (!first()) b.spiConfiguration = 0;
@@ -200,7 +204,7 @@ void lostBinding(Part p, bool stepped) {
         {E::PortDescriptor,0x3F}, {E::PortDescriptor,0xFF}
     };
     for (auto change : changes) {
-        Rig rig(p, p.direct() ? 12'000'000 : 40'000'000);
+        Rig rig(p,p.testClock());
         auto& chip = rig.chip;
         const unsigned calls = p.direct() || std::holds_alternative<S>(change.reg) ? 1 : 4;
         if (!change.sample && change.reg == FieldSelector{S::HwCfg}) chip.readyLowReads = 2;
@@ -241,7 +245,9 @@ void probeAfterStartup(Part p, Word hz) {
             chip.readyLowReads = low ? 1 : 0;
             const auto probe = rig.owner.probeHost(deadline,2);
             const unsigned calls = 3u + unsigned(wake) + unsigned(low);
-            const auto bytes = calls * (hz <= 30'000'000 ? 7u : p.first() ? 8u : 9u);
+            const auto frame = p.lanes.active() ? 7u + unsigned(!p.first()) + p.lanes.dummy :
+                               hz <= 30'000'000 ? 7u : p.first() ? 8u : 9u;
+            const auto bytes = calls * frame;
             check(probe.matched() && probe.detail.code == C::Success &&
                   probe.value == ((Word{p.map.part} << 16) | 0x1234) &&
                   probe.attempts == calls && probe.detail.sent == bytes &&
@@ -274,7 +280,7 @@ void probeAfterStartup(Part p, Word hz) {
 }
 
 void refusals(Part p) {
-    Rig rig(p, p.direct() ? 12'000'000 : 40'000'000);
+    Rig rig(p,p.testClock());
     auto& chip = rig.chip;
     unsigned samples{}, pops{};
     chip.hooks.observing = [&] { ++samples; };
@@ -318,7 +324,7 @@ void faults(Part p, bool host) {
     const auto target = host ? (direct ? 0x3050u : 0x50u) : 0x805u;
     for (unsigned call = 1; call <= n; ++call) {
         for (unsigned fault = 0; fault <= 7; ++fault) {
-            Rig rig(p,!direct ? 40'000'000 : p.lanes.active() ? 10'000'000 : 12'000'000);
+            Rig rig(p,p.testClock());
             auto& chip = rig.chip;
             auto& f = chip.fault(call);
             constexpr C codes[]{C::TransferError,C::LengthMismatch,C::LengthMismatch,C::Deadline,
@@ -371,7 +377,7 @@ void faults(Part p, bool host) {
     }
 }
 
-void lifetime(Part p) {
+void pendingCsr(Part p) {
     Rig one(p), two(p);
     auto& c = one.owner;
     auto& chip = one.chip;
@@ -393,9 +399,13 @@ void lifetime(Part p) {
     const auto r = two.owner.readField(E::Type, deadline, 2);
     check(r.detail.code == C::NotReady && flags(r.detail.open,true) && !r.value &&
           r.detail.attempts == 4 && two.owner.state() == A::Uncertain, "poll limit");
+}
+
+void lifetime(Part p) {
+    if (!p.direct()) pendingCsr(p);
     for (bool host : {false,true}) {
         const auto reg = host ? FieldSelector{S::IdRev} : FieldSelector{E::Type};
-        Rig entry(p);
+        Rig entry(p,p.testClock());
         const auto expired = entry.owner.readField(reg, entry.chip.bus.nowUs, 1);
         check(expired.detail.code == C::Deadline && !expired.value && entry.chip.log.empty() &&
               entry.owner.state() == A::Ready, "unstarted expiry preserves readiness");
@@ -403,10 +413,10 @@ void lifetime(Part p) {
         const auto stale = entry.owner.readField(reg, deadline, 1);
         check(stale.detail.code == C::Invalidated && !stale.value && entry.chip.log.empty() &&
               entry.owner.state() == A::Closed, "stale generation before CS");
-        Rig final(p);
+        Rig final(p,p.testClock());
         unsigned samples{};
         final.chip.hooks.observing = [&] {
-            if (++samples == (host ? 4u : 11u)) ++final.chip.generation;
+            if (++samples == (host || p.direct() ? 4u : 11u)) ++final.chip.generation;
         };
         const auto end = final.owner.readField(reg, deadline, 1);
         check(!end.value && end.detail.code == C::Invalidated && flags(end.detail.open) &&
@@ -417,9 +427,15 @@ void lifetime(Part p) {
 
 int main() {
     const auto laneAccess = [](Part q) {
-        for (bool stepped : {false,true}) success(q,q.direct() ? 10'000'000 : 40'000'000,stepped);
+        for (bool stepped : {false,true}) {
+            success(q,q.testClock(),stepped);
+            lostBinding(q,stepped);
+        }
+        probeAfterStartup(q,q.testClock());
+        refusals(q);
         faults(q,true);
         faults(q,false);
+        lifetime(q);
     };
     for (Part p : {Part{Device::Lan9252,compat52}, Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {

@@ -524,6 +524,30 @@ void configurationFault(Part p) {
 #endif
 #endif
 
+void registerWait(Part p) {
+    // Six rising edges span five periods. At 46 MHz, even 50% duty
+    // with minimum CS setup, hold and inactive gives only 179.57 ns.
+    for (Byte mode : {Byte{0},Byte{3}}) {
+        for (Word idle : {50u,56u,57u,UINT32_MAX}) {
+            ChipModel chip(p.map);
+            auto profile = testSpi(p.device,p.map,46'000'000);
+            profile.mode = mode;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+            if (p.direct()) profile.setConfig = profile.higherDirectClock = true;
+#endif
+            Controller c(chip.lanePort(4,idle),L::QuadIo,profile,board(p));
+            check(c.startup(deadline,limits).detail.code == C::Success,"SPI header covers register wait");
+            const auto before = chip.log.size();
+            const auto d = c.setSqi(true,deadline);
+            const bool fits = idle >= 57;
+            check(d.code == (fits ? C::Success : C::InvalidRequest) && d.attempts == unsigned(fits) &&
+                  chip.log.size() == before + unsigned(fits) && chip.sqi == fits &&
+                  c.state() == AccessState::Ready,"SQI register wait from last write sample");
+        }
+    }
+}
+
 void admission(Part p) {
     ChipModel chip(p.map);
     auto profile = testSpi(p.device,p.map,80'000'000);
@@ -575,6 +599,7 @@ int main() {
     for (Part p : {Part{Device::Lan9252,compat52},Part{Device::Lan9253,compat53},
                    Part{Device::Lan9254,compat54}}) {
         admission(p);
+        registerWait(p);
         pollLimits(p);
         for (const auto& v : vectors) samples(p,v);
         malformed(p);
@@ -592,6 +617,7 @@ int main() {
         discoveryRace(p);
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         configurationFault(p);
+        registerWait(p);
 #if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
         wakeBudget(p);
 #endif
