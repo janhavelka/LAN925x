@@ -43,7 +43,7 @@ Result finish(Work& work, Result r, unsigned maximum = 100) {
 }
 
 struct Effects {
-    std::uint32_t ram{}, captured{};
+    std::uint32_t ram{}, captured{}, interrupts{}, ticks{};
     std::uint64_t time{};
     Bytes image{}, network{};
     Byte events{}, resets{};
@@ -51,12 +51,21 @@ struct Effects {
     bool valid{};
 };
 
-Effects exercise(Controller& owner, ChipModel& chip) {
+Effects exercise(Controller& owner, IrqModel& chip) {
     Effects e;
     const auto put = owner.writeUserRam(0, 4, 0xDB024A75, deadline, 4);
     const auto got = owner.readUserRam(0, 4, deadline, 4);
     check(put.detail.code == C::Success && got.detail.code == C::Success, "register suite");
     e.ram = got.value.value_or(0);
+
+    chip.advanceTimers(0x89ABCDEF);
+    const auto hostClock = owner.readFreeRun(deadline);
+    if (hostClock.sample) e.ticks = hostClock.sample->ticks;
+    const auto interrupts = owner.readIrq(deadline);
+    if (interrupts.snapshot) e.interrupts = interrupts.snapshot->status;
+    check(e.ticks == 0x89ABCDEF && (e.interrupts & irq::ready) &&
+          owner.clearIrq(irq::ready, deadline).code == C::Success && !(chip.latched & irq::ready),
+          "host clock, IRQ snapshot and clear-on-write effect");
 
     Controller::EventRegisters events(owner);
     chip.core[0x220] = 1;
@@ -142,6 +151,18 @@ void parity(Device device, Map map, Byte pdi, const Effects& expected, bool big)
     check(probe.matched() && probe.value == ((Word{map.part} << 16) | 0x1234u) &&
           owner.state() == AccessState::Closed, "host probe follows BYTE_TEST, READY and exact ID_REV");
     check(!model.edges.empty() && model.edges.front().read, "first cycle is a read");
+    const unsigned localBytes = model.indexed() ? 2 + model.width() : 0;
+    const unsigned indexBytes = model.indexed() ? 12 : 0;
+    check(probe.detail.sent == indexBytes && probe.detail.received == 12 + localBytes &&
+          model.edges.size() == (12 + localBytes + indexBytes) / model.width() &&
+          probe.attempts == 3 * model.edges.size(), "exact discovery cycles and directional counts");
+    unsigned observed = 0;
+    for (const auto& edge : model.edges) {
+        if (edge.local) continue;
+        const auto base = observed < 4 ? 0x64u : observed < 8 ? 0x74u : 0x50u;
+        check(edge.read && edge.internal == base + observed % 4, "ordered, read-only host probe");
+        observed += model.width();
+    }
     if (model.indexed()) {
         check(model.edges.front().local && model.edges.front().pins < 4 &&
               model.index[0] == 0x1234, "probe reads index zero and reserves a different data pair");
@@ -154,18 +175,38 @@ void parity(Device device, Map map, Byte pdi, const Effects& expected, bool big)
     check(startup.detail.code == C::Success && startup.validation.pdi == pdiName(device, pdi),
           "startup matches the loaded parallel mode");
     if (startup.detail.code != C::Success) return;
+    Byte loaded{};
+    check(owner.readSpan({0x140,1,{&loaded,nullptr,1}},deadline,4).detail.code == C::Success &&
+          loaded == pdi, "shared span validates the HBI declaration");
+    if (owner.state() == AccessState::Ready && device != Device::Lan9252)
+        check(owner.readSpan({0x150,1,{&loaded,nullptr,1}},deadline,4).detail.code == C::Success &&
+              loaded == config, "span checks the HBI strobes");
+    if (owner.state() != AccessState::Ready) return;
     const auto actual = exercise(owner, model.chip);
     check(actual.ram == expected.ram && actual.captured == expected.captured &&
           actual.events == expected.events && actual.time == expected.time &&
+          actual.interrupts == expected.interrupts && actual.ticks == expected.ticks &&
           actual.image == expected.image && actual.network == expected.network &&
           actual.reads == expected.reads && actual.writes == expected.writes &&
           actual.resets == expected.resets && actual.valid && !model.errors,
           "shared register, buffer, event, clock and reset effects match SPI");
     std::vector<unsigned> fifoRead, fifoWrite;
+    bool recovery = true;
     for (const auto& edge : model.edges) {
+        if (!edge.local && (edge.internal & 3u) + model.width() == 4) {
+            if (!edge.read && !edge.fifo) recovery &= edge.recoveryNs >= 45;
+            if (!edge.read && (edge.internal & ~3u) == 0x58) recovery &= edge.recoveryNs >= 180;
+            if (edge.fifo) recovery &= edge.recoveryNs >= 50;
+        }
         if (!edge.fifo) continue;
         (edge.read ? fifoRead : fifoWrite).push_back(edge.pins);
     }
+    model.chip.core[0x140] ^= 1;
+    loaded = 0xCC;
+    check(owner.readSpan({0x140,1,{&loaded,nullptr,1}},model.chip.bus.nowUs + deadline,4)
+              .detail.code == C::ConfigurationMismatch && loaded == 0xCC &&
+          owner.state() != AccessState::Ready, "span rejects a changed PDI without publishing it");
+    check(recovery, "final strobe carries the register and FIFO read recovery interval");
     const unsigned limit = 12 / model.width();
     check(fifoRead.size() == limit && fifoWrite.size() == limit, "exact FIFO strobe count");
     if (model.dual()) check(model.highEdges == 2, "one ALEHI per FIFO burst");
@@ -180,12 +221,12 @@ void parity(Device device, Map map, Byte pdi, const Effects& expected, bool big)
     }
 }
 
-void cuts(Byte pdi) {
+void cuts(Device device, Map map, Byte pdi) {
     currentMode = pdi;
-    const auto profile = declaration(Device::Lan9254, pdi, 0, false);
+    const auto profile = declaration(device, pdi, 0, false);
     for (bool read : {false,true}) {
         for (unsigned completed = 0; completed < 32u / profile.dataBits; ++completed) {
-            ParallelModel model(compat54, pdi);
+            ParallelModel model(map, pdi);
             ParallelBinding bus(model.port(), profile);
             Controller c(bus, 0x1234, {0x5678,0,1});
             check(c.startup(deadline, limits).detail.code == C::Success, "fault startup");
@@ -207,6 +248,19 @@ void cuts(Byte pdi) {
             check(c.notify(OwnerEvent::ExternalReset) &&
                   c.startup(model.chip.bus.nowUs + deadline, limits).detail.code == C::Success,
                   "external chip reset plus new generation recovers");
+
+            const auto until = model.chip.bus.nowUs + deadline;
+            model.cut = ParallelModel::Cut{0x300, completed, read, true};
+            const auto lost = read ? c.readUserRam(0,4,until,4)
+                                   : c.writeUserRam(0,4,0x44332211,until,4);
+            check(lost.detail.code == C::LengthMismatch && lost.detail.open.parallelResetRequired &&
+                  !lost.detail.open.busNotReleased && !lost.detail.attempt.generationChanged &&
+                  !lost.value && c.state() == AccessState::Uncertain,
+                  "lost unit alone requires pin reset");
+            const auto blocked = model.edges.size();
+            check(c.notify(OwnerEvent::ExternalReset) &&
+                  c.probeHost(until, 2).detail.open.parallelResetRequired && model.edges.size() == blocked,
+                  "notification alone cannot clear quarantine");
         }
     }
 }
@@ -239,6 +293,9 @@ void mismatches() {
     Controller revision(otherRevision, 0x1235, {0x5678,0,1});
     check(revision.probeHost(deadline, 2).status == ProbeStatus::WrongRevision, "exact design revision");
     const auto before = model.edges.size();
+    Controller unknown(otherRevision, 0xFFFF, {0x5678,0,1});
+    check(unknown.probeHost(deadline, 2).status == ProbeStatus::InvalidProfile &&
+          model.edges.size() == before, "undeclared revision emits no cycles");
     p.chipMode = 2;
     ParallelBinding threePort(model.port(), p);
     Controller invalid(threePort, 0x1234, {0x5678,2,1});
@@ -251,6 +308,75 @@ void mismatches() {
     Controller invalidPort(incomplete, 0x1234, {0x5678,0,1});
     check(invalidPort.probeHost(deadline, 2).status == ProbeStatus::InvalidPort &&
           model.edges.size() == before, "missing port primitive is silent");
+}
+
+void portFailures() {
+    currentMode = 0x8C;
+    const auto p = declaration(Device::Lan9253, 0x8C, 0, false);
+    using Model = ParallelModel;
+    using Profile = Model::Profile;
+    using Cycle = Model::Cycle;
+    for (unsigned fault = 0; fault < 5; ++fault) {
+        Model model(compat53, 0x8C);
+        auto port = model.port();
+        if (fault == 0) {
+            port.latchAddress = [](void* ctx, const Profile&, const Cycle& c, std::int64_t d) {
+                auto& m = *static_cast<Model*>(ctx);
+                auto r = m.latch(c,d);
+                m.chip.bus.advance(2);
+                return r;
+            };
+        } else if (fault == 1) {
+            port.latchAddress = [](void* ctx, const Profile&, const Cycle& c, std::int64_t d) {
+                auto r = static_cast<Model*>(ctx)->latch(c,d);
+                r.sent = 1;
+                return r;
+            };
+        } else if (fault == 2 || fault == 3) {
+            model.releaseFault = fault == 2;
+            port.releaseBus = [](void* ctx, const Profile&, const Cycle&, std::int64_t) {
+                auto& m = *static_cast<Model*>(ctx);
+                m.isolate();
+                auto r = Model::outcome(C::Success, ClockActivity::Possible);
+                if (m.releaseFault) r.nativeError = -67;
+                else r.received = 1;
+                return r;
+            };
+        } else {
+            port.readUnit = [](void* ctx, const Profile&, const Cycle& c,
+                               std::uint16_t& sample, std::int64_t d) {
+                auto r = static_cast<Model*>(ctx)->data(c,true,sample,d);
+                sample |= 0xFF00;
+                return r;
+            };
+        }
+        ParallelBinding bus(port, p);
+        Controller owner(bus, 0x1234, {0x5678,0,1});
+        const auto probe = owner.probeHost(deadline,2);
+        const auto& d = probe.detail;
+        if (fault < 2)
+            check(d.code == (fault ? C::LengthMismatch : C::Deadline) && !model.selected &&
+                  model.edges.empty() && d.attempts == 2, "bad latch releases without a strobe");
+        else if (fault < 4)
+            check(d.open.busNotReleased && d.open.parallelResetRequired && model.edges.size() == 1 &&
+                  (fault == 2 ? d.cleanupError == -67 : d.attempt.lengthMismatch),
+                  "release failure cannot hide behind success");
+        else check(probe.matched(), "only wired sample bits contribute to an 8-bit read");
+    }
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    Model model(compat53, 0x8C, 2);
+    auto active = p;
+    active.wait = ParallelWait::PushPull;
+    active.waitHigh = true;
+    ParallelBinding bus(model.port(), active);
+    Controller owner(bus, 0x1234, {0x5678,0,1});
+    check(owner.startup(deadline, limits).detail.code == C::Success, "startup with WAIT_ACK enabled");
+    const auto count = model.edges.size();
+    Controller::Wake operation(owner);
+    WakeRequest request{MiiPhy::A,wake::broadcast,{WakePin::WaitAck,PinPackage::Qfn64,0}};
+    check(operation.startArm(request,deadline,2,1).detail.code == C::InvalidRequest &&
+          model.edges.size() == count, "active HBI WAIT_ACK pad cannot be assigned to PME");
+#endif
 }
 
 void fifoFailure() {
@@ -302,9 +428,10 @@ void fifoFailure() {
 } // namespace
 
 int main() {
+    portFailures();
     for (auto map : {compat52, compat53, compat54}) {
         const auto device = static_cast<Device>(map.part - 0x9251);
-        ChipModel spi(map);
+        IrqModel spi(map);
         Controller controller(spi.port(), testSpi(device, map, 40'000'000),
             map.part == 0x9252 ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0});
         check(controller.startup(deadline, limits).detail.code == C::Success, "SPI parity startup");
@@ -312,9 +439,9 @@ int main() {
         for (unsigned pdi = 0x88; pdi <= (map.part == 0x9254 ? 0x8Fu : 0x8Du); ++pdi) {
             parity(device, map, static_cast<Byte>(pdi), expected, false);
             parity(device, map, static_cast<Byte>(pdi), expected, true);
+            cuts(device, map, static_cast<Byte>(pdi));
         }
     }
-    for (Byte pdi : {Byte{0x88}, Byte{0x89}, Byte{0x8C}, Byte{0x8D}, Byte{0x8F}}) cuts(pdi);
     mismatches();
     fifoFailure();
     return failures ? 1 : 0;

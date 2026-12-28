@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ChipModel.h"
+#include "IrqModel.h"
 #include <LAN925x/ParallelBus.h>
 
 namespace fixture {
@@ -15,7 +15,7 @@ struct ParallelModel {
     using Profile = lan925x::ParallelProfile;
     using Pin = lan925x::ParallelAddressPin;
 
-    ChipModel chip;
+    IrqModel chip;
     const Byte mode, electrical;
     Byte loadedMode, loadedConfig, extended{}, order{};
     bool endSel{}, readSinceWake{};
@@ -24,7 +24,11 @@ struct ParallelModel {
     std::array<Word, 3> index{0x1234, 0x1234, 0x1234};
     struct Counter { unsigned count{}; Word word{}; };
     std::array<Counter, 4> reads{}, writes{};
-    struct Edge { unsigned pins{}, internal{}; bool read{}, local{}, fifo{}; };
+    struct Edge {
+        unsigned pins{}, internal{};
+        bool read{}, local{}, fifo{};
+        unsigned recoveryNs{};
+    };
     std::vector<Edge> edges;
     std::vector<Session> effects;
     struct Cut {
@@ -135,9 +139,14 @@ struct ParallelModel {
     Word preview(unsigned a) const {
         switch (a) {
         case 0x50: return Word{chip.map.part} << 16 | chip.revision;
+        case 0x54: return chip.config | (chip.active() ? 8192u : 0u) |
+                          ((chip.enabled & chip.status()) ? 4096u : 0u);
+        case 0x58: return chip.status();
+        case 0x5C: return chip.enabled;
         case 0x64: return 0x87654321;
         case 0x74: return chip.readyLowReads ? 0u : 0x08000000u | chip.polarity;
         case 0x84: return chip.power | (chip.readyLowReads ? 0u : 1u);
+        case 0x9C: return chip.freeRun;
         case 0x1F8: {
             auto reset = chip.moduleReset;
             for (unsigned i = 0; i < 2; ++i)
@@ -184,7 +193,7 @@ struct ParallelModel {
         if (inject && !cut->lose && !cut->release && !cut->late && !cut->reset)
             return outcome(Code::TransferError, Clock::NotStarted);
 
-        edges.push_back({address, t.base + t.lane, read, t.local, t.fifo});
+        edges.push_back({address, t.base + t.lane, read, t.local, t.fifo, c.timing.recoveryNs});
         auto result = outcome(Code::Success, Clock::Possible);
         result.sent = read ? 0 : width();
         result.received = read ? width() : 0;

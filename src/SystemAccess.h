@@ -54,6 +54,9 @@ struct SystemReply {
     std::optional<std::uint16_t> addressSample{};
     std::optional<std::uint8_t> dummySample{};
     std::int64_t admittedUs{}; // Last clock sample before a successful exchange.
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    bool indexPoll{}; // Only an incomplete index-0 signature permits another HBI poll.
+#endif
 };
 
 struct HostLayout {

@@ -2,8 +2,7 @@
 
 #include "LAN925x/Controller.h"
 #include "SystemAccess.h"
-
-#include <limits>
+#include "SystemTiming.h"
 
 namespace lan925x {
 namespace {
@@ -97,30 +96,43 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
         ++wireBytes_; // This backend accounts cycles in the private time budget.
         const auto address = port.latchAddress(port.context, p, cycle, deadline_);
         ++d.attempts;
-        const auto merge = [&](const OperationResult& r, bool release = false) {
+        enum class Stage { Address, Data, Release };
+        const auto merge = [&](const OperationResult& r, Stage stage) {
             auto& a = d.attempt;
             const auto code = checkpoint(a);
+            const bool release = stage == Stage::Release;
+            const bool badCount = r.attempt.lengthMismatch ||
+                                  (stage != Stage::Data && (r.sent || r.received));
+            const bool conflict = r.attempt.clockConflict ||
+                (r.attempt.clocks == ClockActivity::NotStarted &&
+                 (r.sent || r.received || r.deviceEffectPossible || r.attempt.deviceEffectPossible));
             a.generationChanged |= r.attempt.generationChanged;
             a.deadlineReached |= r.attempt.deadlineReached;
             a.invalidTime |= r.attempt.invalidTime;
             a.deadlineAfterReturn |= r.attempt.deadlineAfterReturn;
-            a.lengthMismatch |= r.attempt.lengthMismatch;
-            a.clockConflict |= r.attempt.clockConflict;
+            a.lengthMismatch |= badCount;
+            a.clockConflict |= conflict;
             d.open.transferNotRetired |= r.open.transferNotRetired;
             d.open.busNotReleased |= r.open.busNotReleased;
+            d.open.parallelResetRequired |= r.open.parallelResetRequired;
             d.open.writePossiblyCommitted |= r.open.writePossiblyCommitted;
+            if (release && (r.code != Code::Success || r.nativeError || r.cleanupError ||
+                            badCount || conflict || r.open.transferNotRetired))
+                d.open.busNotReleased = true;
             if (!release && !d.nativeError) d.nativeError = r.nativeError;
             if (!d.cleanupError) d.cleanupError = r.cleanupError ? r.cleanupError :
                                                   release ? r.nativeError : 0;
             if (r.code != Code::Success) return r.code == Code::Pending ? Code::TransferError : r.code;
-            if (r.nativeError || a.clockConflict || r.open.transferNotRetired) return Code::TransferError;
+            if (r.nativeError || conflict || r.open.transferNotRetired) return Code::TransferError;
             if (r.cleanupError || r.open.busNotReleased) return Code::CleanupError;
+            if (badCount) return Code::LengthMismatch;
+            if (r.open.parallelResetRequired) return Code::Invalidated;
             if (a.generationChanged) return Code::Invalidated;
             if (a.invalidTime) return Code::ClockError;
-            if (a.deadlineReached) return Code::Deadline;
+            if (a.deadlineReached || previous_.nowUs - start > port.cycleUs) return Code::Deadline;
             return code;
         };
-        d.code = merge(address);
+        d.code = merge(address, Stage::Address);
         if (!d.attempt.requested && address.attempt.clocks == ClockActivity::NotStarted)
             d.attempt.clocks = ClockActivity::NotStarted;
         std::uint16_t sample{};
@@ -135,32 +147,26 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
             a.requested += cycle.dataBytes;
             a.sent += unit.sent;
             a.received += unit.received;
-            a.clockConflict |= unit.attempt.clocks == ClockActivity::NotStarted &&
-                               (unit.sent || unit.received || unit.deviceEffectPossible);
-            strobePossible = unit.attempt.clocks != ClockActivity::NotStarted || a.clockConflict;
+            d.code = merge(unit, Stage::Data);
+            strobePossible = unit.attempt.clocks != ClockActivity::NotStarted || a.clockConflict ||
+                             unit.open.transferNotRetired || unit.open.writePossiblyCommitted;
             if (strobePossible) a.clocks = ClockActivity::Possible;
             a.lengthMismatch |= unit.sent != sent || unit.received != received;
             d.deviceEffectPossible |= strobePossible;
             a.deviceEffectPossible |= strobePossible && !cycle.indexSetup;
             if (!a.clockConflict && unit.sent <= sent) d.sent += unit.sent;
             if (!a.clockConflict && unit.received <= received) d.received += unit.received;
-            d.code = merge(unit);
             if (d.code == Code::Success && (a.lengthMismatch || !strobePossible))
                 d.code = Code::LengthMismatch;
         }
         if (address.attempt.clocks != ClockActivity::NotStarted || address.code == Code::Success ||
-            address.open.busNotReleased || address.cleanupError) {
+            address.open.busNotReleased || address.open.transferNotRetired || address.cleanupError ||
+            d.attempt.clockConflict) {
             ++d.attempts;
             const auto release = port.releaseBus(port.context, p, cycle, deadline_);
-            const auto cleaned = merge(release, true);
-            if (release.code != Code::Success || release.open.busNotReleased || release.cleanupError) {
-                d.open.busNotReleased = true;
-                if (!d.cleanupError) d.cleanupError = release.nativeError;
-            }
+            const auto cleaned = merge(release, Stage::Release);
             if (d.code == Code::Success) d.code = cleaned;
         }
-        if (d.code == Code::Success && previous_.nowUs - start > port.cycleUs)
-            d.code = Code::Deadline;
         if (d.code != Code::Success) {
             partial |= strobePossible && !cycle.indexSetup;
             if (!read && strobePossible) d.open.writePossiblyCommitted = true;
@@ -168,12 +174,13 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
         }
         if (!cycle.indexSetup && plan.count > 1) partial = !cycle.completesDword;
         if (read) {
+            if (cycle.dataBytes == 1) sample &= 0xFF;
             const auto unit = cycle.swapDataBytes ? swapWord(sample) : sample;
             word |= std::uint32_t{unit} << (8 * cycle.valueByte);
         }
     }
     if (d.code == Code::Success) return true;
-    if (partial || d.open.transferNotRetired || d.open.busNotReleased) {
+    if (partial || d.open.transferNotRetired || d.open.busNotReleased || d.open.parallelResetRequired) {
         d.open.parallelResetRequired = true;
         bus.faultGeneration_ = previous_.generation;
         bus.externalReset_ = false;
@@ -235,7 +242,9 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
         }
         if (index != 0x1234) {
             d.code = Code::ByteOrder;
-            return {d}; // No index write, and a later bounded poll is allowed.
+            SystemReply retry{d};
+            retry.indexPoll = true;
+            return retry; // No index write, and a later bounded poll is allowed.
         }
         std::uint32_t order{};
         if (!runParallel(planParallel(p, {Target::IndexedLocal, Direction::Read, parallelByteOrder}, {}),
@@ -263,6 +272,16 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
             for (unsigned lane = 0; lane < 4; ++lane)
                 access.value |= std::uint32_t{image[4 * i + lane]} << (8 * lane);
         auto plan = planParallel(p, access, {true});
+        // The next call can read any register. Finish the longest applicable
+        // Tables 5-2/5-3 interval before handing the port back to the caller.
+        if (plan.count) {
+            auto& gap = plan.cycles[plan.count - 1].timing.recoveryNs;
+            const auto kind = writing ? AccessKind::Write : AccessKind::Read;
+            if (writing && gap < defaultWriteDelayNs) gap = defaultWriteDelayNs;
+            for (const auto& rule : readDelays)
+                if (rule.after == kind && rule.previous == reg && gap < rule.ns)
+                    gap = static_cast<std::uint16_t>(rule.ns);
+        }
         if (burst && p.addressing == ParallelAddressing::DualLatch) {
             // ALEHI stays latched across CS. Select the FIFO once, then
             // strobe ALELO for every native unit, including word boundaries.

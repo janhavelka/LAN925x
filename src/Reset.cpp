@@ -273,7 +273,7 @@ void Controller::Reset::recover() noexcept {
     system.publish(d);
     bool indexPoll = false;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    indexPoll = owner_.parallelBinding() && d.code == Code::ByteOrder && !d.open.parallelResetRequired;
+    indexPoll = reply.indexPoll && d.code == Code::ByteOrder;
 #endif
     if (d.code != Code::Success && !indexPoll) return;
     result_.sample = reply.value;

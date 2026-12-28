@@ -209,8 +209,7 @@ void Controller::Power::advanceHost() noexcept {
     }
     bool indexPoll = false;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    indexPoll = owner_.parallelBinding() && (current == Step::Wake || current == Step::Signature) &&
-                d.code == Code::ByteOrder && !d.open.parallelResetRequired;
+    indexPoll = reply.indexPoll && d.code == Code::ByteOrder;
 #endif
     if (d.code == Code::Success || indexPoll) {
         const auto v = reply.value.value_or(0);

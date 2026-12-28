@@ -332,7 +332,7 @@ void Controller::SpanAccess::advanceCore() noexcept {
         const auto value = *reply.value;
         if (item.reg == E::ProductId && !upper_ && (value >> 16) != detail::chipId(p.device))
             d.code = C::WrongDevice;
-        else if (detail::contradictsStartup(p.device,owner_.board_,item.reg,value,upper_,p.pdi))
+        else if (session_->contradictsBinding(item.reg,value,upper_))
             d.code = item.reg == E::DlStatus ? C::NotReady : C::ConfigurationMismatch;
         else store(span_.storage.destination+r.completed,value,width);
     }

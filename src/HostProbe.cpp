@@ -90,7 +90,7 @@ ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& 
     result.value = reply.value;
     bool indexPoll = false;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    indexPoll = d.code == OperationCode::ByteOrder && !d.open.parallelResetRequired;
+    indexPoll = reply.indexPoll;
 #endif
     if (!reply.value && !indexPoll) {
         result.status = probeFailure(d);

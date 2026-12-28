@@ -70,9 +70,13 @@ WakeResult Controller::Wake::startArm(const WakeRequest& request, std::int64_t d
     const auto r = request.route;
     unsigned crc{};
     // DS00003421B/3422B pp. 24, 52, 58 and 315/336. The verified
-    // SPI configuration takes precedence over a contradictory pad mask.
+    // PDI configuration takes precedence over a contradictory pad mask.
     // Disarming leaves the shared route unchanged.
-    const bool waitEnabled = (owner_.board_.spiConfiguration.value_or(0) & 3) != 0;
+    bool waitEnabled = (owner_.board_.spiConfiguration.value_or(0) & 3) != 0;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (const auto* bus = owner_.parallelBinding())
+        waitEnabled = bus->profile_.wait != ParallelWait::Fixed;
+#endif
     if (sources > 127 || !valid(owner_.profile_.device,r) ||
         (sources && r.pin == WakePin::WaitAck && waitEnabled) ||
         !checksum(f,(sources & wake::filter) != 0,crc)) return refused(op);
