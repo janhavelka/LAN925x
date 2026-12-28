@@ -828,7 +828,7 @@ struct SpanResult {
 class Controller final {
 public:
     Controller(SpiPort port, SpiProfile profile, StartupBoard board) noexcept
-        : port_(port), profile_(profile), board_(board) {
+        : port_(port), profile_(spiBindingProfile(profile)), board_(board) {
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
         if (profile.lanes != LaneFormat::Serial) profile_.lanes = LaneFormat::Invalid;
 #endif
@@ -840,8 +840,8 @@ public:
     [[nodiscard]] OperationResult setSqi(bool enable, std::int64_t deadlineUs) noexcept;
 #endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    /// LAN9252-compatible HBI with an explicit design revision and external
-    /// EEPROM straps. Indexed mode reserves pair 1 and reads index 0 as
+    /// Compatible or direct mapped HBI with an explicit design revision and
+    /// external EEPROM straps. Indexed mode reserves pair 1 and reads index 0 as
     /// the startup signature. Construction performs no I/O.
     Controller(ParallelBinding& bus, std::uint16_t designRevision, StartupBoard board) noexcept;
 #endif
@@ -1018,6 +1018,15 @@ private:
 #endif
     SpiPort port_;
     SpiProfile profile_;
+    static SpiProfile spiBindingProfile(SpiProfile profile) noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS && \
+    (!defined(LAN925X_ENABLE_DIRECT_SPI) || !LAN925X_ENABLE_DIRECT_SPI)
+        // The direct register map is compiled for HBI. A SPI binding
+        // can only use it when the SPI transport is also compiled.
+        if (profile.pdi == SpiPdi::Direct) profile.pdi = SpiPdi{};
+#endif
+        return profile;
+    }
     StartupBoard board_;
     std::uint32_t maxPollFrames() const noexcept;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS

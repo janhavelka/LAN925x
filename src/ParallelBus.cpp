@@ -171,6 +171,8 @@ void append(ParallelPlan& plan, const ParallelProfile& p, ParallelDirection dire
     }
     c.waitForAck = p.pdi >= 0x90 && p.wait != ParallelWait::Fixed;
     c.waitHigh = p.waitHigh;
+    c.dataBeforeStrobe = !read && p.pdi >= 0x90 && p.nonPostedWrite;
+    c.requireWait = c.waitForAck && (read || p.nonPostedWrite);
     c.timing = timing(p, read, plan.postedWritePending);
     // WAIT can assert at the end of *each* posted strobe, including an
     // index write (DS00003421B pp. 112-115, DS00003422B pp. 123-126).

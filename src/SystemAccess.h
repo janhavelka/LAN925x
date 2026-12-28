@@ -5,7 +5,13 @@
 #include "LAN925x/DirectPlan.h"
 #endif
 
-namespace lan925x { struct DirectPlan; class Controller; struct ParallelPlan; }
+namespace lan925x {
+struct DirectPlan;
+class Controller;
+struct ParallelPlan;
+struct ParallelAccess;
+struct ParallelProfile;
+}
 namespace lan925x::detail {
 
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
@@ -131,7 +137,11 @@ public:
     [[nodiscard]] OperationCode waitDirect(AttemptResult& attempt) noexcept;
     [[nodiscard]] SystemReply transferDirect(std::size_t address, std::size_t length,
                                              const std::uint8_t* source, std::uint8_t* destination) noexcept;
-    [[nodiscard]] SystemReply readDirect(std::uint32_t address, std::uint32_t width) noexcept;
+#endif
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    [[nodiscard]] SystemReply readDirect(std::uint32_t address, std::uint32_t width,
+                                         bool startup = false) noexcept;
 #endif
     // One fixed-address command. Copy valid lanes only on exact success.
     [[nodiscard]] OperationResult readFifo(const FifoBurst& burst, std::uint8_t* destination) noexcept {
@@ -141,6 +151,12 @@ public:
         return exchange(SystemRegister::PramWriteData, 0, std::nullopt, 0, 0, &burst, nullptr, source).detail;
     }
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    [[nodiscard]] bool parallelDirect() const noexcept { return parallel_ && profile_.pdi == SpiPdi::Direct; }
+    void bootstrapParallel() noexcept { parallelBootstrap_ = true; }
+    [[nodiscard]] bool supportsParallelCore(std::size_t address, std::size_t length) const noexcept;
+    [[nodiscard]] unsigned parallelCoreCycles(std::size_t address, std::size_t length) const noexcept;
+    [[nodiscard]] SystemReply transferParallelCore(std::size_t address, std::size_t width,
+                                                   std::optional<std::uint32_t> data = {}) noexcept;
     [[nodiscard]] unsigned parallelFifoWords() const noexcept { return parallelFifoWords_; }
     [[nodiscard]] bool parallelLastWordPossible() const noexcept { return parallelLastWordPossible_; }
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
@@ -183,6 +199,8 @@ private:
                                  const FifoBurst* burst, std::uint8_t* destination,
                                  const std::uint8_t* source) noexcept;
     bool runParallel(const ParallelPlan& plan, std::uint32_t& word) noexcept;
+    ParallelPlan parallelPlan(const ParallelAccess& access, const ParallelProfile* profile = nullptr) const noexcept;
+    OperationCode admitParallel(std::size_t cycles, unsigned followingSystem = 0) noexcept;
 #endif
 
     SystemReply fail(OperationCode code) noexcept {
@@ -206,6 +224,7 @@ private:
     bool anchored_{};
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     bool parallel_{};
+    bool parallelBootstrap_{};
     std::uint8_t parallelFifoWords_{};
     bool parallelLastWordPossible_{};
 #endif

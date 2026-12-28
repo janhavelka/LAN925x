@@ -7,7 +7,8 @@ namespace {
 using Code = OperationCode;
 
 Operation startupOperation(SpiPdi pdi) noexcept {
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
     if (pdi == SpiPdi::Direct) return Operation::DirectStartup;
 #else
     (void)pdi;
@@ -57,7 +58,11 @@ CompatibilityResult Controller::startup(std::int64_t deadlineUs, StartupLimits l
 CompatibilityResult Controller::Session::advanceStartup() noexcept {
     auto result = outcome(owner_.profile_.pdi, result_.detail.code);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    const bool direct = owner_.profile_.pdi == SpiPdi::Direct;
+    const bool direct = owner_.profile_.pdi == SpiPdi::Direct
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+                        && !system_.parallelDirect()
+#endif
+                        ;
     if (direct) result.validation = recipe_.result();
 #endif
     if (!active_) {
@@ -107,6 +112,12 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
             detail::hostLayout(owner_.profile_,owner_.configConfirmed_).read);
 #endif
         system_.reserve(0, 0, pauses, remaining);
+    } else
+#endif
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (system_.parallelDirect()) {
+        const auto later = recipe_.minimumReads() - unsigned(validating_);
+        system_.reserve(0, 0, 0, static_cast<detail::WireCount>(later * system_.parallelCoreCycles(0, 2)));
     } else
 #endif
     {

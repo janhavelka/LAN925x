@@ -6041,12 +6041,12 @@
       "space": "core",
       "address": "0x030E",
       "name": "PDI Error Code Register",
-      "effect": "Mode-dependent PDI error code. On direct SPI bits 2 to 0 report a command during write, read data unavailable and write overrun. Network write of the PDI error counter clears it.",
+      "effect": "Mode-dependent PDI error code. On direct SPI bits 2 to 0 report a command during write, read data unavailable and write overrun. On direct HBI bits 3 to 0 report write addressing, read addressing, write busy and read busy violations. Network write of the PDI error counter clears it.",
       "owner_prompt": 33,
       "disposition": "observation",
       "reason": "Available on LAN9253/54; LAN9252 reserves this field.",
       "case_names": ["pdi-error"],
-      "test_names": ["register_catalog", "diagnostic_view", "fixture_cases"],
+      "test_names": ["register_catalog", "diagnostic_view", "fixture_cases", "parallel-direct"],
       "variants": {
         "LAN9252": {
           "width_bytes": 1,
@@ -19993,7 +19993,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20025,7 +20025,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20057,7 +20057,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20089,7 +20089,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20121,7 +20121,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20153,7 +20153,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20185,7 +20185,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9254": {
           "pdi_read": "n/a",
@@ -20208,7 +20208,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-direct"],
       "variants": {
         "LAN9254": {
           "pdi_read": "n/a",
@@ -20231,7 +20231,7 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "The direct console checks core fields. Process images require an approved manager mapping, buffer ownership and an isolated peer.",
-      "test_names": ["direct_writes", "direct_timing", "system_frames", "stack_access", "buffer_handoff", "al_events"],
+      "test_names": ["direct_writes", "direct_timing", "system_frames", "stack_access", "buffer_handoff", "al_events", "parallel-direct"],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",

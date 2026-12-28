@@ -13,7 +13,8 @@ inline std::uint32_t Controller::maxPollFrames() const noexcept {
     if (const auto* bus = parallelBinding()) {
         const auto& p = bus->profile_;
         const auto units = p.dataBits == 16 ? 2u : 4u;
-        const auto cycles = units * (p.addressing == ParallelAddressing::Indexed ? 2u : 1u);
+        const auto cycles = units * (p.addressing == ParallelAddressing::Indexed ?
+                                    (bus->direct() ? units + 1u : 2u) : 1u);
         // Three callbacks per cycle. Allow a further index setup for sleep.
         return (UINT32_MAX - 3 * units) / (3 * cycles);
     }
@@ -140,12 +141,14 @@ private:
     Key key_{};
     enum class Step { Idle, Running, Pending, WriteReady, Ended };
     detail::CoreReply launchCore(std::optional<std::uint32_t> expectedIdle = {}) noexcept;
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
     detail::CoreReply writeDirect() noexcept;
-#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+#endif
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     CompatibilityResult advanceConfig(std::uint16_t remaining, std::uint32_t pauses) noexcept;
     CompatibilityResult checkWaitMux() noexcept;
-#endif
 #endif
     void checkpoint() noexcept;
     static StartupRecipe makeRecipe(const Controller& owner, std::uint16_t limit) noexcept;

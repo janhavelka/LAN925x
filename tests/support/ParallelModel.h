@@ -18,6 +18,9 @@ struct ParallelModel {
     IrqModel chip;
     const Byte mode, electrical;
     Byte loadedMode, loadedConfig, extended{}, order{};
+    bool byteEnablesConnected{true}, pendingWrite{};
+    enum class WaitFault { None, StuckActive, StuckInactive };
+    WaitFault waitFault{};
     bool endSel{}, readSinceWake{};
     bool selected{}, strobe{};
     unsigned errors{}, address{}, high{}, highEdges{};
@@ -28,6 +31,8 @@ struct ParallelModel {
         unsigned pins{}, internal{};
         bool read{}, local{}, fifo{};
         unsigned recoveryNs{};
+        unsigned activeNs{}, output{}, enabled{};
+        bool ack{};
     };
     std::vector<Edge> edges;
     std::vector<Session> effects;
@@ -44,6 +49,7 @@ struct ParallelModel {
     }
 
     bool indexed() const { return (mode & 6u) == 4; }
+    bool direct() const { return mode >= 0x90; }
     bool separate() const { return (mode & 6u) == 6; }
     bool dual() const { return (mode & 6u) == 2; }
     unsigned width() const { return (mode & 1u) + 1u; }
@@ -56,6 +62,7 @@ struct ParallelModel {
         chip.reset();
         chip.waitingForRise = false;
         readSinceWake = false;
+        pendingWrite = false;
         reads = {};
         writes = {};
         index.fill(0x1234);
@@ -116,7 +123,8 @@ struct ParallelModel {
 
     struct Target {
         unsigned base{}, lane{}, counter{};
-        bool local{}, fifo{}, big{};
+        bool local{}, fifo{}, big{}, core{};
+        unsigned enables{3};
     };
     Target decode(bool read) const {
         if (indexed()) {
@@ -124,9 +132,23 @@ struct ParallelModel {
             const auto upper = (address & 4u) != 0;
             const bool local = group == 3 ? upper : !upper;
             const auto fifo = group == 3 && !upper;
+            if (direct() && group != 3 && !local && (index[group] & 0xFFFFu) < 0x3000u) {
+                const auto pointer = index[group];
+                const unsigned enables = width() == 1 ? 1u :
+                    ((pointer & 1u) ? 0u : 1u) | ((pointer & 0x10000u) ? 0u : 2u);
+                return {(pointer & (width() == 1 ? 0xFFFFu : 0xFFFEu)) + (address & 3u), 0,
+                        group, false, false, ((order >> group) & 1u) != 0, true, enables};
+            }
             const auto base = local ? address & ~3u :
-                              fifo ? (read ? 0u : 0x20u) : index[group] & 0x3FCu;
+                              fifo ? (read ? 0u : 0x20u) : index[group] & (direct() ? 0xFFFCu : 0x3FCu);
             return {base, address & 3u, group, local, fifo, !(local && group == 3) && ((order >> group) & 1u)};
+        }
+        if (direct()) {
+            const unsigned pins = separate() ? address : address * width();
+            const unsigned location = pins & 0x3FFFu;
+            const bool big = separate() ? endSel : (pins & 0x4000u) != 0;
+            if (location < 0x3000u) return {location, 0, 0, false, false, big, true};
+            return {location & ~3u, location & 3u, 0, false, false, big};
         }
         if (separate())
             return {address & ~3u, address & 3u, 0, false, address < 0x40, endSel};
@@ -137,6 +159,7 @@ struct ParallelModel {
     }
 
     Word preview(unsigned a) const {
+        if (direct()) a -= 0x3000;
         switch (a) {
         case 0x50: return Word{chip.map.part} << 16 | chip.revision;
         case 0x54: return chip.config | (chip.active() ? 8192u : 0u) |
@@ -179,6 +202,48 @@ struct ParallelModel {
         return word;
     }
 
+    Error coreUnit(const Target& t, unsigned enabled, bool read, std::uint16_t& sample, const Cycle& c) {
+        const unsigned logical = width() == 2 && t.big ?
+            ((enabled & 1u) << 1) | ((enabled & 2u) >> 1) : enabled;
+        if (!logical) return Error::Address;
+        const auto first = t.base + (logical == 2 ? 1u : 0u);
+        const unsigned bytes = logical == 3 && width() == 2 ? 2 : 1;
+        const auto data = t.big && width() == 2 ? (unsigned(c.output) << 8) | (c.output >> 8) : c.output;
+        Word value = (data >> (logical == 2 ? 8 : 0)) & (bytes == 2 ? 0xFFFFu : 0xFFu);
+        auto& effect = effects.emplace_back();
+        const auto access = [&](unsigned a, unsigned n, Word& word) {
+            return chip.access(static_cast<std::uint16_t>(a), n, !read, word, effect);
+        };
+        // Adjacent passive startup fields and native byte reads of SM
+        // address/length. The EEPROM status pair shares a model sample.
+        if (read && bytes == 2 && (first == 0 || first == 4 || first == 6 ||
+                                   first == 0x140 || first == 0x150)) {
+            value = chip.core[first] | (Word{chip.core[first + 1]} << 8);
+            effect.recordCore(false, 2);
+        } else if (read && bytes == 1 && first >= 0x800 && first < 0x840 && first % 8 < 4) {
+            value = chip.core[first];
+            effect.recordCore(false, 1);
+        } else if (read && bytes == 1 && (first == 0x502 || first == 0x503)) {
+            if (first == 0x502) effect.error = access(first, 2, eepromStatus);
+            value = (eepromStatus >> (8 * (first & 1u))) & 0xFFu;
+        } else {
+            effect.error = access(first, bytes, value);
+        }
+        if (read) {
+            value <<= logical == 2 ? 8 : 0;
+            sample = static_cast<std::uint16_t>(t.big && width() == 2 ?
+                                               (value << 8) | (value >> 8) : value);
+        }
+        if (effect.reset) {
+            chip.waitingForRise = false;
+            readSinceWake = false;
+            pendingWrite = false;
+            index.fill(0x1234);
+            load();
+        }
+        return effect.error;
+    }
+
     Result data(const Cycle& c, bool read, std::uint16_t& sample, std::int64_t deadline) {
         const bool enb = (electrical & 64) != 0;
         const bool rd = (electrical & 16) != 0;
@@ -187,13 +252,39 @@ struct ParallelModel {
             c.wrLevel != (read && !enb ? !wr : wr) || chip.bus.nowUs >= deadline) return bad();
         strobe = true;
         const auto t = decode(read);
-        const bool fault = cut && !t.local && t.base == cut->address && read == cut->read;
+        unsigned enabled = width() == 1 ? 1u : t.enables;
+        if (t.core && width() == 2 && !indexed() && byteEnablesConnected)
+            enabled = ((extended & 4) ? c.beLevels : c.beLevels ^ 3u) & c.beMask;
+        const auto location = t.base + t.lane +
+                              (t.core && width() == 2 && enabled == (t.big ? 1u : 2u) ? 1u : 0u);
+        const bool fault = cut && !t.local && (t.core ? location : t.base) == cut->address && read == cut->read;
         const bool inject = fault && cut->after == 0;
         if (fault && !inject) --cut->after;
         if (inject && !cut->lose && !cut->release && !cut->late && !cut->reset)
             return outcome(Code::TransferError, Clock::NotStarted);
 
-        edges.push_back({address, t.base + t.lane, read, t.local, t.fifo, c.timing.recoveryNs});
+        edges.push_back({address, location, read, t.local, t.fifo, c.timing.recoveryNs,
+                         c.timing.fixedActiveNs, c.output, enabled, c.waitForAck});
+        if (direct()) {
+            const bool nonPosted = (extended & 2) != 0;
+            const unsigned minRead = (width() == 1 ? 240u : 320u) +
+                                     (pendingWrite ? (width() == 1 ? 200u : 260u) : 0u);
+            const unsigned minWrite = nonPosted || pendingWrite ? (width() == 1 ? 200u : 280u) : 32u;
+            const bool badWait = c.waitForAck && ((electrical & 3) == 0 ||
+                c.waitHigh != bool(electrical & 2) || c.requireWait != (read || nonPosted) ||
+                (read && c.timing.ackToDataNs != ((extended & 1) ? 0 : 5)) ||
+                c.timing.ackSampleAfterNs < 10 || c.timing.waitReleaseNs < 9);
+            const bool shortCycle = c.timing.fixedActiveNs < (read ? minRead : minWrite);
+            if (badWait || (!read && nonPosted && !c.dataBeforeStrobe)) return bad();
+            if (c.waitForAck && (waitFault == WaitFault::StuckActive ||
+                (c.requireWait && waitFault == WaitFault::StuckInactive)))
+                return outcome(Code::Deadline, Clock::Possible);
+            if (shortCycle) {
+                chip.pdiError(read ? 1 : 2);
+                return outcome(Code::TransferError, Clock::Possible);
+            }
+            pendingWrite = !read && !nonPosted;
+        }
         auto result = outcome(Code::Success, Clock::Possible);
         result.sent = read ? 0 : width();
         result.received = read ? width() : 0;
@@ -201,20 +292,31 @@ struct ParallelModel {
             // Chapter 6, pp. 46/55/55. A read cannot wake HBI. The
             // ignored write must already address BYTE_TEST while asleep.
             if (chip.asleep && !read) {
-                if (t.local || t.base != 0x64) return bad();
+                if (t.local || t.base != chip.map.byteTest) return bad();
                 chip.wake();
             }
             chip.waitingForRise = false;
             readSinceWake = false;
             sample = 0;
-        } else if (!read && !t.local && t.base == 0x64) {
+        } else if (!read && !t.local && t.base == chip.map.byteTest) {
             // A wake event may already have returned the part to D0.
             // BYTE_TEST is read-only and exempt from DWORD counting.
         } else if (t.local) {
             auto local = t.counter == 3 ? Word{order} * 0x01010101u : index[t.counter];
             if (read) sample = static_cast<std::uint16_t>(pinUnit(local, t.lane, t.big));
             else if (readSinceWake && t.counter < 3) index[t.counter] = store(local, t, c.output);
-        } else if (read && (t.base == 0x64 || t.base == 0x74 || t.base == 0x84 || t.base == 0x1F8)) {
+        } else if (direct() && !t.local && !t.core && t.base < 0x3050) {
+            pendingWrite = false;
+            chip.pdiError(read ? 4 : 8);
+            return outcome(Code::TransferError, Clock::Possible);
+        } else if (t.core && (read || readSinceWake)) {
+            if (coreUnit(t, enabled, read, sample, c) != Error::None) {
+                chip.pdiError(read ? 4 : 8);
+                return outcome(Code::TransferError, Clock::Possible);
+            }
+        } else if (read && (t.base == chip.map.byteTest || t.base == chip.map.hwCfg ||
+                            t.base == (direct() ? 0x3084u : 0x84u) ||
+                            t.base == (direct() ? 0x31F8u : 0x1F8u))) {
             // These poll registers provide independent units without
             // contributing any trailing edges to the system read counter.
             Word polled{};
@@ -259,6 +361,8 @@ struct ParallelModel {
         }
         return result;
     }
+
+    Word eepromStatus{};
 
     lan925x::ParallelPort port() {
         return {this,

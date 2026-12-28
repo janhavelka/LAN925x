@@ -10,10 +10,8 @@ namespace {
 using Code = OperationCode;
 using Target = ParallelTarget;
 
-bool legacy(const ParallelProfile& profile) noexcept {
-    return profile.pdi >= 0x88 && profile.pdi <= 0x8F &&
-           planParallel(profile, {Target::SystemPoll, ParallelDirection::Read, 0x64},
-                        {true}).status == ParallelStatus::Ready;
+SpiPdi parallelMap(const ParallelProfile& profile) noexcept {
+    return profile.pdi >= 0x90 ? SpiPdi::Direct : SpiPdi::Compatibility;
 }
 
 std::uint8_t config(const ParallelProfile& p) noexcept {
@@ -40,16 +38,21 @@ ParallelBinding* Controller::parallelBinding() const noexcept {
 
 Controller::Controller(ParallelBinding& bus, std::uint16_t designRevision, StartupBoard board) noexcept
     : port_{&bus, 3 + 16 * 4, observeParallel, nullptr},
-      // These private compatibility sizing values maintain the existing CSR
-      // and FIFO plans. No SPI instruction, clock or transfer is used.
-      profile_{bus.profile_.device, SpiPdi::Compatibility, designRevision, 0, 1, 1, true},
+      // The private profile selects the register map and existing host
+      // sizing rules. The HBI port owns the electrical timing.
+      profile_{bus.profile_.device, parallelMap(bus.profile_), designRevision, 0, 1, 1, true},
       board_(board) {}
 
 StartupRecipe::StartupRecipe(const ParallelProfile& profile, std::uint16_t designRevision,
                              StartupBoard board, std::uint16_t pollLimit) noexcept
-    : device_(profile.device), pdi_(SpiPdi::Compatibility), board_(board), limit_(pollLimit),
-      parallelPdi_(profile.pdi), parallelConfig_(config(profile)) {
-    if (legacy(profile) && designRevision != 0xFFFF && limit_ && board.siliconRevision &&
+    : device_(profile.device), pdi_(parallelMap(profile)), board_(board), limit_(pollLimit),
+      parallelPdi_(profile.pdi), parallelConfig_(config(profile)), parallelExtended_(
+          static_cast<std::uint8_t>((profile.byteEnableHigh << 2) |
+                                   (profile.nonPostedWrite << 1) | profile.delayReadAck)) {
+    const auto test = registerInfo(device_, pdi_, SystemRegister::ByteTest);
+    if (test && planParallel(profile, {Target::SystemPoll, ParallelDirection::Read, test->address},
+                             {true}).status == ParallelStatus::Ready &&
+        designRevision != 0xFFFF && limit_ && board.siliconRevision &&
         board.chipMode == profile.chipMode && (board.addressBytes == 1 || board.addressBytes == 2) &&
         !board.spiConfiguration) result_.status = StartupStatus::Pending;
 }
@@ -57,7 +60,7 @@ StartupRecipe::StartupRecipe(const ParallelProfile& profile, std::uint16_t desig
 std::optional<StartupRead> StartupRecipe::parallelCheck(EscRegister field) const noexcept {
     using E = EscRegister;
     if (!parallelPdi_) return {};
-    constexpr auto path = RegisterPath::EscCsr;
+    const auto path = pdi_ == SpiPdi::Direct ? RegisterPath::EscDirect : RegisterPath::EscCsr;
     switch (field) {
     case E::PdiControl: return StartupRead{path, 0x140, 1, 0xFF, parallelPdi_};
     case E::PdiConfiguration: return StartupRead{path, detail::hbiConfiguration.address,
@@ -67,12 +70,71 @@ std::optional<StartupRead> StartupRecipe::parallelCheck(EscRegister field) const
         // 52 pp.248–250 specify no extended HBI field. Read the word,
         // but compare only the fields documented on 53 p.320 and 54 p.342.
         return StartupRead{path, 0x152, 2, static_cast<std::uint16_t>(
-            device_ == Device::Lan9252 ? 0 : (parallelPdi_ & 6) == 4 ? 3 : 7), 0};
+            device_ == Device::Lan9252 ? 0 : (parallelPdi_ & 6) == 4 ? 3 : 7), parallelExtended_};
     default: return {};
     }
 }
 
 namespace detail {
+
+OperationCode SpiSystem::admitParallel(std::size_t cycles, unsigned followingSystem) noexcept {
+    auto& d = progress_;
+    const auto& bus = *static_cast<ParallelBinding*>(port_.context);
+    const auto& port = bus.port_;
+    if (bus.faultGeneration_) {
+        d.open.parallelResetRequired = true;
+        return Code::Invalidated;
+    }
+    if (!port.observe || !port.latchAddress || !port.readUnit || !port.writeUnit ||
+        !port.releaseBus || !port.cycleUs) return Code::InvalidPort;
+    if (!anchored_ && !d.attempts) previous_ = port.observe(port.context);
+    const auto admission = checkpoint(d.attempt);
+    if (admission != Code::Success) return admission;
+
+    const bool indexed = bus.profile_.addressing == ParallelAddressing::Indexed;
+    const unsigned units = bus.profile_.dataBits == 16 ? 2 : 4;
+    const auto normal = units * (indexed ? 2u : 1u);
+    const auto probe = indexed ? units / 2 + 1 : 0;
+    const auto later = std::int64_t{followingSystem} + reservedReads_ + reservedWrites_;
+    const auto pending = static_cast<std::int64_t>(cycles) + later * (normal + probe) +
+                         std::int64_t{reservedWireBytes_} * (!bus.direct() && indexed ? 2 : 1);
+    if (!wireBytes_ || (!reservedHoldUs_ && !elapsedHoldUs_ &&
+                         previous_.nowUs - start_ >= std::int64_t{wireBytes_} * port.cycleUs)) {
+        start_ = previous_.nowUs;
+        wireBytes_ = 0;
+    }
+    const auto time = pending * port.cycleUs + reservedHoldUs_;
+    if (deadline_ - previous_.nowUs <= time ||
+        deadline_ - start_ <= time + std::int64_t{wireBytes_} * port.cycleUs + elapsedHoldUs_ ||
+        static_cast<std::uint64_t>(pending) * 3 > UINT32_MAX - d.attempts) return Code::Deadline;
+    return Code::Success;
+}
+
+ParallelPlan SpiSystem::parallelPlan(const ParallelAccess& access, const ParallelProfile* declared) const noexcept {
+    const auto& bus = *static_cast<const ParallelBinding*>(port_.context);
+    auto profile = declared ? *declared : bus.profile_;
+    const bool bootstrap = bus.direct() && (parallelBootstrap_ || bus.timingGeneration_ != previous_.generation);
+    if (bootstrap) {
+        profile.wait = ParallelWait::Fixed;
+        profile.waitHigh = false;
+        profile.delayReadAck = true;
+        profile.nonPostedWrite = false;
+    }
+    auto plan = planParallel(profile, access, {true, {}, bus.postedGeneration_ == previous_.generation});
+    if (bootstrap) {
+        // Index writes precede the EEPROM timing check. Meet both leading
+        // and trailing data requirements and allow the previous and current
+        // internal write bounds before ending the strobe.
+        for (unsigned i = 0; i < plan.count; ++i) {
+            auto& cycle = plan.cycles[i];
+            if (cycle.direction == ParallelDirection::Write) {
+                cycle.dataBeforeStrobe = true;
+                cycle.timing.fixedActiveNs = profile.dataBits == 16 ? 560 : 400;
+            }
+        }
+    }
+    return plan;
+}
 
 bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexcept {
     auto& d = progress_;
@@ -158,12 +220,18 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
                              unit.open.transferNotRetired || unit.open.writePossiblyCommitted;
             if (strobePossible) a.clocks = ClockActivity::Possible;
             a.lengthMismatch |= unit.sent != sent || unit.received != received;
-            d.deviceEffectPossible |= strobePossible;
+            d.deviceEffectPossible |= strobePossible && (!bus.direct() || !cycle.indexSetup);
             a.deviceEffectPossible |= strobePossible && !cycle.indexSetup;
             if (!a.clockConflict && unit.sent <= sent) d.sent += unit.sent;
             if (!a.clockConflict && unit.received <= received) d.received += unit.received;
             if (d.code == Code::Success && (a.lengthMismatch || !strobePossible))
                 d.code = Code::LengthMismatch;
+            if (bus.direct() && strobePossible) {
+                if (!read && (!p.nonPostedWrite || parallelBootstrap_ ||
+                              bus.timingGeneration_ != previous_.generation))
+                    bus.postedGeneration_ = observed.generation;
+                else if (d.code == Code::Success) bus.postedGeneration_.reset();
+            }
         }
         if (address.attempt.clocks != ClockActivity::NotStarted || address.code == Code::Success ||
             address.open.busNotReleased || address.open.transferNotRetired || address.cleanupError ||
@@ -176,13 +244,16 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
         if (d.code != Code::Success) {
             partial |= strobePossible && !cycle.indexSetup;
             parallelLastWordPossible_ = strobePossible && cycle.completesDword;
-            if (!read && strobePossible) d.open.writePossiblyCommitted = true;
+            if (!read && strobePossible && (!bus.direct() || !cycle.indexSetup))
+                d.open.writePossiblyCommitted = true;
             break;
         }
         if (!cycle.indexSetup && plan.count > 1) partial = !cycle.completesDword;
         if (read) {
             if (cycle.dataBytes == 1) sample &= 0xFF;
-            const auto unit = cycle.swapDataBytes ? swapWord(sample) : sample;
+            auto unit = cycle.swapDataBytes ? swapWord(sample) : sample;
+            if (cycle.payloadBytes == 1)
+                unit = static_cast<std::uint16_t>((unsigned(unit) >> cycle.readShift) & 0xFFu);
             word |= std::uint32_t{unit} << (8 * cycle.valueByte);
         }
     }
@@ -217,16 +288,8 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
     parallelLastWordPossible_ = false;
     auto& bus = *static_cast<ParallelBinding*>(port_.context);
     const auto& p = bus.profile_;
-    const auto& port = bus.port_;
-    if (bus.faultGeneration_) {
-        d.open.parallelResetRequired = true;
-        return fail(Code::Invalidated);
-    }
     d.space = info.path;
     d.offset = info.address;
-    if (!anchored_ && !d.attempts) previous_ = port.observe(port.context);
-    const auto admission = checkpoint(d.attempt);
-    if (admission != Code::Success) return fail(admission);
 
     const bool indexed = p.addressing == ParallelAddressing::Indexed;
     const bool writing = data || source;
@@ -242,19 +305,8 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
     if (arm) cycles += units;
     if (wake) cycles = 1;
 #endif
-    const auto later = std::int64_t{followingReads} + followingWrites + reservedReads_ + reservedWrites_;
-    const auto pending = static_cast<std::int64_t>(cycles) + later * (normal + probe) +
-                         static_cast<std::int64_t>(reservedWireBytes_) * (indexed ? 2 : 1);
-    if (!wireBytes_ || (!reservedHoldUs_ && !elapsedHoldUs_ &&
-                         previous_.nowUs - start_ >= std::int64_t{wireBytes_} * port.cycleUs)) {
-        start_ = previous_.nowUs;
-        wireBytes_ = 0;
-    }
-    const auto time = pending * port.cycleUs + reservedHoldUs_;
-    if (deadline_ - previous_.nowUs <= time ||
-        deadline_ - start_ <= time + std::int64_t{wireBytes_} * port.cycleUs + elapsedHoldUs_ ||
-        static_cast<std::uint64_t>(pending) * 3 > UINT32_MAX - d.attempts)
-        return fail(Code::Deadline);
+    const auto admission = admitParallel(cycles, unsigned(followingReads) + followingWrites);
+    if (admission != Code::Success) return fail(admission);
 
     const auto admittedUs = previous_.nowUs;
     if (signature) {
@@ -264,7 +316,7 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
         for (unsigned offset = 0; offset < 2; offset += bytes) {
             const auto address = static_cast<std::uint16_t>(p.order == ParallelOrder::Big ?
                                  4 - bytes - offset : offset);
-            if (!runParallel(planParallel(p, {Target::IndexedLocal, ParallelDirection::Read, address}, {}), index))
+            if (!runParallel(parallelPlan({Target::IndexedLocal, ParallelDirection::Read, address}), index))
                 return fail(d.code);
         }
         if (index != 0x1234) {
@@ -274,10 +326,11 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
             return retry; // No index write, and a later bounded poll is allowed.
         }
         std::uint32_t order{};
-        if (!runParallel(planParallel(p, {Target::IndexedLocal, ParallelDirection::Read, parallelByteOrder}, {}),
+        if (!runParallel(parallelPlan({Target::IndexedLocal, ParallelDirection::Read, parallelByteOrder}),
                          order)) return fail(d.code);
-        // HBI_CFG shadows each byte. Pair 0, pair 1 and FIFO must agree.
-        if ((order & 0x0B) != (p.order == ParallelOrder::Big ? 0x0Bu : 0u))
+        // HBI_CFG shadows each byte. Direct addressing has no FIFO.
+        const auto mask = bus.direct() ? 3u : 0x0Bu;
+        if ((order & mask) != (p.order == ParallelOrder::Big ? mask : 0u))
             return fail(Code::ByteOrder);
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
         bus.wakePointerOrder_ = (order & 4) ? ParallelOrder::Big : ParallelOrder::Little;
@@ -292,8 +345,7 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
         pointer.order = bus.wakePointerOrder_;
         const auto test = registerInfo(p.device, profile_.pdi, SystemRegister::ByteTest);
         if (!test) return fail(Code::InvalidRequest);
-        auto setup = planParallel(pointer, {Target::SystemPoll, ParallelDirection::Read, test->address, 0, 2},
-                                  {true});
+        auto setup = parallelPlan({Target::SystemPoll, ParallelDirection::Read, test->address, 0, 2}, &pointer);
         if (setup.count != units + 1) return fail(Code::InvalidRequest);
         --setup.count; // Only the index writes.
         std::uint32_t ignored{};
@@ -321,7 +373,7 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
         if (source)
             for (unsigned lane = 0; lane < 4; ++lane)
                 access.value |= std::uint32_t{image[4 * i + lane]} << (8 * lane);
-        auto plan = planParallel(p, access, {true});
+        auto plan = parallelPlan(access);
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
         if (wake) {
             // One ignored write, without any preceding index update.

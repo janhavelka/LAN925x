@@ -51,7 +51,7 @@ bool fits(const LanePort& port, LaneFormat format, const SpiProfile& profile) no
 
 Controller::Controller(LanePort port, LaneFormat format, SpiProfile profile, StartupBoard board) noexcept
     : laneContext_(port.context), laneObserve_(port.observe), laneExchange_(port.exchange),
-      profile_(profile), board_(board), spiFormat_(format) {
+      profile_(spiBindingProfile(profile)), board_(board), spiFormat_(format) {
     if (profile.lanes != LaneFormat::Serial || format == LaneFormat::Sqi ||
         !fits(port,format,profile)) {
         profile_.lanes = LaneFormat::Invalid;

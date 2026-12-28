@@ -89,6 +89,7 @@ private:
     std::optional<StartupRead> parallelCheck(EscRegister field) const noexcept;
     std::uint8_t parallelPdi_{};
     std::uint8_t parallelConfig_{};
+    std::uint8_t parallelExtended_{};
 #endif
     StartupResult result_{};
 };

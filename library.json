@@ -91,6 +91,7 @@
       "src/Mii.cpp",
       "src/MultiLane.cpp",
       "src/ParallelBus.cpp",
+      "src/ParallelDirect.cpp",
       "src/ParallelLegacy.cpp",
       "src/PhyAlternate.cpp",
       "src/PhyEee.cpp",

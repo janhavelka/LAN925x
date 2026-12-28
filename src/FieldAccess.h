@@ -27,7 +27,8 @@ inline constexpr RegisterInfo hbiConfiguration{RegisterPath::EscCsr, 0x150, 1, 0
 
 // registerInfo checks the device and PDI. Gate the resulting route on the build.
 constexpr bool corePath(RegisterPath path) noexcept {
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
     if (path == RegisterPath::EscDirect) return true;
 #endif
     return path == RegisterPath::EscCsr;

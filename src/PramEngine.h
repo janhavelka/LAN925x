@@ -44,6 +44,13 @@ private:
     detail::DirectSpan direct_{};
     detail::PramReply moveDirect() noexcept;
 #endif
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    detail::PramReply moveParallel() noexcept;
+#endif
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    detail::PramReply publishDirectUnit(std::size_t bytes) noexcept;
+#endif
     void reserve(std::size_t remaining, bool includePoll) noexcept;
     void moveData(std::size_t remaining, std::size_t count) noexcept;
     detail::PramReply publish(OperationPhase phase, bool active) noexcept;

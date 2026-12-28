@@ -59,6 +59,10 @@ ResetResult Controller::Reset::start(Scope scope, std::int64_t deadlineUs,
         rule.writer != detail::FieldOwner::Reset || rule.field.writeEffect != WriteEffect::Reset ||
         (chip ? !detail::corePath(rule.field.path) : rule.field.path != RegisterPath::System) ||
         rule.field.widthBytes != (chip ? 1 : 4)) return refused(scope, Code::InvalidRequest);
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (const auto* bus = owner_.parallelBinding(); chip && bus && bus->direct() &&
+        !bus->supportsCore(rule.field.address, 1)) return refused(scope, Code::InvalidRequest);
+#endif
     if (owner_.state_ != AccessState::Ready) return refused(scope, Code::NotReady);
 
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(Reset));
@@ -99,6 +103,11 @@ void Controller::Reset::guard() noexcept {
     const auto scope = result_.scope;
     const bool chip = scope == Scope::Chip;
     auto& system = session_->system_;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (chip && system.parallelDirect())
+        system.reserve(3, 0, chipHoldUs, static_cast<detail::WireCount>(3 * system.parallelCoreCycles(0x41, 1)));
+    else
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     // Three direct byte writes, then the ignored CS, signature and READY.
     if (chip && owner_.profile_.pdi == SpiPdi::Direct)
@@ -135,6 +144,14 @@ void Controller::Reset::advanceKey() noexcept {
     detail::CoreReply reply{};
     s.key_ = final ? Session::Key::Final : Session::Key::Intermediate;
     s.field_.data = result_.key;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (s.system_.parallelDirect()) {
+        s.system_.reserve(3, 0, chipHoldUs, static_cast<detail::WireCount>(
+            (2 - keyIndex_) * s.system_.parallelCoreCycles(0x41, 1)));
+        reply = s.writeDirect();
+        if (final && reply.detail.code == Code::Success) reply.detail.code = Code::Pending;
+    } else
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (owner_.profile_.pdi == SpiPdi::Direct) {
         // Consecutive commands to 0041. Wait after each posted write,

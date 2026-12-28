@@ -83,6 +83,7 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     if (!limits.host || !limits.csr || recipe_.result().status != StartupStatus::Pending) return;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (auto* bus = owner.parallelBinding()) {
+        system_.bootstrapParallel();
         const auto& port = bus->port_;
         if (!port.observe || !port.latchAddress || !port.readUnit || !port.writeUnit ||
             !port.releaseBus || !port.cycleUs) {
@@ -255,6 +256,10 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
     else if (validating_) {
         next = recipe_.result().status == StartupStatus::Matched ? AccessState::Ready : AccessState::Closed;
         if (next == AccessState::Ready) {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+            if (auto* bus = owner_.parallelBinding(); bus && bus->direct())
+                bus->timingGeneration_ = system_.last().generation;
+#endif
             ++owner_.startupEpoch_;
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
             owner_.signal_.prepared = false;

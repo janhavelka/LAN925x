@@ -184,7 +184,8 @@ FieldRule fieldRule(Device device, SpiPdi pdi, FieldSelector reg, std::size_t in
         if (reg == FieldSelector{E::DcSystemTime} && device != Device::Lan9252)
             rule.writer = O::ClockControl;
         bool supported = pdi == SpiPdi::Compatibility;
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
         supported |= pdi == SpiPdi::Direct;
 #endif
         if (a.passiveMask && supported && info->readEffect == ReadEffect::Observe) {
@@ -273,6 +274,9 @@ FieldResult Controller::FieldRead::start(FieldSelector reg, std::int64_t deadlin
     const auto* host = std::get_if<SystemRegister>(&reg);
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (profile.pdi == SpiPdi::Direct &&
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        !owner_.parallelBinding() &&
+#endif
         StartupRecipe(profile, owner_.board_, 1).result().status != StartupStatus::Pending)
         return outcome(Code::InvalidRequest);
 #endif

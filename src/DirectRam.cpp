@@ -73,14 +73,13 @@ detail::PramReply Controller::PramEngine::moveDirect() noexcept {
     auto& r = result_;
     auto& system = session_.system_;
     const auto& owner = session_.owner_;
-    const auto phase = write_ ? OperationPhase::DirectWrite : OperationPhase::DirectRead;
     const auto address = r.address + r.hostBytes;
     const auto capacity = owner.port_.maxBytes;
     const auto n = chunk(owner.profile_, capacity, address, r.length - r.hostBytes, write_);
     const auto frame = planDirect(owner.profile_, detail::directRequest(address, n, write_), capacity);
     if (!frame.ready() || !direct_.commands || frame.wireBytes > direct_.wireBytes) {
         r.detail.code = OperationCode::Invalidated;
-        return publish(phase, false);
+        return publish(write_ ? OperationPhase::DirectWrite : OperationPhase::DirectRead, false);
     }
     direct_.wireBytes -= static_cast<detail::WireCount>(frame.wireBytes);
     auto hold = write_ ? detail::directHoldUs * direct_.commands : 0;
@@ -92,16 +91,9 @@ detail::PramReply Controller::PramEngine::moveDirect() noexcept {
     --direct_.commands;
     r.detail = system.transferDirect(address, n, write_ ? storage_.source + r.hostBytes : nullptr,
                                      write_ ? nullptr : storage_.destination + r.hostBytes).detail;
-    if (r.detail.code == OperationCode::Success) {
-        r.hostBytes += n;
-        r.coreBytes = r.possibleBytes = r.hostBytes;
-        if (direct_.commands) r.detail.code = OperationCode::Pending;
-    } else if (r.detail.attempt.deviceEffectPossible) {
-        // The adapter's known prefix need not bound clocks. FASTREAD may
-        // prefetch on length, and a later CS rise may flush a write tail.
-        r.possibleBytes += n;
-    }
-    return publish(phase, false);
+    // FASTREAD may prefetch on length and a later CS rise may flush a write
+    // tail. The adapter's known prefix does not bound the frame's effects.
+    return publishDirectUnit(n);
 }
 
 } // namespace lan925x

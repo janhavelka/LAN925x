@@ -56,6 +56,13 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     const auto& profile = owner_.profile_;
     auto route = RegisterPath::Invalid;
     if (profile.pdi == SpiPdi::Compatibility) route = RegisterPath::EscCsr;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (system_.parallelDirect() && recipe_.result().status == StartupStatus::Pending) {
+        if (standalone_ && !system_.supportsParallelCore(field.address, field.width))
+            return reject(field, Code::InvalidRequest);
+        route = RegisterPath::EscDirect;
+    }
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (profile.pdi == SpiPdi::Direct &&
         recipe_.result().directStatus == DirectStatus::Ready) route = RegisterPath::EscDirect;
@@ -78,20 +85,31 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     field_ = field;
     command_.reset();
     left_ = polls;
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
     if (route == RegisterPath::EscDirect) {
         if (standalone_) system_.sampleInterrupts((owner_.board_.spiConfiguration.value_or(0) & 4) != 0);
         if (field.data) {
             if (writeMask == detail::csrMask(field.width)) return writeDirect();
             // The merged write uses the same validated width and address.
-            const auto frame = planDirect(profile, detail::directRequest(field.address,field.width,true),
-                                          owner_.port_.maxBytes);
-            system_.reserve(0, 0, detail::directHoldUs, static_cast<std::uint16_t>(frame.wireBytes));
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+            if (system_.parallelDirect())
+                system_.reserve(0, 0, 0, static_cast<detail::WireCount>(
+                    system_.parallelCoreCycles(field.address, field.width)));
+            else
+#endif
+            {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+                const auto frame = planDirect(profile, detail::directRequest(field.address,field.width,true),
+                                              owner_.port_.maxBytes);
+                system_.reserve(0, 0, detail::directHoldUs, static_cast<std::uint16_t>(frame.wireBytes));
+#endif
+            }
             mergeMask_ = writeMask;
             mergeValue_ = *field.data;
             field_.data.reset();
         }
-        return publishCore(system_.readDirect(field.address, field.width), Phase::DirectRead, false);
+        return publishCore(system_.readDirect(field.address, field.width, validating_), Phase::DirectRead, false);
     }
 #endif
     if (field.data && writeMask != detail::csrMask(field.width)) {
@@ -115,6 +133,13 @@ void Controller::Session::beginGroup(WireBudget* budget) noexcept {
 
 void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned hostWrites,
                                        unsigned hostReads, bool currentWrite) noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (system_.parallelDirect()) {
+        system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites), 0,
+                        static_cast<detail::WireCount>((reads + writes) * system_.parallelCoreCycles(0, 4)));
+        return;
+    }
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (owner_.profile_.pdi == SpiPdi::Direct) {
         // Later widths can depend on live values. Allow a full aligned
@@ -147,7 +172,8 @@ CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t pol
                                            unsigned finalHostWrite, unsigned finalHostReads) noexcept {
     if (step_ == Step::Pending) return checkCore();
     reserveGroup(laterReads, laterWrites, finalHostWrite, finalHostReads, field.data.has_value());
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
     if (owner_.profile_.pdi == SpiPdi::Direct) {
         field_ = field;
         if (field.data) return writeDirect();
@@ -191,7 +217,8 @@ CoreReply Controller::Session::checkCore() noexcept {
     if (step_ == Step::WriteReady) {
         step_ = Step::Running;
         system_.reserve(0, 0);
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
         if (owner_.profile_.pdi == SpiPdi::Direct) return writeDirect();
 #endif
         return launchCore();
@@ -296,7 +323,11 @@ void Controller::Session::releaseField(const OperationResult& d) noexcept {
     if ((d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) && !d.attempt.invalidTime)
         owner_.last_ = system_.last();
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    if (owner_.profile_.pdi == SpiPdi::Direct && d.open.writePossiblyCommitted)
+    if (owner_.profile_.pdi == SpiPdi::Direct && d.open.writePossiblyCommitted
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        && !system_.parallelDirect()
+#endif
+    )
         owner_.directPending_ = true;
 #endif
     if (d.open.busNotReleased

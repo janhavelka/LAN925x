@@ -433,6 +433,47 @@ running startup again. A generation change already observed during the
 failed cycle cannot establish a subsequent reset. The same CSR, FIFO,
 mapping, event, clock and reset operations run over compatible SPI and HBI.
 
+## Direct parallel controller
+
+The same default-off `LAN925X_ENABLE_PARALLEL_BUS` option enables
+0x90–0x95 on LAN9253 and LAN9254 and 0x96–0x97 on LAN9254.
+Use the same binding and startup declarations as compatible HBI.
+The core and the 8 KiB process RAM use native addresses. System
+registers start at 3050h and use complete DWORD cycles. Indexed
+access keeps pair 0 for discovery and uses pair 1 for the mapped data.
+
+On a 16-bit bus a native cycle can transfer an aligned word or a byte.
+In indexed mode bits 0 and 16 of the index control the low and high
+byte lanes. On the other buses the physical BE pins control the lanes.
+The cycle plan accounts for byte order. Declare open BE pins when
+reusing a compatible board. That binding admits aligned words and
+refuses byte requests. Startup samples adjacent passive fields in
+aligned words where needed.
+
+Startup uses fixed waits until it verifies the loaded PDI, electrical
+configuration and extended timing at 0140h, 0150h and 0152h. After
+startup, the declared WAIT_ACK drive, polarity and removal delay
+select the sampling rule. A handshaked read or non-posted write
+requires observing WAIT and then ACK within the cycle deadline.
+The fixed bound for a 16-bit read is 320 ns, or 580 ns after a posted
+write. With delayed read ACK allow another 20 ns. The corresponding
+8-bit bounds are 240 ns and 440 ns. A non-posted write drives data
+before the strobe and waits for its own internal write. A pending
+posted write is carried between operations, including indexed
+pointer writes. For a mapped write tail, release observes the full
+posted completion bound before the controller reports success.
+
+Direct RAM uses the [same window session](#direct-ram-transfers)
+as direct SPI. A start or check call moves at most one native RAM
+unit and reserves the remaining span under the original deadline.
+A native unit takes one bus cycle or, on indexed HBI, one cycle plus
+the native index writes for a DWORD. Each cycle has at most three
+port callbacks. A possibly strobed unit with an interrupted reply
+can affect the addressed byte or word. The binding is quarantined
+using the same [external reset rule](#recovery) as compatible HBI.
+No ESP32-S3 HBI adapter is supplied by this stage. Physical timing
+is assigned to [case 81](prompts/81_parallel-capture.md).
+
 ## Compatibility startup
 
 For four-wire SPI `0x80` with external EEPROM, use the declarations above

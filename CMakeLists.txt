@@ -292,6 +292,11 @@ if(LAN925X_BUILD_TESTS)
     add_test(NAME parallel-legacy COMMAND lan925x_parallel_legacy_tests)
     set_tests_properties(parallel-legacy PROPERTIES TIMEOUT 30)
 
+    add_executable(lan925x_parallel_direct_tests tests/test_parallel_direct.cpp)
+    target_link_libraries(lan925x_parallel_direct_tests PRIVATE LAN925x::LAN925x)
+    add_test(NAME parallel-direct COMMAND lan925x_parallel_direct_tests)
+    set_tests_properties(parallel-direct PROPERTIES TIMEOUT 30)
+
     add_executable(lan925x_direct_rate_tests tests/test_direct_rates.cpp)
     target_link_libraries(lan925x_direct_rate_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME direct_rates COMMAND lan925x_direct_rate_tests)

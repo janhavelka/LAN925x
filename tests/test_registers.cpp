@@ -267,7 +267,8 @@ void checkMap(Device device, SpiPdi pdi) {
               !rule.permits(O::Passive, D::Read, path, width, mask ^ 1u) &&
               !rule.permits(O::Passive, D::Read, RegisterPath::Invalid, width, mask) &&
               !rule.permits(O::Reset, D::Read, path, width, mask), "exact read grant");
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
         if (pdi == direct) {
             const auto other = detail::fieldRule(device, compat, reg, index);
             check(mask == other.passiveMask, "same passive mask on both maps");

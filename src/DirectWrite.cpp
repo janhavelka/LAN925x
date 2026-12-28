@@ -86,14 +86,33 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
 }
 
 } // namespace detail
+} // namespace lan925x
+#endif
 
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+#include "ControllerSession.h"
+
+namespace lan925x {
 detail::CoreReply Controller::Session::writeDirect() noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (system_.parallelDirect()) {
+        if (!grouped_ && key_ == Key::None) system_.reserve(0, 0);
+        return publishCore(system_.transferParallelCore(field_.address, field_.width, field_.data),
+                           OperationPhase::DirectWrite, false);
+    }
+#endif
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     std::uint8_t bytes[4]{};
     for (unsigned i = 0; i < field_.width; ++i)
         bytes[i] = static_cast<std::uint8_t>(*field_.data >> (8 * i));
     if (!grouped_ && key_ == Key::None) system_.reserve(0, 0, detail::directHoldUs);
     return publishCore(system_.transferDirect(field_.address, field_.width, bytes, nullptr),
                        OperationPhase::DirectWrite, false);
+#else
+    return publishCore({OperationResult{OperationCode::InvalidRequest}},
+                       OperationPhase::DirectWrite, false);
+#endif
 }
 
 } // namespace lan925x

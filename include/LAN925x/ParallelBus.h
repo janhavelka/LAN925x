@@ -118,6 +118,8 @@ struct ParallelCycle {
     bool indexSetup{}; ///< Internal index programming. No caller payload in this cycle.
     bool completesDword{}; ///< Only here does a DWORD write or read effect take place.
     ParallelTiming timing{};
+    bool dataBeforeStrobe{}; ///< Drive write data before the leading edge and keep it through the trailing edge.
+    bool requireWait{}; ///< Capture WAIT assertion before accepting ACK on a read or a non-posted write.
 };
 
 struct ParallelPlan {
@@ -144,6 +146,8 @@ struct ParallelPlan {
 /// Keep CS active from the first qualified ALE or data strobe through the
 /// end of the data strobe. Meet both the minimum strobe and ACK/data timing
 /// when handshaking. Bound ACK samples even if time stalls. No callback may retry.
+/// Use the cycle's timing and waitForAck fields, including fixed waits during
+/// startup before the EEPROM settings have been verified.
 /// Result counts are bytes driven/sampled, with address and release reporting
 /// zero data bytes. A successful read reports received only, a write sent
 /// only. ClockActivity denotes pin activity. A positive refusal
@@ -175,9 +179,16 @@ public:
 private:
     friend class Controller;
     friend class detail::SpiSystem;
+    [[nodiscard]] bool direct() const noexcept { return profile_.pdi >= 0x90; }
+    [[nodiscard]] bool supportsCore(std::size_t address, std::size_t length) const noexcept {
+        return profile_.dataBits == 8 || profile_.addressing == ParallelAddressing::Indexed ||
+               profile_.byteEnablesConnected || ((address | length) & 1u) == 0;
+    }
     ParallelPort port_;
     ParallelProfile profile_;
     std::optional<std::uint32_t> faultGeneration_{};
+    std::optional<std::uint32_t> postedGeneration_{};
+    std::optional<std::uint32_t> timingGeneration_{};
     bool externalReset_{};
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
     ParallelOrder wakePointerOrder_{}; ///< HBI_CFG pair 2, sampled during discovery.

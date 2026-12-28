@@ -75,6 +75,9 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
     auto& owner = session_.owner_;
     if (owner.busy_ || running_ || session_.step_ != Session::Step::Idle) return refused(Code::Busy);
     bool direct = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    direct = session_.system_.parallelDirect();
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     direct = owner.profile_.pdi == SpiPdi::Direct;
 #endif
@@ -103,6 +106,9 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
     session_.beginGroup(budget);
     auto& system = session_.system_;
     system.watchMapping(owner.mappingEpoch_);
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (system.parallelDirect()) return moveParallel();
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (direct) {
         direct_ = detail::planDirectSpan(owner.profile_, owner.port_.maxBytes, span);
@@ -140,6 +146,9 @@ PramReply Controller::PramEngine::check() noexcept {
     running_ = true;
     auto& r = result_;
     auto& d = r.detail;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (session_.system_.parallelDirect()) return moveParallel();
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (session_.owner_.profile_.pdi == SpiPdi::Direct) return moveDirect();
 #endif
@@ -214,6 +223,21 @@ void Controller::PramEngine::moveData(std::size_t remaining, std::size_t count) 
 #endif
     else if (r.detail.attempt.deviceEffectPossible) uncertainWords_ = words;
 }
+
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+PramReply Controller::PramEngine::publishDirectUnit(std::size_t bytes) noexcept {
+    auto& r = result_;
+    if (r.detail.code == Code::Success) {
+        r.hostBytes += bytes;
+        r.coreBytes = r.possibleBytes = r.hostBytes;
+        if (r.hostBytes < r.length) r.detail.code = Code::Pending;
+    } else if (r.detail.attempt.deviceEffectPossible) {
+        r.possibleBytes += bytes;
+    }
+    return publish(write_ ? Phase::DirectWrite : Phase::DirectRead, false);
+}
+#endif
 
 PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
     auto& owner = session_.owner_;

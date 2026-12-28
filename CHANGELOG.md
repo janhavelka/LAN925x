@@ -11,6 +11,8 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Optional direct parallel HBI on LAN9253/54, with native byte and word cycles,
+  fixed or WAIT_ACK timing, and 8 KiB RAM window sessions.
 - Optional compatible parallel HBI controller and cycle plans under
   `LAN925X_ENABLE_PARALLEL_BUS`. The caller supplies the port and handles
   an external reset if an interrupted transfer leaves a counter unknown.

@@ -57,9 +57,13 @@ struct Item {
 
 auto Controller::SpanAccess::resolve(std::size_t address, std::size_t left) const noexcept {
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    if (address == detail::hbiConfiguration.address && owner_.parallelBinding())
-        return Item{E::PdiConfiguration, {detail::hbiConfiguration, O::Configuration},
-                    detail::hbiConfiguration.widthBytes};
+    if (address == detail::hbiConfiguration.address) {
+        if (const auto* bus = owner_.parallelBinding()) {
+            auto field = detail::hbiConfiguration;
+            if (bus->direct()) field.path = RegisterPath::EscDirect;
+            return Item{E::PdiConfiguration, {field, O::Configuration}, field.widthBytes};
+        }
+    }
 #endif
     const auto& p = owner_.profile_;
     const auto ram = registerInfo(p.device,p.pdi,E::UserRam);
@@ -233,6 +237,10 @@ SpanResult Controller::SpanAccess::start(bool write, RamSpan span, std::int64_t 
     for (std::size_t i = 0; i < span.length;) {
         const auto left = span.length-i;
         auto item = resolve(span.address+i,left);
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (const auto* bus = owner_.parallelBinding(); bus && bus->direct() &&
+            !bus->supportsCore(span.address+i, item.width)) return invalid;
+#endif
         if (item.width > left || !classify(item,src ? src+i : nullptr,ports) ||
             (item.effect & ~options.effects) || (item.isolated && item.width != span.length))
             return invalid;
@@ -247,6 +255,10 @@ SpanResult Controller::SpanAccess::start(bool write, RamSpan span, std::int64_t 
         i += item.width;
     }
     if (guard_) {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (const auto* bus = owner_.parallelBinding(); bus && bus->direct() &&
+            !bus->supportsCore(0, 1)) return invalid;
+#endif
         const auto rule = detail::fieldRule(p.device,p.pdi,*guard_,0);
         if (!detail::corePath(rule.field.path) || rule.field.widthBytes != 1 ||
             rule.field.readEffect != R::Observe ||
