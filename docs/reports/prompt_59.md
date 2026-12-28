@@ -1,16 +1,18 @@
 # Prompt 59 — Use direct mapped access on the parallel bus
 
 Status: COMPLETE
-Revision: fa685077044d7dd754383c07e3f03ce8df90601c
+Revision: d463f62f123f096b29e5efe702bfc04c1b67674f
 Output: parallel-direct
 Checks: PASS
 
 ## Evidence
 
-The starting tree includes the reviewed [HBI plans](prompt_57.md) and
+The resumed checkout contained the implementation and its acceptance tests in
+`d463f62f123f096b29e5efe702bfc04c1b67674f`, with no later edits or pending
+review repairs. The implementation base was `fa685077044d7dd754383c07e3f03ce8df90601c`.
+That base includes the reviewed [HBI plans](prompt_57.md) and
 [compatible HBI controller](prompt_58.md), plus the [direct write and
 window seam](prompt_52.md) and [SPI parity suites](prompt_53.md).
-The prompt 59 ledger had no earlier checkpoint at this revision.
 
 The default-off `LAN925X_ENABLE_PARALLEL_BUS` option now admits 0x90–0x95
 on LAN9253 and LAN9254 and 0x96–0x97 on LAN9254. The controller reads the
@@ -44,10 +46,10 @@ address and enable and captures the low physical byte.
 
 | Family | Address and data | Timing figures and tables reviewed |
 | --- | --- | --- |
-| Single ALE | ALELO carries 27C0h. BE0 enabled, physical D[7:0] carries 7Dh. | 53 pp. 120–128, Tables 8-5, 8-7 and 8-8. 54 pp. 131–139, the corresponding tables. |
-| Dual ALE | ALEHI carries 27h then ALELO carries C0h. Same BE and data lane. | The multiplexed timing tables for both parts and the two-phase diagrams in §8.6.1. |
-| Indexed | At pair 1, write 0100h to 08h and 800Fh to 0Ah to set index 00010F80h. Strobe DATA at 0Ch with 7Dh in D[7:0]. | 53 pp. 132–140, Tables 8-10, 8-12 and 8-13. 54 pp. 153–161, Tables 8-15, 8-17 and 8-18. |
-| Separate | A carries 0F80h, END_SEL selects big endian, and BE0 enables D[7:0]. | 54 pp. 141–150, Tables 8-10, 8-12 and 8-13. |
+| Single ALE | ALELO carries 27C0h. BE0 enabled, physical D[7:0] carries 7Dh. | 53 Figs. 8-52, 8-54 and 8-55, Tables 8-5, 8-7 and 8-8. 54 Figs. 8-63, 8-65 and 8-66 and the same table numbers. |
+| Dual ALE | ALEHI carries 27h then ALELO carries C0h. Same BE and data lane. | The single-ALE timing figures and tables also apply to dual ALE. The address phases are in §8.6.1 on both parts. |
+| Indexed | At pair 1, write 0100h to 08h and 800Fh to 0Ah to set index 00010F80h. Read or write DATA at 0Ch with 7Dh in D[7:0]. | 53 Figs. 8-57, 8-59 and 8-60, Tables 8-10, 8-12 and 8-13. 54 Figs. 8-73, 8-75 and 8-76, Tables 8-15, 8-17 and 8-18. |
+| Separate | A carries 0F80h, END_SEL selects big endian, and BE0 enables D[7:0]. | 54 Figs. 8-68, 8-70 and 8-71, Tables 8-10, 8-12 and 8-13. |
 
 The figures give a 32 ns posted strobe with no pending write, up to
 280 ns waiting on a prior 16-bit write, and up to 280 ns for a
@@ -55,8 +57,11 @@ non-posted write's internal cycle. For a 16-bit read, allow 315 ns
 to ACK plus 5 ns to data, or 260 ns more when a write is pending.
 For 8-bit the corresponding data limits are 240 ns and 440 ns, and
 the write bound is 200 ns. Allow 20 ns more for delayed read ACK in
-fixed timing. Retain the planner's 13 ns recovery and the conservative
-160 ns multiplexed core-write interval derived from AN3764 Table 7.
+fixed timing. On a posted indexed access the first index write uses
+the prior-write bound when needed, the second index write sees the first,
+and the DATA strobe sees the second. Retain the planner's 13 ns recovery
+and the conservative 160 ns multiplexed core-write interval derived from
+AN3764 Table 7.
 The adapter must meet direction, data and ACK-release timing in
 addition to the strobe duration.
 
@@ -97,10 +102,12 @@ controller publishes a completed handoff.
   and 63/63 all-feature CTest suites. The all-feature Debug build with
   trapping UBSan and libstdc++ assertions passed 63/63. The all-feature
   runs exercise the prerequisite direct SPI suites and compatible HBI.
-  Simulated fixture tests used console Python and the retained
-  process-local anonymous-pipe adaptation. The Windows named-pipe
-  backend is unverified in this sandbox. Logs and JUnit results
-  are under `C:/esp/build/p59`.
+  The resumed builds and CTest replay confirmed these counts. The first
+  replay reproduced the sandbox's named-pipe denial in `fixture_runner`.
+  The passing run used console Python and the retained process-local
+  anonymous-pipe adapter. The Windows named-pipe backend remains
+  unverified. See `resume-verified.log` and `resume-results.xml` in
+  each configuration under `C:/esp/build/p59`.
 - The host results reconcile all 867 inventory part variants. GNU nm
   confirmed that the default archive omits HBI symbols. The default and
   parallel-only archives passed the writable-object and import audit.
@@ -109,18 +116,23 @@ controller publishes a completed handoff.
   consumer passed with the exported target and the direct source list.
   Dependencies resolved to the extraction, and the HBI parity test
   passed against each of the four builds. PlatformIO native printed
-  the 112-byte measurement result. Final package logs are under
-  `C:/esp/build/p59/final`.
-- The pinned ESP-IDF v6.1.1 launcher still lacks esp-clangd locally.
+  the 112-byte measurement result. The resumed check matched extracted
+  files against the checkout and reran all four consumer and parity
+  configurations and the native executable. Package logs are under
+  `C:/esp/build/p59/final`, including `resume-packages.log`.
+- The pinned ESP-IDF v6.1.1 launcher failed again at activation because
+  esp-clangd is missing locally. See `C:/esp/build/p59/resume-idf-launcher.log`.
   The retained ESP32-S3 configuration, SDK archives and linker scripts
   were used with Xtensa GCC 15.2.0 to rebuild all 54 extracted sources
   and the example, verify the HBI symbols in the archive and link the
   example ELF. Fresh SDK configuration and target execution remain
-  unverified. Compile and link evidence is in `C:/esp/build/p59/final/xtensa`.
+  unverified. The resumed compile and link evidence is in
+  `C:/esp/build/p59/final/xtensa` and `C:/esp/build/p59/final/resume-xtensa.log`.
 - Repository checks, 21 repository tests, inventory and prompt
   validation, whitespace and 32 cached PDF hashes passed. The repository
-  and package tests used the process-local temporary-directory helper
-  so their scratch folders inherit access inside the sandbox.
+  and package checks used the process-local temporary-directory helper
+  so their scratch folders inherit access inside the sandbox. The ledger
+  checker identifies [prompt 60](../prompts/60_parallel-port.md) as next.
 
 A console case needs the parallel port adapter from
 [prompt 60](../prompts/60_parallel-port.md). No hardware, port access
