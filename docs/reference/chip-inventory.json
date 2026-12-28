@@ -19782,8 +19782,8 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
-      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "no_case": "The ESP32-S3 probe requires a qualified dual-ALE fixture. See case 81.",
+      "test_names": ["bus-cycles", "parallel-port"],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",
@@ -19823,8 +19823,8 @@
       "owner_prompt": 57,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
-      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "no_case": "The ESP32-S3 probe requires a qualified dual-ALE fixture. See case 81.",
+      "test_names": ["bus-cycles", "parallel-port"],
       "variants": {
         "LAN9252": {
           "pdi_read": "n/a",
@@ -20056,8 +20056,8 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
-      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles", "parallel-direct"],
+      "no_case": "The ESP32-S3 probe requires a qualified dual-ALE fixture. See case 81.",
+      "test_names": ["bus-cycles", "parallel-direct", "parallel-port"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20088,8 +20088,8 @@
       "owner_prompt": 59,
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
-      "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles", "parallel-direct"],
+      "no_case": "The ESP32-S3 probe requires a qualified dual-ALE fixture. See case 81.",
+      "test_names": ["bus-cycles", "parallel-direct", "parallel-port"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",

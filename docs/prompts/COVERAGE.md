@@ -47,8 +47,8 @@ supply the starting inventory.
 | Direct SPI `0x82` on 53/54 | 50–53 | 78 | |
 | SETCFG, WAIT_ACK, long frames and higher direct clocks | 54 | 79 | Port that can pause a command |
 | Dual, quad and SQI transfers on `0x80` and `0x82` | 55, 56 | 80 | Four routed data lines |
-| Parallel bus, compatible modes `0x88–0x8F` | 57, 58, 60 | 81 | `bus-cycles` covers plans and `parallel-legacy` covers host parity and recovery. Hardware pin operation remains open. |
-| Parallel bus, direct mapped modes `0x90–0x97` on 53/54 | 57, 59, 60 | 81 | `bus-cycles` covers offline plans and `parallel-direct` covers native cycles, window parity and recovery. The target adapter and physical checks remain open. |
+| Parallel bus, compatible modes `0x88–0x8F` | 57, 58, 60 | 81 | `bus-cycles` covers plans and `parallel-legacy` covers host parity and recovery. `parallel-port` exercises the ESP32-S3 dual-ALE GPIO adapter for `0x8A` and `0x8B`. Physical checks remain open. |
+| Parallel bus, direct mapped modes `0x90–0x97` on 53/54 | 57, 59, 60 | 81 | `parallel-direct` covers native cycles, window parity and recovery. `parallel-port` exercises the ESP32-S3 adapter for `0x92` and `0x93`, including WAIT_ACK. Other addressing families need a caller port. Physical checks remain open. |
 | Beckhoff SPI `0x05` on 53/54 | 61 | 82 | |
 | EEPROM emulation on 53/54, all boot interfaces | 62, 63 | 83 | Storage and content |
 | Access for a slave stack | 34 | 69 | The stack and its adapter |

@@ -5,7 +5,42 @@ Scope is ESP-IDF **v6.1.1** on ESP32-S3, source
 The [component example](../../examples/esp_idf/main/main.cpp) runs the
 portable calculation offline. The separate [bring-up app](../../examples/esp_idf_bringup/README.md)
 binds either the read-only probe or the fixture exerciser to SPI2
-only on explicit request.
+only on explicit request. A separate board declaration selects HBI.
+
+## Dual-ALE parallel HBI
+
+The S3 [i80 configuration](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_lcd/include/esp_lcd_io_i80.h)
+supplies WR, DC, data pins and a DMA transmit queue. The
+[i80 implementation](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_lcd/i80/esp_lcd_panel_io_i80.c)
+registers transmit operations. The S3 camera input samples against an
+external pixel clock and provides no HBI ALE, RD or WAIT_ACK sequencer.
+The [example port](../../examples/esp_idf_bringup/main/ParallelPort.h)
+uses banked GPIO level and output-enable registers through the
+[SDK LL implementation](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hal_gpio/esp32s3/include/hal/gpio_ll.h).
+The pad filter starts from the SDK's 49-pin S3 mask and excludes straps,
+native USB, flash and PSRAM candidates, and the UART0 console pair.
+
+Initialization configures the GPIO mux with outputs disabled, sets idle
+control levels, then enables only controls. A section saves and restores
+the local interrupt mask. There are at most two ALE phases with 16 AD
+pins, one data strobe, and one release. Each programmed pin delay is
+at most 1 µs. A handshaked strobe can poll at most 32 times after the
+planner's WAIT validity delay and stops polling after 8 µs or the operation deadline,
+whichever comes first. The cycle advertises a 200 µs admission budget
+for latch, data, release and recovery. MMIO and clock sampling add
+execution time. The owner must serialize the bus, allow for preemption
+between callbacks, and qualify the budget on the target. An expired
+deadline still permits retiring strobes and releasing the pins.
+
+The adapter measures minimum pin delays with CCOUNT using the S3 maximum
+240 MHz conversion. It orders GPIO writes before the delay. After ALE
+falls, it observes the hold time, turns off AD drive and observes the
+ALE-to-strobe interval. It samples a read with the host's data drivers
+disabled. It ends the strobe and waits for recovery and high impedance
+before it can drive AD again. A posted write with WAIT enabled also meets
+the fixed bound for a possible preceding write before accepting an idle
+WAIT input. No clock rate, electrical margin or worst-case interrupt
+latency is inferred from a compiled image.
 
 ## First high-speed trial
 

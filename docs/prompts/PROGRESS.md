@@ -64,7 +64,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [57](57_parallel-cycles.md) | Define the parallel bus port and plan its cycles | COMPLETE [report](../reports/prompt_57.md) |
 | [58](58_parallel-legacy.md) | Run the driver over the LAN9252-compatible parallel bus | COMPLETE [report](../reports/prompt_58.md) |
 | [59](59_parallel-direct.md) | Use direct mapped access on the parallel bus | COMPLETE [report](../reports/prompt_59.md) |
-| [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | NOT_STARTED |
+| [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | COMPLETE [report](../reports/prompt_60.md) |
 | [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | NOT_STARTED |
 | [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | NOT_STARTED |
 | [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | NOT_STARTED |
@@ -109,5 +109,7 @@ verifies compatible HBI with a simulated port. Prompt 59's
 [`parallel-direct`](../reports/prompt_59.md) verifies native cycles, full
 8 KiB windows, open byte-enable refusals and reset recovery on the simulated
 port. Register, clock, MI and buffer effects match SPI `0x82` on LAN9253
-and LAN9254 in the tested scenarios. The target adapter
-belongs to prompt 60 and physical timing to case 81 in campaign 89.
+and LAN9254 in the tested scenarios. Prompt 60's
+[`parallel-port`](../reports/prompt_60.md) covers the ESP32-S3 dual-ALE
+adapter with host edge tests and target compilation. Physical timing
+belongs to case 81 in campaign 89.

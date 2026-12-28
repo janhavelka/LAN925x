@@ -79,6 +79,41 @@ whole generation. The fixture console remains four-wire only. Verify
 CS timing, the SCK pause, output enable, turnaround and input sampling
 on an authorized fixture before relying on any rate.
 
+## Optional parallel probe
+
+Enable `LAN925X_ENABLE_PARALLEL_BUS` and supply a private board header
+defining `constexpr bringup::ParallelBoard board`. The [compile-only input](../../tests/boards/parallel_compile_only.h)
+shows the field order. The app uses the same explicit `probe` request for
+one host identification through HBI. It does not configure GPIO while
+waiting for input. The fixture exerciser still uses four-wire SPI.
+
+~~~sh
+idf.py -C examples/esp_idf_bringup -B build/parallel -D IDF_TARGET=esp32s3 -D LAN925X_ENABLE_PARALLEL_BUS=ON -D LAN925X_BOARD=/absolute/path/to/parallel.h build
+~~~
+
+Declare the fitted part, design revision, EEPROM straps and the electrical
+profile. The GPIO port supports dual-ALE multiplexed `0x8A` and `0x8B`
+and direct `0x92` and `0x93` where the part supports them. Supply AD0–AD7,
+CS, ALELO, ALEHI, and RD/WR or RD_WR/ENB. Add AD8–AD15 for a 16-bit bus,
+BE0 and BE1 if connected, and WAIT_ACK for a driven WAIT declaration.
+Unused assignments are `-1`. The port checks for duplicate and missing
+pins, strap pins, flash and PSRAM candidates, USB pads and UART0 pins.
+Use only pins independently verified free of board functions, including
+JTAG or other boot-time outputs. External bias or isolation must keep CS,
+RD, WR and ALE inactive from reset until the app owns the bus. Provide the
+board pull-up for open-drain WAIT_ACK. No GPIO is assigned by default.
+
+After initialization, AD pins are inputs except while the host presents
+an address or write data. The port stages write data before the strobe,
+turns off host drive before any read strobe, and waits for device release
+before the next address. The bounded WAIT handshake applies when the
+controller has verified the loaded timing. The identification probe
+uses the startup fixed-delay plans. A 6 ms deadline bounds the admitted
+probe, with at most seven mapped DWORDs and 28 native cycles.
+See the [SDK review](../../docs/reference/esp-idf.md#dual-ale-parallel-hbi)
+for the section limits. Use case [81](../../docs/prompts/81_parallel-capture.md)
+for physical timing and contention verification on an authorized fixture.
+
 ## Fixture exerciser
 
 Use a fresh build directory. This example does not select a board.

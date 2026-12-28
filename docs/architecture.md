@@ -477,8 +477,10 @@ the native index writes for a DWORD. Each cycle has at most three
 port callbacks. A possibly strobed unit with an interrupted reply
 can affect the addressed byte or word. The binding is quarantined
 using the same [external reset rule](#recovery) as compatible HBI.
-No ESP32-S3 HBI adapter is supplied by this stage. Physical timing
-is assigned to [case 81](prompts/81_parallel-capture.md).
+The [ESP32-S3 example](../examples/esp_idf_bringup/README.md#optional-parallel-probe)
+provides a GPIO port for dual-ALE modes, with fixed timing and optional
+WAIT_ACK. Single-ALE, indexed and separate-address controllers still need
+a caller-supplied port. Physical timing is assigned to [case 81](prompts/81_parallel-capture.md).
 
 ## Compatibility startup
 

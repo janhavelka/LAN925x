@@ -9,6 +9,8 @@
 #include "Exerciser.h"
 #include "esp_random.h"
 #include "esp_rom_serial_output.h"
+#elif defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+#include "S3ParallelGpio.h"
 #endif
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -353,6 +355,38 @@ void exercise() {
 }
 #endif
 
+void printProbe(const lan925x::ProbeResult& result) {
+    std::printf("Host %s status=%u attempts=%u native=%d cleanup=%d\n",
+                result.matched() ? "matched" : "unconfirmed",
+                static_cast<unsigned>(result.status), static_cast<unsigned>(result.attempts),
+                static_cast<int>(result.detail.nativeError),
+                static_cast<int>(result.detail.cleanupError));
+}
+
+template<class BoardType>
+void runProbe(const BoardType& pins) {
+    static S3 sdk;
+    static S3Port owner(sdk);
+    const int error = owner.open(pins);
+    std::printf("SPI2 init=%d actual=%d kHz\n", error, owner.actualKHz());
+    if (!error) printProbe(probe(owner,pins));
+}
+
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+[[maybe_unused]] void runProbe(const bringup::ParallelBoard& pins) {
+    static const std::uint32_t generation{}; // This one-shot app never resets the ESC.
+    static bringup::S3ParallelGpio sdk(generation);
+    static bringup::ParallelGpioPort<bringup::S3ParallelGpio> owner(sdk);
+    const int error = owner.open(pins);
+    std::printf("HBI GPIO init=%d\n", error);
+    if (error) return;
+    lan925x::ParallelBinding binding(owner.port(), pins.profile);
+    lan925x::Controller controller(binding, pins.designRevision, pins.startup);
+    // At most seven mapped DWORDs, four native cycles each at 200 us.
+    printProbe(controller.probeHost(esp_timer_get_time() + 6000, 3));
+}
+#endif
+
 bool requested() {
     std::puts("Enter probe for one read-only host identification.");
     constexpr char command[] = "probe";
@@ -381,19 +415,9 @@ extern "C" void app_main() {
     return exercise();
 #elif defined(LAN925X_BOARD_DECLARED)
     if (bringup::valid(board) && requested()) {
-        static S3 sdk;
-        static bringup::Port<S3> owner(sdk);
-        const int error = owner.open(board);
-        std::printf("SPI2 init=%d actual=%d kHz\n", error, owner.actualKHz());
-        if (error) return;
-        const auto result = probe(owner,board);
-        std::printf("Host %s status=%u attempts=%u native=%d cleanup=%d\n",
-                    result.matched() ? "matched" : "unconfirmed",
-                    static_cast<unsigned>(result.status), static_cast<unsigned>(result.attempts),
-                    static_cast<int>(result.detail.nativeError),
-                    static_cast<int>(result.detail.cleanupError));
+        runProbe(board);
         return;
     }
 #endif
-    std::puts("Offline. No SPI probe.");
+    std::puts("Offline. No host probe.");
 }
