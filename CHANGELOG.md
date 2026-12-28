@@ -11,6 +11,8 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Optional Beckhoff SPI PDI `0x05` for LAN9253/54, with explicit port
+  settings, address-phase event samples and direct RAM window access.
 - Optional direct parallel HBI on LAN9253/54, with native byte and word cycles,
   fixed or WAIT_ACK timing, and 8 KiB RAM window sessions.
 - Optional compatible parallel HBI controller and cycle plans under

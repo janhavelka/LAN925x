@@ -1,5 +1,6 @@
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
 #include "SystemAccess.h"
 
 namespace lan925x::detail {
@@ -27,9 +28,21 @@ SystemReply SpiSystem::readDirect(std::uint32_t address, std::uint32_t width, bo
 #else
     (void)startup;
 #endif
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
     std::uint8_t bytes[4]{};
-    auto reply = transferDirect(address, width, nullptr, bytes);
+    SystemReply reply{};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (beckhoff(profile_.pdi)) reply = transferBeckhoff(address, width, nullptr, bytes);
+    else
+#endif
+    {
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        reply = transferDirect(address, width, nullptr, bytes);
+#else
+        return fail(OperationCode::InvalidRequest);
+#endif
+    }
     if (reply.detail.code == OperationCode::Success) {
         std::uint32_t value{};
         for (unsigned i = 0; i < width; ++i)

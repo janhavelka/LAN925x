@@ -184,8 +184,10 @@ FieldRule fieldRule(Device device, SpiPdi pdi, FieldSelector reg, std::size_t in
         if (reg == FieldSelector{E::DcSystemTime} && device != Device::Lan9252)
             rule.writer = O::ClockControl;
         bool supported = pdi == SpiPdi::Compatibility;
+        supported |= beckhoff(pdi);
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
         supported |= pdi == SpiPdi::Direct;
 #endif
         if (a.passiveMask && supported && info->readEffect == ReadEffect::Observe) {
@@ -229,6 +231,9 @@ FieldResult outcome(Code code, Operation op = Operation::FieldRead) noexcept {
 
 FieldResult coreResult(const detail::CoreReply& reply, RegisterInfo target, std::uint32_t mask) noexcept {
     FieldResult result{reply.detail, target, reply.value, mask, reply.lastCommand};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    result.beckhoffEvents = reply.beckhoffEvents;
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     result.earlyAlEvents = reply.earlyAlEvents;
     result.earlyStatus = reply.earlyStatus;
@@ -294,6 +299,9 @@ FieldResult Controller::FieldRead::start(FieldSelector reg, std::int64_t deadlin
     if (host) {
         const auto reply = session_->readSystem(*host);
         FieldResult result{reply.detail, target_, reply.value, mask_};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        if (reply.detail.code == Code::Success) result.beckhoffEvents = reply.beckhoffEvents;
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
         if (reply.detail.code == Code::Success) result.earlyAlEvents = reply.addressSample;
 #endif

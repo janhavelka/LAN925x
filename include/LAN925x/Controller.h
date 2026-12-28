@@ -39,6 +39,9 @@ struct CompatibilityResult {
     std::optional<std::uint16_t> earlyAlEvents{}; ///< Address phase after verified event enable.
     std::optional<std::uint8_t> earlyStatus{}; ///< Packed INT_STS during the first dummy.
 #endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffEventSample> beckhoffEvents{};
+#endif
 };
 
 /// A selector preserves its address space. There is no numeric address form.
@@ -53,6 +56,9 @@ struct FieldResult {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     std::optional<std::uint16_t> earlyAlEvents{}; ///< Address phase after verified event enable.
     std::optional<std::uint8_t> earlyStatus{}; ///< Packed INT_STS during the first dummy.
+#endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffEventSample> beckhoffEvents{};
 #endif
 };
 
@@ -786,6 +792,9 @@ struct FifoResult {
     CoreEffect opened{}, closed{}; ///< First and last manager bytes touched by this span.
     std::optional<ImageWindow> next{}; ///< Only after a successful managed span.
     bool handshakePossiblyConsumed{}; ///< First-byte notification may be gone, including earlier spans.
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffEventSample> beckhoffEvents{}; ///< Earlier observation from the latest frame.
+#endif
 
     /// Only a completed read makes the requested destination usable.
     [[nodiscard]] bool spanValid() const noexcept {
@@ -903,7 +912,8 @@ public:
                                        SpanOptions options = {}) noexcept;
 
     /// Read-only host check with external EEPROM, at most
-    /// 2 * pollsPerPhase + 1 mapped exchanges. A match cannot open access.
+    /// 2 * pollsPerPhase + 1 mapped exchanges, plus one PDI read for Beckhoff SPI.
+    /// A match cannot open access.
     [[nodiscard]] ProbeResult probeHost(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept;
 
     class Startup;

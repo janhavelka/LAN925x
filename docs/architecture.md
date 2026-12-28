@@ -482,6 +482,36 @@ provides a GPIO port for dual-ALE modes, with fixed timing and optional
 WAIT_ACK. Single-ALE, indexed and separate-address controllers still need
 a caller-supplied port. Physical timing is assigned to [case 81](prompts/81_parallel-capture.md).
 
+## Beckhoff SPI
+
+Enable `LAN925X_ENABLE_BECKHOFF_SPI` for `SpiPdi::Beckhoff` on LAN9253
+and LAN9254. The caller declares the actual SPI mode and clock in
+`SpiProfile`, the mode, data sample setting, CS polarity and guaranteed
+inactive interval in `SpiPort::beckhoff`, and the expected 0150h bits
+in `StartupBoard::spiConfiguration`. A profile and port mismatch is
+refused before CS. Discovery reads PDI Control through one Beckhoff
+read before touching the upper system window. Startup checks the
+loaded mode, sample mode and CS polarity against the declarations.
+
+System DWORDs use `3050h` and above, and core and process RAM operations
+share the direct-map window rules. Reads clock the `FF` wait byte and
+send `FF` only on the final data byte. A RAM command ends before the
+next address extension boundary, caps payload at 127 bytes and fits
+the port's capacity. A RAM step moves one command under the original
+deadline. Partial or lost replies follow the existing [recovery rules](#recovery).
+
+The address-phase AL event bytes are earlier observations through
+`beckhoffEvents` in the probe, startup, field and RAM results. A
+two-byte address supplies two bytes and an extended address supplies
+three. Read the diagnostics snapshot for 030Eh and the PDI error
+counter. Ordinary SPI sampling does not expose the level before SCK.
+
+The driver uses an assumed 20 MHz ceiling and requires at least
+240 ns inactive CS on all retired frames, including a failed frame.
+Declared inactive time is included in deadline admission. Both the
+protocol and the timing assumptions need the ET1100 source comparison
+and the [case 82 measurements](prompts/82_beckhoff-capture.md).
+
 ## Compatibility startup
 
 For four-wire SPI `0x80` with external EEPROM, use the declarations above

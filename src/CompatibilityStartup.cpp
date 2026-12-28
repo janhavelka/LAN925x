@@ -8,8 +8,9 @@ using Code = OperationCode;
 
 Operation startupOperation(SpiPdi pdi) noexcept {
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
-    if (pdi == SpiPdi::Direct) return Operation::DirectStartup;
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
+    if (detail::directMapped(pdi)) return Operation::DirectStartup;
 #else
     (void)pdi;
 #endif
@@ -114,6 +115,13 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
         system_.reserve(0, 0, pauses, remaining);
     } else
 #endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (detail::beckhoff(owner_.profile_.pdi)) {
+        const auto later = recipe_.minimumReads() - unsigned(validating_);
+        system_.reserve(0, 0, 0, static_cast<detail::WireCount>(
+            later * detail::beckhoffFrameBytes(0, 2, false)));
+    } else
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (system_.parallelDirect()) {
         const auto later = recipe_.minimumReads() - unsigned(validating_);
@@ -130,6 +138,10 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
         if (result_.detail.space == RegisterPath::System) checkpoint();
         d = result_.detail;
         result.hostValue = result_.value;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        if (d.code == Code::Success || d.code == Code::Pending)
+            result.beckhoffEvents = result_.beckhoffEvents;
+#endif
         if (result_.matched()) {
             validating_ = true;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
@@ -146,6 +158,9 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
             : startCore({result.target->address, result.target->widthBytes}, limits_.csr);
         d = reply.detail;
         result.lastCommand = reply.lastCommand;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        if (d.code == Code::Success) result.beckhoffEvents = reply.beckhoffEvents;
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         // The first mandatory recipe field is the read-only PDI Control

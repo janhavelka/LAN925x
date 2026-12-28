@@ -13,10 +13,11 @@ namespace lan925x {
 /// Driver and polarity field in either channel of ESC register 0151h.
 enum class SyncDrive : std::uint8_t { PushPullLow, OpenDrainLow, PushPullHigh, OpenSourceHigh };
 
-/// Microchip SPI map selected by the configured PDI Control byte.
+/// SPI map selected by the configured PDI Control byte.
 enum class SpiPdi : std::uint8_t {
     Compatibility = 0x80, ///< Host registers, indirect ESC and process RAM ports.
-    Direct = 0x82         ///< LAN9253/54 direct ESC and upper system window.
+    Direct = 0x82,        ///< LAN9253/54 direct ESC and upper system window.
+    Beckhoff = 0x05       ///< LAN9253/54 direct map with Beckhoff framing.
 };
 
 /// Interpretation of RegisterInfo::address. Preserve this alongside the number.
@@ -209,9 +210,22 @@ enum class PhyRegister : std::uint8_t {
 /// @cond
 namespace detail {
 
+constexpr bool beckhoff(SpiPdi pdi) noexcept {
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    return pdi == SpiPdi::Beckhoff;
+#else
+    (void)pdi;
+    return false;
+#endif
+}
+
+constexpr bool directMapped(SpiPdi pdi) noexcept {
+    return pdi == SpiPdi::Direct || beckhoff(pdi);
+}
+
 inline const Capabilities* spiCapabilities(Device device, SpiPdi pdi) noexcept {
     const auto* part = capabilities(device);
-    if (part && (pdi == SpiPdi::Compatibility || (pdi == SpiPdi::Direct && part->directSpi))) {
+    if (part && (pdi == SpiPdi::Compatibility || (directMapped(pdi) && part->directSpi))) {
         return part;
     }
     return nullptr;
@@ -256,7 +270,7 @@ registerInfo(Device device, SpiPdi pdi, SystemRegister reg, std::size_t index = 
     // Microchip table 5-1 in DS00001909A, DS00003421B and DS00003422B.
     // Only the eleven named shared registers move to the upper window.
     const auto shared = [host, pdi](std::uint16_t address, W write = W::Unavailable) {
-        const auto offset = pdi == SpiPdi::Direct ? 0x3000u : 0u;
+        const auto offset = detail::directMapped(pdi) ? 0x3000u : 0u;
         return host.field(static_cast<std::uint16_t>(offset + address), 4, R::Observe, write);
     };
     switch (reg) {
@@ -301,7 +315,7 @@ registerInfo(Device device, SpiPdi pdi, EscRegister reg, std::size_t index = 0) 
     using R = ReadEffect;
     using W = WriteEffect;
     const detail::RegisterLookup esc{
-        pdi == SpiPdi::Direct ? RegisterPath::EscDirect : RegisterPath::EscCsr, index};
+        detail::directMapped(pdi) ? RegisterPath::EscDirect : RegisterPath::EscCsr, index};
     const auto sm = esc.bank(part->syncManagers, 8);
     const auto fmmu = esc.bank(part->fmmus, 16);
     const auto edge = esc.bank(2, 16);

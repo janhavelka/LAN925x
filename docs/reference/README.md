@@ -94,6 +94,12 @@ and recheck affected sections and diagrams before changing both files.
 
 ## Standards, changes and scope
 
+- [Beckhoff ET1100 data sheet v2.1](https://download.beckhoff.com/download/document/io/ethercat-development-products/ethercat_et1100_datasheet_v2i1.pdf),
+  section III §6.3, printed pp. III-55–III-62. This is the comparison
+  source for PDI 05h. Prompt 61 used its transcribed values because the
+  original was unavailable in the offline reference cache. The
+  [report](../reports/prompt_61.md) records the still-open comparison.
+
 - [ETG.2200 SubDevice Implementation Guide](https://www.ethercat.org/en/downloads/downloads_7BA2567EB9F443219AD0014448F674F2.htm)
   and [v3.2.3, PDF pp. 30–31](https://www.ethercat.org/download/documents/ETG2200_V3i2i3_G_R_EtherCATImplementationGuide.pdf#page=30).
   Check buffer counts and mapping against the device perspective on p. 34.

@@ -37,7 +37,7 @@ std::optional<StartupRead> checkFor(Device device, SpiPdi pdi, const StartupBoar
     case E::PdiControl: read.expected = static_cast<std::uint8_t>(pdi); break;
     case E::EscConfiguration: read.mask = 0; break;
     case E::PdiConfiguration:
-        read.mask = 7;
+        read.mask = detail::beckhoff(pdi) ? 0x33 : 7;
         read.expected = *board.spiConfiguration;
         break;
     case E::DlStatus: read.mask = read.expected = 1; break;
@@ -113,6 +113,13 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
                              std::uint16_t pollLimit) noexcept
     : device_(profile.device), pdi_(profile.pdi), board_(board), limit_(pollLimit) {
     const bool first = device_ == Device::Lan9252;
+    if (detail::beckhoff(pdi_)) {
+        const auto config = board.spiConfiguration.value_or(0xFF);
+        if (limit_ && hostReadBytes(profile) && board.siliconRevision && board.chipMode &&
+            *board.chipMode <= 3 && (board.addressBytes == 1 || board.addressBytes == 2) &&
+            !(config & ~0x33u) && (config & 3u) == profile.mode) result_.status = S::Pending;
+        return;
+    }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (pdi_ == SpiPdi::Direct) {
         // Validate the post-discovery format. Startup checks actual port capacity.

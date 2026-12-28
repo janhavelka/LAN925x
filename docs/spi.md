@@ -21,7 +21,7 @@ unfamiliar board by writing alternate mode selections.
 | --- | --- | --- |
 | 0x80 | 52, 53, 54 | Microchip SPI access through the original system register map. |
 | 0x82 | 53, 54 | Direct EtherCAT register and process RAM addressing. System registers move. |
-| 0x05 | 53, 54 | Beckhoff-style SPI. Uses its own framing, planned as an [optional transport](prompts/61_beckhoff-transport.md). |
+| 0x05 | 53, 54 | [Optional Beckhoff SPI](architecture.md#beckhoff-spi) with separate framing and direct-map access. |
 | 0x04 | 52, 53, 54 | Direct digital I/O. The chip then has no host interface. |
 
 The parallel bus uses `0x88–0x8D` on all parts, `0x8E/0x8F` on 54, the direct

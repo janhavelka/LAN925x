@@ -17,7 +17,7 @@ struct StartupBoard {
     std::optional<std::uint16_t> siliconRevision{}; ///< Product ID, independent of SpiProfile::revision.
     std::optional<std::uint8_t> chipMode{}; ///< Sampled CHIP_MODE[1:0].
     std::optional<std::uint8_t> addressBytes{}; ///< One or two external EEPROM address bytes.
-    std::optional<std::uint8_t> spiConfiguration{}; ///< 53/54 only. Event, WAIT_ACK polarity and driver (2:0).
+    std::optional<std::uint8_t> spiConfiguration{}; ///< 53/54 0150h. Microchip bits 2:0, Beckhoff bits 5:4 and 1:0.
 };
 
 /// Name even an unsupported mode for diagnostics. Unknown part or encoding gives "undocumented".

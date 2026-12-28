@@ -59,6 +59,7 @@
       "include/LAN925x/Version.h",
       "library.json",
       "src/AlDl.cpp",
+      "src/BeckhoffSpi.cpp",
       "src/Capabilities.cpp",
       "src/ClockAccess.h",
       "src/ClockControls.cpp",

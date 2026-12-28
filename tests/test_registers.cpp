@@ -14,6 +14,11 @@ using W = WriteEffect;
 
 constexpr auto compat = SpiPdi::Compatibility;
 constexpr auto direct = SpiPdi::Direct;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+constexpr bool hasBeckhoff = true;
+#else
+constexpr bool hasBeckhoff = false;
+#endif
 constexpr auto maxSize = (std::numeric_limits<std::size_t>::max)();
 constexpr Device devices[] = {Device::Lan9252, Device::Lan9253, Device::Lan9254};
 int failures = 0;
@@ -36,7 +41,7 @@ void checkProfiles() {
             const auto pdi = static_cast<SpiPdi>(mode);
             const bool larger = device == Device::Lan9253 || device == Device::Lan9254;
             const bool supported = (mode == 0x80 && (larger || device == Device::Lan9252)) ||
-                                   (mode == 0x82 && larger);
+                                   ((mode == 0x82 || (mode == 0x05 && hasBeckhoff)) && larger);
             check(registerInfo(device, pdi, S::ByteTest).has_value() == supported &&
                       registerInfo(device, pdi, E::PdiControl).has_value() == supported &&
                       registerInfo(device, pdi, P::BasicStatus, 0).has_value() == supported,

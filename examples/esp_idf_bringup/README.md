@@ -79,6 +79,27 @@ whole generation. The fixture console remains four-wire only. Verify
 CS timing, the SCK pause, output enable, turnaround and input sampling
 on an authorized fixture before relying on any rate.
 
+## Optional Beckhoff SPI probe
+
+Enable `LAN925X_ENABLE_BECKHOFF_SPI` and declare a private
+`bringup::Board` using `SpiPdi::Beckhoff` with `board.beckhoff` set.
+The [synthetic build input](../../tests/boards/beckhoff_compile_only.h)
+shows the declaration. Match the actual SPI mode and CS polarity to the
+EEPROM image and use an independently established clock limit up to 20 MHz.
+The polling example supports modes 0–3 with default data sampling and
+1 µs inactive CS. A late-sample declaration needs another qualified port.
+
+~~~sh
+idf.py -C examples/esp_idf_bringup -B build/beckhoff -D IDF_TARGET=esp32s3 -D LAN925X_ENABLE_BECKHOFF_SPI=ON -D LAN925X_BOARD=/absolute/path/to/beckhoff.h build
+~~~
+
+The explicit `probe` request first checks PDI 05h. It then reads the upper
+system identity registers using Beckhoff framing. A matching identity
+does not validate the loaded mode, sample mode or CS polarity. Use
+[controller startup](../../docs/architecture.md#beckhoff-spi) to check
+0150h. EtherCAT fixture console cases remain assigned to an admitted
+[case 82](../../docs/prompts/82_beckhoff-capture.md) setup.
+
 ## Optional parallel probe
 
 Enable `LAN925X_ENABLE_PARALLEL_BUS` and supply a private board header

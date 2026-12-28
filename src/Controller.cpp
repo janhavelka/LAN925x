@@ -81,6 +81,20 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     }
 #endif
     if (!limits.host || !limits.csr || recipe_.result().status != StartupStatus::Pending) return;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (!detail::beckhoffPortMatches(owner.profile_, owner.port_)) {
+        result_.status = ProbeStatus::InvalidPort;
+        result_.detail.code = OperationCode::InvalidPort;
+        return;
+    }
+    if (detail::beckhoff(owner.profile_.pdi)) {
+        if (owner.board_.spiConfiguration != detail::beckhoffConfiguration(*owner.port_.beckhoff)) {
+            result_.detail.code = OperationCode::ConfigurationMismatch;
+            return;
+        }
+        system_.verifyBeckhoffPdi();
+    }
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (auto* bus = owner.parallelBinding()) {
         system_.bootstrapParallel();
@@ -220,6 +234,9 @@ void Controller::Session::checkpoint() noexcept {
     if (d.attempt.generationChanged || d.attempt.invalidTime || d.attempt.deadlineReached) {
         result_.status = detail::probeFailure(d);
         result_.value.reset();
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        result_.beckhoffEvents.reset();
+#endif
     }
 }
 

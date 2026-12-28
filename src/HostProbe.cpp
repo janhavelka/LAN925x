@@ -57,6 +57,9 @@ ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,
     if (profile.lanes != LaneFormat::Serial) return {};
 #endif
     detail::SpiSystem system(profile, port, deadlineUs);
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (detail::beckhoff(profile.pdi)) system.verifyBeckhoffPdi();
+#endif
     return detail::Discovery{}.run(profile, system, pollsPerPhase);
 }
 
@@ -89,6 +92,9 @@ ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& 
     result.lastTransfer = {d.attempt.sent, d.attempt.received, d.nativeError,
                            d.cleanupError, d.attempt.clocks};
     result.value = reply.value;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (d.code == OperationCode::Success) result.beckhoffEvents = reply.beckhoffEvents;
+#endif
     bool indexPoll = false;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     indexPoll = reply.indexPoll;

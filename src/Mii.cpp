@@ -922,7 +922,7 @@ MiiResult Controller::Mii::check() noexcept {
     if (op == Operation::PhyPowerCheck) {
         // Reserve the host guards and sleep write, plus the same minimum
         // MDIO read on B (two polls) while checking A.
-        hostReads = p.pdi == SpiPdi::Direct ? 1 : 4;
+        hostReads = detail::directMapped(p.pdi) ? 1 : 4;
         if (r.phyAddress != 1) {
             reads += 34;
             writes += 8;

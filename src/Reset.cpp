@@ -100,6 +100,11 @@ void Controller::Reset::guard() noexcept {
     const auto scope = result_.scope;
     const bool chip = scope == Scope::Chip;
     auto& system = session_->system_;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (chip && detail::beckhoff(owner_.profile_.pdi))
+        system.reserve(3, 0, chipHoldUs, 3 * detail::beckhoffFrameBytes(0x41, 1, true));
+    else
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (scope == Scope::Digital && owner_.parallelBinding())
         system.reserve(2, 1); // Account for native strobes and indexed discovery.
@@ -143,6 +148,14 @@ void Controller::Reset::advanceKey() noexcept {
     detail::CoreReply reply{};
     s.key_ = final ? Session::Key::Final : Session::Key::Intermediate;
     s.field_.data = result_.key;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (detail::beckhoff(owner_.profile_.pdi)) {
+        s.system_.reserve(3, 0, chipHoldUs, static_cast<detail::WireCount>(
+            (2u - keyIndex_) * detail::beckhoffFrameBytes(0x41, 1, true)));
+        reply = s.writeDirect();
+        if (final && reply.detail.code == Code::Success) reply.detail.code = Code::Pending;
+    } else
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (s.system_.parallelDirect()) {
         s.system_.reserve(3, 0, chipHoldUs, static_cast<detail::WireCount>(

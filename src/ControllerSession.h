@@ -61,6 +61,9 @@ struct CoreReply {
     std::optional<std::uint16_t> earlyAlEvents{}; ///< Address phase after verified event enable.
     std::optional<std::uint8_t> earlyStatus{}; ///< Packed INT_STS during the first dummy.
 #endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffEventSample> beckhoffEvents{};
+#endif
 };
 } // namespace detail
 
@@ -142,7 +145,8 @@ private:
     enum class Step { Idle, Running, Pending, WriteReady, Ended };
     detail::CoreReply launchCore(std::optional<std::uint32_t> expectedIdle = {}) noexcept;
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
     detail::CoreReply writeDirect() noexcept;
 #endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \

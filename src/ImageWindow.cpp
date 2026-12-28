@@ -1,5 +1,6 @@
 #include "LAN925x/Controller.h"
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
 #include "PramEngine.h"
 #endif
 
@@ -26,8 +27,9 @@ bool contained(const SpiProfile& profile, FifoWindow range, std::size_t start, s
                RamSpan span) noexcept {
     if (!span.length || span.address < start) return false;
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
-    if (profile.pdi == SpiPdi::Direct) {
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
+    if (detail::directMapped(profile.pdi)) {
         // The FIFO extension has no meaning here. Section 11.13.2 maps
         // all 8 KiB regardless of compatibility FIFO support.
         if (range != FifoWindow::Lower || start < 0x1000 || start >= 0x3000 ||
@@ -48,6 +50,10 @@ bool canFrame(const SpiProfile& profile, std::size_t maxBytes, FifoWindow range,
     const bool write = direction == SmDirection::PdiWrite && b.source && !b.destination;
     if ((!read && !write) || span.length > b.capacity) return false;
     if (parallelDirect) return true;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (detail::beckhoff(profile.pdi))
+        return detail::planBeckhoffSpan(maxBytes, span.address, span.length, write) != 0;
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (profile.pdi == SpiPdi::Direct)
         return detail::planDirectSpan(profile, maxBytes, span).commands != 0;

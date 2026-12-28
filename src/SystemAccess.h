@@ -14,6 +14,19 @@ struct ParallelProfile;
 }
 namespace lan925x::detail {
 
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+constexpr std::size_t beckhoffFrameBytes(std::size_t address, std::size_t length, bool write) noexcept {
+    return (address >= 0x2000 ? 3u : 2u) + unsigned(!write) + length;
+}
+constexpr unsigned beckhoffConfiguration(const BeckhoffPortSettings& settings) noexcept {
+    return settings.mode | (unsigned(settings.selectHigh) << 4) | (unsigned(settings.lateSample) << 5);
+}
+constexpr bool beckhoffPortMatches(const SpiProfile& profile, const SpiPort& port) noexcept {
+    return beckhoff(profile.pdi) == port.beckhoff.has_value() &&
+           (!port.beckhoff || (port.beckhoff->mode == profile.mode && port.beckhoff->inactiveNs >= 240));
+}
+#endif
+
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
 // Two observed microsecond ticks cover a 490 ns write even at a tick boundary.
 inline constexpr std::uint32_t directHoldUs = 2;
@@ -34,6 +47,9 @@ inline DirectRequest directRequest(std::size_t address, std::size_t length, bool
 using WireCount = std::uint32_t;
 #else
 using WireCount = std::uint16_t;
+#endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+WireCount planBeckhoffSpan(std::size_t capacity, std::size_t address, std::size_t length, bool write) noexcept;
 #endif
 
 struct LaneInstruction {
@@ -59,6 +75,9 @@ struct SystemReply {
     std::optional<std::uint32_t> value{}; // Only a successful read.
     std::optional<std::uint16_t> addressSample{};
     std::optional<std::uint8_t> dummySample{};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffEventSample> beckhoffEvents{};
+#endif
     std::int64_t admittedUs{}; // Last clock sample before a successful exchange.
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     bool indexPoll{}; // Only an incomplete index-0 signature permits another HBI poll.
@@ -99,11 +118,12 @@ class SpiSystem final : public SystemAccess {
 public:
     SpiSystem(Controller& owner, std::int64_t deadlineUs) noexcept;
     // Only opt into samples with the 53/54 PDI interrupt output enabled.
-    // The controller (or synchronous free probe) owns the profile throughout.
-    SpiSystem(const SpiProfile& profile, SpiPort port, std::int64_t deadlineUs,
+    // The controller (or synchronous free probe) owns the profile and port throughout.
+    SpiSystem(const SpiProfile& profile, const SpiPort& port, std::int64_t deadlineUs,
               bool sampleInterrupts = false) noexcept
         : profile_(profile), port_(port), deadline_(deadlineUs), sample_(sampleInterrupts) {}
-    SpiSystem(const SpiProfile&&, SpiPort, std::int64_t, bool = false) = delete;
+    SpiSystem(const SpiProfile&&, const SpiPort&, std::int64_t, bool = false) = delete;
+    SpiSystem(const SpiProfile&, const SpiPort&&, std::int64_t, bool = false) = delete;
     SpiSystem(const SpiSystem&) = delete;
     SpiSystem& operator=(const SpiSystem&) = delete;
 
@@ -139,9 +159,16 @@ public:
                                              const std::uint8_t* source, std::uint8_t* destination) noexcept;
 #endif
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
     [[nodiscard]] SystemReply readDirect(std::uint32_t address, std::uint32_t width,
                                          bool startup = false) noexcept;
+#endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    void verifyBeckhoffPdi() noexcept { verifyBeckhoffPdi_ = true; }
+    [[nodiscard]] SystemReply transferBeckhoff(std::size_t address, std::size_t length,
+                                                const std::uint8_t* source,
+                                                std::uint8_t* destination) noexcept;
 #endif
     // One fixed-address command. Copy valid lanes only on exact success.
     [[nodiscard]] OperationResult readFifo(const FifoBurst& burst, std::uint8_t* destination) noexcept {
@@ -203,6 +230,16 @@ private:
     OperationCode admitParallel(std::size_t cycles, unsigned followingSystem = 0) noexcept;
 #endif
 
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    SystemReply exchangeBeckhoff(std::uint16_t address, std::size_t length,
+                                 const std::uint8_t* source, std::uint8_t* destination,
+                                 RegisterPath space, std::uint16_t reads = 0,
+                                 std::uint16_t writes = 0) noexcept;
+    SystemReply systemBeckhoff(SystemRegister reg, const RegisterInfo& info,
+                               std::optional<std::uint32_t> data, std::uint16_t reads,
+                               std::uint16_t writes) noexcept;
+#endif
+
     SystemReply fail(OperationCode code) noexcept {
         failed_ = true;
         progress_.code = code;
@@ -214,7 +251,7 @@ private:
                          std::uint16_t followingReads = 0, std::uint16_t followingWrites = 0,
                          const DirectPlan* plan = nullptr) noexcept;
     const SpiProfile& profile_;
-    SpiPort port_;
+    const SpiPort& port_;
     std::int64_t deadline_;
     SpiObservation previous_{};
     std::int64_t start_{};
@@ -222,6 +259,9 @@ private:
     bool sample_;
     bool failed_{};
     bool anchored_{};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    bool verifyBeckhoffPdi_{};
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     bool parallel_{};
     bool parallelBootstrap_{};

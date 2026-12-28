@@ -47,8 +47,13 @@ private:
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     detail::PramReply moveParallel() noexcept;
 #endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    detail::WireCount beckhoffReserved_{};
+    detail::PramReply moveBeckhoff() noexcept;
+#endif
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
     detail::PramReply publishDirectUnit(std::size_t bytes) noexcept;
 #endif
     void reserve(std::size_t remaining, bool includePoll) noexcept;

@@ -112,7 +112,8 @@ void frames(Target t, SpiProfile p) {
     prefix.insert(prefix.end(), {1, 0, 0x0A, 0x4C});
 
     MaskChip chip(t.map);
-    SpiSystem spi(p, chip.port(read.size()), 100, t.modern);
+    const auto spiPort = chip.port(read.size());
+    SpiSystem spi(p, spiPort, 100, t.modern);
     SystemAccess& system = spi;
     const auto w = system.write(S::IntEn, 0x4C0A0001);
     const auto r = system.read(S::IntEn);
@@ -139,7 +140,8 @@ void frames(Target t, SpiProfile p) {
             MaskChip cut(t.map);
             cut.mask = 0x4C0A0001;
             cut.fault(1).stopAfter = n;
-            SpiSystem interrupted(p, cut.port(), 100, t.modern);
+            const auto interruptedPort = cut.port();
+            SpiSystem interrupted(p, interruptedPort, 100, t.modern);
             const auto part = writing ? interrupted.write(S::IntEn, 0x4C0A0001)
                                       : interrupted.read(S::IntEn);
             check(part.detail.code == C::LengthMismatch && part.detail.sent == n &&
@@ -163,7 +165,8 @@ void frames(Target t, SpiProfile p) {
     }
     MaskChip disabled(t.map);
     disabled.interruptOutput = false;
-    SpiSystem plain(p, disabled.port(), 100);
+    const auto plainPort = disabled.port();
+    SpiSystem plain(p, plainPort, 100);
     const auto zero = plain.write(S::IntEn, 0);
     const auto empty = plain.read(S::IntEn);
     check(zero.detail.code == C::Success && !zero.addressSample && !empty.addressSample &&
@@ -189,9 +192,12 @@ void refusals(Target t, SpiProfile p) {
     reject(SpiSystem(p, port, 100).read(static_cast<S>(255)));
     if (t.high) reject(SpiSystem(p, port, 100).write(S::CsrCmd, 0));
     if (!t.modern) reject(SpiSystem(p, port, 100, true).read(S::IntEn));
-    reject(SpiSystem(p, {}, 100).write(S::IntEn, 0), C::InvalidPort);
-    reject(SpiSystem(p, chip.port(6), 100).write(S::IntEn, 0), C::FrameTooLarge);
-    reject(SpiSystem(p, chip.port(), 12).write(S::IntEn, 0), C::Deadline);
+    const SpiPort missing{};
+    reject(SpiSystem(p, missing, 100).write(S::IntEn, 0), C::InvalidPort);
+    const auto tooSmall = chip.port(6);
+    reject(SpiSystem(p, tooSmall, 100).write(S::IntEn, 0), C::FrameTooLarge);
+    const auto normal = chip.port();
+    reject(SpiSystem(p, normal, 12).write(S::IntEn, 0), C::Deadline);
     p.externalEepromDefaults = false;
     reject(SpiSystem(p, port, 100).write(S::IntEn, 1));
     p.externalEepromDefaults = true;
@@ -211,7 +217,8 @@ void reservations(Target t, SpiProfile p) {
         for (bool fits : {false, true}) {
             MaskChip chip(t.map);
             chip.bus.nowUs = chip.elapsed = 0;
-            SpiSystem system(p, chip.port(), test.wireUs + (fits ? 1 : 0));
+            const auto systemPort = chip.port();
+            SpiSystem system(p, systemPort, test.wireUs + (fits ? 1 : 0));
             check(system.write(S::IntEn, 1).detail.code == C::Success, "reservation setup");
             const auto r = system.read(S::IntEn, 0, UINT16_MAX);
             check(r.detail.code == (fits ? C::Success : C::Deadline) &&
@@ -243,7 +250,8 @@ void faults(Target t, SpiProfile p) {
             break;
         case Unknown: f.report = SpiTransfer{0, 0, -4, 0}; expected = C::TransferError; break;
         }
-        SpiSystem system(p, chip.port(7), 100, t.modern);
+        const auto systemPort = chip.port(7);
+        SpiSystem system(p, systemPort, 100, t.modern);
         const auto reply = system.write(S::IntEn, 0x4C0A0001);
         const auto& d = reply.detail;
         const bool held = scenario == Held || scenario == Combined;
@@ -266,7 +274,8 @@ void faults(Target t, SpiProfile p) {
     }
     MaskChip chip(t.map);
     chip.fault(2).loseAfter = 5;
-    SpiSystem spi(p, chip.port(), 100, t.modern);
+    const auto spiPort = chip.port();
+    SpiSystem spi(p, spiPort, 100, t.modern);
     check(spi.write(S::IntEn, 1).detail.code == C::Success, "setup write");
     const auto lost = spi.read(S::IntEn);
     check(lost.detail.code == C::LengthMismatch && !lost.value && !lost.addressSample &&

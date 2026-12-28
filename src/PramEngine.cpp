@@ -81,6 +81,7 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     direct = owner.profile_.pdi == SpiPdi::Direct;
 #endif
+    direct |= detail::beckhoff(owner.profile_.pdi);
     if (!polls || (!direct && !allowed(owner.profile_, span.storage.source != nullptr)))
         return refused(Code::InvalidRequest);
     if (owner.state_ != AccessState::Ready) return refused(Code::NotReady);
@@ -108,6 +109,12 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
     system.watchMapping(owner.mappingEpoch_);
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (system.parallelDirect()) return moveParallel();
+#endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (detail::beckhoff(owner.profile_.pdi)) {
+        beckhoffReserved_ = detail::planBeckhoffSpan(owner.port_.maxBytes, span.address, span.length, write_);
+        return moveBeckhoff();
+    }
 #endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (direct) {
@@ -148,6 +155,9 @@ PramReply Controller::PramEngine::check() noexcept {
     auto& d = r.detail;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (session_.system_.parallelDirect()) return moveParallel();
+#endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (detail::beckhoff(session_.owner_.profile_.pdi)) return moveBeckhoff();
 #endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (session_.owner_.profile_.pdi == SpiPdi::Direct) return moveDirect();
@@ -225,7 +235,8 @@ void Controller::PramEngine::moveData(std::size_t remaining, std::size_t count) 
 }
 
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
 PramReply Controller::PramEngine::publishDirectUnit(std::size_t bytes) noexcept {
     auto& r = result_;
     if (r.detail.code == Code::Success) {
@@ -246,6 +257,9 @@ PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
     d.operation = write_ ? Operation::PramWrite : Operation::PramRead;
     d.phase = phase;
     session_.system_.publish(d);
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (d.code != Code::Success && d.code != Code::Pending) r.beckhoffEvents.reset();
+#endif
     const bool success = d.code == Code::Success;
     // Even an unreported launch can fill all 16 words. A lost burst
     // can free every requested slot, independent of reported RX.

@@ -134,6 +134,9 @@ class ChipModel {
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     friend struct ParallelModel;
 #endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    friend struct BeckhoffModel;
+#endif
     Bus privateBus{};
 public:
     explicit ChipModel(Map wiring) : bus(privateBus), map(wiring) { powerUp(); }

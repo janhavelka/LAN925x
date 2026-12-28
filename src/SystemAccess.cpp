@@ -17,6 +17,15 @@ std::size_t hostReadBytes(const SpiProfile& p) noexcept {
     if (p.directWait != DirectWait::Continuous) return 0;
 #endif
 #endif
+    if (detail::beckhoff(p.pdi)) {
+        return p.externalEepromDefaults && p.revision.value_or(0xFFFF) != 0xFFFF &&
+               p.mode <= 3 && p.clockHz && p.clockHz <= p.boardLimitHz && p.clockHz <= 20'000'000 &&
+               registerInfo(p.device, p.pdi, SystemRegister::ByteTest)
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+               && p.lanes == LaneFormat::Serial
+#endif
+               ? 8 : 0;
+    }
     if (!p.externalEepromDefaults || !p.revision || *p.revision == 0xFFFF ||
         (p.mode != 0 && p.mode != 3) || !p.clockHz || p.clockHz > p.boardLimitHz ||
         p.clockHz > detail::spiLimitHz || !registerInfo(p.device, p.pdi, SystemRegister::ByteTest)) {
@@ -178,6 +187,13 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
                             && !parallel_
 #endif
     )) return fail(OperationCode::InvalidPort);
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (!beckhoffPortMatches(profile_, port_)) return fail(OperationCode::InvalidPort);
+    if (beckhoff(profile_.pdi)) {
+        if (burst) return fail(OperationCode::InvalidRequest);
+        return systemBeckhoff(reg, *info, data, followingReads, followingWrites);
+    }
+#endif
     const auto writeSize = layout.write;
     const auto header = write ? 3 : readSize - 4;
     if (burst && ((!destination && !source) || profile_.pdi != SpiPdi::Compatibility ||
@@ -231,7 +247,16 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     // Prior successful attempts were full duplex. Reserve the remaining
     // clocks even if the caller's clock stalls. Round the aggregate up once.
     const auto wireUs = [&](std::int64_t bytes) {
-        return (bytes * 8'000'000 + profile_.clockHz - 1) / profile_.clockHz;
+        const auto clocks = (bytes * 8'000'000 + profile_.clockHz - 1) / profile_.clockHz;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        // Charge the declared recovery interval once per byte so the
+        // estimate covers even an unknown partition into later CS sessions.
+        if (beckhoff(profile_.pdi)) {
+            const auto ns = port_.beckhoff->inactiveNs;
+            return clocks + bytes * (ns / 1000) + (bytes * (ns % 1000) + 999) / 1000;
+        }
+#endif
+        return clocks;
     };
     // The first frame can start only after admission. A pause since
     // entry cannot account for any of its clocks. On later admissions
@@ -285,6 +310,7 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     elapsedHoldUs_ += pauses;
     SystemReply reply{d};
     reply.admittedUs = admittedUs;
+    if (beckhoff(profile_.pdi)) return reply;
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
     // Section 9.2.7 only offers early output with a serial address.
     if (profile_.lanes != LaneFormat::Serial && instruction(profile_.lanes).address != 1)

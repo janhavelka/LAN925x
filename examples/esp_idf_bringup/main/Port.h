@@ -12,6 +12,9 @@ namespace bringup {
 struct Board {
     lan925x::SpiProfile profile;
     int sck, mosi, miso, cs;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<lan925x::BeckhoffPortSettings> beckhoff{};
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     int waitAck{-1};
@@ -37,7 +40,17 @@ inline bool valid(const Board& board) {
         for (unsigned j = 0; j < i; ++j)
             if (pins[i] == pins[j]) return false;
     }
-    if (p.mode != 0 || !lan925x::hostReadBytes(p)) return false;
+    if (!lan925x::hostReadBytes(p)) return false;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (board.beckhoff) {
+        const auto& declared = *board.beckhoff;
+        // The polling SPI adapter has only the SDK's default sampling path.
+        return p.pdi == lan925x::SpiPdi::Beckhoff && declared.mode == p.mode &&
+               !declared.lateSample && declared.inactiveNs <= 1000;
+    }
+    if (p.pdi == lan925x::SpiPdi::Beckhoff) return false;
+#endif
+    if (p.mode != 0) return false;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     if (p.directWait == lan925x::DirectWait::WaitAck) {
@@ -67,6 +80,7 @@ inline bool valid(const LaneBoard& board) {
     const auto& pins = board.spi;
     if (!valid(pins) || !validPin(board.sio2) || !validPin(board.sio3) ||
         board.sio2 == board.sio3) return false;
+    if (pins.profile.pdi == lan925x::SpiPdi::Beckhoff) return false;
     for (int pin : {pins.sck,pins.mosi,pins.miso,pins.cs})
         if (pin == board.sio2 || pin == board.sio3) return false;
     auto p = pins.profile;
@@ -95,6 +109,10 @@ public:
     // One owner and device for the lifetime of the app, no retry after failure.
     int open(const Board& board) {
         if (const int error = initialize(board,board.profile)) return error;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        beckhoff = board.beckhoff;
+        if (beckhoff) beckhoff->inactiveNs = 1000;
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         if (board.profile.longFrames) limit = 32'768; // Includes gaps for an entire 8 KiB span.
@@ -143,11 +161,15 @@ public:
     std::int64_t firstCsUs() const { return firstCs; }
 
     lan925x::SpiPort port() {
-        return {this, limit, [](void* p) { return static_cast<Port*>(p)->sdk.observe(); },
+        lan925x::SpiPort result{this, limit, [](void* p) { return static_cast<Port*>(p)->sdk.observe(); },
                 [](void* p, const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
                    std::int64_t deadline) {
                     return static_cast<Port*>(p)->exchange(tx, rx, n, deadline);
                 }};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        result.beckhoff = beckhoff;
+#endif
+        return result;
     }
 
     static constexpr int refused = -1001, wrongClock = -1002, invalidCount = -1003;
@@ -176,6 +198,9 @@ public:
 
 private:
     Backend& sdk;
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<lan925x::BeckhoffPortSettings> beckhoff{};
+#endif
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
     std::optional<lan925x::SpiProfile> laneProfile{};
 #endif

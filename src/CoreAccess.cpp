@@ -56,6 +56,8 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     const auto& profile = owner_.profile_;
     auto route = RegisterPath::Invalid;
     if (profile.pdi == SpiPdi::Compatibility) route = RegisterPath::EscCsr;
+    if (detail::beckhoff(profile.pdi) && recipe_.result().status == StartupStatus::Pending)
+        route = RegisterPath::EscDirect;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (system_.parallelDirect() && recipe_.result().status == StartupStatus::Pending) {
         if (standalone_ && !system_.supportsParallelCore(field.address, field.width))
@@ -86,12 +88,19 @@ CoreReply Controller::Session::startCore(CoreRequest field, std::uint16_t polls,
     command_.reset();
     left_ = polls;
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
     if (route == RegisterPath::EscDirect) {
         if (standalone_) system_.sampleInterrupts((owner_.board_.spiConfiguration.value_or(0) & 4) != 0);
         if (field.data) {
             if (writeMask == detail::csrMask(field.width)) return writeDirect();
             // The merged write uses the same validated width and address.
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+            if (detail::beckhoff(profile.pdi)) {
+                const auto bytes = detail::beckhoffFrameBytes(field.address, field.width, true);
+                system_.reserve(0, 0, 0, static_cast<detail::WireCount>(bytes));
+            } else
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
             if (system_.parallelDirect())
                 system_.reserve(0, 0, 0, static_cast<detail::WireCount>(
@@ -133,6 +142,15 @@ void Controller::Session::beginGroup(WireBudget* budget) noexcept {
 
 void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned hostWrites,
                                        unsigned hostReads, bool currentWrite) noexcept {
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (detail::beckhoff(owner_.profile_.pdi)) {
+        const auto bytes = reads * detail::beckhoffFrameBytes(0, 4, false) +
+                           writes * detail::beckhoffFrameBytes(0, 4, true);
+        system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites),
+                        0, static_cast<detail::WireCount>(bytes));
+        return;
+    }
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (system_.parallelDirect()) {
         system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites), 0,
@@ -173,8 +191,9 @@ CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t pol
     if (step_ == Step::Pending) return checkCore();
     reserveGroup(laterReads, laterWrites, finalHostWrite, finalHostReads, field.data.has_value());
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
-    if (owner_.profile_.pdi == SpiPdi::Direct) {
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
+    if (detail::directMapped(owner_.profile_.pdi)) {
         field_ = field;
         if (field.data) return writeDirect();
         return publishCore(system_.readDirect(field.address, field.width), Phase::DirectRead, false);
@@ -218,8 +237,9 @@ CoreReply Controller::Session::checkCore() noexcept {
         step_ = Step::Running;
         system_.reserve(0, 0);
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
-        if (owner_.profile_.pdi == SpiPdi::Direct) return writeDirect();
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
+        if (detail::directMapped(owner_.profile_.pdi)) return writeDirect();
 #endif
         return launchCore();
     }
@@ -258,6 +278,9 @@ CoreReply Controller::Session::publishCore(detail::SystemReply reply, Phase phas
     if (field_.data && outstanding && phase != Phase::CsrIdle)
         d.open.writePossiblyCommitted = true;
     CoreReply result{d, field_, std::nullopt, command_};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (d.code == Code::Success) result.beckhoffEvents = reply.beckhoffEvents;
+#endif
     if (d.code == Code::Pending) {
         step_ = Step::Pending;
         return result;

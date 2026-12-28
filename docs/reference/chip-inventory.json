@@ -19559,8 +19559,8 @@
       "owner_prompt": 61,
       "disposition": "operation",
       "reason": "PDI is declared from EEPROM and chip mode.",
-      "no_case": "Requires a Beckhoff SPI adapter and a board already configured for PDI 0x05.",
-      "test_names": [],
+      "no_case": "The read-only example probe requires an independently verified PDI 0x05 fixture for case 82.",
+      "test_names": ["beckhoff-spi"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",

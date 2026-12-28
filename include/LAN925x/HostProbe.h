@@ -66,7 +66,7 @@ struct SpiProfile {
     Device device{}; ///< Expected part.
     SpiPdi pdi{}; ///< Declared map. No automatic fallback.
     std::optional<std::uint16_t> revision{}; ///< Exact design revision in ID_REV[15:0]. No wildcard.
-    std::uint8_t mode{}; ///< SPI mode 0 or 3, MSB first, separate MOSI and MISO.
+    std::uint8_t mode{}; ///< MSB first, separate MOSI and MISO. Microchip SPI uses mode 0 or 3.
     std::uint32_t clockHz{}; ///< Actual configured clock, not the requested rate.
     std::uint32_t boardLimitHz{}; ///< Caller limit for this board, route and load.
     bool externalEepromDefaults{}; ///< External EEPROM, reset SPI dummy counts and no pending write.
@@ -102,16 +102,33 @@ struct SpiTransfer {
     ClockActivity clocks{}; ///< Unknown unless the adapter supplies stronger evidence.
 };
 
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+struct BeckhoffPortSettings {
+    std::uint8_t mode{}; ///< Actual SPI mode on this port.
+    bool lateSample{}; ///< Declared Data Out Sample Mode of the loaded image.
+    bool selectHigh{}; ///< Active CS polarity.
+    std::uint32_t inactiveNs{}; ///< Guaranteed inactive interval after retirement, even on failure.
+};
+
+struct BeckhoffEventSample {
+    std::uint32_t value{}; ///< Earlier AL event bytes starting at 0220h, low byte first.
+    std::uint8_t bytes{}; ///< Two or three address-phase bytes.
+};
+#endif
+
 /// One exclusive owner, no retained pointers or automatic retries.
 struct SpiPort {
     void* context{}; ///< Borrowed by both callbacks.
     std::size_t maxBytes{}; ///< Includes opcode, address, length, dummy and data clocks.
     /// Sample time and reset generation.
     SpiObservation (*observe)(void*){};
-    /// One active-low CS session including setup, hold, release and required inactive time.
+    /// One CS session including setup, hold, release and required inactive time.
     /// The absolute deadline covers acquisition, transfer and cleanup. Return synchronously.
     SpiTransfer (*exchange)(void*, const std::uint8_t* tx, std::uint8_t* rx,
                             std::size_t bytes, std::int64_t deadlineUs){};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffPortSettings> beckhoff{};
+#endif
 };
 
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
@@ -177,11 +194,15 @@ struct ProbeResult {
     SpiTransfer lastTransfer{}; ///< Current attempt, empty for preflight failure.
     std::optional<std::uint32_t> value{}; ///< Complete, timely word of this attempt, if any.
     OperationResult detail{}; ///< Wire progress, concurrent faults and remaining obligations.
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffEventSample> beckhoffEvents{};
+#endif
     /// True only after a timely response matching the declared part and revision.
     [[nodiscard]] bool matched() const noexcept { return status == ProbeStatus::HostMatched; }
 };
 
 /// Poll BYTE_TEST and READY at most pollsPerPhase times each, then read ID_REV once.
+/// Beckhoff SPI first reads the loaded PDI at 0140h.
 /// All phases share one absolute, exclusive deadline. The caller must bound the backend.
 /// The returned observation belongs only to the uninterrupted generation of this call.
 [[nodiscard]] ProbeResult probeHost(SpiProfile profile, SpiPort port, std::int64_t deadlineUs,

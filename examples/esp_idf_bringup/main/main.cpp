@@ -26,6 +26,7 @@ namespace {
 // Exclusive SPI2 owner. No other devices, background traffic or DMA.
 struct S3 {
     gpio_num_t cs{};
+    bool selectHigh{};
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     gpio_num_t waitAck{};
@@ -45,10 +46,13 @@ struct S3 {
 
     lan925x::SpiObservation observe() const { return {esp_timer_get_time(), generation}; }
     void delayUs(unsigned us) const { esp_rom_delay_us(us); }
-    int select(bool active) const { return gpio_set_level(cs, active ? 0 : 1); }
+    int select(bool active) const { return gpio_set_level(cs, active == selectHigh); }
 
     int begin(const bringup::Board& pins, int sio2 = -1, int sio3 = -1) {
         cs = static_cast<gpio_num_t>(pins.cs);
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        selectHigh = pins.beckhoff && pins.beckhoff->selectHigh;
+#endif
         if (const int error = select(false)) return error; // Preload the output latch.
         gpio_config_t config{};
         config.pin_bit_mask = std::uint64_t{1} << pins.cs;
@@ -79,7 +83,7 @@ struct S3 {
         if (const int error = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_DISABLED)) return error;
 
         spi_device_interface_config_t settings{};
-        settings.mode = 0;
+        settings.mode = pins.profile.mode;
         if (sio2 >= 0) settings.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_NO_DUMMY;
         settings.clock_speed_hz = static_cast<int>(pins.profile.clockHz);
         settings.spics_io_num = -1;

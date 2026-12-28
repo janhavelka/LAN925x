@@ -18,7 +18,7 @@ def check_image(name, build):
     text = link_map.read_text(encoding="utf-8", errors="replace")
     linked = text.split("Linker script and memory map", 1)[1].split("Cross Reference Table", 1)[0]
     console = name in ("read", "fast", "bench", "direct")
-    port = console or name in ("declared", "segments", "lanes")
+    port = console or name in ("declared", "segments", "lanes", "beckhoff")
     parallel = name == "parallel"
     for symbol, expected in {
         "lan925x::": port or parallel or name == "consumer",
@@ -27,6 +27,7 @@ def check_image(name, build):
         "spi_device_queue_trans": False,
         "lan925x::Controller::exchangeLanes(": name == "lanes",
         "lan925x::detail::SpiSystem::exchangeParallel(": parallel,
+        "lan925x::detail::SpiSystem::systemBeckhoff(": name == "beckhoff",
         "Lan925xCli": console,
         "FixtureCases": console,
         "lan925x::planDirect(": name == "direct",
@@ -55,6 +56,8 @@ def main():
     boards = ROOT / "tests/boards"
     fast = ["LAN925X_EXERCISER=ON", f"LAN925X_BOARD={boards / 'exerciser.h'}"]
     configurations = [
+        ("beckhoff", bringup, ["LAN925X_ENABLE_BECKHOFF_SPI=ON",
+                                f"LAN925X_BOARD={boards / 'beckhoff_compile_only.h'}"]),
         ("parallel", bringup, ["LAN925X_ENABLE_PARALLEL_BUS=ON",
                                f"LAN925X_BOARD={boards / 'parallel_compile_only.h'}"]),
         ("lanes", bringup, ["LAN925X_ENABLE_MULTI_LANE=ON",
