@@ -54,6 +54,7 @@ struct Fake {
     unsigned hi{}, lo{};
     int configError{};
     bool locked{}, stuckWait{}, stuckIdle{}, expireAfterSample{}, resetAfterSample{}, contentions{};
+    bool expireAfterHigh{}, resetAfterHigh{}, resetDuringWait{}, slowAck{};
     unsigned customSample{0xA56C};
     bool serveProbe{};
 
@@ -120,7 +121,11 @@ struct Fake {
         levels[static_cast<unsigned>(pin)] = value;
         if (!locked || !changed) return;
         edges.push_back({pin,value,ad(),driving(),ns});
-        if (pin == b.pins.aleHigh && value != b.profile.aleHigh) hi = ad() & driving();
+        if (pin == b.pins.aleHigh && value != b.profile.aleHigh) {
+            hi = ad() & driving();
+            if (expireAfterHigh) ns += 1000;
+            if (resetAfterHigh) ++generation;
+        }
         if (pin == b.pins.aleLow && value != b.profile.aleHigh) lo = ad() & driving();
         if (selected() && readActive() && !wasReading) {
             ++readStrobes;
@@ -141,7 +146,9 @@ struct Fake {
         check(locked && selected() && (readActive() || writeActive()), "sample only under active CS and strobe");
         if (pin == b.pins.wait) {
             ++waitReads;
+            if (resetDuringWait && waitReads == 1) ++generation;
             const bool waiting = stuckWait || (!stuckIdle && waitReads <= 2);
+            if (!waiting && slowAck) ns += 9000;
             return waiting == b.profile.waitHigh;
         }
 
@@ -287,6 +294,53 @@ void interrupted() {
     }
 }
 
+void stoppedPhases() {
+    const auto b = board(false,true,true);
+    const auto read = planned(b,ParallelDirection::Read);
+    for (bool reset : {false,true}) {
+        Fake io(b);
+        ParallelGpioPort port(io);
+        check(port.open(b) == 0, "ALE fault setup");
+        const auto cb = port.port();
+        io.resetAfterHigh = reset;
+        io.expireAfterHigh = !reset;
+        const auto r = cb.latchAddress(cb.context,b.profile,read,1);
+        check(r.code == (reset ? Code::Invalidated : Code::Deadline) &&
+              io.edge(b.pins.aleHigh,!b.profile.aleHigh) &&
+              !io.edge(b.pins.aleLow,b.profile.aleHigh) && io.park() && !io.locked,
+              "failed ALEHI retires the bus without an ALELO edge");
+        check(cb.releaseBus(cb.context,b.profile,read,1).code == Code::Success,
+              "release acknowledges completed cleanup after an address fault");
+    }
+
+    Fake io(b);
+    io.ns = 10000;
+    ParallelGpioPort port(io);
+    check(port.open(b) == 0, "WAIT and clock fault setup");
+    const auto cb = port.port();
+    io.ns = 9000;
+    check(cb.latchAddress(cb.context,b.profile,read,100).code == Code::ClockError &&
+          io.edges.empty(), "clock rollback refuses address before touching GPIO");
+    io.ns = 12000;
+    check(cb.latchAddress(cb.context,b.profile,read,100).code == Code::Success, "WAIT fault address");
+    io.resetDuringWait = true;
+    std::uint16_t sample = 0xFFFF;
+    const auto r = cb.readUnit(cb.context,b.profile,read,sample,100);
+    check(r.code == Code::Invalidated && r.attempt.generationChanged && io.waitReads == 1 &&
+          !io.dataReads && !r.received && sample == 0xFFFF && io.park(),
+          "generation change during WAIT stops polling before sampling AD");
+    check(cb.releaseBus(cb.context,b.profile,read,100).code == Code::Success,
+          "WAIT fault leaves no unretired transfer");
+
+    io.resetDuringWait = false;
+    io.slowAck = true;
+    check(cb.latchAddress(cb.context,b.profile,read,100).code == Code::Success, "late ACK address");
+    const auto late = cb.readUnit(cb.context,b.profile,read,sample,100);
+    check(late.code == Code::Deadline && late.nativeError == -2 && !late.attempt.deadlineReached &&
+          !io.dataReads && sample == 0xFFFF && io.park(), "ACK outside the local WAIT budget is refused");
+    check(cb.releaseBus(cb.context,b.profile,read,100).code == Code::Success, "late ACK retires");
+}
+
 void probe(bool wide, bool direct) {
     const auto b = board(wide,direct);
     Fake io(b);
@@ -323,6 +377,7 @@ int main() {
         exercise(b);
     }
     interrupted();
+    stoppedPhases();
     return failures ? 1 : 0;
 }
 #else

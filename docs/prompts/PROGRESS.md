@@ -111,5 +111,6 @@ verifies compatible HBI with a simulated port. Prompt 59's
 port. Register, clock, MI and buffer effects match SPI `0x82` on LAN9253
 and LAN9254 in the tested scenarios. Prompt 60's
 [`parallel-port`](../reports/prompt_60.md) covers the ESP32-S3 dual-ALE
-adapter with host edge tests and target compilation. Physical timing
+adapter with host edge tests for drive direction, interrupted address
+phases and WAIT faults, plus target compilation. Physical timing
 belongs to case 81 in campaign 89.

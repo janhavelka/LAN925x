@@ -87,7 +87,9 @@ public:
         for (int pin : {pins_.cs, pins_.rd, pins_.wr, pins_.aleLow, pins_.aleHigh, pins_.be[0], pins_.be[1]})
             if (pin >= 0) io_.output(pin, true);
         opened_ = true;
-        generation_ = io_.observe().generation;
+        const auto now = io_.observe();
+        generation_ = now.generation;
+        lastUs_ = now.nowUs;
         return 0;
     }
 
@@ -180,17 +182,21 @@ private:
                          t.ackToDataNs, t.waitReleaseNs}) <= 1000;
     }
 
-    std::int64_t observe(Result& r, std::int64_t end) {
-        const auto observed = io_.observe();
+    void observe(Result& r, lan925x::SpiObservation observed, std::int64_t end) {
         auto& a = r.attempt;
         a.generationChanged |= observed.generation != generation_;
+        a.invalidTime |= observed.nowUs < 0 || observed.nowUs < lastUs_;
         a.deadlineReached |= observed.nowUs >= end;
+        lastUs_ = std::max(lastUs_, observed.nowUs);
         if (a.generationChanged) r.code = Code::Invalidated;
-        else if (observed.nowUs < 0) {
-            a.invalidTime = true;
-            r.code = Code::ClockError;
-        } else if (a.deadlineReached && r.code == Code::Success) r.code = Code::Deadline;
-        return observed.nowUs;
+        else if (a.invalidTime) r.code = Code::ClockError;
+        else if (a.deadlineReached && r.code == Code::Success) r.code = Code::Deadline;
+    }
+
+    std::int64_t observe(Result& r, std::int64_t end) {
+        const auto now = io_.observe();
+        observe(r, now, end);
+        return now.nowUs;
     }
 
     Result latch(const Cycle& c, std::int64_t end) {
@@ -201,37 +207,41 @@ private:
             generation_ = now.generation;
             readCompleted_ = highLatched_ = false;
         }
-        if (now.nowUs < 0 || now.nowUs >= end) {
-            auto r = result(now.nowUs < 0 ? Code::ClockError : Code::Deadline);
-            r.attempt.invalidTime = now.nowUs < 0;
-            r.attempt.deadlineReached = now.nowUs >= end;
-            return r;
-        }
+        auto r = result(Code::Success);
+        observe(r, now, end);
+        if (r.code != Code::Success) return r;
         if (!validCycle(c) || (c.direction == Direction::Write && !readCompleted_))
             return result(Code::InvalidRequest);
 
         cycle_ = c;
         phase_ = Phase::Addressed;
+        r.attempt.clocks = Clock::Possible;
         if (c.selectDuringAddress) io_.level(pins_.cs, c.selectHigh);
         for (unsigned i = 0; i < c.addressCount; ++i) {
             const auto& a = c.address[i];
             const int ale = a.pin == AddressPin::AleHigh ? pins_.aleHigh : pins_.aleLow;
             drive(a.value, a.mask);
             io_.waitNs(c.timing.addressSetupNs);
+            observe(r, end);
+            if (r.code != Code::Success) break;
             io_.level(ale, profile_.aleHigh);
             io_.waitNs(c.timing.alePulseNs);
             io_.level(ale, !profile_.aleHigh);
             io_.waitNs(c.timing.addressHoldNs);
+            observe(r, end);
+            if (r.code != Code::Success) break;
         }
-        inputs();
-        io_.waitNs(c.timing.aleToStrobeNs);
-        highLatched_ = true;
-        auto r = result(Code::Success, true);
-        observe(r, end);
+        if (r.code == Code::Success) {
+            inputs();
+            io_.waitNs(c.timing.aleToStrobeNs);
+            observe(r, end);
+        }
+        highLatched_ = r.code == Code::Success;
+        if (!highLatched_) retire();
         return r;
     }
 
-    bool acknowledged(std::int64_t end) {
+    bool acknowledged(Result& r, std::int64_t end, std::int64_t waitEnd) {
         const auto& c = cycle_;
         const auto& t = c.timing;
         if (!c.waitForAck) {
@@ -244,10 +254,12 @@ private:
         io_.waitNs(std::max({t.strobeMinNs, t.ackSampleAfterNs,
                            c.requireWait ? std::uint16_t{} : t.fixedActiveNs}));
         for (unsigned i = 0; i < 32; ++i) {
-            if (io_.observe().nowUs >= end) break;
+            const auto now = observe(r, end);
+            if (r.code != Code::Success || now >= waitEnd) break;
             const bool waiting = io_.sample(pins_.wait) == c.waitHigh;
             sawWait |= waiting;
             if (!waiting && (!c.requireWait || sawWait)) {
+                if (observe(r, end) >= waitEnd || r.code != Code::Success) break;
                 if (c.direction == Direction::Read) io_.waitNs(t.ackToDataNs);
                 return true;
             }
@@ -262,7 +274,10 @@ private:
         const Section section(io_);
         auto r = result(Code::Success);
         observe(r, end);
-        if (r.code != Code::Success) return r;
+        if (r.code != Code::Success) {
+            retire();
+            return r;
+        }
 
         const auto& c = cycle_;
         const auto& t = c.timing;
@@ -276,8 +291,7 @@ private:
         io_.waitNs(std::max(t.directionSetupHoldNs, t.dataSetupNs));
         const auto start = observe(r, end);
         if (r.code != Code::Success) {
-            park();
-            phase_ = Phase::DataEnded;
+            retire();
             r.attempt.clocks = Clock::Possible;
             return r;
         }
@@ -287,21 +301,26 @@ private:
         const bool active = read && !enable ? c.rdLevel : c.wrLevel;
         io_.level(strobe, active);
         const auto waitEnd = start + std::min<std::int64_t>(end - start, 8);
-        const bool ack = acknowledged(waitEnd);
+        const bool ack = acknowledged(r, end, waitEnd);
+        if (!ack && r.code == Code::Success) {
+            r.code = Code::Deadline;
+            r.nativeError = -2; // The bounded WAIT window expired.
+        }
+        observe(r, end);
         std::uint16_t captured{};
-        if (read && ack)
+        const bool sampled = read && r.code == Code::Success;
+        if (sampled)
             for (unsigned i = 0; i < profile_.dataBits; ++i)
                 if (io_.sample(pins_.ad[i])) captured |= static_cast<std::uint16_t>(1u << i);
         io_.level(strobe, !active);
         io_.waitNs(t.directionSetupHoldNs);
-        park();
-        phase_ = Phase::DataEnded;
+        retire();
 
-        r = result(ack ? Code::Success : Code::Deadline, true);
-        if (!ack) r.nativeError = -2; // The bounded WAIT window expired.
+        r.attempt.clocks = Clock::Possible;
         r.attempt.deviceEffectPossible = r.deviceEffectPossible = true;
-        r.sent = read ? 0u : c.dataBytes;
-        r.received = read && ack ? c.dataBytes : 0u;
+        r.attempt.requested = c.dataBytes;
+        r.attempt.sent = r.sent = read ? 0u : c.dataBytes;
+        r.attempt.received = r.received = sampled ? c.dataBytes : 0u;
         observe(r, end);
         r.open.writePossiblyCommitted = !read && r.code != Code::Success;
         confirmedRead_ = read && r.code == Code::Success;
@@ -314,6 +333,11 @@ private:
         inputs();
         const auto& t = cycle_.timing;
         io_.waitNs(std::max({t.recoveryNs, t.dataReleaseNs, t.waitReleaseNs, t.cycleMinNs}));
+    }
+
+    void retire() {
+        park();
+        phase_ = Phase::DataEnded;
     }
 
     Result release(std::int64_t end) {
@@ -336,6 +360,7 @@ private:
     ParallelPins pins_{};
     Profile profile_{};
     Cycle cycle_{};
+    std::int64_t lastUs_{};
     std::uint32_t generation_{};
     Phase phase_{};
     bool opened_{}, readCompleted_{}, highLatched_{}, confirmedRead_{};

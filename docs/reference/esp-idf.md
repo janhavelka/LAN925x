@@ -29,8 +29,11 @@ planner's WAIT validity delay and stops polling after 8 µs or the operation dea
 whichever comes first. The cycle advertises a 200 µs admission budget
 for latch, data, release and recovery. MMIO and clock sampling add
 execution time. The owner must serialize the bus, allow for preemption
-between callbacks, and qualify the budget on the target. An expired
-deadline still permits retiring strobes and releasing the pins.
+between callbacks, and qualify the budget on the target. The port checks
+time and generation at the address boundaries, before the data strobe,
+while polling WAIT_ACK and before publishing the sample. On a fault it
+finishes any active strobe and parks the pins. The release callback
+can confirm that cleanup after the deadline.
 
 The adapter measures minimum pin delays with CCOUNT using the S3 maximum
 240 MHz conversion. It orders GPIO writes before the delay. After ALE
