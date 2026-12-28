@@ -131,6 +131,9 @@ struct SyncBuffer {
 };
 
 class ChipModel {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    friend struct ParallelModel;
+#endif
     Bus privateBus{};
 public:
     explicit ChipModel(Map wiring) : bus(privateBus), map(wiring) { powerUp(); }
@@ -1754,7 +1757,8 @@ private:
         };
         for (auto f : fields) {
             if (a < f.start || a - f.start >= f.size) continue;
-            if (a == 0x150 && map.part == 0x9252) return false;
+            if (a == 0x150 && map.part == 0x9252 && (core[0x140] < 0x88 || core[0x140] > 0x8D))
+                return false;
             if (n > f.size - (a - f.start) || (write && !f.writable)) return false;
             const bool changingRoute = write && f.start == 0x204 && alInterrupt();
             if (write && f.start == 0x130) {

@@ -1,0 +1,296 @@
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+
+#include "LAN925x/Controller.h"
+#include "SystemAccess.h"
+
+#include <limits>
+
+namespace lan925x {
+namespace {
+using Code = OperationCode;
+using Direction = ParallelDirection;
+using Target = ParallelTarget;
+
+bool legacy(const ParallelProfile& profile) noexcept {
+    return profile.pdi >= 0x88 && profile.pdi <= 0x8F &&
+           planParallel(profile, {Target::SystemPoll, Direction::Read, 0x64},
+                        {true}).status == ParallelStatus::Ready;
+}
+
+std::uint8_t config(const ParallelProfile& p) noexcept {
+    const bool enb = p.strobes == ParallelStrobes::DirectionEnable;
+    const bool rd = enb ? !p.readHigh : p.readHigh;
+    return static_cast<std::uint8_t>((p.qualifyAle << 7) | (enb << 6) | (p.selectHigh << 5) |
+        (rd << 4) | (p.writeHigh << 3) | (p.aleHigh << 2) |
+        (p.waitHigh << 1) | (p.wait == ParallelWait::OpenDrain));
+}
+
+std::uint16_t swapWord(std::uint16_t value) noexcept {
+    return static_cast<std::uint16_t>((unsigned(value) >> 8) | (unsigned(value) << 8));
+}
+} // namespace
+
+SpiObservation Controller::observeParallel(void* context) noexcept {
+    const auto& port = static_cast<ParallelBinding*>(context)->port_;
+    return port.observe(port.context);
+}
+
+ParallelBinding* Controller::parallelBinding() const noexcept {
+    return port_.observe == observeParallel ? static_cast<ParallelBinding*>(port_.context) : nullptr;
+}
+
+Controller::Controller(ParallelBinding& bus, std::uint16_t designRevision, StartupBoard board) noexcept
+    : port_{&bus, 3 + 16 * 4, observeParallel, nullptr},
+      // These private compatibility sizing values maintain the existing CSR
+      // and FIFO plans. No SPI instruction, clock or transfer is used.
+      profile_{bus.profile_.device, SpiPdi::Compatibility, designRevision, 0, 1, 1, true},
+      board_(board) {}
+
+StartupRecipe::StartupRecipe(const ParallelProfile& profile, std::uint16_t designRevision,
+                             StartupBoard board, std::uint16_t pollLimit) noexcept
+    : device_(profile.device), pdi_(SpiPdi::Compatibility), board_(board), limit_(pollLimit),
+      parallelPdi_(profile.pdi), parallelConfig_(config(profile)) {
+    if (legacy(profile) && designRevision != 0xFFFF && limit_ && board.siliconRevision &&
+        board.chipMode == profile.chipMode && (board.addressBytes == 1 || board.addressBytes == 2) &&
+        !board.spiConfiguration) result_.status = StartupStatus::Pending;
+}
+
+std::optional<StartupRead> StartupRecipe::parallelCheck(EscRegister field) const noexcept {
+    using E = EscRegister;
+    if (!parallelPdi_) return {};
+    constexpr auto path = RegisterPath::EscCsr;
+    switch (field) {
+    case E::PdiControl: return StartupRead{path, 0x140, 1, 0xFF, parallelPdi_};
+    case E::PdiConfiguration: return StartupRead{path, 0x150, 1,
+        static_cast<std::uint16_t>(device_ == Device::Lan9252 ? 0xFC : 0xFF), parallelConfig_};
+    case E::ExtendedPdiConfiguration:
+        // 52 pp.248–250 specify no extended HBI field. Read the word,
+        // but compare only the fields documented on 53 p.320 and 54 p.342.
+        return StartupRead{path, 0x152, 2, static_cast<std::uint16_t>(
+            device_ == Device::Lan9252 ? 0 : (parallelPdi_ & 6) == 4 ? 3 : 7), 0};
+    default: return {};
+    }
+}
+
+namespace detail {
+
+bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexcept {
+    auto& d = progress_;
+    if (plan.status != ParallelStatus::Ready || !plan.count) {
+        d.code = Code::InvalidRequest;
+        return false;
+    }
+    auto& bus = *static_cast<ParallelBinding*>(port_.context);
+    const auto& p = bus.profile_;
+    const auto& port = bus.port_;
+    bool partial = false;
+    for (unsigned i = 0; i < plan.count; ++i) {
+        const auto& cycle = plan.cycles[i];
+        const bool read = cycle.direction == Direction::Read;
+        const auto entry = checkpoint(d.attempt);
+        const auto start = previous_.nowUs;
+        if (entry != Code::Success) {
+            d.code = entry;
+            if (!partial) return false;
+            break;
+        }
+        ++wireBytes_; // This backend accounts cycles in the private time budget.
+        const auto address = port.latchAddress(port.context, p, cycle, deadline_);
+        ++d.attempts;
+        const auto merge = [&](const OperationResult& r, bool release = false) {
+            auto& a = d.attempt;
+            const auto code = checkpoint(a);
+            a.generationChanged |= r.attempt.generationChanged;
+            a.deadlineReached |= r.attempt.deadlineReached;
+            a.invalidTime |= r.attempt.invalidTime;
+            a.deadlineAfterReturn |= r.attempt.deadlineAfterReturn;
+            a.lengthMismatch |= r.attempt.lengthMismatch;
+            a.clockConflict |= r.attempt.clockConflict;
+            d.open.transferNotRetired |= r.open.transferNotRetired;
+            d.open.busNotReleased |= r.open.busNotReleased;
+            d.open.writePossiblyCommitted |= r.open.writePossiblyCommitted;
+            if (!release && !d.nativeError) d.nativeError = r.nativeError;
+            if (!d.cleanupError) d.cleanupError = r.cleanupError ? r.cleanupError :
+                                                  release ? r.nativeError : 0;
+            if (r.code != Code::Success) return r.code == Code::Pending ? Code::TransferError : r.code;
+            if (r.nativeError || a.clockConflict || r.open.transferNotRetired) return Code::TransferError;
+            if (r.cleanupError || r.open.busNotReleased) return Code::CleanupError;
+            if (a.generationChanged) return Code::Invalidated;
+            if (a.invalidTime) return Code::ClockError;
+            if (a.deadlineReached) return Code::Deadline;
+            return code;
+        };
+        d.code = merge(address);
+        if (!d.attempt.requested && address.attempt.clocks == ClockActivity::NotStarted)
+            d.attempt.clocks = ClockActivity::NotStarted;
+        std::uint16_t sample{};
+        bool strobePossible = false;
+        if (d.code == Code::Success) {
+            ++d.attempts;
+            const auto unit = read ? port.readUnit(port.context, p, cycle, sample, deadline_)
+                                   : port.writeUnit(port.context, p, cycle, deadline_);
+            const unsigned sent = read ? 0u : cycle.dataBytes;
+            const unsigned received = read ? cycle.dataBytes : 0u;
+            auto& a = d.attempt;
+            a.requested += cycle.dataBytes;
+            a.sent += unit.sent;
+            a.received += unit.received;
+            a.clockConflict |= unit.attempt.clocks == ClockActivity::NotStarted &&
+                               (unit.sent || unit.received || unit.deviceEffectPossible);
+            strobePossible = unit.attempt.clocks != ClockActivity::NotStarted || a.clockConflict;
+            if (strobePossible) a.clocks = ClockActivity::Possible;
+            a.lengthMismatch |= unit.sent != sent || unit.received != received;
+            d.deviceEffectPossible |= strobePossible;
+            a.deviceEffectPossible |= strobePossible && !cycle.indexSetup;
+            if (!a.clockConflict && unit.sent <= sent) d.sent += unit.sent;
+            if (!a.clockConflict && unit.received <= received) d.received += unit.received;
+            d.code = merge(unit);
+            if (d.code == Code::Success && (a.lengthMismatch || !strobePossible))
+                d.code = Code::LengthMismatch;
+        }
+        if (address.attempt.clocks != ClockActivity::NotStarted || address.code == Code::Success ||
+            address.open.busNotReleased || address.cleanupError) {
+            ++d.attempts;
+            const auto release = port.releaseBus(port.context, p, cycle, deadline_);
+            const auto cleaned = merge(release, true);
+            if (release.code != Code::Success || release.open.busNotReleased || release.cleanupError) {
+                d.open.busNotReleased = true;
+                if (!d.cleanupError) d.cleanupError = release.nativeError;
+            }
+            if (d.code == Code::Success) d.code = cleaned;
+        }
+        if (d.code == Code::Success && previous_.nowUs - start > port.cycleUs)
+            d.code = Code::Deadline;
+        if (d.code != Code::Success) {
+            partial |= strobePossible && !cycle.indexSetup;
+            if (!read && strobePossible) d.open.writePossiblyCommitted = true;
+            break;
+        }
+        if (!cycle.indexSetup && plan.count > 1) partial = !cycle.completesDword;
+        if (read) {
+            const auto unit = cycle.swapDataBytes ? swapWord(sample) : sample;
+            word |= std::uint32_t{unit} << (8 * cycle.valueByte);
+        }
+    }
+    if (d.code == Code::Success) return true;
+    if (partial || d.open.transferNotRetired || d.open.busNotReleased) {
+        d.open.parallelResetRequired = true;
+        bus.faultGeneration_ = previous_.generation;
+        bus.externalReset_ = false;
+    }
+    return false;
+}
+
+SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& info,
+                                        std::optional<std::uint32_t> data, std::uint16_t followingReads,
+                                        std::uint16_t followingWrites, const FifoBurst* burst,
+                                        std::uint8_t* destination, const std::uint8_t* source) noexcept {
+    auto& d = progress_;
+    parallelFifoWords_ = 0;
+    const auto& bus = *static_cast<ParallelBinding*>(port_.context);
+    const auto& p = bus.profile_;
+    const auto& port = bus.port_;
+    if (bus.faultGeneration_) {
+        d.open.parallelResetRequired = true;
+        return fail(Code::Invalidated);
+    }
+    d.space = info.path;
+    d.offset = info.address;
+    if (!anchored_ && !d.attempts) previous_ = port.observe(port.context);
+    const auto admission = checkpoint(d.attempt);
+    if (admission != Code::Success) return fail(admission);
+
+    const bool indexed = p.addressing == ParallelAddressing::Indexed;
+    const bool writing = data || source;
+    const bool signature = indexed && reg == SystemRegister::ByteTest;
+    const unsigned units = p.dataBits == 16 ? 2 : 4;
+    const auto normal = units * (indexed ? 2u : 1u);
+    const auto probe = indexed ? units / 2 + 1 : 0;
+    const auto words = burst ? burst->words : 1u;
+    const auto cycles = burst ? words * units : normal + (signature ? probe : 0u);
+    const auto later = std::int64_t{followingReads} + followingWrites + reservedReads_ + reservedWrites_;
+    const auto pending = static_cast<std::int64_t>(cycles) + later * (normal + probe) +
+                         static_cast<std::int64_t>(reservedWireBytes_) * (indexed ? 2 : 1);
+    if (!wireBytes_ || (!reservedHoldUs_ && !elapsedHoldUs_ &&
+                         previous_.nowUs - start_ >= std::int64_t{wireBytes_} * port.cycleUs)) {
+        start_ = previous_.nowUs;
+        wireBytes_ = 0;
+    }
+    const auto time = pending * port.cycleUs + reservedHoldUs_;
+    if (deadline_ - previous_.nowUs <= time ||
+        deadline_ - start_ <= time + std::int64_t{wireBytes_} * port.cycleUs + elapsedHoldUs_ ||
+        static_cast<std::uint64_t>(pending) * 3 > UINT32_MAX - d.attempts)
+        return fail(Code::Deadline);
+
+    const auto admittedUs = previous_.nowUs;
+    if (signature) {
+        // Index 0 is never written by this binding. Keep discovery repeatable.
+        std::uint32_t index{};
+        const unsigned bytes = 4 / units;
+        for (unsigned offset = 0; offset < 2; offset += bytes) {
+            const auto address = static_cast<std::uint16_t>(p.order == ParallelOrder::Big ?
+                                 4 - bytes - offset : offset);
+            if (!runParallel(planParallel(p, {Target::IndexedLocal, Direction::Read, address}, {}), index))
+                return fail(d.code);
+        }
+        if (index != 0x1234) {
+            d.code = Code::ByteOrder;
+            return {d}; // No index write, and a later bounded poll is allowed.
+        }
+        std::uint32_t order{};
+        if (!runParallel(planParallel(p, {Target::IndexedLocal, Direction::Read, parallelByteOrder}, {}),
+                         order)) return fail(d.code);
+        // HBI_CFG shadows each byte. Pair 0, pair 1 and FIFO must agree.
+        if ((order & 0x0B) != (p.order == ParallelOrder::Big ? 0x0Bu : 0u))
+            return fail(Code::ByteOrder);
+    }
+
+    ParallelAccess access{burst ? Target::FifoDword : Target::SystemDword,
+                          writing ? Direction::Write : Direction::Read,
+                          burst ? std::uint16_t{} : info.address};
+    access.pair = indexed && !burst ? 1 : 0;
+    access.unitCount = static_cast<std::uint8_t>(units);
+    std::array<std::uint8_t, 64> image{};
+    if (source)
+        for (std::size_t i = 0; i < burst->imageBytes; ++i)
+            image[burst->firstLane + i] = source[burst->imageOffset + i];
+    std::uint32_t word{};
+    bool highLatched = false;
+    for (std::size_t i = 0; i < words; ++i) {
+        word = 0;
+        access.value = data.value_or(0);
+        if (source)
+            for (unsigned lane = 0; lane < 4; ++lane)
+                access.value |= std::uint32_t{image[4 * i + lane]} << (8 * lane);
+        auto plan = planParallel(p, access, {true});
+        if (burst && p.addressing == ParallelAddressing::DualLatch) {
+            // ALEHI stays latched across CS. Select the FIFO once, then
+            // strobe ALELO for every native unit, including word boundaries.
+            for (unsigned unit = 0; unit < plan.count; ++unit) {
+                auto& cycle = plan.cycles[unit];
+                if (highLatched) {
+                    cycle.address[0] = cycle.address[1];
+                    cycle.addressCount = 1;
+                }
+                highLatched = true;
+            }
+        }
+        if (!runParallel(plan, word)) return fail(d.code);
+        if (burst) ++parallelFifoWords_;
+        if (destination)
+            for (unsigned lane = 0; lane < 4; ++lane)
+                image[4 * i + lane] = static_cast<std::uint8_t>(word >> (8 * lane));
+    }
+    if (destination)
+        for (std::size_t i = 0; i < burst->imageBytes; ++i)
+            destination[burst->imageOffset + i] = image[burst->firstLane + i];
+    SystemReply reply{d};
+    reply.admittedUs = admittedUs;
+    if (!writing && !burst) reply.value = word;
+    return reply;
+}
+
+} // namespace detail
+} // namespace lan925x
+
+#endif

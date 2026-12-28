@@ -4,6 +4,7 @@
 
 #include "LAN925x/HostProbe.h"
 #include "LAN925x/DirectPlan.h"
+#include "LAN925x/ParallelBus.h"
 
 #include <cstdint>
 #include <optional>
@@ -55,6 +56,10 @@ struct StartupResult {
 class StartupRecipe {
 public:
     StartupRecipe(const SpiProfile& profile, StartupBoard board, std::uint16_t pollLimit) noexcept;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    StartupRecipe(const ParallelProfile& profile, std::uint16_t designRevision,
+                  StartupBoard board, std::uint16_t pollLimit) noexcept;
+#endif
 
     /// A step is available only while Pending. Inspect status to distinguish failure from completion.
     [[nodiscard]] std::optional<StartupRead> next() const noexcept;
@@ -80,6 +85,11 @@ private:
     StartupBoard board_;
     std::uint16_t limit_;
     std::uint8_t step_{};
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    std::optional<StartupRead> parallelCheck(EscRegister field) const noexcept;
+    std::uint8_t parallelPdi_{};
+    std::uint8_t parallelConfig_{};
+#endif
     StartupResult result_{};
 };
 

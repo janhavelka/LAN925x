@@ -83,6 +83,9 @@ struct OpenConditions {
     bool eepromCommandOutstanding{}; ///< A local EEPROM command may still be executing.
     bool miiClaimUnresolved{};      ///< Reconcile PDI ownership with the master.
     bool miiCommandOutstanding{};   ///< A management command may still be executing.
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    bool parallelResetRequired{}; ///< Restore the bus and reset through the external chip pin.
+#endif
 };
 
 /// Current attempt or failed admission to the next attempt. No history allocation.

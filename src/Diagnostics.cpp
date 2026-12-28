@@ -176,7 +176,7 @@ DiagnosticResult Controller::Diagnostics::check() noexcept {
             // Host and Product IDs share the part number, not the revision.
             if (item.reg == E::ProductId && !item.offset && (sample.raw >> 16) != (samples[0].raw >> 16))
                 d.code = Code::WrongDevice;
-            else if (detail::contradictsStartup(p.device,owner_.board_,item.reg,sample.raw,item.offset != 0,p.pdi))
+            else if (session_->contradictsBinding(item.reg,sample.raw,item.offset != 0))
                 d.code = item.reg == E::DlStatus ? Code::NotReady : Code::ConfigurationMismatch;
         }
     }

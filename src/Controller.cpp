@@ -2,6 +2,21 @@
 
 namespace lan925x {
 
+detail::SpiSystem::SpiSystem(Controller& owner, std::int64_t deadlineUs) noexcept
+    : SpiSystem(owner.profile_, owner.port_, deadlineUs) {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    parallel_ = owner.parallelBinding() != nullptr;
+#endif
+}
+
+StartupRecipe Controller::Session::makeRecipe(const Controller& owner, std::uint16_t limit) noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (const auto* bus = owner.parallelBinding())
+        return StartupRecipe(bus->profile_, *owner.profile_.revision, owner.board_, limit);
+#endif
+    return StartupRecipe(owner.profile_, owner.board_, limit);
+}
+
 AccessState Controller::state() noexcept {
     if (busy_) return AccessState::Validating;
     if (state_ != AccessState::Ready) return state_;
@@ -23,6 +38,10 @@ bool Controller::invalidate() noexcept {
 bool Controller::notify(OwnerEvent event) noexcept {
     if (busy_ || (event != OwnerEvent::PowerLoss && event != OwnerEvent::ExternalReset &&
                   event != OwnerEvent::BusLoss)) return false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    auto* bus = parallelBinding();
+    if (bus && bus->faultGeneration_ && event == OwnerEvent::ExternalReset) bus->externalReset_ = true;
+#endif
     if (state_ == AccessState::Ready) revokedGeneration_ = last_.generation;
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
     if (powerHold_ != PowerHold::None && event != OwnerEvent::BusLoss) {
@@ -46,8 +65,8 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, std::ui
 }
 
 Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, StartupLimits limits) noexcept
-    : owner_(owner), prior_(owner.state_), system_(owner.profile_, owner.port_, deadlineUs),
-      recipe_(owner.profile_, owner.board_, limits.eeprom), limits_(limits) {
+    : owner_(owner), prior_(owner.state_), system_(owner, deadlineUs),
+      recipe_(makeRecipe(owner, limits.eeprom)), limits_(limits) {
     result_.detail.operation = Operation::HostProbe;
     if (owner.busy_) {
         result_.status = ProbeStatus::Busy;
@@ -62,6 +81,33 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     }
 #endif
     if (!limits.host || !limits.csr || recipe_.result().status != StartupStatus::Pending) return;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (auto* bus = owner.parallelBinding()) {
+        const auto& port = bus->port_;
+        if (!port.observe || !port.latchAddress || !port.readUnit || !port.writeUnit ||
+            !port.releaseBus || !port.cycleUs) {
+            result_.status = ProbeStatus::InvalidPort;
+            result_.detail.code = OperationCode::InvalidPort;
+            return;
+        }
+        if (bus->faultGeneration_) {
+            auto generation = *bus->faultGeneration_;
+            if (bus->externalReset_) {
+                owner.busy_ = true;
+                generation = port.observe(port.context).generation;
+                owner.busy_ = false;
+            }
+            if (generation == *bus->faultGeneration_) {
+                result_.status = ProbeStatus::Invalidated;
+                result_.detail.code = OperationCode::Invalidated;
+                result_.detail.open.parallelResetRequired = true;
+                return;
+            }
+            bus->faultGeneration_.reset();
+            bus->externalReset_ = false;
+        }
+    }
+#endif
 
     owner.busy_ = active_ = true;
     owner.state_ = AccessState::Validating;
@@ -197,7 +243,11 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
     if ((d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) && !d.attempt.invalidTime)
         owner_.last_ = system_.last();
     auto next = prior_;
-    if (d.open.busNotReleased) next = AccessState::Uncertain;
+    if (d.open.busNotReleased
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        || d.open.parallelResetRequired
+#endif
+    ) next = AccessState::Uncertain;
     else if (d.attempt.generationChanged || (d.attempt.invalidTime && !d.deviceEffectPossible))
         next = AccessState::Closed;
     else if (d.deviceEffectPossible && (!result_.matched() || d.attempt.invalidTime ||

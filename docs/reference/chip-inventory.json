@@ -18945,7 +18945,7 @@
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19011,9 +19011,9 @@
       "effect": "Access selected register with its own rights and effects.",
       "owner_prompt": 58,
       "disposition": "operation",
-      "reason": "Indexed HBI window, separate from system CSR map.",
+      "reason": "Offline indexed cycles verified. The compatible controller uses data pair 1.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19079,7 +19079,7 @@
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19147,7 +19147,7 @@
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19211,9 +19211,9 @@
       "effect": "Stage internal byte address; 53/54 bit16 active-low high-byte enable.",
       "owner_prompt": 58,
       "disposition": "operation",
-      "reason": "Indexed HBI window, separate from system CSR map.",
+      "reason": "Offline indexed cycles verified. The compatible controller uses data pair 1.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19279,9 +19279,9 @@
       "effect": "Access selected register with its own rights and effects.",
       "owner_prompt": 58,
       "disposition": "operation",
-      "reason": "Indexed HBI window, separate from system CSR map.",
+      "reason": "Offline indexed cycles verified. The compatible controller uses data pair 1.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19347,7 +19347,7 @@
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19416,7 +19416,7 @@
       "disposition": "operation",
       "reason": "Indexed HBI window, separate from system CSR map.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19482,7 +19482,7 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",

@@ -45,6 +45,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/Mii.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/MultiLane.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/ParallelBus.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/ParallelLegacy.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyAlternate.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyEee.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/PhyIdentity.cpp"

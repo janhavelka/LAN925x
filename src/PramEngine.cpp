@@ -201,7 +201,15 @@ void Controller::PramEngine::moveData(std::size_t remaining, std::size_t count) 
         r.hostWords += words;
         r.hostBytes = validBytes(r, r.hostWords);
         r.detail.code = Code::Pending;
-    } else if (r.detail.attempt.deviceEffectPossible) uncertainWords_ = words;
+    } else {
+        std::size_t known{};
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (owner.parallelBinding()) known = system.parallelFifoWords();
+#endif
+        r.hostWords += known;
+        if (write_ && known) r.hostBytes = validBytes(r, r.hostWords);
+        if (r.detail.attempt.deviceEffectPossible) uncertainWords_ = words - known;
+    }
 }
 
 PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {

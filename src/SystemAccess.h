@@ -5,7 +5,7 @@
 #include "LAN925x/DirectPlan.h"
 #endif
 
-namespace lan925x { struct DirectPlan; }
+namespace lan925x { struct DirectPlan; class Controller; struct ParallelPlan; }
 namespace lan925x::detail {
 
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
@@ -88,6 +88,7 @@ private:
 
 class SpiSystem final : public SystemAccess {
 public:
+    SpiSystem(Controller& owner, std::int64_t deadlineUs) noexcept;
     // Only opt into samples with the 53/54 PDI interrupt output enabled.
     // The controller (or synchronous free probe) owns the profile throughout.
     SpiSystem(const SpiProfile& profile, SpiPort port, std::int64_t deadlineUs,
@@ -136,6 +137,9 @@ public:
     [[nodiscard]] OperationResult writeFifo(const FifoBurst& burst, const std::uint8_t* source) noexcept {
         return exchange(SystemRegister::PramWriteData, 0, std::nullopt, 0, 0, &burst, nullptr, source).detail;
     }
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    [[nodiscard]] unsigned parallelFifoWords() const noexcept { return parallelFifoWords_; }
+#endif
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
     // After an enforced wait, keep its cost in the full operation budget
     // but no longer charge it against the time remaining at each read.
@@ -165,6 +169,13 @@ private:
                          std::uint16_t followingReads, std::uint16_t followingWrites,
                          const FifoBurst* burst, std::uint8_t* destination,
                          const std::uint8_t* source = nullptr) noexcept;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    SystemReply exchangeParallel(SystemRegister reg, const RegisterInfo& info, std::optional<std::uint32_t> data,
+                                 std::uint16_t followingReads, std::uint16_t followingWrites,
+                                 const FifoBurst* burst, std::uint8_t* destination,
+                                 const std::uint8_t* source) noexcept;
+    bool runParallel(const ParallelPlan& plan, std::uint32_t& word) noexcept;
+#endif
 
     SystemReply fail(OperationCode code) noexcept {
         failed_ = true;
@@ -185,6 +196,10 @@ private:
     bool sample_;
     bool failed_{};
     bool anchored_{};
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    bool parallel_{};
+    std::uint8_t parallelFifoWords_{};
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     bool configured_{};

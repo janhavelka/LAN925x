@@ -139,6 +139,8 @@ private:
 #endif
 #endif
     void checkpoint() noexcept;
+    static StartupRecipe makeRecipe(const Controller& owner, std::uint16_t limit) noexcept;
+    bool contradictsBinding(EscRegister field, std::uint32_t value, bool straps) const noexcept;
     void releaseDiscovery(const OperationResult& detail) noexcept;
     void releaseField(const OperationResult& detail) noexcept;
     detail::CoreReply publishCore(detail::SystemReply reply, OperationPhase phase,

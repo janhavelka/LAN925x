@@ -62,7 +62,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [55](55_lane-transport.md) | Add an optional multi-lane SPI transport | COMPLETE [report](../reports/prompt_55.md) |
 | [56](56_lane-port.md) | Drive four data lines from ESP32-S3 | COMPLETE [report](../reports/prompt_56.md) |
 | [57](57_parallel-cycles.md) | Define the parallel bus port and plan its cycles | COMPLETE [report](../reports/prompt_57.md) |
-| [58](58_parallel-legacy.md) | Run the driver over the LAN9252-compatible parallel bus | NOT_STARTED |
+| [58](58_parallel-legacy.md) | Run the driver over the LAN9252-compatible parallel bus | COMPLETE [report](../reports/prompt_58.md) |
 | [59](59_parallel-direct.md) | Use direct mapped access on the parallel bus | NOT_STARTED |
 | [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | NOT_STARTED |
 | [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | NOT_STARTED |

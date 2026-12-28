@@ -313,8 +313,7 @@ FieldResult Controller::FieldRead::finishStep(FieldResult result) noexcept {
     if (result.detail.code != Code::Success) result.value.reset();
     else {
         if (target_.path != RegisterPath::System &&
-            detail::contradictsStartup(owner_.profile_.device, owner_.board_, core_, *result.value,
-                                       false, owner_.profile_.pdi))
+            session_->contradictsBinding(core_, *result.value, false))
             owner_.state_ = AccessState::Closed;
         *result.value &= mask_;
     }

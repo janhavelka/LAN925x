@@ -88,12 +88,16 @@ ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& 
     result.lastTransfer = {d.attempt.sent, d.attempt.received, d.nativeError,
                            d.cleanupError, d.attempt.clocks};
     result.value = reply.value;
-    if (!reply.value) {
+    bool indexPoll = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    indexPoll = d.code == OperationCode::ByteOrder && !d.open.parallelResetRequired;
+#endif
+    if (!reply.value && !indexPoll) {
         result.status = probeFailure(d);
         return result;
     }
 
-    d.code = checkHostSample(profile, next, *reply.value);
+    if (reply.value) d.code = checkHostSample(profile, next, *reply.value);
     if (d.code == OperationCode::Success && (byteTest || ready)) {
         next = byteTest ? SystemRegister::HwCfg : SystemRegister::IdRev;
         polls = 0;

@@ -12,9 +12,7 @@
 #include <variant>
 
 namespace lan925x {
-#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
 namespace detail { class SpiSystem; }
-#endif
 
 enum class AccessState : std::uint8_t {
     Closed,     ///< No validated configuration.
@@ -841,6 +839,12 @@ public:
     /// One EQIO or RSTQIO on a ready binding. Uncertain execution requires reset.
     [[nodiscard]] OperationResult setSqi(bool enable, std::int64_t deadlineUs) noexcept;
 #endif
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    /// LAN9252-compatible HBI with an explicit design revision and external
+    /// EEPROM straps. Indexed mode reserves pair 1 and reads index 0 as
+    /// the startup signature. Construction performs no I/O.
+    Controller(ParallelBinding& bus, std::uint16_t designRevision, StartupBoard board) noexcept;
+#endif
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
     Controller(Controller&&) = delete;
@@ -1001,10 +1005,10 @@ private:
         std::uint32_t elapsedHoldUs{};
     };
 
+    friend class detail::SpiSystem;
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
     // Copy callbacks once. The SPI adapter holds the capacity and the
     // declaration checks below retain only the result for SQI entry.
-    friend class detail::SpiSystem; // Held-CS callbacks use the original port context.
     void* laneContext_{};
     decltype(LanePort::observe) laneObserve_{};
     decltype(LanePort::exchange) laneExchange_{};
@@ -1015,6 +1019,10 @@ private:
     SpiPort port_;
     SpiProfile profile_;
     StartupBoard board_;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    static SpiObservation observeParallel(void* context) noexcept;
+    ParallelBinding* parallelBinding() const noexcept;
+#endif
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
     LaneFormat spiFormat_{};
     bool sqiAllowed_{};
@@ -1659,7 +1667,7 @@ private:
     WakeResult result_{};
     std::int64_t deadline_{};
     std::uint16_t polls_{}, csr_{};
-    std::uint32_t attempts_{}, sent_{}, route_{}, expected_{};
+    std::uint32_t attempts_{}, sent_{}, received_{}, route_{}, expected_{};
     std::uint64_t epoch_{}, startup_{};
     bool running_{}, active_{}, saved_{}, changed_{}, enable_{};
     void add(Kind, unsigned index = 0, unsigned value = 0) noexcept;
@@ -1713,7 +1721,7 @@ private:
     SleepRequest request_{};
     WireBudget budget_{};
     std::int64_t deadline_{};
-    std::uint32_t word_{}, attempts_{}, sent_{};
+    std::uint32_t word_{}, attempts_{}, sent_{}, received_{};
     std::uint16_t polls_{}, left_{}, csr_{};
     Step step_{};
     bool running_{};

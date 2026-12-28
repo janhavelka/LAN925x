@@ -4,13 +4,14 @@
 
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
 
-#include "LAN925x/OperationResult.h"
+#include "LAN925x/HostProbe.h"
 
 #include <array>
 #include <cstdint>
 #include <optional>
 
 namespace lan925x {
+namespace detail { class SpiSystem; }
 
 enum class ParallelAddressing : std::uint8_t { SingleLatch, DualLatch, Indexed, Separate };
 enum class ParallelStrobes : std::uint8_t { ReadWrite, DirectionEnable };
@@ -137,13 +138,15 @@ struct ParallelPlan {
 /// Read relinquishes the data pins before asserting the strobe. Read/write
 /// executes one data strobe and ends it even on failure. Release
 /// deasserts CS, leaves strobes inactive and relinquishes the shared pins.
+/// For a Controller binding it also observes recoveryNs before returning.
 /// Use at most one callback of each applicable kind per cycle. The caller
 /// observes recovery and allows time for release, including WAIT_ACK turn-off.
 /// Keep CS active from the first qualified ALE or data strobe through the
 /// end of the data strobe. Meet both the minimum strobe and ACK/data timing
 /// when handshaking. Bound ACK samples even if time stalls. No callback may retry.
 /// Result counts are bytes driven/sampled, with address and release reporting
-/// zero data bytes. ClockActivity denotes pin activity. A positive refusal
+/// zero data bytes. A successful read reports received only, a write sent
+/// only. ClockActivity denotes pin activity. A positive refusal
 /// guarantees no pin activity. Preserve late return, generation changes,
 /// possible effects and cleanup errors in OperationResult. An uncertain unit
 /// invalidates the transcript. The owner resolves open conditions before reuse.
@@ -157,6 +160,25 @@ struct ParallelPort {
                                  std::int64_t deadlineUs){};
     OperationResult (*releaseBus)(void*, const ParallelProfile&, const ParallelCycle&,
                                    std::int64_t deadlineUs){};
+    SpiObservation (*observe)(void*){}; ///< Monotonic time and reset generation.
+    std::uint16_t cycleUs{}; ///< Upper bound for all three callbacks including recovery.
+};
+
+/// Caller-owned HBI transport and its recovery state. Keep one binding
+/// alive for the lifetime of its controller. Construction performs no I/O.
+class ParallelBinding final {
+public:
+    ParallelBinding(ParallelPort port, ParallelProfile profile) noexcept : port_(port), profile_(profile) {}
+    ParallelBinding(const ParallelBinding&) = delete;
+    ParallelBinding& operator=(const ParallelBinding&) = delete;
+
+private:
+    friend class Controller;
+    friend class detail::SpiSystem;
+    ParallelPort port_;
+    ParallelProfile profile_;
+    std::optional<std::uint32_t> faultGeneration_{};
+    bool externalReset_{};
 };
 
 } // namespace lan925x

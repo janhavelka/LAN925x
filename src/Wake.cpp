@@ -170,7 +170,7 @@ WakeResult Controller::Wake::start(Op op, MiiPhy phy, std::int64_t deadline,
     deadline_ = deadline;
     polls_ = polls;
     csr_ = csr;
-    attempts_ = sent_ = 0;
+    attempts_ = sent_ = received_ = 0;
     budget_ = {};
     mi_.wakeBudget_ = &budget_;
     result_ = {};
@@ -297,11 +297,12 @@ WakeResult Controller::Wake::check() noexcept {
     d.operation = op;
     d.attempts += attempts_;
     d.sent += sent_;
-    d.received += sent_;
+    d.received += received_;
     d.deviceEffectPossible |= attempts_ != 0;
     if (d.code == Code::Success) {
         attempts_ = d.attempts;
         sent_ = d.sent;
+        received_ = d.received;
         if (++r.completed < count_) {
             owner_.busy_ = true;
             d.code = Code::Pending;

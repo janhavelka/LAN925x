@@ -170,7 +170,11 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
         (write ? info->writeEffect == WriteEffect::Unavailable
               : info->readEffect == ReadEffect::Unavailable))
         return fail(OperationCode::InvalidRequest);
-    if (!port_.observe || !port_.exchange) return fail(OperationCode::InvalidPort);
+    if (!port_.observe || (!port_.exchange
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+                            && !parallel_
+#endif
+    )) return fail(OperationCode::InvalidPort);
     const auto writeSize = layout.write;
     const auto header = write ? 3 : readSize - 4;
     if (burst && ((!destination && !source) || profile_.pdi != SpiPdi::Compatibility ||
@@ -180,6 +184,10 @@ SystemReply SpiSystem::exchange(SystemRegister reg, std::size_t index,
     const std::size_t size = burst ? burst->wireBytes : write ? writeSize : readSize;
     if (size > port_.maxBytes || (followingReads && readSize > port_.maxBytes))
         return fail(OperationCode::FrameTooLarge);
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (parallel_) return exchangeParallel(reg, *info, data, followingReads, followingWrites,
+                                        burst, destination, source);
+#endif
 
     const auto tx = encode(profile_, info->address, size, layout.writeGap, data, burst, source);
     Frame rx{};

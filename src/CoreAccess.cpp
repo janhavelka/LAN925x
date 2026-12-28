@@ -40,8 +40,8 @@ std::uint32_t commandWord(CoreRequest field) noexcept {
 } // namespace
 
 Controller::Session::Session(Controller& owner, std::int64_t deadlineUs) noexcept
-    : owner_(owner), prior_(owner.state_), system_(owner.profile_, owner.port_, deadlineUs),
-      recipe_(owner.profile_, owner.board_, 1), standalone_(true) {
+    : owner_(owner), prior_(owner.state_), system_(owner, deadlineUs),
+      recipe_(makeRecipe(owner, 1)), standalone_(true) {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     system_.configured(owner.configConfirmed_);
@@ -299,12 +299,25 @@ void Controller::Session::releaseField(const OperationResult& d) noexcept {
     if (owner_.profile_.pdi == SpiPdi::Direct && d.open.writePossiblyCommitted)
         owner_.directPending_ = true;
 #endif
-    if (d.open.busNotReleased) owner_.state_ = AccessState::Uncertain;
+    if (d.open.busNotReleased
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        || d.open.parallelResetRequired
+#endif
+    ) owner_.state_ = AccessState::Uncertain;
     else if (d.attempt.generationChanged || d.attempt.invalidTime) owner_.state_ = AccessState::Closed;
     else if (d.code != Code::Success && d.deviceEffectPossible) owner_.state_ = AccessState::Uncertain;
     else if (validating_) owner_.state_ = AccessState::Closed;
     step_ = Step::Ended;
     owner_.busy_ = active_ = false;
+}
+
+bool Controller::Session::contradictsBinding(EscRegister field, std::uint32_t value,
+                                              bool straps) const noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (const auto check = recipe_.parallelCheck(field)) return (value & check->mask) != check->expected;
+#endif
+    return detail::contradictsStartup(owner_.profile_.device, owner_.board_, field,
+                                      value, straps, owner_.profile_.pdi);
 }
 
 } // namespace lan925x

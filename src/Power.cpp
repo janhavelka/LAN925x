@@ -80,7 +80,7 @@ PowerResult Controller::Power::start(Op op, SleepRequest request, std::int64_t d
     csr_ = csr;
     deadline_ = deadline;
     budget_ = {};
-    attempts_ = sent_ = 0;
+    attempts_ = sent_ = received_ = 0;
     if (deep) {
         mi_.powerBudget_ = &budget_;
         step_ = Step::A;
@@ -128,7 +128,7 @@ void Controller::Power::advancePhy() noexcept {
     d.operation = Op::Sleep;
     d.attempts += attempts_;
     d.sent += prior;
-    d.received += prior;
+    d.received += received_;
     d.deviceEffectPossible |= attempts_ != 0;
     if (d.code == Code::Pending) return;
     if (d.code != Code::Success) {
@@ -140,6 +140,7 @@ void Controller::Power::advancePhy() noexcept {
     }
     attempts_ = d.attempts;
     sent_ = d.sent;
+    received_ = d.received;
     d.code = Code::Pending;
     if (first) {
         step_ = Step::B;
@@ -194,7 +195,7 @@ void Controller::Power::advanceHost() noexcept {
     d.phase = phase;
     d.attempts += attempts_;
     d.sent += sent_;
-    d.received += sent_;
+    d.received += received_;
     d.deviceEffectPossible |= attempts_ != 0;
     if (d.space == RegisterPath::System) bus.publish(d);
     if (current == Step::Wake && d.attempt.deviceEffectPossible)
@@ -206,7 +207,12 @@ void Controller::Power::advanceHost() noexcept {
         if (disable) owner_.powerHold_ = PowerHold::Core;
         if (enable) owner_.powerHold_ = PowerHold::ResetRequired;
     }
-    if (d.code == Code::Success) {
+    bool indexPoll = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    indexPoll = owner_.parallelBinding() && (current == Step::Wake || current == Step::Signature) &&
+                d.code == Code::ByteOrder && !d.open.parallelResetRequired;
+#endif
+    if (d.code == Code::Success || indexPoll) {
         const auto v = reply.value.value_or(0);
         const bool first = owner_.profile_.device == Device::Lan9252;
         const Word fields = first ? 0xEC00C000u : 0xEC00C3CEu;

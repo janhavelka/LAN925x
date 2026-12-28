@@ -392,6 +392,36 @@ and close the current access before recovery. The chip counts strobes,
 including repeated addresses. A second attempt cannot establish what the
 first one did.
 
+## Compatible parallel controller
+
+Keep a `ParallelBinding` with the port and declared 0x88–0x8F profile
+for the lifetime of its controller. Construct the controller with that
+binding, the exact design revision and the external EEPROM strap
+expectations. Leave `StartupBoard::spiConfiguration` empty. The parallel
+declaration supplies the expected HBI fields at 0150h and 0152h.
+`probeHost` reads BYTE_TEST, HW_CFG and ID_REV in the same order as
+compatibility SPI. Indexed mode reads the reset value of index 0 and
+checks the configured byte order before writing the address pointer in
+pair 1. The probe leaves the mapped registers read-only. Startup
+validates the loaded PDI and straps through the shared CSR recipe.
+
+The port observes time and generation, and supplies a whole-cycle upper
+bound in microseconds. The bound includes latch, one data strobe, release
+and recovery. Each callback receives the original absolute deadline.
+Shared access uses at most eight cycles per mapped DWORD, up to three
+additional native reads per indexed BYTE_TEST poll, and 64 cycles per
+16-DWORD FIFO burst. Each cycle uses at most three callbacks. The FIFO
+planner retains the shared edge padding. Mux modes select FIFO, indexed
+modes use 18h–1Bh, and separate modes use the mapped FIFO registers.
+On the dual-phase mux bus ALEHI is strobed once per FIFO burst and
+ALELO is strobed for every byte or word.
+
+A version of a DWORD with missing or uncertain strobes can leave the
+chip's transfer counter unknown. Even an unrelated system DWORD could
+then commit at the wrong edge. Stop the binding and apply the recovery
+rule before running startup again. The same CSR, FIFO, mapping, event,
+clock and reset operations run over compatible SPI and parallel.
+
 ## Compatibility startup
 
 For four-wire SPI `0x80` with external EEPROM, use the declarations above
@@ -2748,6 +2778,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Condition | Only allowed actions and clearance | When to require external reset |
 | --- | --- | --- |
 | `busNotReleased` | Stop every chip on the bus. Inspect saved results and restore CS inactive and exclusive control within the adapter bound. Invalidate every binding that may have seen unintended clocks or lost ownership. A known unaffected chip may resume only after bus recovery. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
+| `parallelResetRequired` | Isolate the port and resolve retirement and release. Discard the partial DWORD, FIFO/image state and any pending command. Require a reset through the external chip pin, notify `OwnerEvent::ExternalReset` and advance the observed generation. | Keep the binding closed until a new startup. An abort, software reset, power-state change or generation update alone cannot establish the transfer counter. |
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
 | Uncertain EQIO or RSTQIO | Restore CS and ownership. Retain the possible write. Do not send further commands in this generation, including RSTQIO. | Use independent reset or power cycle to establish SPI defaults, advance the generation and run startup. |
 | Possible SETCFG without both confirmation reads | Restore CS and exclusive ownership. No probe, retry or other command in this generation. Keep the unresolved write on record. | Restore SPI defaults by external reset or power cycle, advance the generation and run a fresh startup. |

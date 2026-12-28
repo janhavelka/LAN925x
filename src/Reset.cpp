@@ -271,10 +271,23 @@ void Controller::Reset::recover() noexcept {
     d = reply.detail;
     d.phase = reg == Reg::HwCfg ? Phase::HwCfg : Phase::ByteTest;
     system.publish(d);
-    if (d.code != Code::Success) return;
+    bool indexPoll = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    indexPoll = owner_.parallelBinding() && d.code == Code::ByteOrder && !d.open.parallelResetRequired;
+#endif
+    if (d.code != Code::Success && !indexPoll) return;
     result_.sample = reply.value;
-    const auto word = *reply.value;
-    d.code = detail::checkHostSample(owner_.profile_, reg, word);
+    if (reply.value && d.code == Code::Success)
+        d.code = detail::checkHostSample(owner_.profile_, reg, *reply.value);
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    // HBI can already be live on the first read after the external hold.
+    if (owner_.parallelBinding() && wake && d.code == Code::Success) {
+        step_ = Step::Ready;
+        left_ = limit_;
+        d.code = Code::Pending;
+        return;
+    }
+#endif
     if (wake) {
         // The interface ignores pins until a rising CS after initialization.
         // An uninterrupted live signature could be a stuck final command.

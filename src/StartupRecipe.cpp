@@ -12,10 +12,16 @@ using S = StartupStatus;
 // Product ID is a logical 64-bit register. Read only the two required pairs.
 constexpr E order[]{
     E::PdiControl, E::EscConfiguration, E::PdiConfiguration,
+    E::ExtendedPdiConfiguration,
     E::DlStatus, E::EepromControlStatus,
     E::Type, E::Revision, E::Build, E::FmmuCount, E::SyncManagerCount, E::RamSize,
     E::ProductId, E::ProductId
 };
+
+bool skip(Device device, bool parallel, E field) noexcept {
+    return !parallel && (field == E::ExtendedPdiConfiguration ||
+                         (field == E::PdiConfiguration && device == Device::Lan9252));
+}
 
 std::optional<StartupRead> checkFor(Device device, SpiPdi pdi, const StartupBoard& board,
                                     E reg, bool straps = false) noexcept {
@@ -134,6 +140,9 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
 
 std::optional<StartupRead> StartupRecipe::next() const noexcept {
     if (result_.status != S::Pending) return std::nullopt;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (const auto field = parallelCheck(order[step_])) return field;
+#endif
     return checkFor(device_, pdi_, board_, order[step_], step_ == std::size(order) - 1);
 }
 
@@ -142,6 +151,7 @@ std::optional<std::uint16_t> StartupRecipe::directBytes(const SpiProfile& profil
                                                          std::size_t capacity, bool skipCurrent) const noexcept {
     std::size_t total{};
     for (std::size_t i = step_ + unsigned(skipCurrent); i < std::size(order); ++i) {
+        if (order[i] == E::ExtendedPdiConfiguration) continue;
         const auto field = checkFor(device_, pdi_, board_, order[i], i + 1 == std::size(order));
         if (!field) return std::nullopt;
         const auto plan = planDirect(profile, {DirectCommand::FastRead, field->address, field->widthBytes},
@@ -155,8 +165,14 @@ std::optional<std::uint16_t> StartupRecipe::directBytes(const SpiProfile& profil
 
 std::uint8_t StartupRecipe::minimumReads() const noexcept {
     if (result_.status != S::Pending) return 0;
-    const bool skipSpi = device_ == Device::Lan9252 && step_ < 2;
-    return static_cast<std::uint8_t>(std::size(order) - step_ - (skipSpi ? 1u : 0u));
+    bool parallel = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    parallel = parallelPdi_ != 0;
+#endif
+    std::uint8_t remaining{};
+    for (std::size_t i = step_; i < std::size(order); ++i)
+        if (!skip(device_, parallel, order[i])) ++remaining;
+    return remaining;
 }
 
 StartupStatus StartupRecipe::observe(RegisterPath path, std::uint16_t address,
@@ -201,7 +217,11 @@ StartupStatus StartupRecipe::observe(RegisterPath path, std::uint16_t address,
     if ((value & read->mask) != read->expected) return r.status = S::Mismatch;
     ++step_;
     if (step_ == std::size(order)) return r.status = S::Matched;
-    if (device_ == Device::Lan9252 && order[step_] == E::PdiConfiguration) ++step_;
+    bool parallel = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    parallel = parallelPdi_ != 0;
+#endif
+    while (skip(device_, parallel, order[step_])) ++step_;
     return S::Pending;
 }
 
