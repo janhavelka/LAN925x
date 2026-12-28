@@ -27,15 +27,18 @@ struct Fake {
     bringup::LaneStep step{};
     const Byte* output{};
     Byte* input{};
-    bool pending{}, mismatch{}, late{}, reset{};
+    bool pending{}, mismatch{}, late{}, reset{}, fast{};
     int acquireError{}, releaseError{}, csError{};
     unsigned starts{}, failAt{};
 
-    SpiObservation observe() { return {chip.bus.nowUs,chip.generation}; }
+    SpiObservation observe() {
+        const auto port = chip.port();
+        return port.observe(port.context);
+    }
     int begin(const LaneBoard&) { trace += 'B'; return 0; }
     int frequencyKHz(int& actual) {
         trace += 'F';
-        actual = (chip.map.pdi == 0x82 ? 10000 : 20000) + int(mismatch);
+        actual = (chip.map.pdi == 0x82 ? 10000 : fast ? 40000 : 20000) + int(mismatch);
         return 0;
     }
     int acquire() { trace += 'A'; return acquireError; }
@@ -179,11 +182,19 @@ void exercise(Part p, bool configure = false) {
               sdk.tx.size() == 64 && sdk.tx[1] == 0x50 && sdk.tx[2] == 1 && sdk.tx[3] == count &&
               std::equal(data,data+count,m.ram.begin()+1) && !data[count] && m.bus.sessions == 3,
               "full direct frame excludes leading RX pad from payload");
+        m.hooks.observing = [&] { m.bus.advance(1); };
+        Controller::FifoWrite tail(c);
+        const Byte value = 0xAA;
+        const auto w = tail.startScratch({0x1001,1,SmDirection::PdiWrite},
+            {0x1001,1,{nullptr,&value,1}},deadline,1);
+        check(w.detail.code == C::Success && w.detail.attempts == 1 &&
+              sdk.tx == Bytes{p.lanes.write,0x50,1,value} && m.ram[1] == value &&
+              m.bus.sessions == 4,"one unaligned RAM byte is a valid direct write");
     }
 #endif
     check(c.setSqi(false,deadline).code == C::Success && !m.sqi && sdk.tx == Bytes{0xFF} &&
           sdk.widths == Bytes{Byte(p.lanes.sqi() ? 4 : 1)} &&
-          m.bus.sessions == 3u+unsigned(p.direct()),"RSTQIO command width");
+          m.bus.sessions == 3u+2u*unsigned(p.direct()),"RSTQIO command width");
 }
 
 constexpr Part modern{Device::Lan9253,compat53};
@@ -217,9 +228,11 @@ void refusals() {
     check(overflow.wireBytes() == 1 &&
           port.exchange(port.context,overflow,one,rx,deadline).clocks == ClockActivity::NotStarted &&
           sdk.trace == "BF","reject wrapped size before accessing length");
-    for (unsigned i = 0; i < 10; ++i) {
+    for (unsigned i = 0; i < 11; ++i) {
         auto f = good;
         tx[0] = 0xEB;
+        tx[2] = 0x64;
+        tx[6] = 0;
         switch (i) {
         case 0: f.command.lanes = 4; break;
         case 1: f.address.lanes = 2; break;
@@ -231,11 +244,12 @@ void refusals() {
         case 7: f.data.lanes = 2; break;
         case 8: f.length.bytes = 2; break;
         case 9: tx[6] = 1; break;
+        case 10: tx[2] = 0x65; break;
         }
         const auto r = port.exchange(port.context,f,tx,rx,deadline);
         check(r.nativeError && r.clocks == ClockActivity::NotStarted && sdk.trace == "BF","silent refusal");
     }
-    tx[6] = 0;
+    tx[2] = 0x64;
     std::fill_n(rx,64,guard);
     const auto r = port.exchange(port.context,good,tx,rx,deadline);
     check(r.received == 12 && std::all_of(rx,rx+8,[](Byte b) { return !b; }) &&
@@ -262,8 +276,44 @@ void refusals() {
 #endif
 }
 
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+void systemWrites(Part p, bool configured) {
+    auto board = wiring(p);
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    board.spi.profile.setConfig = configured;
+#endif
+    const std::size_t slots = configured ? 7 : 4;
+    for (unsigned i = 0; i < (configured ? 5u : 3u); ++i) {
+        Fake sdk(p.map);
+        Owner owner(sdk);
+        check(!owner.open(board),"system write binding");
+        const auto port = owner.lanePort();
+        Byte tx[]{0xE2,0x30,0x54,0xAA,0,0xBB,0,0xCC,0,0xDD}, rx[sizeof tx]{};
+        LaneFrame frame{{1,1},{2,4},{},{},{slots,4},false};
+        switch (i) {
+        case 0: frame.data.bytes = 1; break;
+        case 1: tx[2] = 0x55; break;
+        case 2: frame.data.bytes = slots-1; break;
+        case 3: frame.data.bytes = 4; break;
+        case 4: tx[8] = 1; break;
+        }
+        const auto r = port.exchange(port.context,frame,tx,rx,deadline);
+        check(r.nativeError == Owner::refused && r.clocks == ClockActivity::NotStarted &&
+              !r.sent && !r.received && sdk.trace == "BF" && sdk.chip.log.empty(),
+              "reject incomplete, unaligned or malformed direct system write before acquisition");
+    }
+}
+#endif
+
 void faults() {
     const auto board = wiring(modern);
+    auto otherBoard = wiring({Device::Lan9252,compat52});
+    otherBoard.spi.profile.clockHz = 40'000'000;
+    Fake other(compat52);
+    other.fast = true;
+    Owner second(other);
+    check(!second.open(otherBoard),"independent 40 MHz binding");
+    Controller peer(second.lanePort(),otherBoard.format,otherBoard.spi.profile,otherBoard.startup);
     for (unsigned i = 0; i < 9; ++i) {
         Fake sdk(compat53);
         Owner owner(sdk);
@@ -287,7 +337,10 @@ void faults() {
         }
         if (i >= 2 && i <= 4) {
             const auto r = c.readField(SystemRegister::ByteTest,deadline,1);
+            const auto& o = r.detail.open;
             check(!r.value && r.detail.sent == 4 && r.detail.received == 4 &&
+                  flags(o,false,false) && !o.eepromClaimUnresolved && !o.eepromCommandOutstanding &&
+                  !o.miiClaimUnresolved && !o.miiCommandOutstanding &&
                   r.detail.nativeError == (i == 2 ? -71 : Owner::refused) &&
                   r.detail.attempt.generationChanged == (i == 3) &&
                   r.detail.attempt.lateReturn() == (i == 4) &&
@@ -307,6 +360,8 @@ void faults() {
         check(!sdk.pending && !sdk.input && !sdk.output &&
               !c.probeHost(2*deadline,1).matched() && sdk.trace == trace &&
               m.log.size() == before + unsigned(i >= 5),"no retained borrow or replay");
+        check(peer.probeHost(deadline,1).matched() && other.chip.bus.sessions == 3*(i+1) &&
+              !other.chip.sqi && sdk.trace == trace,"a failed binding leaves the second owner usable");
     }
 }
 } // namespace
@@ -315,6 +370,12 @@ int main() {
     for (Part p : {Part{Device::Lan9252,compat52},modern,Part{Device::Lan9254,compat54}})
         eachLane(p,[](Part q) { exercise(q); });
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    for (auto p : directParts<Part>) {
+        systemWrites(p,false);
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        systemWrites(p,true);
+#endif
+    }
     for (auto p : directParts<Part>) eachLane(p,[](Part q) {
         exercise(q);
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES

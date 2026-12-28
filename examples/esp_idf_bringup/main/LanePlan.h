@@ -67,19 +67,33 @@ inline LanePlan mapLanes(const lan925x::LaneFrame& f, const std::uint8_t* tx,
         if (tx[0] != (f.read ? pair.read : pair.write)) continue;
         if (sqi != (pair.read == 0x0B) || f.address.bytes != 2 || f.address.lanes != pair.address ||
             !f.data.bytes || f.data.lanes != pair.data) return {};
+        const bool direct = profile.pdi == lan925x::SpiPdi::Direct;
+        const bool system = direct && (tx[1] & 0x30) == 0x30;
+        const auto offset = tx[2] & 3u;
+        if (!direct && (offset || f.data.bytes % 4)) return {};
+        // DS00003421B p. 166 and DS00003422B p. 187. A short write
+        // to a direct system register can corrupt the addressed DWORD.
+        if (system && offset) return {};
         if (f.read && !first) {
             // A 64-slot frame cannot carry a two-byte transfer length.
             if (f.length.bytes != 1 || f.length.lanes != pair.address || !tx[3]) return {};
             // At 10 MHz even configured reads have no inter-data gaps.
-            const bool direct = profile.pdi == lan925x::SpiPdi::Direct;
-            const bool system = direct && (tx[1] & 0x30) == 0x30;
-            const auto pad = direct ? tx[2] & 3u : 0u;
-            if (f.data.bytes != tx[3] + pad || (system && (pad || tx[3] != 4))) return {};
+            if (f.data.bytes != tx[3] + offset || (system && tx[3] != 4)) return {};
         } else if (!empty(f.length)) return {};
         if (f.read) {
             if (f.dummy.bytes != pair.dummy || f.dummy.lanes != pair.address) return {};
         } else if (!empty(f.dummy)) return {};
-        if (profile.pdi == lan925x::SpiPdi::Compatibility && f.data.bytes % 4) return {};
+        if (system && !f.read) {
+            std::size_t slots = 4;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+            // At 10 MHz SETCFG inserts one zero between successive
+            // bytes of a system write for every supported lane pair.
+            if (profile.setConfig) slots = 7;
+#endif
+            if (f.data.bytes != slots) return {};
+            if (slots == 7 && (tx[4] || tx[6] || tx[8])) return {};
+        }
 
         head.width = pair.data;
         head.wideAddress = pair.address != 1;

@@ -1,7 +1,7 @@
 # Prompt 56 — Drive four data lines from ESP32-S3
 
-Status: PARTIAL
-Revision: d8fdaff9a90563bba4a5f85766b883e95ce02737
+Status: COMPLETE
+Revision: 36d3898301f24e59d7dc542db073789bc2efbd5f
 Output: lane-port
 Checks: PASS
 
@@ -9,7 +9,8 @@ Checks: PASS
 
 ### Phase b
 
-The wrapper verified main equal to origin/main at the revision above.
+The wrapper verified main equal to origin/main at
+`d8fdaff9a90563bba4a5f85766b883e95ce02737`.
 Eligibility selected [56](../prompts/56_lane-port.md) with 55 complete.
 Checked [7](prompt_7.md) and [55](prompt_55.md) against the polling
 port, controller, phase producer and model. Results below cover the
@@ -102,12 +103,49 @@ result fields. Guarded those checks and reran the configurations.
   launches under three CS selections for a match and no GPIO setup on
   malformed requests.
 
-### Remaining evidence
+### Independent review and acceptance
 
-Phase c independent review and phase d acceptance are pending. The
-wrapper owns default native and repository checks, commit and sync.
-Hosted CI deferred. No Clang, AddressSanitizer, hardware, interoperability
-or conformance result. No new fixture case or console command. The
-four-wire fixture lacks verified lane routing, turnaround and independent
-mode recovery. Measure those and the inter-launch pause under authorized
+- Reviewed the full change from `d8fdaff9` and the two uncommitted phase c
+  edits. The current lane tests against the checkpoint planner reproduced
+  15 failures that reached acquisition with an incomplete, unaligned or
+  malformed direct system write. The retained repair validates alignment,
+  four data bytes and any SETCFG gap slots before acquisition. It also
+  rejects unaligned compatibility frames. DS00003421B pp. 165–166 and
+  DS00003422B pp. 186–187 describe the incomplete system write effect.
+  The tests preserve an unaligned direct RAM byte write and check that a
+  second owner remains usable after a fault on the first.
+- Recompiled the changed `lane_port` test against the saved Release and
+  trapping UBSan libraries with their original feature definitions.
+  `lane_port`, `lane_transport` and `idf_port` passed with lanes alone,
+  static direct SPI and all options with UBSan. The all-option Release
+  replay passed 59 suites including the rebuilt `lane_port`. Retained
+  `fixture_runner` from the saved 60-suite pass in `p56/all-ctest.log`
+  after verifying its code, inputs and console build settings. The fresh
+  replay hit a Windows sandbox restriction on its asynchronous pipes.
+  The lane-disabled serial port and host probe passed as well. Replay
+  receipts are in `build/p56-audit`.
+- Rechecked both 87-file extractions against the checkout and retained
+  the package and standalone evidence. Recompiled the lane tests and
+  default four-wire port tests against each extraction and reran both
+  consumers per extraction. The app stub passed the declared probe and
+  six refusal inputs with the current source.
+- Rechecked the Microchip pages above and the pinned SDK line-mode,
+  address-packing, dummy and polling paths. Revalidated all ten saved
+  maps and binaries under `C:/esp/build/lan925x-loop/p56/i`. With the
+  pinned Xtensa compiler, recompiled the current app and relinked against
+  the verified SDK and component archives with lanes enabled and disabled.
+  Both generated images passed the map and binary checks under
+  `C:/esp/build/p56a`. This reused the recorded configuration because
+  the Windows sandbox prevented a fresh launcher-driven build.
+- Repository metadata, 17 repository unit tests, the 32 cached PDF
+  checks, inventory rejection cases, prompt metadata and whitespace
+  passed. The repository unit tests used a workspace copy of the
+  installed PlatformIO Python 3.11 console interpreter after Python
+  3.12 and 3.13 hit sandbox temporary-directory errors.
+
+Hosted jobs remain deferred and unverified. Local Clang, AddressSanitizer,
+hardware, interoperability and conformance checks remain unverified. The
+existing four-wire fixture lacks verified lane routing, turnaround and
+independent mode recovery. This stage adds no console or fixture case.
+Measure those signals and the inter-launch pause under authorized
 [prompt 80](../prompts/80_lanes-capture.md) conditions.
