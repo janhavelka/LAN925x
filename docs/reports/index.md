@@ -2,6 +2,10 @@
 
 Use one row per started prompt, in [sequence](../prompts/SEQUENCE.json) order.
 Keep untouched prompts in the [ledger](../prompts/PROGRESS.md) only.
+Under [89](../prompts/89_hil-campaign.md) append the started case records
+65–85 in `hil_cases` order after the campaign summary. Keep the same
+`prompt_N.md` metadata format and original evidence keys. They are
+generated case reports, outside the dispatch queue.
 
 | Prompt | Report | Revision | Status |
 | --- | --- | --- | --- |

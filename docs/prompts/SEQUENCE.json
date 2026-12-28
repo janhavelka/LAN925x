@@ -2,7 +2,7 @@
   "version": 2,
   "scope": "LAN9252, LAN9253 and LAN9254 driver, tools and chip verification",
   "runner_ci": "deferred",
-  "execution_order": "Use array order. Each depends_on prompt must be COMPLETE. Skip blocked prompts and continue independent work.",
+  "execution_order": "Dispatch prompts in array order. Each depends_on prompt must be COMPLETE. Skip blocked prompts and continue independent work. Stop unattended runs after 88. Only attended campaign 89 executes hil_cases.",
   "state": "See PROGRESS.md for current evidence.",
   "prompts": [
     {
@@ -1182,6 +1182,72 @@
       ]
     },
     {
+      "id": 86,
+      "file": "86_campaign-baseline.md",
+      "title": "Implement the campaign runner and compatibility measurements",
+      "phase": "HIL preparation",
+      "kind": "software",
+      "depends_on": [
+        64
+      ],
+      "produces": [
+        "campaign-baseline"
+      ],
+      "consumes": [
+        "complete-evidence"
+      ]
+    },
+    {
+      "id": 87,
+      "file": "87_campaign-options.md",
+      "title": "Implement the optional profiles and equipment procedures",
+      "phase": "HIL preparation",
+      "kind": "software",
+      "depends_on": [
+        86
+      ],
+      "produces": [
+        "campaign-options"
+      ],
+      "consumes": [
+        "campaign-baseline"
+      ]
+    },
+    {
+      "id": 88,
+      "file": "88_campaign-rehearsal.md",
+      "title": "Rehearse all cases offline and freeze the HIL bundle",
+      "phase": "HIL preparation",
+      "kind": "software",
+      "depends_on": [
+        87
+      ],
+      "produces": [
+        "campaign-bundle"
+      ],
+      "consumes": [
+        "campaign-options"
+      ]
+    },
+    {
+      "id": 89,
+      "file": "89_hil-campaign.md",
+      "title": "Qualify the frozen build in one attended HIL campaign",
+      "phase": "Qualification",
+      "kind": "physical",
+      "depends_on": [
+        88
+      ],
+      "produces": [
+        "campaign-evidence"
+      ],
+      "consumes": [
+        "campaign-bundle"
+      ]
+    }
+  ],
+  "hil_cases": [
+    {
       "id": 65,
       "file": "65_fixture-admission.md",
       "title": "Admit one isolated board and its measurement limits",
@@ -1195,7 +1261,8 @@
       ],
       "consumes": [
         "idf-port"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 66,
@@ -1211,7 +1278,8 @@
       ],
       "consumes": [
         "fixture-record"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 67,
@@ -1229,7 +1297,8 @@
       "consumes": [
         "validated-compatibility",
         "wire-timing"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 68,
@@ -1249,7 +1318,8 @@
         "buffer-handoff",
         "idf-exerciser",
         "startup-readback"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 69,
@@ -1267,7 +1337,8 @@
       "consumes": [
         "event-service",
         "ram-transfers"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 70,
@@ -1289,7 +1360,8 @@
         "watchdog-status",
         "idf-exerciser",
         "startup-readback"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 71,
@@ -1309,7 +1381,8 @@
         "idf-exerciser",
         "clock-controls",
         "startup-readback"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 72,
@@ -1335,7 +1408,8 @@
         "pin-functions",
         "idf-exerciser",
         "startup-readback"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 73,
@@ -1353,7 +1427,8 @@
       "consumes": [
         "reset-recovery",
         "ram-transfers"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 74,
@@ -1381,7 +1456,8 @@
         "manager-handover",
         "interrupt-timing",
         "load-recovery"
-      ]
+      ],
+      "prepare": 86
     },
     {
       "id": 75,
@@ -1401,7 +1477,8 @@
         "phy-maintenance",
         "signal-quality",
         "service-readings"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 76,
@@ -1419,7 +1496,8 @@
       "consumes": [
         "eeprom-maintenance",
         "service-readings"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 77,
@@ -1439,7 +1517,8 @@
         "idf-exerciser",
         "wake-sources",
         "startup-readback"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 78,
@@ -1459,7 +1538,8 @@
         "idf-exerciser",
         "direct-parity",
         "fixture-record"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 79,
@@ -1477,7 +1557,8 @@
       "consumes": [
         "direct-rates",
         "direct-profile"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 80,
@@ -1497,7 +1578,8 @@
         "idf-exerciser",
         "lane-port",
         "startup-readback"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 81,
@@ -1517,7 +1599,8 @@
         "idf-exerciser",
         "parallel-port",
         "fixture-record"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 82,
@@ -1537,7 +1620,8 @@
         "idf-exerciser",
         "beckhoff-spi",
         "fixture-record"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 83,
@@ -1557,7 +1641,8 @@
         "idf-exerciser",
         "eeprom-emulation",
         "fixture-record"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 84,
@@ -1575,7 +1660,8 @@
       "consumes": [
         "config-area",
         "fixture-record"
-      ]
+      ],
+      "prepare": 87
     },
     {
       "id": 85,
@@ -1591,7 +1677,8 @@
       ],
       "consumes": [
         "fixture-record"
-      ]
+      ],
+      "prepare": 87
     }
   ]
 }

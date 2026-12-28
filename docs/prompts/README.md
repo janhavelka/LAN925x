@@ -17,13 +17,17 @@ storage or product command.
   transfers (55, 56), the parallel bus (57–60), Beckhoff SPI (61)
   and EEPROM emulation (62, 63). [Prompt 64](64_complete-checks.md) verifies the
   complete library with all of them.
-- Prompts 65 to 85 use a board. Their dependencies are short, so
-  [fixture admission](65_fixture-admission.md) and the first
-  [wire capture](66_wire-capture.md) can follow prompt 7. Find electrical
-  problems there before most of the driver exists.
+- [86–88](#campaign-preparation-and-measurement) implement the campaign
+  runner and complete the firmware, controls, capture checks and reporting.
+  Rehearse all 21 cases before scheduling a board.
+- [89](89_hil-campaign.md) is the only attended HIL prompt. Follow the
+  [case specifications](#hil-cases) using the prepared build. One campaign
+  can include several fixtures with separate admissions and results.
 - The [coverage map](COVERAGE.md) assigns each chip function to a prompt.
 
 [SEQUENCE.json](SEQUENCE.json) gives the order and required producer reports.
+Only `prompts` are dispatched. `hil_cases` retains the original 65–85
+specifications, measurement dependencies and evidence keys.
 Prompt numbers from 3 onward changed on 2026-12-22. Older commits use the
 previous numbers.
 
@@ -151,9 +155,22 @@ previous numbers.
 | [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | 42, 59, 61, 62 |
 | [64](64_complete-checks.md) | Verify the complete library with every optional function | 41, 42, 43, 44, 46, 47, 49, 56, 60, 62, 63 |
 
-## Bench
+## Campaign preparation and measurement
 
 | Prompt | Objective | Depends on |
+| --- | --- | --- |
+| [86](86_campaign-baseline.md) | Implement the campaign runner and compatibility measurements | 64 |
+| [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | 86 |
+| [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | 87 |
+| [89](89_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | 88 |
+
+## HIL cases
+
+The original 65–85 identifiers are case specifications under 89. These
+dependencies apply *within* the campaign after 88. Each case retains its
+own evidence and exclusions. None is a separate runner prompt.
+
+| Case | Objective | Depends on |
 | --- | --- | --- |
 | [65](65_fixture-admission.md) | Admit one isolated board and its measurement limits | 7 |
 | [66](66_wire-capture.md) | Capture the read-only probe on the wire | 65 |

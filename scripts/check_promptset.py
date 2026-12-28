@@ -42,24 +42,41 @@ def report_row(directory, prompt, state, output):
     return f"| {n} | [report]({name}) | {revision[0]} | {state} |"
 
 
-def check(plan=PLAN, report_dir=REPORTS, target=None):
+def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
     data = json.loads((plan / "SEQUENCE.json").read_text(encoding="utf-8"))
     prompts = data["prompts"]
     require(data["version"] == 2 and isinstance(prompts, list) and prompts,
             "Expected a nonempty version 2 prompt sequence")
     require(data.get("runner_ci") == "deferred",
             "Expected runner_ci to be deferred for the entire promptset")
+    # Cases retain their original evidence keys and prerequisites. Only the
+    # final campaign goes to a runner, even for an old --target 65..85.
+    cases = data.get("hil_cases", [])
+    require(isinstance(cases, list), "Expected a list of HIL cases")
+    if cases or len(prompts) > 64:
+        require([p["id"] for p in cases] == list(range(65, 86)) and
+                all(p["kind"] == "physical" for p in cases), "Expected HIL cases 65 through 85")
+        require([p["id"] for p in prompts] == [*range(1, 65), 86, 87, 88, 89] and
+                [p["id"] for p in prompts if p["kind"] == "physical"] == [89],
+                "Only the final campaign may dispatch physical work")
+        require([p["depends_on"] for p in prompts[-4:]] == [[64], [86], [87], [88]],
+                "The HIL campaign requires all preparation stages in order")
+    else:
+        require([p["id"] for p in prompts] == list(range(1, len(prompts) + 1)),
+                "Invalid prompt order")
+    records = prompts + cases
     ledger = table(plan / "PROGRESS.md", r"^\| \[\d")
-    require(len(ledger) == len(prompts), "Unexpected number of progress rows")
+    require(len(ledger) == len(records), "Unexpected number of progress rows")
     report_path = "../" + report_dir.relative_to(plan.parent).as_posix()
     done, outputs, files, reports, index, report_files = set(), {}, {}, [], [], set()
     physical = set()
-    eligible = []
-    for prompt, row in zip(prompts, ledger):
+    eligible, states = [], {}
+    for pos, (prompt, row) in enumerate(zip(records, ledger)):
+        is_case = pos >= len(prompts)
         n, name, title = prompt["id"], prompt["file"], prompt["title"]
         require("runner_ci" not in prompt, f"Prompt {n} cannot override runner_ci")
         deps, output = prompt["depends_on"], prompt["produces"]
-        require(type(n) is int and n == len(outputs) + 1 and not prompt.get("archived") and
+        require(type(n) is int and not prompt.get("archived") and
                 re.fullmatch(fr"{n}_[a-z0-9-]+\.md", name), f"Invalid prompt {n}")
         require(prompt["kind"] in {"software", "physical"} and prompt["phase"] and title,
                 f"Missing prompt metadata for {n}")
@@ -87,28 +104,61 @@ def check(plan=PLAN, report_dir=REPORTS, target=None):
                 f"Wrong checkpoint links in {name}")
         if n in physical:
             require("](COMMON.md#physical-work)" in body, f"Missing bench rules in {name}")
+        if is_case:
+            owner = 86 if n <= 74 else 87
+            require(prompt["prepare"] == owner and all(d < n for d in deps),
+                    f"Wrong preparation or dependency in case {n}")
+            require(f"[campaign 89]({files[89]})" in body, f"Missing campaign link in case {n}")
+            require(f"| [{n}]({name}) | " in (plan / files[owner]).read_text(encoding="utf-8"),
+                    f"Missing offline coverage for case {n}")
         prefix = f"| [{n}]({name}) | {title} | "
         index.append(prefix + (", ".join(map(str, deps)) or "None") + " |")
         state = row.split("|")[-2].strip().split(" ")[0]
         require(state in STATES, f"Bad state for prompt {n}")
+        states[n] = state
+        ready = done.issuperset(deps)
+        if cases and n == 89:
+            ready = len(done) == len(prompts) - 1
+            # Keep blocked evidence on file while repairing and re-freezing a build.
+            require(state in {"NOT_STARTED", "BLOCKED"} or ready, "Finish software before starting HIL")
+        if is_case and state != "NOT_STARTED":
+            require(states[89] != "NOT_STARTED", f"Case {n} needs a campaign record")
+            require(state == "BLOCKED" or all(p["id"] in done for p in prompts[:-1]),
+                    "Finish software before starting HIL cases")
         link = ""
         if state != "NOT_STARTED":
             link = f" [report]({report_path}/prompt_{n}.md)"
             reports.append(report_row(report_dir, prompt, state, output[0]))
             report_files.add(f"prompt_{n}.md")
         require(row == f"{prefix}{state}{link} |", f"Check progress row {n}")
-        ready = done.issuperset(deps)
         if state == "COMPLETE":
             require(ready, f"Missing prerequisite for completed prompt {n}")
             done.add(n)
-        elif ready and state in {"NOT_STARTED", "PARTIAL"}:
+        elif not is_case and ready and state in {"NOT_STARTED", "PARTIAL"}:
             eligible.append(n)
+    if cases and states[89] == "COMPLETE":
+        require(all(p["id"] in done for p in cases), "Incomplete HIL case evidence")
     require(index == table(plan / "README.md", r"^\| \[\d"), "Plan index mismatch")
     require(set(files.values()) == {p.name for p in plan.glob("[0-9]*.md")}, "Prompt file mismatch")
     require(reports == table(report_dir / "index.md", r"^\| \d"), "Report index mismatch")
     require(report_files == {p.name for p in report_dir.glob("prompt_*.md")}, "Report file mismatch")
+    if campaign:
+        require(cases, "Missing HIL campaign")
+        return {
+            "mode": "offline-plan",
+            "campaign": files[89],
+            "status": states[89],
+            "unfinished_software": [p["id"] for p in prompts if p["kind"] == "software"
+                                     and p["id"] not in done],
+            "cases": [dict(id=p["id"], title=p["title"], file=p["file"],
+                           prepare=p["prepare"], output=p["produces"][0],
+                           depends_on=p["depends_on"], status=states[p["id"]])
+                      for p in cases],
+        }
     if target is not None:
         require(target in files, f"Unknown target prompt {target}")
+        if cases and 65 <= target <= 85:
+            target = 89
         # Dependencies precede their consumers, so a single reverse pass suffices.
         needed = {target}
         for prompt in reversed(prompts):
@@ -116,7 +166,7 @@ def check(plan=PLAN, report_dir=REPORTS, target=None):
                 needed.update(prompt["depends_on"])
         eligible = [n for n in eligible if n in needed]
     candidate = files[eligible[0]] if eligible else None
-    return candidate, len(done), len(prompts)
+    return candidate, sum(p["id"] in done for p in prompts), len(prompts)
 
 
 if __name__ == "__main__":

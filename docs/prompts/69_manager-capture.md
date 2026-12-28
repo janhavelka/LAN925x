@@ -1,5 +1,6 @@
 # 69 — Observe SyncManager and mailbox handover with a peer
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [23](23_al-events.md), [68](68_ram-capture.md)

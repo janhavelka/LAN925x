@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one named LAN925x case. The default backend is the checkout's SPI model."""
+"""Plan the HIL campaign offline or run one named case. Default to the SPI model."""
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
@@ -427,6 +427,8 @@ async def run(config, record):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--campaign-plan", action="store_true",
+                      help="validate and list all HIL cases offline, without opening a device")
     mode.add_argument("--list", action="store_true")
     mode.add_argument("--dry-run", action="store_true")
     backend = parser.add_mutually_exclusive_group()
@@ -439,7 +441,20 @@ def main(argv=None):
     parser.add_argument("--confirm", choices=["CONFIRM"], help="required for scratch or digital-reset")
     parser.add_argument("--timeout-ms", type=int, default=3000, help="per console request")
     parser.add_argument("--output", type=Path, help="fresh JSONL path (default under bench-local/)")
+    argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
+    if args.campaign_plan:
+        if len(argv) != 1:
+            parser.error("--campaign-plan takes no other options")
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from check_promptset import check
+            print(json.dumps(check(campaign=True), indent=2))
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            parser.error(f"Cannot plan the campaign: {error}")
+        finally:
+            sys.path.pop(0)
+        return 0
     if args.list:
         print("\n".join(names()))
         return 0

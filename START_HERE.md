@@ -30,18 +30,24 @@ their own revision. Required merge and release checks still apply.
 
 ## Run the prompts with AgentCore
 
-AgentCore runs a selected list with Codex or Claude Code, one fresh session
-per prompt plus reviews. It reads the order from
+AgentCore runs a selected list with Codex or Claude Code, one prompt at a
+time with separate review. It reads the order from
 [SEQUENCE.json](docs/prompts/SEQUENCE.json) and skips completed rows.
 
 1. Run **AgentCore: Run Prompts** and choose `docs/prompts`.
-2. Choose **All remaining prompts**. Finished prompts are skipped.
+2. Choose the remaining software prompts through 88. Leave 89 for the
+   attended session. Check any unfinished review before advancing.
 3. Let reviews advance after local verification.
 
-Prompt 64 completes software verification locally. Prompts 65 to 85
-measure a real board and need instruments and explicit permission. An
-unequipped run stops at 65 with `BLOCKED`. Neither the software milestone
-nor a pause for hardware starts a CI handoff.
+Prompt 64 verifies the driver. [86–88](docs/prompts/README.md#campaign-preparation-and-measurement)
+prepare all measurements and rehearse one campaign offline. Stop the
+unattended queue after 88. Preview the plan from the checkout with
+`python3 tools/lan925x_hil.py --campaign-plan`. It accesses no hardware.
+
+Run [89](docs/prompts/89_hil-campaign.md) separately with explicit permission,
+equipment and the frozen handoff from 88. The original 65–85 instructions are
+case specifications within 89. They retain individual evidence and gates.
+Neither software completion nor a pause for hardware starts a CI handoff.
 
 Add these to the VS Code **user** settings first. A repository cannot set
 them. Codex needs the first two and Claude Code all three. Adjust the paths.

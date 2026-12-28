@@ -1,5 +1,6 @@
 # 84 — Check the digital I/O mode with a network peer
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [42](42_config-area.md), [65](65_fixture-admission.md)

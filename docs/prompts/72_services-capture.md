@@ -1,5 +1,6 @@
 # 72 — Check timers, pins, PHY status and EEPROM read
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [28](28_eeprom-read.md), [30](30_phy-status.md), [31](31_host-timers.md), [32](32_pin-functions.md), [40](40_idf-exerciser.md), [67](67_startup-capture.md)

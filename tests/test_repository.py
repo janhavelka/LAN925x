@@ -5,6 +5,7 @@ import csv
 import io
 import json
 from pathlib import Path
+from shutil import copyfile
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
@@ -167,7 +168,7 @@ class PromptSetTests(unittest.TestCase):
 
     def fixture(self, states, kinds=("software", "software", "software")):
         # Prompt 2 needs 1. Prompt 3 can proceed independently.
-        index, ledger, reports, prompts = [], [], [], []
+        index, prompts = [], []
         for n, (state, kind) in enumerate(zip(states, kinds), 1):
             name, title, output = f"{n}_test.md", f"Check {n}", f"out-{n}"
             prompts.append(dict(id=n, title=title, file=name, kind=kind, phase="Review",
@@ -181,6 +182,16 @@ class PromptSetTests(unittest.TestCase):
             (self.plan / name).write_text(body, encoding="utf-8")
             prefix = f"| [{n}]({name}) | {title} | "
             index.append(prefix + ("1" if n == 2 else "None") + " |")
+        (self.plan / "SEQUENCE.json").write_text(
+            json.dumps(dict(version=2, runner_ci="deferred", prompts=prompts)), encoding="utf-8")
+        (self.plan / "README.md").write_text("\n".join(index), encoding="utf-8")
+        self.progress(prompts, states)
+
+    def progress(self, prompts, states):
+        ledger, reports = [], []
+        for prompt, state in zip(prompts, states, strict=True):
+            n, title, output = prompt["id"], prompt["title"], prompt["produces"][0]
+            prefix = f"| [{n}]({prompt['file']}) | {title} | "
             link = ""
             if state != "NOT_STARTED":
                 report, sha = f"prompt_{n}.md", "a" * 40
@@ -191,11 +202,71 @@ class PromptSetTests(unittest.TestCase):
                     f"Output: {output}\nChecks: PASS\n\n## Evidence\nReviewed.\n",
                     encoding="utf-8")
             ledger.append(f"{prefix}{state}{link} |")
-        (self.plan / "SEQUENCE.json").write_text(
-            json.dumps(dict(version=2, runner_ci="deferred", prompts=prompts)), encoding="utf-8")
-        (self.plan / "README.md").write_text("\n".join(index), encoding="utf-8")
         (self.plan / "PROGRESS.md").write_text("\n".join(ledger), encoding="utf-8")
         (self.reports / "index.md").write_text("\n".join(reports), encoding="utf-8")
+
+    def campaign(self, states):
+        # Use the actual dependency graph with isolated test evidence.
+        for path in check_promptset.PLAN.glob("[0-9]*.md"):
+            copyfile(path, self.plan / path.name)
+        for name in ("SEQUENCE.json", "README.md"):
+            copyfile(check_promptset.PLAN / name, self.plan / name)
+        data = json.loads((self.plan / "SEQUENCE.json").read_text(encoding="utf-8"))
+        records = data["prompts"] + data["hil_cases"]
+        self.progress(records, [states.get(p["id"], "COMPLETE" if p["kind"] == "software"
+                                           else "NOT_STARTED") for p in records])
+        return data
+
+    def test_only_the_campaign_is_runnable_after_rehearsal(self):
+        self.campaign({88: "PARTIAL"})
+        for target in (None, 65, 85, 89):
+            self.assertEqual(check_promptset.check(self.plan, self.reports, target),
+                             ("88_campaign-rehearsal.md", 66, 68))
+        self.campaign({88: "PARTIAL", 89: "PARTIAL"})
+        with self.assertRaisesRegex(ValueError, "Finish software"):
+            check_promptset.check(self.plan, self.reports)
+        self.campaign({89: "PARTIAL", 65: "BLOCKED"})
+        for target in (None, 65, 85, 89):
+            self.assertEqual(check_promptset.check(self.plan, self.reports, target),
+                             ("89_hil-campaign.md", 67, 68))
+
+    def test_require_the_individual_case_evidence(self):
+        self.campaign({65: "COMPLETE"})
+        with self.assertRaisesRegex(ValueError, "needs a campaign record"):
+            check_promptset.check(self.plan, self.reports)
+        states = dict.fromkeys(range(65, 85), "COMPLETE")
+        states[89] = "COMPLETE"
+        self.campaign(states)
+        with self.assertRaisesRegex(ValueError, "Incomplete HIL"):
+            check_promptset.check(self.plan, self.reports)
+        states[85] = "COMPLETE"
+        self.campaign(states)
+        self.assertEqual(check_promptset.check(self.plan, self.reports), (None, 68, 68))
+
+    def test_suspend_measurements_during_a_software_repair(self):
+        states = {88: "PARTIAL", 89: "BLOCKED", 65: "BLOCKED"}
+        self.campaign(states)
+        self.assertEqual(check_promptset.check(self.plan, self.reports, 65)[0],
+                         "88_campaign-rehearsal.md")
+        states[65] = "COMPLETE"
+        self.campaign(states)
+        with self.assertRaisesRegex(ValueError, "Finish software"):
+            check_promptset.check(self.plan, self.reports)
+
+    def test_protect_case_coverage_and_dispatch_order(self):
+        data = self.campaign({})
+        sequence = self.plan / "SEQUENCE.json"
+        for row, key, value, error in (
+                (data, "hil_cases", [], "Expected HIL cases"),
+                (data["hil_cases"][0], "prepare", 87, "Wrong preparation"),
+                (data["prompts"][-2], "kind", "physical", "Only the final campaign"),
+                (data["prompts"][-1], "depends_on", [64], "requires all preparation")):
+            original = row[key]
+            row[key] = value
+            sequence.write_text(json.dumps(data), encoding="utf-8")
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, error):
+                check_promptset.check(self.plan, self.reports)
+            row[key] = original
 
     def test_skip_blocked_and_resume_partial(self):
         self.fixture(["BLOCKED", "NOT_STARTED", "PARTIAL"])

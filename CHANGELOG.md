@@ -194,6 +194,10 @@ EtherCAT cycle has been qualified.
 
 ### Changed
 
+- Consolidated the 21 physical procedures into one attended campaign (89)
+  after software stages 86–88. Cases 65–85 retain their requirements and
+  evidence keys. In a checkout use `python tools/lan925x_hil.py --campaign-plan`.
+  The new command is offline. Live campaign execution is still planned.
 - Separated the planned read-only host probe from ESC configuration checks
   and defined bus ownership, transfer limits and publication on failure.
 - Audited the plan and decisions against the data sheets. Scoped prompt 1 to

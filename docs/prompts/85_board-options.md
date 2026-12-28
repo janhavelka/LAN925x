@@ -1,5 +1,6 @@
 # 85 — Check port routing, media and test pins
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [65](65_fixture-admission.md)

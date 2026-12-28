@@ -236,7 +236,8 @@ def check_inventory(document, prompts, sources, expected_selectors, registered):
 
 
 def inputs():
-    prompts = {p["id"] for p in read_json(ROOT / "docs/prompts/SEQUENCE.json")["prompts"]}
+    plan = read_json(ROOT / "docs/prompts/SEQUENCE.json")
+    prompts = {p["id"] for p in plan["prompts"] + plan["hil_cases"]}
     sources = {s["id"]: s for s in read_json(ROOT / "docs/reference/sources.json")["sources"]}
     selectors = selectors_from_header((ROOT / "include/LAN925x/Registers.h").read_text(encoding="utf-8"))
     header = (ROOT / "examples/common/FixtureCases.h").read_text(encoding="utf-8")

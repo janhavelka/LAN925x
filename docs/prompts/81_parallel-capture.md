@@ -1,5 +1,6 @@
 # 81 — Qualify one parallel bus configuration
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [40](40_idf-exerciser.md), [60](60_parallel-port.md), [65](65_fixture-admission.md)

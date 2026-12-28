@@ -3,8 +3,9 @@
 1. Read [AGENTS.md](../../AGENTS.md), the [decisions](../decisions.md) and
    [architecture](../architecture.md). Verify the selected prompt, prerequisites
    and producer reports against the current tree. Preserve unrelated work.
-2. Follow [SEQUENCE.json](SEQUENCE.json) in array order. Finish a prompt in one
-   session. `PARTIAL` means an interrupted prompt with actionable work left.
+2. Follow `prompts` in [SEQUENCE.json](SEQUENCE.json) in array order. Finish a
+   software prompt in one session. The attended campaign can span multiple
+   setups. `PARTIAL` means an interrupted prompt with actionable work left.
    `BLOCKED` names the missing input, permission, toolchain or evidence, the
    condition for resuming and the next action. `COMPLETE` needs all evidence
    for the scope its report declares. If a tested contract changes, rerun the
@@ -145,6 +146,13 @@ build in an ignored folder such as `build-idf/` instead.
 
 ## Physical work
 
+Finish all software through [88](88_campaign-rehearsal.md) before the
+single attended [campaign 89](89_hil-campaign.md). Existing references to
+bench prompts 65–85 mean the [case specifications](README.md#hil-cases).
+They supply measurement procedures and evidence keys only. Implement and
+rehearse all commands, firmware, controls, comparison and reporting offline.
+Return defects to software preparation and requalify affected results.
+
 All rules above apply. A bench prompt describes a procedure. It never
 authorizes physical access. Require explicit permission for the fixture and
 case, safe limits and recovery, or report `BLOCKED` with the missing input.
@@ -152,10 +160,14 @@ Keep external outputs inhibited or connected only to approved isolated
 test loads. Stop on unexpected drive, unknown state or uncertain cleanup.
 No automatic retry, provisioning, flashing or irreversible test.
 
-A bench prompt is `COMPLETE` when its cases ran for at least one named
-profile. Record each further part or board as another profile row in the same
-report. A second board that is missing or fails does not reopen the first.
-A measurement that contradicts the driver reopens the software prompt.
+A case needs passing checks on at least one named profile for its declared
+scope. Record each further part or board as another profile row in the same
+report. A second board that is missing or fails does not reopen the first
+profile. Campaign completion requires a complete result for every case.
+A measurement that contradicts the driver reopens the software prompt and
+its dependents under lead control. While preparing a new handoff, mark 89
+and its started cases `BLOCKED`. Retain the old evidence under its exact
+build. Rehearse again before a new measurement.
 
 Repeat [admission](65_fixture-admission.md) for every new setup. Key results
 by model, independently identified revision, board and wiring, PDI, EEPROM
@@ -165,10 +177,11 @@ through the port from [prompt 7](7_idf-port.md). Another live port needs the sam
 evidence of bounded return and retirement. Never use an unsupported
 interface to discover which PDI is present.
 
-A measurement may need an access that the library refuses. Send it as a
-hand-written frame with the bench option from [prompt 40](40_idf-exerciser.md), with the
-controller closed, and run a new startup afterwards. Never relax a refusal in
-the library to make a measurement possible.
+A measurement may need an access that the library refuses. Prepare and
+review the exact frame offline. Only the rehearsed, separately authorized
+procedure may send it with the bench option from [prompt 40](40_idf-exerciser.md),
+with the controller closed. Run a new startup afterwards. Never relax a
+refusal in the library to make a measurement possible.
 
 Use the [qualification procedure](../verification.md#physical-run). Report
 observations and failures, restoration, measured limits and redacted trace

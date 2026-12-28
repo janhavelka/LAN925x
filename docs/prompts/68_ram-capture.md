@@ -1,5 +1,6 @@
 # 68 — Verify process RAM transfers in both directions
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [21](21_buffer-handoff.md), [40](40_idf-exerciser.md), [67](67_startup-capture.md)

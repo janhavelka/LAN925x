@@ -1,5 +1,6 @@
 # 71 — Measure clock reads, SYNC and LATCH
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [40](40_idf-exerciser.md), [44](44_clock-controls.md), [67](67_startup-capture.md)

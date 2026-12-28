@@ -2,7 +2,13 @@
 
 Use the numbered [plan](README.md) to open a prompt. The [ledger](PROGRESS.md)
 and [reports](../reports/index.md) show actual progress. A number identifies
-a task and never a support claim.
+a task or a campaign case and never a support claim.
+
+Bench numbers 65–85 name the [21 case specifications](README.md#hil-cases)
+inside [89](89_hil-campaign.md). [86](86_campaign-baseline.md) prepares
+65–74, including the startup app work previously in 67. [87](87_campaign-options.md)
+prepares 75–85. [88](88_campaign-rehearsal.md) rehearses all branches,
+reports and failure paths before a fixture is connected.
 
 ## Feature map
 
@@ -46,8 +52,8 @@ supply the starting inventory.
 | Beckhoff SPI `0x05` on 53/54 | 61 | 82 | |
 | EEPROM emulation on 53/54, all boot interfaces | 62, 63 | 83 | Storage and content |
 | Access for a slave stack | 34 | 69 | The stack and its adapter |
-| Portable client, cases, console, runner | 35–39 | 65 onward | Product commands |
-| ESP32-S3 with ESP-IDF or Arduino | 7, 40, 41 | 65 onward | Tasks and pins |
+| Portable client, cases, console, runner | 35–39, 86–88 | 65–85 | Product commands |
+| ESP32-S3 with ESP-IDF or Arduino | 7, 40, 41, 86–88 | 65–85 | Tasks and pins |
 | Three-port routing, fiber, test pins | 8, 29, 32 | 85 | Board design |
 
 These functions stay refused, because the host has no way to use them.
@@ -73,10 +79,10 @@ and a refusal or failure test. For a function the network owns, test the
 legal observation and the denied action. For a property that only a meter can
 show, name the bench prompt. Track missing proof as open with its next test.
 If the inventory reveals an uncovered function, add its row and assign it to
-the closest open prompt. If it is too large for that, append a prompt with
-the next free number at the end of the sequence and update the index, ledger
-and this map. Never renumber or rename a prompt, because a running queue
-refers to its file.
+the closest open software prompt. If it is too large, give it the next
+free ID and insert it before the rehearsal. Update the checker, dependencies,
+index, ledger and this map together. Keep 89 last. Preserve existing file
+names and numbers because a running queue refers to them.
 
 Use [decision D12](../decisions.md) for the disputed upper compatibility
 window and [direct timing](../spi.md#direct-timing) for `0x82`. The

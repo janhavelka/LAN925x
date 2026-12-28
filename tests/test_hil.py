@@ -43,6 +43,24 @@ class Replay:
         yield self
 
 
+class Campaign(unittest.TestCase):
+    def test_plan_never_runs_a_fixture(self):
+        output = io.StringIO()
+        with patch.object(hil, "run", side_effect=AssertionError), redirect_stdout(output):
+            self.assertEqual(hil.main(["--campaign-plan"]), 0)
+        plan = json.loads(output.getvalue())
+        self.assertEqual(plan["mode"], "offline-plan")
+        self.assertEqual(plan["campaign"], "89_hil-campaign.md")
+        self.assertEqual([case["id"] for case in plan["cases"]], list(range(65, 86)))
+        self.assertEqual([case["prepare"] for case in plan["cases"]], [86] * 10 + [87] * 11)
+        self.assertEqual(len({case["output"] for case in plan["cases"]}), 21)
+
+    def test_reject_plan_mixed_with_execution(self):
+        for args in (["--port", "COM1"], ["--output", "unused.jsonl"], ["--dry-run"]):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                hil.main(["--campaign-plan", *args])
+
+
 @unittest.skipUnless(__name__ == "__main__", "CTest supplies the console")
 class Runner(unittest.TestCase):
     def setUp(self):

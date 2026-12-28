@@ -69,6 +69,18 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | NOT_STARTED |
 | [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | NOT_STARTED |
 | [64](64_complete-checks.md) | Verify the complete library with every optional function | NOT_STARTED |
+| [86](86_campaign-baseline.md) | Implement the campaign runner and compatibility measurements | NOT_STARTED |
+| [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | NOT_STARTED |
+| [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | NOT_STARTED |
+| [89](89_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | NOT_STARTED |
+
+## HIL cases under 89
+
+The campaign records outcomes here. These are measurements, outside the
+software queue. Keep each result tied to its exact profile and proof.
+
+| Case | Objective | Current state and evidence |
+| --- | --- | --- |
 | [65](65_fixture-admission.md) | Admit one isolated board and its measurement limits | NOT_STARTED |
 | [66](66_wire-capture.md) | Capture the read-only probe on the wire | NOT_STARTED |
 | [67](67_startup-capture.md) | Validate a loaded board through the startup recipe | NOT_STARTED |

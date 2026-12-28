@@ -16,8 +16,12 @@ selection, including physical prompts, reviews and resumed runs.
 | Goal | Command |
 | --- | --- |
 | First complete software target, the [standalone check](39_standalone-checks.md) | `python3 scripts/check_promptset.py --target 39 --next` |
-| Shortest path to a board that passes startup validation | `--target 67` |
-| One measured `0x80` baseline | `--target 74` |
+| Finish the software and rehearse every HIL case offline | `--target 88` |
+| Prepare for one attended HIL campaign | `--target 89` |
+
+Targets 65–85 select the campaign and its preparation. They cannot dispatch
+an individual bench prompt. Preview the full list and software still due with
+`python3 tools/lan925x_hil.py --campaign-plan`. This reads local metadata only.
 
 To run many prompts in a row see [running with AgentCore](../../START_HERE.md#run-the-prompts-with-agentcore).
 Review blocked rows when inputs become available. An empty queue may mean

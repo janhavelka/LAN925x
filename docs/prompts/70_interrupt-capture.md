@@ -1,5 +1,6 @@
 # 70 — Measure interrupt service and both watchdogs
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [23](23_al-events.md), [24](24_watchdogs.md), [40](40_idf-exerciser.md), [67](67_startup-capture.md)

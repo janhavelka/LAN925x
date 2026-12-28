@@ -1,5 +1,6 @@
 # 77 — Measure power transitions and wake causes
 
+Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [40](40_idf-exerciser.md), [49](49_wake-sources.md), [67](67_startup-capture.md)

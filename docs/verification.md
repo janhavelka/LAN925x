@@ -155,6 +155,13 @@ Host builds, SDK builds and measurements have separate evidence.
 
 ## Physical run
 
+Preview [the campaign](prompts/89_hil-campaign.md) with
+`python3 tools/lan925x_hil.py --campaign-plan`. The plan reads metadata
+only. Its software list comes from the ledger. Also check outstanding
+AgentCore reviews. The command certifies no hardware readiness.
+[86–88](prompts/README.md#campaign-preparation-and-measurement) must
+deliver the tested execution and evidence bundle before the bench session.
+
 Use an isolated, authorized test fixture with benign I/O. Print the
 [worksheet](reference/LAN925x-bring-up.pdf). Record order code, silicon and
 board revisions, power, clock, reset, straps, firmware build, memory mode
