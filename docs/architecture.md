@@ -289,8 +289,11 @@ Choose `DualData`, `DualIo`, `QuadData` or `QuadIo` before startup.
 Begin with a known SPI reset state. Supply the actual SCK frequency,
 the board limit for **every** selected phase, the number of routed
 bidirectional SIO lines (two or four) and guaranteed CS inactive time
-in nanoseconds. Check the multiplexed pads, pulls, turnaround, mode
-0 or 3 and EEPROM route independently. A quad format or SQI needs all
+in nanoseconds. In mode 0 or 3 the lane port must assert CS at least
+5 ns before the first SCK transition and keep it asserted at least
+5 ns after the last transition. See the [timing calculation](spi.md#multi-lane-instructions).
+Check the multiplexed pads, pulls, turnaround and EEPROM route
+independently. A quad format or SQI needs all
 four data lines. To size transfers offline, set `spi.lanes` on a separate
 profile copy for `hostReadBytes`, `planFifoBurst`, `planDirect` or
 `planDirectConfig`. Use the intended active format, including `Sqi` for

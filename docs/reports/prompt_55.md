@@ -1,7 +1,7 @@
 # Prompt 55 — Add an optional multi-lane SPI transport
 
-Status: PARTIAL
-Revision: 5e01170c8da122811c0346f774aa6aadd75a290b
+Status: COMPLETE
+Revision: ec9f83beca86b88e81324c04229ca6c04ed83124
 Output: lane-transport
 Checks: PASS
 
@@ -245,8 +245,8 @@ diff over `75f7117` with 59 passing suites and repository checks.
 
 ### Phase c independent review and fixes
 
-Reviewed the entire change from `26db6eb` through the dispatch revision
-above, including the recovered poll and wake changes. Two fresh parallel
+Reviewed the entire change from `26db6eb` through `5e01170`,
+including the recovered poll and wake changes. Two fresh parallel
 read-only reviews covered sources and rights, and independent pin vectors
 and test coverage. Rechecked the findings against the implementation,
 the original figures and notes in the verified cache and the contracts
@@ -314,11 +314,50 @@ On the working changes over `5e01170` the following checks passed.
   environment helper, SDK Python and GNU 15.2.0 at the verified
   revision `051e4c4eb20346e043cdd47bc388fde75ff8af63`.
 
-### Remaining work
+### Phase d acceptance
 
-Phase c review is complete. Keep 55 PARTIAL for phase d acceptance
-on the exact clean revision after the wrapper checks and commits this
-change. The prior native receipt does not cover this correction.
+The wrapper verified main equal to origin/main at the revision above.
+The native receipt on the phase c changes over `5e01170` passed.
+The clean acceptance receipt for `ec9f83b` passed whitespace, strict
+C++17 Release configure and build with default options, 59 suites,
+the offline budget example, eligibility and reports, repository
+integrity and 17 repository tests. The LAN9253 example used 592 B
+for 96 B of input and 640 B for 112 B, both with four SyncManagers.
+
+Two fresh parallel read-only reviews checked the final timing change
+against the original manuals and independently checked pin samples
+and field coverage. Verified all 32 cached PDFs and rechecked the
+opcode widths, register waits and timing figures cited above.
+
+- DS00001909A figures 10-7 and 10-13 (pp. 109 and 115). For a dual
+  data BYTE_TEST read send `3B 00 64 00` serially. Release SIO0
+  after rising edge 32 before the falling edge that launches the
+  first pair. Read `0201 1003 1211 2013` on SIO1 and SIO0 for
+  48 clocks total. For IRQ_CFG send `32 00 54` serially, then
+  drive `0101 0001 0000 2211` on both lines. The write takes
+  40 clocks without turnaround.
+- LAN9252 figure 10-17 leaves the half-cycle across CS ambiguous.
+  Clarified the [lane port contract](../architecture.md#multi-lane-spi)
+  and [timing notes](../spi.md#multi-lane-instructions). Allow at least
+  5 ns of setup and hold at the first and last SCK transitions in both
+  modes. This preserves the 15 ns allowance used in phase c. At
+  46 MHz five periods plus that allowance give 123 whole ns.
+  The remaining 57 ns must come from CS inactive time.
+- Rechecked 24 focused all-option Release suites including the chip
+  model, passive fixture, reset, register and buffer paths, direct
+  timing and rates, poll limits and wake. All passed. The lane,
+  field and buffer suites also passed with trapping UBSan and
+  libstdc++ assertions. The inventory self-test passed.
+- Matched all 87 inputs in each phase c extraction, comparing the
+  reserialized ESP-IDF manifest as YAML. Reran the six enabled test
+  programs listed above against each package. All passed. Rechecked
+  the ESP32-S3 consumer sources, build settings, component symbols,
+  maps and binaries with lanes on and off. No target rebuild was
+  needed. Closure changes only documentation and progress records.
+
+Eligibility selects [56](../prompts/56_lane-port.md) with 55 complete.
+
+### Evidence limits
 
 No live case or console command until bidirectional routing, bus
 turnaround and independent recovery are verified. The example port

@@ -170,11 +170,16 @@ read against the guaranteed interval from the previous command's final
 sample to the last address sample. For N header samples, count N−1 full
 periods, CS inactive time and up to one more period for the transition.
 The [lane check](../src/MultiLane.cpp) credits at most 15 ns for it.
-CS hold and setup contribute 5 ns each. Mode 0 includes the final
-high phase and mode 3 the first low phase, each at least 5.5 ns.
+For every `LanePort` transfer, allow at least 5 ns from CS assertion
+to the first SCK transition and at least 5 ns from the last SCK
+transition to CS release. Mode 0 then includes the final high phase
+and mode 3 the first low phase, each at least 5.5 ns.
 Round down to whole nanoseconds. Ignore length and dummy clocks.
-See DS00001909A figure 10-17 and table 10-3 (p. 119), DS00003421B
-and DS00003422B figure 9-22 and table 9-4 (pp. 177–178 and 198–199).
+DS00003421B and DS00003422B show both polarities in figure 9-22
+with limits in table 9-4 (pp. 177–178 and 198–199). DS00001909A
+figure 10-17 shows setup and hold relative to rising edges (p. 119,
+table 10-3). For LAN9252 the first and last transition requirement
+is a conservative port guarantee. Verify it on the board before use.
 
 The longest requirement is 180 ns. At 80 MHz with 50 ns inactive,
 the shortest SPI header gives 200 ns and SQI gives only 125 ns.
