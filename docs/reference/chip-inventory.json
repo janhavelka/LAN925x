@@ -19993,7 +19993,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20025,7 +20025,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20057,7 +20057,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20089,7 +20089,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20121,7 +20121,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20153,7 +20153,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",
@@ -20185,7 +20185,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9254": {
           "pdi_read": "n/a",
@@ -20208,7 +20208,7 @@
       "disposition": "operation",
       "reason": "Selected by EEPROM; chip mode and pin routing must permit HBI.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": [],
+      "test_names": ["bus-cycles"],
       "variants": {
         "LAN9254": {
           "pdi_read": "n/a",

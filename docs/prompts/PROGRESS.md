@@ -90,3 +90,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [83](83_emulation-capture.md) | Observe an emulated EEPROM boot and reload | NOT_STARTED |
 | [84](84_digital-capture.md) | Check the digital I/O mode with a network peer | NOT_STARTED |
 | [85](85_board-options.md) | Check port routing, media and test pins | NOT_STARTED |
+
+Prompt 57's [`bus-cycles`](../reports/prompt_57.md) covers offline plans for
+compatible and direct HBI modes. Execution and physical timing remain open
+under prompts 58–60 and 81.

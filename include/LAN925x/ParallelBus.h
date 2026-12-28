@@ -31,7 +31,7 @@ struct ParallelProfile {
     bool aleHigh{};
     bool qualifyAle{};
     ParallelWait wait{}; ///< Fixed uses time bounds, including when WAIT_ACK is unwired.
-    bool waitHigh{};
+    bool waitHigh{}; ///< WAIT level. True for push-pull, false for open drain or fixed delay.
     bool delayReadAck{};
     bool nonPostedWrite{};
     bool byteEnableHigh{};
@@ -66,7 +66,8 @@ struct ParallelHistory {
     bool readCompleted{};
     /// Elapsed since prior strobe became inactive. Empty for an idle bus with no prior cycle.
     std::optional<std::uint32_t> idleNs{};
-    bool postedWritePending{}; ///< Prior direct core write may still be pending.
+    bool postedWritePending{}; ///< Carry from the last completed plan, including index writes.
+    std::uint16_t priorRecoveryNs{}; ///< Last completed cycle's recoveryNs, zero on a fresh bus.
 };
 
 enum class ParallelAddressPin : std::uint8_t { AleLow, AleHigh, Address };
@@ -91,6 +92,7 @@ struct ParallelTiming {
     std::uint16_t dataReleaseNs{}; ///< Read strobe/CS inactive to guaranteed high impedance.
     std::uint16_t ackSampleAfterNs{}; ///< Earliest ACK sample after both CS and strobe are active.
     std::uint16_t ackToDataNs{};
+    std::uint16_t waitReleaseNs{}; ///< CS inactive to WAIT_ACK high impedance, if enabled.
 };
 
 struct ParallelCycle {
@@ -111,7 +113,7 @@ struct ParallelCycle {
     std::uint8_t beMask{}; ///< Driven BE pins for this cycle, bit 0 for BE0.
     std::uint8_t beLevels{};
     bool waitForAck{};
-    bool waitHigh{};
+    bool waitHigh{}; ///< Sample the opposite level for ACK, only while CS is active.
     bool indexSetup{}; ///< Internal index programming. No caller payload in this cycle.
     bool completesDword{}; ///< Only here does a DWORD write or read effect take place.
     ParallelTiming timing{};
@@ -121,6 +123,7 @@ struct ParallelPlan {
     ParallelStatus status{ParallelStatus::InvalidProfile};
     std::array<ParallelCycle, 8> cycles{}; ///< At most four index writes and four data cycles.
     std::uint8_t count{};
+    bool postedWritePending{}; ///< Assume this only after all planned cycles succeed.
 };
 
 /// Plans one operation without reading a clock, invoking a port, or updating history.
@@ -135,7 +138,10 @@ struct ParallelPlan {
 /// executes one data strobe and ends it even on failure. Release
 /// deasserts CS, leaves strobes inactive and relinquishes the shared pins.
 /// Use at most one callback of each applicable kind per cycle. The caller
-/// observes recovery and allows time for release. No callback may retry.
+/// observes recovery and allows time for release, including WAIT_ACK turn-off.
+/// Keep CS active from the first qualified ALE or data strobe through the
+/// end of the data strobe. Meet both the minimum strobe and ACK/data timing
+/// when handshaking. Bound ACK samples even if time stalls. No callback may retry.
 /// Result counts are bytes driven/sampled, with address and release reporting
 /// zero data bytes. ClockActivity denotes pin activity. A positive refusal
 /// guarantees no pin activity. Preserve late return, generation changes,

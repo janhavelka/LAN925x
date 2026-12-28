@@ -1,13 +1,17 @@
 # Prompt 57 — Define the parallel bus port and plan its cycles
 
 Status: COMPLETE
-Revision: 64b5a0dd9d0ca897adf4bfb45740c10460b61928
+Revision: c9f3a2072e714dbffa00d20acb5c8a9302efd90d
 Output: bus-cycles
 Checks: PASS
 
 ## Evidence
 
-The worktree adds the optional [port contract](../../include/LAN925x/ParallelBus.h),
+The independent review started at the revision above. The original task base
+was `64b5a0dd9d0ca897adf4bfb45740c10460b61928`. The implementation at
+`fbd74de` and the review checkpoint had identical trees. Reviewed all 14
+changed paths and tested the corrections on top of that checkpoint.
+The feature adds the optional [port contract](../../include/LAN925x/ParallelBus.h),
 the [offline planner](../../src/ParallelBus.cpp) and the [host vectors](../../tests/test_parallel_bus.cpp).
 The prerequisites are the completed [system framing](prompt_6.md),
 [startup recipe](prompt_8.md) and [standalone acceptance](prompt_39.md).
@@ -27,48 +31,78 @@ are specific to each edition.
 
 AN3764 DS00003764A pp. 2 and 11–17 and the [strap review](../hardware.md#port-and-strap-review)
 confirm that CHIP_MODE 10 and 11 cannot use the parallel interface.
+For PDI `0x94`, AN3764 Table 4 repeats the description of `0x93`.
+The LAN9253 and LAN9254 selection tables on pp. 368 and 390 both specify
+direct indexed 8-bit. The vectors and planner use that assignment.
 The [source index](../reference/README.md#manufacturer-pdfs) links the original editions.
 The tests use original pin expectations and a small independent strobe-counter
 model. No third-party code, figures, tables or PDF extracts are included.
 
-The plans use ALEHI before ALELO in dual-phase mode and apply 13 ns of
-recovery before any next address or strobe. The direct fixed-delay plans
-use a full access bound even at system and indexed local registers, whose
-handshake follows the direct mode. The 16-bit core read bound is 320 ns,
-or 580 ns with a pending write. An observed ACK is sampled only after
-the 10 ns assertion window. Normal read ACK needs another 5 ns before
-sampling data. Fixed timing retains that margin when adding the
-20 ns delayed ACK allowance. These are datasheet-derived values.
+The plans use ALEHI before ALELO in dual-phase mode. The timing review
+compared the mux and indexed tables on 52 pp. 79, 81 and 99–101, 53
+pp. 118–140 and 54 pp. 129–139 and 152–161. The separate bus uses 54
+pp. 141–150. A normal direct 16-bit read allows 315 ns to ACK and another
+5 ns for data, or 580 ns total with a pending word write. The equivalent
+8-bit bounds are 240 and 440 ns. Fixed timing retains that data margin
+when adding the 20 ns delayed ACK allowance.
 
 The planner checks for a complete set of distinct DWORD units before it
 emits a cycle. The test model completes after the documented count even
 when fed a repeated unit. Single-unit polling uses the catalog entries for
 BYTE_TEST, HW_CFG, PMT_CTRL and RESET_CTL, which are marked readable during
-reset or startup in the three sheets. Indexed plans can poll a local
+reset or startup in the three sheets (52 pp. 42, 47, 303–304, 53 pp. 50,
+56, 376–377 and 54 pp. 50, 56, 398–399). Indexed plans can poll a local
 index before admitting any pointer writes. Separate and multiplexed
 plans allow the first BYTE_TEST read directly.
 
+### Independent audit and corrections
+
+- The new regression vectors failed against the checkpoint archive.
+  Active-low push-pull was admitted as a handshake despite `0x0150[1:0]`
+  being zero. The timing illustrations use that polarity, but the HBI
+  pin descriptions on 53 and 54 p. 22 explicitly disable the signal for
+  zero. Following §8.2.4 and the configuration fields on pp. 316 and 337,
+  accept active-low open drain and active-high push-pull for a driven pin.
+  Sample ACK only after the 10 ns assertion window. Include the 9 ns
+  WAIT_ACK release bound after deselection.
+- In a direct indexed byte poll the checkpoint gave the four pointer
+  writes 32 ns each and the read 240 ns. The posted cycles on 53
+  pp. 112–115 and 54 pp. 123–126 can assert WAIT on the trailing write
+  edge. Reserve 32, 200, 200, 200 and 440 ns respectively from idle.
+  The same rule covers successive system writes. The plan carries the
+  final pending indication for the next operation. Non-posted writes
+  wait for their own completion.
+- The data sheets list 13 ns of strobe recovery. AN3764 Table 7 note 1
+  on p. 16 gives 160 ns between writes for core registers in its LAN9253
+  multiplexed example. Conservatively allow that interval after a
+  multiplexed direct core register write on both 53 and 54 before any
+  next cycle. Carry the last recovery limit in the caller's history.
+  The 159/160 ns boundary and normal RAM recovery are tested. Resolve
+  the actual margin on the selected board in prompt 81.
+- Refuse core values wider than the requested byte or word before
+  packing. Added checks for actual direction reversals, address masks,
+  intermediate bytes, invalid units and the first read after low power.
+  The [inventory](../reference/chip-inventory.json) associates all 16 PDI
+  rows with `bus-cycles`. Direct execution still belongs to prompt 59.
+
 ### Local verification
 
-- Strict GCC 15.1 C++17 Release built the default, parallel-only and
-  all-option configurations. The Windows sandbox stalled the normal
-  Ninja subprocesses. The replay used compiler detection from the
-  previous build with the same compiler, configured CMake afresh and
-  ran its generated compile and link commands. The resulting CTest
-  files and logs are under `C:/esp/build/p57-checks`.
-- Fresh CTest passed 59/60 default, 59/60 parallel-only and 60/61
-  all-option suites in Release. The all-option trapping UBSan and
-  libstdc++ assertions run also passed 60/61. The disabled test
-  checks header omission.
-  The enabled tests check the planned sequences and refusals.
-  `fixture_runner` hit the same Windows asynchronous pipe denial
-  recorded in [prompt 56](prompt_56.md). The outside-sandbox approval
-  request failed. The runner, simulated cases, console and existing
-  library implementations match the prior inputs. The console links
-  no parallel planner in any configuration. Retained the unchanged
-  process-runner evidence from `lan925x-loop/p56/all-ctest.log`.
-  Replayed 16 separable runner tests against each current Release
-  console. All passed. Fresh end-to-end pipe replay remains unverified.
+- Fresh strict GCC 15.1 C++17 builds used CMake with MinGW Makefiles
+  after Ninja stalled during compiler detection. Release passed 60/60
+  CTest cases with defaults, 60/60 with parallel only and 61/61 with
+  all options and console maintenance. Debug with all options, trapping
+  UBSan and libstdc++ assertions passed 61/61. Each configuration compiled
+  the public headers separately. The disabled test checks omission of the
+  parallel declarations. The enabled tests check the cycles and refusals.
+  Logs, JUnit files and reconciled inventory CSVs are under
+  `C:/esp/build/p57-audit2`.
+- Reproduced the previous `fixture_runner` failure. The sandbox denied
+  the Windows asyncio named pipe open. The fresh runs used console
+  Python 3.11 and a temporary event-loop policy in the build directory
+  that attaches anonymous subprocess pipes to asyncio. All 19 runner
+  tests ran against the real simulated console, including all case and
+  script subprocesses. No runner, test assertion or system Python setting
+  changed. The default Windows named-pipe backend remains unverified here.
 - GNU nm confirmed that the default archive omits parallel bus code.
   The all-option archive has one new executable symbol,
   `planParallel`, and no new undefined or writable symbols compared
@@ -79,12 +113,13 @@ plans allow the first BYTE_TEST read directly.
 - The PlatformIO and pinned ESP-IDF component packers each verified
   and extracted 89 files. Both external consumers passed in exported
   CMake target and direct source builds, with the feature enabled.
-  Each extracted target also passed the full parallel vectors. The
+  All four builds passed the full parallel vectors. Compiler dependencies
+  matched the extracted sources and headers with no checkout paths. The
   packaged PlatformIO native consumer built and printed the 112-byte
-  measurement result. That build pulled in the missing SCons helper.
-  The process-local Python 3.11 console avoided the Windows temporary
-  directory failure. The ESP-IDF pack subprocess used the pinned
-  v6.1.1 interpreter.
+  measurement result. The SDK packer used its v6.1.1 Python interpreter.
+  A process-local temporary directory helper allowed both packers to
+  inherit permissions inside the build scratch directory after the
+  sandbox denied access to Python 3.12 private temporary folders.
 - Repository metadata, 17 repository tests, prompt metadata, 32 cached
   PDF hashes and the inventory self-test passed. The inventory validates
   309 rows and 132 public selectors, including 21 rejection cases.

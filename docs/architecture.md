@@ -359,12 +359,33 @@ in HBI_CFG before using an indexed pair or the FIFO bypass. Polling permits
 a single read of BYTE_TEST, HW_CFG, PMT_CTRL or RESET_CTL. An indexed
 startup can first read index 0, then program the pointer to BYTE_TEST.
 The host must observe a completed read after initialization or return to D0
-before planning writes. Supply the actual inactive interval since the last
-strobe and allow the same recovery between the plan's units.
+before planning writes. Clear the history on either transition. A read
+that straddles the return to D0 does not qualify.
+
+Only after every cycle completes successfully, copy the plan's
+`postedWritePending` into `ParallelHistory` and the last cycle's
+`timing.recoveryNs` into `priorRecoveryNs`. Supply the measured inactive
+time as `idleNs`.
+Within a plan allow each cycle's recovery before starting the next one.
+The minimum is 13 ns. After a multiplexed direct write below `0x1000`,
+allow 160 ns for the core register restriction in AN3764 Table 7 note 1.
+Register-specific [back-to-back waits](spi.md#pin-and-register-timing)
+remain separate from pin recovery.
+
+On LAN9253/54 the two WAIT_ACK bits in `0x0150` select disabled
+(`00`, fixed timing), active-low open drain (`01`) or active-high
+push-pull (`10`). The pin tables on p. 22 rule out using `00` for the
+active-low push-pull examples in the timing figures. The compatible modes
+use fixed timing even with the pin enabled. Direct mode accounts for a
+possible pending write after each posted strobe, including each index
+write. With a handshake, honor both the minimum strobe width and the
+ACK-to-data interval. Allow the pin to turn off after CS goes inactive.
 
 The four port callbacks accept one absolute deadline in monotonic
-microseconds. The adapter applies the nanosecond timing, ends the strobe
-and reports progress and unresolved effects through `OperationResult`.
+microseconds. Each of at most eight cycles has one address callback, one
+read or write and one release. The adapter applies the nanosecond timing,
+ends the strobe and reports progress and unresolved effects through
+`OperationResult`.
 The planner never invokes these callbacks or advances caller state.
 Treat an uncertain unit or interrupted DWORD as an unknown HBI counter
 and close the current access before recovery. The chip counts strobes,

@@ -86,16 +86,24 @@ void trace(Device part, const Wire& wire, bool supported, unsigned writeSetup) {
                 continue;
             }
             const unsigned data = indexed ? count : 0u;
-            check(plan.status == Status::Ready && plan.count == data + count, "cycle count", pdi);
+            const unsigned muxMask = pdi >= 0x90 ? (count == 2 ? 0x3FFFu : 0x7FFFu) :
+                                                  (count == 2 ? 0x07FFu : 0x0FFFu);
+            const unsigned liveMask = indexed ? (count == 2 ? 0x1Eu : 0x1Fu) :
+                                                (count == 2 ? 0xFFFEu : 0xFFFFu);
+            check(plan.status == Status::Ready && plan.count == data + count &&
+                  plan.postedWritePending == (pdi >= 0x90 && direction == Direction::Write),
+                  "cycle count and trailing write", pdi);
             for (unsigned i = 0; i < count; ++i) {
                 const auto& c = plan.cycles[data + i];
                 const unsigned step = count == 2 && !mux ? 2u : 1u;
                 check(c.addressCount == (wire.high < 0 ? 1 : 2), "address phase count", pdi);
                 if (wire.high >= 0)
                     check(c.address[0].pin == Address::AleHigh &&
+                          c.address[0].mask == (muxMask >> 8) &&
                           c.address[0].value == unsigned(wire.high), "ALEHI then ALELO", pdi);
                 const auto& low = c.address[wire.high < 0 ? 0u : 1u];
                 check(low.pin == (mux ? Address::AleLow : Address::Address) &&
+                      low.mask == (wire.high >= 0 ? 0xFFu : mux ? muxMask : liveMask) &&
                       low.value == wire.first + step * i &&
                       (i + 1u != count || low.value == wire.last), "ALELO or live address", pdi);
                 check((mux || count == 4 || !(low.mask & 1)) && c.selectDuringAddress == mux &&
@@ -111,11 +119,18 @@ void trace(Device part, const Wire& wire, bool supported, unsigned writeSetup) {
                       c.timing.directionSetupHoldNs == (style == ParallelStrobes::DirectionEnable ? 5 : 0) &&
                       c.timing.recoveryNs == 13 && c.timing.dataReleaseNs == (read ? 9 : 0) &&
                       c.timing.dataSetupNs == (read ? 0 : writeSetup), "board timing", pdi);
-                check(c.timing.fixedActiveNs == (read && pdi >= 0x90 ? (count == 2 ? 320 : 240) : 32),
-                      "data strobe timing", pdi);
+                const bool directRead = read && pdi >= 0x90;
+                const bool pending = data + i > 0 && (i == 0 || !read) && pdi >= 0x90;
+                unsigned active = 32;
+                if (directRead) active = count == 2 ? (pending ? 580 : 320) : (pending ? 440 : 240);
+                else if (pending) active = count == 2 ? 280 : 200;
+                check(c.timing.fixedActiveNs == active && c.timing.strobeMinNs == (directRead ? 0 : 32) &&
+                      c.timing.cycleMinNs == (directRead ? 0 : 45), "data strobe timing", pdi);
+                const unsigned expected = i == 0 ? wire.firstData : i + 1 == count ? wire.lastData :
+                                          i == 1 ? 0x65u : 0x43u;
                 check(c.dataBytes == 4 / count && c.swapDataBytes == (count == 2) &&
-                      (i != 0 || c.output == wire.firstData) &&
-                      (i + 1u != count || c.output == wire.lastData) &&
+                      c.payloadBytes == c.dataBytes && c.valueByte == (count - 1 - i) * c.dataBytes &&
+                      (read || c.output == expected) &&
                       c.completesDword == (i + 1u == count), "DWORD wire units and commit edge", pdi);
             }
             if (indexed) {
@@ -126,6 +141,11 @@ void trace(Device part, const Wire& wire, bool supported, unsigned writeSetup) {
                       last.address[0].value == (count == 2 ? 0x12 : 0x13) &&
                       last.output == (count == 2 ? (pdi < 0x90 ? 0xFC03 : 0xFC3F) : 0xFC),
                       "native index writes in configured byte order", pdi);
+                if (count == 4)
+                    check(plan.cycles[1].address[0].value == 0x11 && plan.cycles[1].output == 0 &&
+                          plan.cycles[2].address[0].value == 0x12 &&
+                          plan.cycles[2].output == (pdi < 0x90 ? 0x03 : 0x3F),
+                          "middle bytes of big-endian index 2", pdi);
             }
         }
     }
@@ -232,7 +252,8 @@ void indexedAndFifo() {
     odd.coreBytes = 1;
     plan = planParallel(p, odd, {true, 13, true});
     check(plan.count == 3 && plan.cycles[0].output == 0x1201 && plan.cycles[1].output == 0 &&
-          plan.cycles[0].timing.fixedActiveNs == 280 && plan.cycles[2].timing.fixedActiveNs == 320 &&
+          plan.cycles[0].timing.fixedActiveNs == 280 && plan.cycles[1].timing.fixedActiveNs == 280 &&
+          plan.cycles[2].timing.fixedActiveNs == 580 &&
           plan.cycles[2].address[0].value == 0x04 && plan.cycles[2].payloadBytes == 1 &&
           plan.cycles[2].readShift == 8, "indexed BE0 disables the low byte on an odd access");
     p.order = ParallelOrder::Big;
@@ -242,6 +263,92 @@ void indexedAndFifo() {
           "indexed big endian swaps the byte enables via the index register");
 }
 
+void indexedTiming(Device part) {
+    // Figures for indexed direct access show WAIT asserting on the trailing
+    // edge of a posted index write. The next strobe can encounter that write.
+    auto p = profile(part, 0x94);
+    ParallelAccess poll{Target::SystemPoll, Direction::Read, 0x3067};
+    poll.pair = 1;
+    reject(p, poll, {}, Status::FirstReadRequired);
+    const auto plan = planParallel(p, poll, {true, 13, false});
+    constexpr unsigned pin[]{8, 9, 10, 11, 15};
+    constexpr unsigned data[]{0x64, 0x30, 0, 0};
+    constexpr unsigned active[]{32, 200, 200, 200, 440};
+    check(plan.count == 5 && !plan.postedWritePending, "index 1 followed by BYTE_TEST byte 3", p.pdi);
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto& c = plan.cycles[i];
+        check(c.address[0].value == pin[i] && c.address[0].mask == 31 &&
+              c.indexSetup == (i < 4) && (i == 4 || c.output == data[i]) &&
+              c.direction == (i == 4 ? Direction::Read : Direction::Write) &&
+              c.timing.fixedActiveNs == active[i] && !c.completesDword, "posted pointer sequence", p.pdi);
+    }
+    p.nonPostedWrite = true;
+    const auto sync = planParallel(p, poll, {true, {}, false});
+    check(sync.count == 5 && sync.cycles[0].timing.fixedActiveNs == 200 &&
+          sync.cycles[3].timing.fixedActiveNs == 200 && sync.cycles[4].timing.fixedActiveNs == 240,
+          "non-posted pointer retires before data", p.pdi);
+}
+
+void refusalsAndTurnaround() {
+    auto p = profile(Device::Lan9254, 0x91);
+    ParallelAccess poll{Target::SystemPoll, Direction::Read, 0x3064};
+    ParallelAccess write{Target::SystemDword, Direction::Write, 0x3054};
+    write.unitCount = 2;
+    const auto read = planParallel(p, poll, {});
+    check(read.count == 1 && read.cycles[0].direction == Direction::Read, "initial read");
+    reject(p, write, {true, 0, false}, Status::RecoveryRequired);
+    const auto next = planParallel(p, write, {true, 13, false});
+    check(next.count == 2 && next.cycles[1].timing.fixedActiveNs == 280, "second posted word");
+    reject(p, poll, {true, 12, true}, Status::RecoveryRequired);
+    // Entering low power discards both prior read and posted-write history.
+    reject(p, write, {}, Status::FirstReadRequired);
+    reject(p, {Target::SystemPoll, Direction::Read, 0x64}, {}, Status::InvalidAccess);
+    reject(p, {Target::SystemPoll, Direction::Read, 0x3065}, {}, Status::InvalidAccess);
+    reject(p, {Target::SystemPoll, Direction::Write, 0x3064}, {}, Status::InvalidAccess);
+    write.address = 0x4000;
+    reject(p, write, {true, {}, false}, Status::InvalidAccess);
+    write.address = 0x3054;
+    write.units[1] = 255;
+    reject(p, write, {true, {}, false}, Status::InvalidAccess);
+    p.addressing = ParallelAddressing::DualLatch;
+    reject(p, poll, {}, Status::InvalidProfile);
+    p = profile(Device::Lan9252, 0x89);
+    p.wait = ParallelWait::OpenDrain;
+    reject(p, {}, {}, Status::InvalidProfile);
+    p = profile(Device::Lan9253, 0x8B);
+    p.nonPostedWrite = true;
+    reject(p, {}, {}, Status::InvalidProfile);
+    p = profile(Device::Lan9253, 0x95);
+    p.byteEnablesConnected = true;
+    reject(p, {}, {}, Status::InvalidProfile);
+}
+
+void coreRecovery() {
+    for (auto part : {Device::Lan9253, Device::Lan9254}) {
+        auto p = profile(part, 0x91);
+        p.nonPostedWrite = true;
+        ParallelAccess word{Target::CoreUnit, Direction::Write, 0x0120, 0x4321};
+        word.coreBytes = 2;
+        auto plan = planParallel(p, word, {true, {}, false});
+        const auto recovery = plan.cycles[0].timing.recoveryNs;
+        check(plan.count == 1 && recovery == 160 && !plan.postedWritePending,
+              "AN3764 Table 7 core register recovery", p.pdi);
+        reject(p, word, {true, 159, false, recovery}, Status::RecoveryRequired);
+        check(planParallel(p, word, {true, 160, false, recovery}).count == 1,
+              "core recovery boundary", p.pdi);
+        word.address = 0x1000;
+        plan = planParallel(p, word, {true, 13, false});
+        check(plan.count == 1 && plan.cycles[0].timing.recoveryNs == 13,
+              "RAM uses standard recovery", p.pdi);
+        word.value = 0x10000;
+        reject(p, word, {true, {}, false}, Status::InvalidAccess);
+        p.byteEnablesConnected = true;
+        word.coreBytes = 1;
+        word.value = 0x100;
+        reject(p, word, {true, {}, false}, Status::InvalidAccess);
+    }
+}
+
 void directCycles(Device part, unsigned pdi) {
     auto p = profile(part, pdi);
     const bool wide = p.dataBits == 16;
@@ -249,8 +356,16 @@ void directCycles(Device part, unsigned pdi) {
     a.coreBytes = wide ? 2 : 1;
     const ParallelHistory pending{true, 13, true};
     auto plan = planParallel(p, a, pending);
-    check(plan.count == 1 && plan.cycles[0].timing.fixedActiveNs == (wide ? 580 : 440), "pending write read delay", pdi);
+    check(plan.count == 1 && plan.cycles[0].timing.fixedActiveNs == (wide ? 580 : 440) &&
+          !plan.cycles[0].waitForAck && plan.cycles[0].timing.waitReleaseNs == 0,
+          "pending write read delay", pdi);
+    p.wait = ParallelWait::PushPull; // Polarity and buffer bits both clear disable the pin.
+    reject(p, a, pending, Status::InvalidProfile);
     p.wait = ParallelWait::OpenDrain;
+    plan = planParallel(p, a, pending);
+    check(plan.count == 1 && plan.cycles[0].waitForAck && !plan.cycles[0].waitHigh &&
+          plan.cycles[0].timing.ackToDataNs == 5 && plan.cycles[0].timing.waitReleaseNs == 9,
+          "open-drain ACK and pin release", pdi);
     p.delayReadAck = true;
     plan = planParallel(p, a, pending);
     check(plan.count == 1 && plan.cycles[0].waitForAck && plan.cycles[0].timing.ackSampleAfterNs == 10 &&
@@ -301,6 +416,10 @@ int main() {
     }
     dwordRules();
     indexedAndFifo();
+    indexedTiming(Device::Lan9253);
+    indexedTiming(Device::Lan9254);
+    refusalsAndTurnaround();
+    coreRecovery();
     auto invalid = profile(Device::Lan9254, 0x8B);
     invalid.dataBits = 8;
     reject(invalid, {}, {}, Status::InvalidProfile);

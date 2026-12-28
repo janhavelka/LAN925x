@@ -8,6 +8,8 @@
 namespace lan925x {
 namespace {
 
+constexpr std::uint16_t strobeRecoveryNs = 13;
+
 bool valid(const ParallelProfile& p) noexcept {
     if (p.pdi < 0x88 || p.pdi > 0x97 || pdiName(p.device, p.pdi) == "undocumented" ||
         p.chipMode > (p.device == Device::Lan9252 ? 0 : 1) ||
@@ -21,8 +23,9 @@ bool valid(const ParallelProfile& p) noexcept {
     const bool direct = p.pdi >= 0x90;
     const bool externalBe = direct && p.dataBits == 16 && p.addressing != ParallelAddressing::Indexed;
     return (mux || (!p.qualifyAle && !p.aleHigh)) &&
-           (p.device != Device::Lan9252 || (p.wait == ParallelWait::Fixed && !p.waitHigh)) &&
-           (!p.waitHigh || p.wait != ParallelWait::OpenDrain) &&
+           (p.device != Device::Lan9252 || p.wait == ParallelWait::Fixed) &&
+           // Both 53/54 pin tables (p. 22) disable WAIT_ACK for 00. Open drain is active low.
+           (p.waitHigh == (p.wait == ParallelWait::PushPull)) &&
            (direct || (!p.delayReadAck && !p.nonPostedWrite)) &&
            (externalBe || (!p.byteEnableHigh && !p.byteEnablesConnected)) &&
            (!p.byteEnableHigh || p.byteEnablesConnected);
@@ -67,6 +70,7 @@ bool valid(const ParallelProfile& p, const ParallelAccess& a, unsigned bytes) no
         return !direct && a.address == 0 && completeDword(a, bytes);
     case ParallelTarget::CoreUnit:
         return direct && a.unitCount == 1 && a.address < 0x3000 &&
+               (a.direction == ParallelDirection::Read || a.value <= (a.coreBytes == 1 ? 0xFFu : 0xFFFFu)) &&
                (a.coreBytes == 1 ? bytes == 1 || indexed || p.byteEnablesConnected :
                 a.coreBytes == 2 && bytes == 2 && !(a.address & 1u));
     case ParallelTarget::IndexedLocal:
@@ -93,8 +97,9 @@ ParallelTiming timing(const ParallelProfile& p, bool read, bool pending) noexcep
                     p.device == Device::Lan9252 ? 7 : 10;
     t.strobeMinNs = handshaked ? 0 : 32;
     t.cycleMinNs = handshaked ? 0 : 45;
-    t.recoveryNs = 13;
+    t.recoveryNs = strobeRecoveryNs;
     t.dataReleaseNs = read ? 9 : 0;
+    t.waitReleaseNs = p.wait == ParallelWait::Fixed ? 0 : 9;
     t.fixedActiveNs = t.strobeMinNs;
     if (direct) {
         const unsigned writeWait = p.dataBits == 16 ? 280u : 200u;
@@ -145,7 +150,7 @@ std::uint16_t swapWord(std::uint16_t value) noexcept {
 }
 
 void append(ParallelPlan& plan, const ParallelProfile& p, ParallelDirection direction,
-            unsigned address, bool fifo, bool pending, bool swap, unsigned valueByte,
+            unsigned address, bool fifo, bool swap, unsigned valueByte,
             std::uint32_t value, unsigned enables = 0) noexcept {
     auto& c = plan.cycles[plan.count++];
     const bool read = direction == ParallelDirection::Read;
@@ -166,7 +171,10 @@ void append(ParallelPlan& plan, const ParallelProfile& p, ParallelDirection dire
     }
     c.waitForAck = p.pdi >= 0x90 && p.wait != ParallelWait::Fixed;
     c.waitHigh = p.waitHigh;
-    c.timing = timing(p, read, pending);
+    c.timing = timing(p, read, plan.postedWritePending);
+    // WAIT can assert at the end of *each* posted strobe, including an
+    // index write (DS00003421B pp. 112-115, DS00003422B pp. 123-126).
+    plan.postedWritePending = !read && p.pdi >= 0x90 && !p.nonPostedWrite;
     addressPins(c, p, address, fifo);
 }
 
@@ -188,9 +196,11 @@ ParallelPlan planParallel(const ParallelProfile& p, const ParallelAccess& a,
     const bool setup = indexed && !fifo && !local;
     const bool write = a.direction == ParallelDirection::Write;
     if ((write || setup) && !h.readCompleted) return {ParallelStatus::FirstReadRequired};
-    if (h.idleNs && *h.idleNs < 13) return {ParallelStatus::RecoveryRequired};
+    if (h.idleNs && (*h.idleNs < strobeRecoveryNs || *h.idleNs < h.priorRecoveryNs))
+        return {ParallelStatus::RecoveryRequired};
 
     ParallelPlan plan{ParallelStatus::Ready};
+    plan.postedWritePending = h.postedWritePending;
     unsigned address = a.address;
     unsigned enables = 0;
     std::uint32_t coreValue = a.value;
@@ -208,7 +218,7 @@ ParallelPlan planParallel(const ParallelProfile& p, const ParallelAccess& a,
             index |= ((enables & 1u) ? 0u : 1u) | ((enables & 2u) ? 0u : 0x10000u);
         for (unsigned offset = 0; offset < 4; offset += bytes) {
             append(plan, p, ParallelDirection::Write, parallelIndex[a.pair] + offset, false,
-                   h.postedWritePending && offset == 0, swap, big ? 4 - bytes - offset : offset, index);
+                   swap, big ? 4 - bytes - offset : offset, index);
             plan.cycles[plan.count - 1].indexSetup = true;
         }
         physical = parallelData[a.pair] + (a.target == ParallelTarget::SystemPoll ? address & 3u : 0u);
@@ -228,11 +238,14 @@ ParallelPlan planParallel(const ParallelProfile& p, const ParallelAccess& a,
         const unsigned valueByte = core ? 0u : local && write ? 0u :
                                    big && !config ? 4 - bytes - physicalByte : physicalByte;
         append(plan, p, a.direction, physical + offset, fifo && p.addressing <= ParallelAddressing::DualLatch,
-               h.postedWritePending && plan.count == 0, swap && !config, valueByte,
-               core ? coreValue : a.value, enables);
+               swap && !config, valueByte, core ? coreValue : a.value, enables);
         auto& cycle = plan.cycles[plan.count - 1];
         cycle.completesDword = dword && i + 1 == a.unitCount;
         if (core) {
+            // AN3764 Table 7 note 1 gives a longer WR-to-WR interval for
+            // multiplexed core registers. Retain it before any next cycle.
+            if (write && address < 0x1000 && p.addressing <= ParallelAddressing::DualLatch)
+                cycle.timing.recoveryNs = 160;
             cycle.payloadBytes = a.coreBytes;
             cycle.readShift = a.coreBytes == 1 && bytes == 2 && (a.address & 1u) ? 8 : 0;
         }
