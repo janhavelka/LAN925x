@@ -1,18 +1,18 @@
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
 
 #include "LAN925x/Controller.h"
+#include "FieldAccess.h"
 #include "SystemAccess.h"
 #include "SystemTiming.h"
 
 namespace lan925x {
 namespace {
 using Code = OperationCode;
-using Direction = ParallelDirection;
 using Target = ParallelTarget;
 
 bool legacy(const ParallelProfile& profile) noexcept {
     return profile.pdi >= 0x88 && profile.pdi <= 0x8F &&
-           planParallel(profile, {Target::SystemPoll, Direction::Read, 0x64},
+           planParallel(profile, {Target::SystemPoll, ParallelDirection::Read, 0x64},
                         {true}).status == ParallelStatus::Ready;
 }
 
@@ -60,7 +60,8 @@ std::optional<StartupRead> StartupRecipe::parallelCheck(EscRegister field) const
     constexpr auto path = RegisterPath::EscCsr;
     switch (field) {
     case E::PdiControl: return StartupRead{path, 0x140, 1, 0xFF, parallelPdi_};
-    case E::PdiConfiguration: return StartupRead{path, 0x150, 1,
+    case E::PdiConfiguration: return StartupRead{path, detail::hbiConfiguration.address,
+        detail::hbiConfiguration.widthBytes,
         static_cast<std::uint16_t>(device_ == Device::Lan9252 ? 0xFC : 0xFF), parallelConfig_};
     case E::ExtendedPdiConfiguration:
         // 52 pp.248–250 specify no extended HBI field. Read the word,
@@ -82,11 +83,16 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
     auto& bus = *static_cast<ParallelBinding*>(port_.context);
     const auto& p = bus.profile_;
     const auto& port = bus.port_;
+    SpiObservation observed{};
+    const auto observe = [&] {
+        observed = port.observe(port.context);
+        return checkpoint(d.attempt, observed);
+    };
     bool partial = false;
     for (unsigned i = 0; i < plan.count; ++i) {
         const auto& cycle = plan.cycles[i];
-        const bool read = cycle.direction == Direction::Read;
-        const auto entry = checkpoint(d.attempt);
+        const bool read = cycle.direction == ParallelDirection::Read;
+        const auto entry = observe();
         const auto start = previous_.nowUs;
         if (entry != Code::Success) {
             d.code = entry;
@@ -99,7 +105,7 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
         enum class Stage { Address, Data, Release };
         const auto merge = [&](const OperationResult& r, Stage stage) {
             auto& a = d.attempt;
-            const auto code = checkpoint(a);
+            const auto code = observe();
             const bool release = stage == Stage::Release;
             const bool badCount = r.attempt.lengthMismatch ||
                                   (stage != Stage::Data && (r.sent || r.received));
@@ -169,6 +175,7 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
         }
         if (d.code != Code::Success) {
             partial |= strobePossible && !cycle.indexSetup;
+            parallelLastWordPossible_ = strobePossible && cycle.completesDword;
             if (!read && strobePossible) d.open.writePossiblyCommitted = true;
             break;
         }
@@ -182,11 +189,24 @@ bool SpiSystem::runParallel(const ParallelPlan& plan, std::uint32_t& word) noexc
     if (d.code == Code::Success) return true;
     if (partial || d.open.transferNotRetired || d.open.busNotReleased || d.open.parallelResetRequired) {
         d.open.parallelResetRequired = true;
-        bus.faultGeneration_ = previous_.generation;
+        // previous_ retains the session's original generation. A change
+        // during the failed cycle cannot clear the resulting quarantine.
+        bus.faultGeneration_ = observed.generation;
         bus.externalReset_ = false;
     }
     return false;
 }
+
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+SystemReply SpiSystem::wakeParallel() noexcept {
+    // Chapter 6, 52 p. 46 and 53/54 p. 55. Only this ignored wake
+    // strobe is allowed to target the read-only BYTE_TEST register.
+    const auto reg = SystemRegister::ByteTest;
+    const auto info = registerInfo(profile_.device, profile_.pdi, reg);
+    if (!parallel_ || !info || failed_) return fail(Code::InvalidRequest);
+    return exchangeParallel(reg, *info, 0u, 2, 0, nullptr, nullptr, nullptr);
+}
+#endif
 
 SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& info,
                                         std::optional<std::uint32_t> data, std::uint16_t followingReads,
@@ -194,7 +214,8 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
                                         std::uint8_t* destination, const std::uint8_t* source) noexcept {
     auto& d = progress_;
     parallelFifoWords_ = 0;
-    const auto& bus = *static_cast<ParallelBinding*>(port_.context);
+    parallelLastWordPossible_ = false;
+    auto& bus = *static_cast<ParallelBinding*>(port_.context);
     const auto& p = bus.profile_;
     const auto& port = bus.port_;
     if (bus.faultGeneration_) {
@@ -209,12 +230,18 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
 
     const bool indexed = p.addressing == ParallelAddressing::Indexed;
     const bool writing = data || source;
-    const bool signature = indexed && reg == SystemRegister::ByteTest;
+    const bool signature = indexed && !writing && reg == SystemRegister::ByteTest;
     const unsigned units = p.dataBits == 16 ? 2 : 4;
     const auto normal = units * (indexed ? 2u : 1u);
     const auto probe = indexed ? units / 2 + 1 : 0;
     const auto words = burst ? burst->words : 1u;
-    const auto cycles = burst ? words * units : normal + (signature ? probe : 0u);
+    auto cycles = burst ? words * units : normal + (signature ? probe : 0u);
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    const bool wake = writing && reg == SystemRegister::ByteTest;
+    const bool arm = indexed && reg == SystemRegister::PmtCtrl && (data.value_or(0) & 0x10000000u);
+    if (arm) cycles += units;
+    if (wake) cycles = 1;
+#endif
     const auto later = std::int64_t{followingReads} + followingWrites + reservedReads_ + reservedWrites_;
     const auto pending = static_cast<std::int64_t>(cycles) + later * (normal + probe) +
                          static_cast<std::int64_t>(reservedWireBytes_) * (indexed ? 2 : 1);
@@ -237,7 +264,7 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
         for (unsigned offset = 0; offset < 2; offset += bytes) {
             const auto address = static_cast<std::uint16_t>(p.order == ParallelOrder::Big ?
                                  4 - bytes - offset : offset);
-            if (!runParallel(planParallel(p, {Target::IndexedLocal, Direction::Read, address}, {}), index))
+            if (!runParallel(planParallel(p, {Target::IndexedLocal, ParallelDirection::Read, address}, {}), index))
                 return fail(d.code);
         }
         if (index != 0x1234) {
@@ -247,17 +274,40 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
             return retry; // No index write, and a later bounded poll is allowed.
         }
         std::uint32_t order{};
-        if (!runParallel(planParallel(p, {Target::IndexedLocal, Direction::Read, parallelByteOrder}, {}),
+        if (!runParallel(planParallel(p, {Target::IndexedLocal, ParallelDirection::Read, parallelByteOrder}, {}),
                          order)) return fail(d.code);
         // HBI_CFG shadows each byte. Pair 0, pair 1 and FIFO must agree.
         if ((order & 0x0B) != (p.order == ParallelOrder::Big ? 0x0Bu : 0u))
             return fail(Code::ByteOrder);
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+        bus.wakePointerOrder_ = (order & 4) ? ParallelOrder::Big : ParallelOrder::Little;
+#endif
     }
 
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    if (arm) {
+        // A sleeping HBI ignores index writes. Preselect BYTE_TEST in
+        // pair 2 before committing PM_SLEEP_EN through pair 1.
+        auto pointer = p;
+        pointer.order = bus.wakePointerOrder_;
+        const auto test = registerInfo(p.device, profile_.pdi, SystemRegister::ByteTest);
+        if (!test) return fail(Code::InvalidRequest);
+        auto setup = planParallel(pointer, {Target::SystemPoll, ParallelDirection::Read, test->address, 0, 2},
+                                  {true});
+        if (setup.count != units + 1) return fail(Code::InvalidRequest);
+        --setup.count; // Only the index writes.
+        std::uint32_t ignored{};
+        if (!runParallel(setup, ignored)) return fail(d.code);
+    }
+#endif
+
     ParallelAccess access{burst ? Target::FifoDword : Target::SystemDword,
-                          writing ? Direction::Write : Direction::Read,
+                          writing ? ParallelDirection::Write : ParallelDirection::Read,
                           burst ? std::uint16_t{} : info.address};
     access.pair = indexed && !burst ? 1 : 0;
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    if (wake && indexed) access.pair = 2;
+#endif
     access.unitCount = static_cast<std::uint8_t>(units);
     std::array<std::uint8_t, 64> image{};
     if (source)
@@ -272,6 +322,14 @@ SystemReply SpiSystem::exchangeParallel(SystemRegister reg, const RegisterInfo& 
             for (unsigned lane = 0; lane < 4; ++lane)
                 access.value |= std::uint32_t{image[4 * i + lane]} << (8 * lane);
         auto plan = planParallel(p, access, {true});
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+        if (wake) {
+            // One ignored write, without any preceding index update.
+            if (plan.count != normal) return fail(Code::InvalidRequest);
+            if (indexed) plan.cycles[0] = plan.cycles[units];
+            plan.count = 1;
+        }
+#endif
         // The next call can read any register. Finish the longest applicable
         // Tables 5-2/5-3 interval before handing the port back to the caller.
         if (plan.count) {

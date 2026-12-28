@@ -53,12 +53,20 @@ struct Item {
     bool isolated{}; // Requires a separate named operation and its live guards.
 };
 
-Item resolve(const SpiProfile& p, std::size_t address, std::size_t left) noexcept {
+} // namespace
+
+auto Controller::SpanAccess::resolve(std::size_t address, std::size_t left) const noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (address == detail::hbiConfiguration.address && owner_.parallelBinding())
+        return Item{E::PdiConfiguration, {detail::hbiConfiguration, O::Configuration},
+                    detail::hbiConfiguration.widthBytes};
+#endif
+    const auto& p = owner_.profile_;
     const auto ram = registerInfo(p.device,p.pdi,E::UserRam);
     if (ram && address >= ram->address) {
         const auto rule = detail::fieldRule(p.device,p.pdi,E::UserRam,address-ram->address);
         const unsigned width = left >= 4 && !(address%4) ? 4 : left >= 2 && !(address%2) ? 2 : 1;
-        return {E::UserRam,rule,width};
+        return Item{E::UserRam,rule,width};
     }
     for (unsigned id = 1; id < unsigned(E::UserRam); ++id) {
         const auto reg = static_cast<E>(id);
@@ -71,12 +79,13 @@ Item resolve(const SpiProfile& p, std::size_t address, std::size_t left) noexcep
             if (reg == E::VendorId || (reg == E::DcSystemTime && left == 4)) width = 4;
             if (reg == E::ProcessWatchdogStatus && left == 1) width = 1;
             if (reg == E::AlEventRequest && left == 2) width = 2;
-            return {reg,detail::fieldRule(p.device,p.pdi,reg,i),width};
+            return Item{reg,detail::fieldRule(p.device,p.pdi,reg,i),width};
         }
     }
-    return {};
+    return Item{};
 }
 
+namespace {
 // Classified fields only. Command engines, reset sequences, competing
 // clock owners and pin overrides retain their separate operations.
 bool classify(Item& item, const Byte* src, unsigned ports) noexcept {
@@ -223,7 +232,7 @@ SpanResult Controller::SpanAccess::start(bool write, RamSpan span, std::int64_t 
     const unsigned ports = *owner_.board_.chipMode < 2 ? 2 : 3;
     for (std::size_t i = 0; i < span.length;) {
         const auto left = span.length-i;
-        auto item = resolve(p,span.address+i,left);
+        auto item = resolve(span.address+i,left);
         if (item.width > left || !classify(item,src ? src+i : nullptr,ports) ||
             (item.effect & ~options.effects) || (item.isolated && item.width != span.length))
             return invalid;
@@ -296,7 +305,7 @@ void Controller::SpanAccess::advanceCore() noexcept {
     const auto address = span_.address + r.completed;
     const auto offset = upper_ ? 4u : 0u;
     const auto start = r.completed-offset;
-    auto item = resolve(p,span_.address+start,span_.length-start);
+    auto item = resolve(span_.address+start,span_.length-start);
     // Reconstruct from the immutable request, never from an observed value.
     if (!classify(item,src ? src+start : nullptr,*owner_.board_.chipMode < 2 ? 2 : 3)) {
         d.code = C::InvalidRequest;

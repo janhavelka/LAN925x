@@ -404,23 +404,34 @@ compatibility SPI. Indexed mode reads the reset value of index 0 and
 checks the configured byte order before writing the address pointer in
 pair 1. The probe leaves the mapped registers read-only. Startup
 validates the loaded PDI and straps through the shared CSR recipe.
+The 0150h span checks the HBI strobes on all three parts, including
+LAN9252. For 0152h only 53 and 54 specify HBI settings. The SPI GPIO
+operations are unavailable on HBI.
 
 The port observes time and generation, and supplies a whole-cycle upper
 bound in microseconds. The bound includes latch, one data strobe, release
 and recovery. Each callback receives the original absolute deadline.
-Shared access uses at most eight cycles per mapped DWORD, up to three
-additional native reads per indexed BYTE_TEST poll, and 64 cycles per
-16-DWORD FIFO burst. Each cycle uses at most three callbacks. The FIFO
-planner retains the shared edge padding. Mux modes select FIFO, indexed
+The FIFO planner retains the shared edge padding. Mux modes select FIFO, indexed
 modes use 18h–1Bh, and separate modes use the mapped FIFO registers.
 On the dual-phase mux bus ALEHI is strobed once per FIFO burst and
-ALELO is strobed for every byte or word.
+ALELO is strobed for every byte or word. A 16-DWORD burst takes at
+most 64 cycles.
 
-A version of a DWORD with missing or uncertain strobes can leave the
-chip's transfer counter unknown. Even an unrelated system DWORD could
-then commit at the wrong edge. Stop the binding and apply the recovery
-rule before running startup again. The same CSR, FIFO, mapping, event,
-clock and reset operations run over compatible SPI and parallel.
+The exchange counts in the shared operations refer to mapped accesses.
+For a mapped DWORD with U native units (4 or 2), allow U cycles on the
+multiplexed and separate buses or 2U on the indexed bus. Indexed
+BYTE_TEST polling adds U/2 + 1 reads of the local registers per poll.
+Indexed [sleep entry](#power-states) adds U pointer writes. Allow three
+port callbacks per cycle, including cleanup, plus up to four time and
+generation samples per cycle. Poll plans that could overflow the
+callback count are refused before the first cycle.
+
+Missing or uncertain strobes can leave the chip's transfer counter
+unknown. Even an unrelated system DWORD could then commit at the wrong
+edge. Stop the binding and apply the [recovery rule](#recovery) before
+running startup again. A generation change already observed during the
+failed cycle cannot establish a subsequent reset. The same CSR, FIFO,
+mapping, event, clock and reset operations run over compatible SPI and HBI.
 
 ## Compatibility startup
 
@@ -1023,8 +1034,12 @@ returned. The [manager status](reference/process-data.md#open-and-close-a-buffer
 can change on first-byte access. Reaching the final byte can release
 the buffer before the host drains it. For writes, multiply `hostWords`
 by four for confirmed FIFO bytes including zero padding. `hostBytes`
-excludes padding. A failed burst adds no confirmed words. Any or all
+excludes padding. A failed SPI burst adds no confirmed words. Any or all
 of its valid bytes can still reach the core if clocks were possible.
+On compatible HBI, each completed DWORD advances `hostWords`. A failed
+write burst counts those words in `hostBytes` and allows for one more
+word if its final strobe may have occurred. A failed read burst publishes
+none of its bytes, even if a FIFO pop completed.
 `writePossiblyCommitted` also covers uncertain setup register writes.
 Check `possibleBytes` for the upper bound on payload effects.
 
@@ -2083,7 +2098,7 @@ wire time. See [source review and vectors](reports/prompt_49.md).
 ## Power states
 
 Build both the library and client with `LAN925X_ENABLE_POWER=1` for
-four-wire SPI and an external EEPROM. It defaults to off.
+four-wire SPI or compatible HBI and an external EEPROM. It defaults to off.
 The [source comparison](reports/prompt_48.md) covers all three chips.
 This path is bench-unverified. The caller owns rails, reset, clocks,
 network coordination, isolation and the decision to sleep. Keep the port
@@ -2109,13 +2124,18 @@ selection, PHY command or wake never initiates sleep.
    the same selection. For D3 the driver reads Basic Control on A and B
    under separate [MI claims](#mii-management). It then checks PMT_CTRL
    including READY and the selected mode and wake bit. On compatibility
-   SPI it also checks CSR idle and both FIFO directions. Direct SPI has
+   SPI and HBI it also checks CSR idle and both FIFO directions. Direct SPI has
    no indirect engines to poll. D1/D2 use the same host checks. The final write sets
    PM_SLEEP_EN without changing PM_MODE. There is no confirming read.
    Keep the controller closed even if an event may have woken the chip.
 4. Call `power.startWake(deadlineUs, pollsPerPhase)` to return to D0.
-   The first BYTE_TEST read is discarded. Poll that register one CS at
-   a time until the signature matches, then poll HW_CFG for READY. The
+   SPI discards the first BYTE_TEST read. HBI instead sends one ignored
+   write strobe to BYTE_TEST (52 p. 46, 53/54 p. 55). Indexed HBI reserves
+   pair 2 for this strobe. The sleep write first spends U extra cycles
+   selecting BYTE_TEST in that pair using its own HBI_CFG order. This
+   avoids writing any pointer while asleep. Resume polling with a read,
+   starting at index 0 on indexed HBI. Poll BYTE_TEST until the signature
+   matches, then poll HW_CFG for READY. The
    earlier of the supplied deadline and 2 ms from entry limits wake.
    This is the documented normal wake interval, with no guaranteed
    recovery if the oscillator or host interface fails. Only a separate
@@ -2652,23 +2672,24 @@ wire time, reset, scheduling and cleanup. No call sleeps.
 
 | `ResetScope` | Request and completion | Maximum exchanges |
 | --- | --- | --- |
-| `Chip` | Three separate core byte writes to PDI 0041. Wait for host recovery as described below. | 12 + 4N on compatibility SPI, 6 + 2N on direct SPI |
+| `Chip` | Three separate core byte writes to PDI 0041. Wait for host recovery as described below. | 12 + 4N on compatibility SPI or HBI, 6 + 2N on direct SPI |
 | `Digital`, `EtherCatCore` | One RESET_CTL write with bit 0 or 6. Poll BYTE_TEST then HW_CFG.READY. Allow for an ignored first read. | 3 + 2N |
 | `PhyA`, `PhyB` | Read RESET_CTL, write bit 1 or 2 once if idle, then poll that bit until clear. Allow at least 102 µs for the PHY hold. | 4 + N |
 | `Network`, unknown values | Refused before CS. Only EtherCAT may write 0040. | 0 |
 
 For `Chip`, send `52 45 53` (hex) in three consecutive core commands.
-On compatibility SPI each gets a separate idle check, DATA stage and
+On compatibility SPI and HBI each gets a separate idle check, DATA stage and
 CMD launch. Only the first two get matching completion polls. Direct
 SPI uses three separate four-byte frames with a posted write wait after
 each. It uses `31F8` for RESET_CTL in the other scopes.
 After the third launch use `checkAfterUs` to schedule the first recovery
 read. Calling early takes no CS and the Nth early call ends with
-`NotReady`. The first BYTE_TEST transaction supplies a CS rise. A live
+`NotReady`. On SPI the first BYTE_TEST transaction supplies a CS rise. A live
 signature on that very first read could mean the last command stalled,
-so the operation ends with `Invalidated`. Only compatibility SPI reports
-an outstanding CSR command.
-Otherwise poll BYTE_TEST then READY. This conservative test needs
+so the SPI operation ends with `Invalidated`. HBI can return a live
+signature immediately after initialization. In that case proceed to READY.
+Otherwise poll BYTE_TEST then READY. Both compatible transports report
+the outstanding CSR command on failed chip recovery. This test needs
 [bench verification](prompts/73_load-recovery.md). Successful recovery
 shows host responsiveness. It cannot prove the pulse width, strap levels
 or loaded image.
@@ -2778,7 +2799,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Condition | Only allowed actions and clearance | When to require external reset |
 | --- | --- | --- |
 | `busNotReleased` | Stop every chip on the bus. Inspect saved results and restore CS inactive and exclusive control within the adapter bound. Invalidate every binding that may have seen unintended clocks or lost ownership. A known unaffected chip may resume only after bus recovery. | If the bus cannot be restored, isolate it and recover the adapter first. Reset any chip whose resulting wire state cannot be established. Chip reset alone cannot release the bus. |
-| `parallelResetRequired` | Isolate the port and resolve retirement and release. Discard the partial DWORD, FIFO/image state and any pending command. Require a reset through the external chip pin, notify `OwnerEvent::ExternalReset` and advance the observed generation. | Keep the binding closed until a new startup. An abort, software reset, power-state change or generation update alone cannot establish the transfer counter. |
+| `parallelResetRequired` | Isolate the port and resolve retirement and release. Discard the partial DWORD, FIFO/image state and any pending command. Reset through the external chip pin, notify `OwnerEvent::ExternalReset` and advance the generation beyond the one observed at the fault. | Keep the binding closed until a new startup. An abort, software reset, power-state change or generation update alone cannot establish the transfer counter. |
 | `Pending` with ownership intact | Only the same object's `check()` may issue traffic. Keep its original limits. On abandonment discard the workspace and treat the last outstanding flags as unresolved. | Follow the terminal rows if the operation ends or ownership is lost. |
 | Uncertain EQIO or RSTQIO | Restore CS and ownership. Retain the possible write. Do not send further commands in this generation, including RSTQIO. | Use independent reset or power cycle to establish SPI defaults, advance the generation and run startup. |
 | Possible SETCFG without both confirmation reads | Restore CS and exclusive ownership. No probe, retry or other command in this generation. Keep the unresolved write on record. | Restore SPI defaults by external reset or power cycle, advance the generation and run a fresh startup. |

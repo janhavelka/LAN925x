@@ -63,7 +63,7 @@ EepromReadResult Controller::EepromRead::start(std::uint32_t word, std::uint32_t
     const auto exchanges = std::uint32_t{csrPolls} + 3u;
     if (!p.externalEepromDefaults || !detail::eepromCapacity(size,capacity) ||
         word >= capacity || window / 2 > capacity - word || limit < 2 || !csrPolls ||
-        commands > detail::maxPollFrames(p) / exchanges)
+        commands > owner_.maxPollFrames() / exchanges)
         return refused(Code::InvalidRequest);
     for (unsigned i = 0; i < End; ++i)
         if ((i != High || window == 8) && !detail::eepromField(p,field(i),effect(i),window))

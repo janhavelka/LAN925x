@@ -124,6 +124,11 @@ PinResult Controller::PinFunctions::start(Request r, std::int64_t until, std::ui
     const auto invalid = refused(op, Code::InvalidRequest);
     if (!polls) return invalid;
     if (op == Op::GpioRead || op == Op::GpoWrite) {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        // The GPIO mapping of 0152h only applies to SPI with GPIO
+        // (52 pp. 200-201, 53 pp. 266-267, 54 pp. 287-288).
+        if (owner_.parallelBinding()) return invalid;
+#endif
         const auto g = r.gpio;
         if (mii || !fits(p.device,g.package) || !g.connected) return invalid;
         const Word outputs = g.connected & expand(g.outputPairs);

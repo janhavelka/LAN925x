@@ -104,5 +104,7 @@ software queue. Keep each result tied to its exact profile and proof.
 | [85](85_board-options.md) | Check port routing, media and test pins | NOT_STARTED |
 
 Prompt 57's [`bus-cycles`](../reports/prompt_57.md) covers offline plans for
-compatible and direct HBI modes. Execution and physical timing remain open
-under prompts 58–60 and 81.
+compatible and direct HBI modes. Prompt 58's [`parallel-legacy`](../reports/prompt_58.md)
+verifies compatible HBI with a simulated port. Direct execution and the
+adapter remain open under 59 and 60. Physical timing belongs to case 81
+in campaign 89.

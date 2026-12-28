@@ -11,6 +11,9 @@ EtherCAT cycle has been qualified.
 
 ### Added
 
+- Optional compatible parallel HBI controller and cycle plans under
+  `LAN925X_ENABLE_PARALLEL_BUS`. The caller supplies the port and handles
+  an external reset if an interrupted transfer leaves a counter unknown.
 - Optional dual, quad and SQI transport for compatibility SPI on all
   three devices and direct SPI on LAN9253/54. Includes bounded mode
   changes, reset recovery and width-aware SETCFG and held-CS pacing.

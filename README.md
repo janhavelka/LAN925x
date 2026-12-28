@@ -59,6 +59,11 @@ option defaults to off. Startup leaves wake settings and causes intact.
 supports dual, quad and SQI commands on all three `0x80` maps and on
 LAN9253/54 `0x82` with direct SPI enabled. Supply a lane port and
 enable `LAN925X_ENABLE_MULTI_LANE`. The default remains four-wire SPI.
+[Compatible parallel HBI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatible-parallel-controller)
+uses the same controller operations with a caller-provided port. Enable
+`LAN925X_ENABLE_PARALLEL_BUS` for `0x88–0x8D` on all three devices or
+`0x8E–0x8F` on LAN9254. An uncertain transfer counter requires a reset
+through the external chip pin. The port has host simulation coverage only.
 [Direct SPI planning](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md#direct-timing)
 checks one LAN9253/54 core or RAM frame offline. Enable
 `LAN925X_ENABLE_DIRECT_SPI` for the 10 to 12 MHz profile with reset

@@ -8,7 +8,7 @@ option(LAN925X_ENABLE_SYNC_START "Allow bench-unverified 64-bit SYNC start write
 option(LAN925X_ENABLE_EEPROM_WRITE "Allow bench-unverified external EEPROM word writes and reloads" OFF)
 option(LAN925X_ENABLE_CONFIG_AREA "Encode and inspect ESC configuration words offline" OFF)
 option(LAN925X_ENABLE_MULTI_LANE "Enable dual, quad and SQI transport" OFF)
-option(LAN925X_ENABLE_PARALLEL_BUS "Enable offline parallel host bus cycle planning" OFF)
+option(LAN925X_ENABLE_PARALLEL_BUS "Enable parallel host bus planning and compatible HBI access" OFF)
 option(LAN925X_ENABLE_DIRECT_SPI "Enable LAN9253/54 static direct SPI access" OFF)
 option(LAN925X_ENABLE_DIRECT_RATES "Allow opt-in timing and long frames with DIRECT_SPI" OFF)
 option(LAN925X_ENABLE_IRQ_CLOCK_TEST "Allow crystal clock output on an isolated IRQ pad" OFF)

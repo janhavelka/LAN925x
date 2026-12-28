@@ -111,12 +111,14 @@ Effects exercise(Controller& owner, IrqModel& chip) {
     e.reads = chip.buffers[2].reads;
     e.writes = chip.buffers[3].writes;
 
-    for (auto scope : {ResetScope::PhyA, ResetScope::EtherCatCore, ResetScope::Digital, ResetScope::Chip}) {
+    for (auto scope : {ResetScope::PhyA, ResetScope::PhyB, ResetScope::EtherCatCore,
+                       ResetScope::Digital, ResetScope::Chip}) {
+        const bool phy = scope == ResetScope::PhyA || scope == ResetScope::PhyB;
         Controller::Reset reset(owner);
         auto r = reset.start(scope, chip.bus.nowUs + deadline, 4);
         for (unsigned i = 0; i < 50 && r.detail.code == C::Pending; ++i) {
             if (r.checkAfterUs) chip.bus.nowUs = *r.checkAfterUs;
-            if (scope == ResetScope::PhyA) chip.bus.advance(102);
+            if (phy) chip.bus.advance(102);
             r = reset.check();
         }
         if (r.detail.code != C::Success && failures < 12)
@@ -124,7 +126,7 @@ Effects exercise(Controller& owner, IrqModel& chip) {
                          unsigned(r.detail.code), unsigned(r.detail.phase));
         check(r.detail.code == C::Success, "reset suite");
         if (r.detail.code == C::Success) ++e.resets;
-        if (scope != ResetScope::PhyA) {
+        if (!phy) {
             ++chip.generation;
             const auto joined = owner.startup(chip.bus.nowUs + deadline, limits);
             if (joined.detail.code != C::Success && failures < 12)
@@ -175,12 +177,17 @@ void parity(Device device, Map map, Byte pdi, const Effects& expected, bool big)
     check(startup.detail.code == C::Success && startup.validation.pdi == pdiName(device, pdi),
           "startup matches the loaded parallel mode");
     if (startup.detail.code != C::Success) return;
+    check(owner.readField(EscRegister::PdiControl, deadline, 4).value == pdi &&
+          owner.state() == AccessState::Ready, "passive PDI sample retains the validated binding");
     Byte loaded{};
     check(owner.readSpan({0x140,1,{&loaded,nullptr,1}},deadline,4).detail.code == C::Success &&
           loaded == pdi, "shared span validates the HBI declaration");
-    if (owner.state() == AccessState::Ready && device != Device::Lan9252)
+    if (owner.state() == AccessState::Ready)
         check(owner.readSpan({0x150,1,{&loaded,nullptr,1}},deadline,4).detail.code == C::Success &&
               loaded == config, "span checks the HBI strobes");
+    Byte extended[2]{0xAA,0xBB};
+    check(owner.readSpan({0x152,2,{extended,nullptr,2}},deadline,4).detail.code == C::Success &&
+          !extended[0] && !extended[1], "span checks the extended HBI word");
     if (owner.state() != AccessState::Ready) return;
     const auto actual = exercise(owner, model.chip);
     check(actual.ram == expected.ram && actual.captured == expected.captured &&
@@ -188,7 +195,7 @@ void parity(Device device, Map map, Byte pdi, const Effects& expected, bool big)
           actual.interrupts == expected.interrupts && actual.ticks == expected.ticks &&
           actual.image == expected.image && actual.network == expected.network &&
           actual.reads == expected.reads && actual.writes == expected.writes &&
-          actual.resets == expected.resets && actual.valid && !model.errors,
+          actual.resets == 5 && actual.resets == expected.resets && actual.valid && !model.errors,
           "shared register, buffer, event, clock and reset effects match SPI");
     std::vector<unsigned> fifoRead, fifoWrite;
     bool recovery = true;
@@ -308,7 +315,103 @@ void mismatches() {
     Controller invalidPort(incomplete, 0x1234, {0x5678,0,1});
     check(invalidPort.probeHost(deadline, 2).status == ProbeStatus::InvalidPort &&
           model.edges.size() == before, "missing port primitive is silent");
+
+    ParallelModel config(compat53, 0x8C);
+    config.order = 2; // Pair 0 matches, but the data pointer would be reversed.
+    ParallelBinding cfgBus(config.port(), p);
+    Controller cfg(cfgBus, 0x1234, {0x5678,0,1});
+    const auto mismatch = cfg.probeHost(deadline, 4);
+    check(mismatch.status == ProbeStatus::ByteOrder && config.edges.size() == 3 &&
+          config.index[1] == 0x1234, "inconsistent HBI_CFG stops without retry or pointer writes");
+    config.order = 0;
+    config.chip.waitingForRise = true;
+    config.edges.clear();
+    check(cfg.probeHost(deadline, 2).matched() && config.edges.size() == 29 &&
+          config.edges[0].pins == 0 && config.edges[1].pins == 1 &&
+          config.edges[2].pins == 0 && config.edges[3].pins == 1,
+          "bounded index poll precedes pointer writes even when the first read is ignored");
+
+    ParallelModel reversed(compat54, 0x8F);
+    auto port54 = reversed.port();
+    port54.readUnit = [](void* ctx, const ParallelProfile&, const ParallelCycle& c,
+                         std::uint16_t& sample, std::int64_t d) {
+        auto r = static_cast<ParallelModel*>(ctx)->data(c,true,sample,d);
+        sample = static_cast<std::uint16_t>((sample >> 8) | (sample << 8));
+        return r;
+    };
+    ParallelBinding swapped(port54, declaration(Device::Lan9254, 0x8F, 0, false));
+    Controller miswired(swapped, 0x1234, {0x5678,0,1});
+    const auto signature = miswired.probeHost(deadline,2);
+    check(signature.status == ProbeStatus::ByteOrder && signature.value == 0x65872143 &&
+          signature.detail.sent == 0 && reversed.edges.size() == 4 && !reversed.errors,
+          "swapped data pins stop at BYTE_TEST without guessing another order");
 }
+
+void resetEvidence() {
+    currentMode = 0x88;
+    ParallelModel model(compat53, 0x88);
+    ParallelBinding bus(model.port(), declaration(Device::Lan9253, 0x88, 0, false));
+    Controller owner(bus, 0x1234, {0x5678,0,1});
+    check(owner.startup(deadline, limits).detail.code == C::Success, "fault generation setup");
+    Controller::PinFunctions pins(owner);
+    const auto before = model.edges.size();
+    const auto gpio = finish(pins, pins.startGpio({PinPackage::Qfn64,1},deadline,4));
+    check(gpio.detail.code == C::InvalidRequest && model.edges.size() == before,
+          "HBI cannot use SPI GPIO routing or reinterpret 0152 as GPIO directions");
+    model.cut = ParallelModel::Cut{0x9C, 1, true, true, false, false, true};
+    const auto lost = owner.readFreeRun(deadline);
+    const auto stop = model.edges.size();
+    check(lost.detail.open.parallelResetRequired && lost.detail.attempt.generationChanged &&
+          !lost.sample && owner.notify(OwnerEvent::ExternalReset) &&
+          owner.probeHost(deadline, 2).detail.open.parallelResetRequired && model.edges.size() == stop,
+          "a generation already seen during a lost strobe cannot prove a later pin reset");
+    model.reset();
+    check(owner.notify(OwnerEvent::ExternalReset) &&
+          owner.startup(deadline, limits).detail.code == C::Success, "fresh pin reset restores the binding");
+}
+
+void pollBudget() {
+    currentMode = 0x8C;
+    ParallelModel model(compat53, 0x8C);
+    ParallelBinding bus(model.port(), declaration(Device::Lan9253, 0x8C, 0, false));
+    Controller owner(bus, 0x1234, {0x5678,0,1});
+    check(owner.startup(deadline, limits).detail.code == C::Success, "poll limit setup");
+    const auto selected = model.chip.bus.sessions;
+    Controller::EepromRead eeprom(owner);
+    // 5000 * 65535 CSR polls can fit SPI byte counts but exceed
+    // UINT32_MAX callbacks at 8 native cycles per indexed register.
+    check(eeprom.start(0,64,deadline,5000,65535).detail.code == C::InvalidRequest &&
+          model.chip.bus.sessions == selected, "unrepresentable aggregate callback count is silent");
+}
+
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+void manualWake(Device device, Map map, Byte pdi) {
+    currentMode = pdi;
+    ParallelModel model(map, pdi);
+    model.order = 4; // Independently configured pair 2 needs a big-endian pointer.
+    ParallelBinding bus(model.port(), declaration(device, pdi, 0, false));
+    Controller owner(bus, 0x1234, {0x5678,0,1});
+    Controller::Power power(owner);
+    constexpr SleepRequest request{PowerMode::D1};
+    check(owner.startup(deadline, limits).detail.code == C::Success &&
+          finish(power, power.startSelect(request,deadline)).detail.code == C::Success &&
+          finish(power, power.startSleep(request,deadline)).detail.code == C::Success &&
+          model.chip.asleep, "manual HBI sleep");
+    model.edges.clear();
+    const auto wake = finish(power, power.startWake(deadline, 2));
+    const auto& d = wake.detail;
+    const auto width = model.width();
+    const auto sent = width + (model.indexed() ? 8u : 0u);
+    const auto received = 8u + (model.indexed() ? 2 + width : 0u);
+    check(d.code == C::Success && d.sent == sent && d.received == received &&
+          d.attempts == 3 * (sent + received) / width && !model.chip.asleep &&
+          !model.errors && model.edges.size() == (sent + received) / width && !model.edges.front().read &&
+          !model.edges.front().local && model.edges.front().internal == 0x64 &&
+          model.edges[1].read && owner.state() == AccessState::Closed &&
+          owner.startup(deadline, limits).detail.code == C::Success,
+          "one ignored BYTE_TEST write wakes HBI before fresh read polling and startup");
+}
+#endif
 
 void portFailures() {
     currentMode = 0x8C;
@@ -316,7 +419,7 @@ void portFailures() {
     using Model = ParallelModel;
     using Profile = Model::Profile;
     using Cycle = Model::Cycle;
-    for (unsigned fault = 0; fault < 5; ++fault) {
+    for (unsigned fault = 0; fault < 7; ++fault) {
         Model model(compat53, 0x8C);
         auto port = model.port();
         if (fault == 0) {
@@ -342,11 +445,21 @@ void portFailures() {
                 else r.received = 1;
                 return r;
             };
-        } else {
+        } else if (fault == 4) {
             port.readUnit = [](void* ctx, const Profile&, const Cycle& c,
                                std::uint16_t& sample, std::int64_t d) {
                 auto r = static_cast<Model*>(ctx)->data(c,true,sample,d);
                 sample |= 0xFF00;
+                return r;
+            };
+        } else {
+            model.releaseFault = fault == 5;
+            port.readUnit = [](void* ctx, const Profile&, const Cycle&, std::uint16_t&, std::int64_t) {
+                auto& m = *static_cast<Model*>(ctx);
+                auto r = Model::outcome(C::Success, ClockActivity::Unknown);
+                r.received = 1;
+                r.open.transferNotRetired = m.releaseFault;
+                r.open.parallelResetRequired = !m.releaseFault;
                 return r;
             };
         }
@@ -361,7 +474,11 @@ void portFailures() {
             check(d.open.busNotReleased && d.open.parallelResetRequired && model.edges.size() == 1 &&
                   (fault == 2 ? d.cleanupError == -67 : d.attempt.lengthMismatch),
                   "release failure cannot hide behind success");
-        else check(probe.matched(), "only wired sample bits contribute to an 8-bit read");
+        else if (fault == 4) check(probe.matched(), "only wired sample bits contribute to an 8-bit read");
+        else check(d.open.parallelResetRequired && d.open.transferNotRetired == (fault == 5) &&
+                   d.open.busNotReleased == (fault == 5) && d.attempts == 3 && !probe.value &&
+                   probe.status == (fault == 5 ? ProbeStatus::TransferError : ProbeStatus::Invalidated),
+                   "adapter isolation and retirement obligations override reported success");
     }
 #if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
     Model model(compat53, 0x8C, 2);
@@ -377,6 +494,33 @@ void portFailures() {
     check(operation.startArm(request,deadline,2,1).detail.code == C::InvalidRequest &&
           model.edges.size() == count, "active HBI WAIT_ACK pad cannot be assigned to PME");
 #endif
+}
+
+void fifoWriteFailure() {
+    currentMode = 0x8F;
+    for (bool lost : {false,true}) {
+        ParallelModel model(compat54, 0x8F);
+        ParallelBinding bus(model.port(), declaration(Device::Lan9254, 0x8F, 0, false));
+        Controller owner(bus, 0x1234, {0x5678,0,1});
+        constexpr ManagerSpan outgoing{3, SmDirection::PdiWrite, SmMode::Mailbox, 0x1200, 12};
+        check(owner.startup(deadline,limits).detail.code == C::Success &&
+              model.chip.configureBuffer(3,0x1200,12,true,false), "fault model mailbox");
+        const auto token = owner.bindMapping(outgoing);
+        check(token.has_value(), "fault mailbox mapping");
+        if (!token) return;
+        Controller::BufferTransfer writer(owner, *token, outgoing);
+        Bytes source(12, 0x57);
+        // Either refuse before DWORD 1 or lose its final strobe's reply.
+        model.cut = ParallelModel::Cut{0x20, lost ? 3u : 2u, false, lost};
+        const auto r = finish(writer, writer.startMailbox({0x1200,source.size(),
+                              {nullptr,source.data(),source.size()}},true,deadline,4));
+        check(r.detail.code == (lost ? C::LengthMismatch : C::TransferError) &&
+              r.hostWords == 1 && r.hostBytes == 4 && r.possibleBytes == (lost ? 8u : 4u) &&
+              r.closed == CoreEffect::None && r.detail.open.parallelResetRequired == lost &&
+              r.detail.open.fifoEngineActive && r.detail.open.bufferPossiblyOpened &&
+              r.detail.open.writePossiblyCommitted && model.chip.writer.hostWords == (lost ? 2u : 1u),
+              "bound write effects by actual strobes, including a lost reply after acceptance");
+    }
 }
 
 void fifoFailure() {
@@ -429,6 +573,8 @@ void fifoFailure() {
 
 int main() {
     portFailures();
+    resetEvidence();
+    pollBudget();
     for (auto map : {compat52, compat53, compat54}) {
         const auto device = static_cast<Device>(map.part - 0x9251);
         IrqModel spi(map);
@@ -440,10 +586,14 @@ int main() {
             parity(device, map, static_cast<Byte>(pdi), expected, false);
             parity(device, map, static_cast<Byte>(pdi), expected, true);
             cuts(device, map, static_cast<Byte>(pdi));
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+            manualWake(device, map, static_cast<Byte>(pdi));
+#endif
         }
     }
     mismatches();
     fifoFailure();
+    fifoWriteFailure();
     return failures ? 1 : 0;
 }
 #else

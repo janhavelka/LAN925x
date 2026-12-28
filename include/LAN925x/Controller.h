@@ -1019,6 +1019,7 @@ private:
     SpiPort port_;
     SpiProfile profile_;
     StartupBoard board_;
+    std::uint32_t maxPollFrames() const noexcept;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     static SpiObservation observeParallel(void* context) noexcept;
     ParallelBinding* parallelBinding() const noexcept;
@@ -1705,7 +1706,8 @@ public:
     /// After wake setup and quiescence. D3 reads both integrated PHYs under separate claims.
     [[nodiscard]] PowerResult startSleep(SleepRequest request, std::int64_t deadlineUs,
                                         std::uint16_t miPolls = 2, std::uint16_t csrPolls = 1) noexcept;
-    /// Return to D0, discard the wake read, poll BYTE_TEST then READY. Requires fresh startup.
+    /// Return to D0 with the ignored SPI read or HBI write, then poll BYTE_TEST and READY.
+    /// Requires fresh startup.
     [[nodiscard]] PowerResult startWake(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept;
     /// Quiesce before disabling. Explicit enable and fresh startup restore access.
     [[nodiscard]] PowerResult startCoreDisable(bool disable, std::int64_t deadlineUs) noexcept;
@@ -2106,6 +2108,7 @@ private:
     std::optional<EscRegister> guard_{};
     SpanResult start(bool write, RamSpan span, std::int64_t deadlineUs,
                      std::uint16_t polls, const SpanOptions& options) noexcept;
+    auto resolve(std::size_t address, std::size_t left) const noexcept;
     void advanceCore() noexcept;
     void accept(const FifoResult&) noexcept;
     void accept(const EventRegisterResult&) noexcept;

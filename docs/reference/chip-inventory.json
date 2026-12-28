@@ -19211,9 +19211,9 @@
       "effect": "Stage internal byte address; 53/54 bit16 active-low high-byte enable.",
       "owner_prompt": 58,
       "disposition": "operation",
-      "reason": "Offline indexed cycles verified. The compatible controller uses data pair 1.",
+      "reason": "Optional power entry preselects BYTE_TEST for the ignored HBI wake write.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",
@@ -19279,9 +19279,9 @@
       "effect": "Access selected register with its own rights and effects.",
       "owner_prompt": 58,
       "disposition": "operation",
-      "reason": "Offline indexed cycles verified. The compatible controller uses data pair 1.",
+      "reason": "Optional manual HBI wake strobes BYTE_TEST once through the preselected pair.",
       "no_case": "Requires a parallel bus adapter with verified widths, strobes and pin multiplexing.",
-      "test_names": ["bus-cycles"],
+      "test_names": ["bus-cycles", "parallel-legacy"],
       "variants": {
         "LAN9252": {
           "pdi_read": "conditional",

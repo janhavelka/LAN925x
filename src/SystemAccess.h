@@ -142,6 +142,10 @@ public:
     }
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     [[nodiscard]] unsigned parallelFifoWords() const noexcept { return parallelFifoWords_; }
+    [[nodiscard]] bool parallelLastWordPossible() const noexcept { return parallelLastWordPossible_; }
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    [[nodiscard]] SystemReply wakeParallel() noexcept;
+#endif
 #endif
     [[nodiscard]] SpiObservation last() const noexcept { return previous_; }
     // After an enforced wait, keep its cost in the full operation budget
@@ -163,6 +167,7 @@ public:
     }
 
 private:
+    OperationCode checkpoint(AttemptResult& attempt, SpiObservation now) noexcept;
     SystemReply transfer(SystemRegister reg, std::size_t index,
                          std::optional<std::uint32_t> data,
                          std::uint16_t followingReads, std::uint16_t followingWrites) noexcept override {
@@ -202,6 +207,7 @@ private:
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     bool parallel_{};
     std::uint8_t parallelFifoWords_{};
+    bool parallelLastWordPossible_{};
 #endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES

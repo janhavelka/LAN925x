@@ -198,10 +198,18 @@ struct ParallelModel {
         result.sent = read ? 0 : width();
         result.received = read ? width() : 0;
         if (chip.drivingReset() || chip.waitingForRise || chip.asleep) {
-            if (chip.asleep && read) chip.wake();
+            // Chapter 6, pp. 46/55/55. A read cannot wake HBI. The
+            // ignored write must already address BYTE_TEST while asleep.
+            if (chip.asleep && !read) {
+                if (t.local || t.base != 0x64) return bad();
+                chip.wake();
+            }
             chip.waitingForRise = false;
             readSinceWake = false;
             sample = 0;
+        } else if (!read && !t.local && t.base == 0x64) {
+            // A wake event may already have returned the part to D0.
+            // BYTE_TEST is read-only and exempt from DWORD counting.
         } else if (t.local) {
             auto local = t.counter == 3 ? Word{order} * 0x01010101u : index[t.counter];
             if (read) sample = static_cast<std::uint16_t>(pinUnit(local, t.lane, t.big));
@@ -224,7 +232,14 @@ struct ParallelModel {
                 effect.error = chip.access(static_cast<std::uint16_t>(t.base), 4, !read, counter.word, effect);
                 counter = {};
                 if (effect.error != Error::None) return bad();
-                if (effect.reset) {
+                if (chip.asleep) {
+                    reads = {};
+                    writes = {};
+                    readSinceWake = false;
+                } else if (effect.reset) {
+                    // HBI can respond as soon as initialization finishes.
+                    // Waiting for SCS# to rise is specific to SPI/SQI.
+                    chip.waitingForRise = false;
                     readSinceWake = false;
                     index.fill(0x1234);
                     load();

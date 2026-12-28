@@ -167,7 +167,7 @@ WakeResult Controller::Wake::start(Op op, MiiPhy phy, std::int64_t deadline,
     if ((phy != MiiPhy::A && phy != MiiPhy::B) ||
         !p.externalEepromDefaults || rule.writer != detail::FieldOwner::Power ||
         rule.field.writeEffect != WriteEffect::Command || polls < 2 || !csr ||
-        maxFrames > detail::maxPollFrames(p)) return refused(op);
+        maxFrames > owner_.maxPollFrames()) return refused(op);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);
     saved_ = changed_ = false;
     active_ = true;

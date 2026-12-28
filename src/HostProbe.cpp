@@ -35,6 +35,7 @@ ProbeStatus detail::probeFailure(const OperationResult& d) noexcept {
     if (d.attempt.deadlineReached) return ProbeStatus::Deadline;
     switch (d.code) {
     case OperationCode::InvalidPort: return ProbeStatus::InvalidPort;
+    case OperationCode::Invalidated: return ProbeStatus::Invalidated;
     case OperationCode::FrameTooLarge: return ProbeStatus::FrameTooLarge;
     case OperationCode::Deadline: return ProbeStatus::Deadline;
     case OperationCode::TransferError: return ProbeStatus::TransferError;

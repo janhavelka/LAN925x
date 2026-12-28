@@ -130,7 +130,10 @@ void recordTransfer(OperationResult& detail, const SpiTransfer& transfer, std::s
 } // namespace
 
 OperationCode SpiSystem::checkpoint(AttemptResult& a) noexcept {
-    const auto now = port_.observe(port_.context);
+    return checkpoint(a, port_.observe(port_.context));
+}
+
+OperationCode SpiSystem::checkpoint(AttemptResult& a, SpiObservation now) noexcept {
     a.generationChanged |= now.generation != previous_.generation;
     a.invalidTime |= previous_.nowUs < 0 || now.nowUs < previous_.nowUs;
     a.deadlineReached |= previous_.nowUs >= deadline_ || now.nowUs >= deadline_;

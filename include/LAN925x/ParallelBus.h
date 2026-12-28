@@ -179,6 +179,9 @@ private:
     ParallelProfile profile_;
     std::optional<std::uint32_t> faultGeneration_{};
     bool externalReset_{};
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    ParallelOrder wakePointerOrder_{}; ///< HBI_CFG pair 2, sampled during discovery.
+#endif
 };
 
 } // namespace lan925x

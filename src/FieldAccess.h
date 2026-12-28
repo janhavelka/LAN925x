@@ -18,6 +18,13 @@ enum class FieldOwner {
 
 enum class Direction { Read, Write };
 
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+// Unlike the SPI catalog, HBI exposes this byte even on LAN9252
+// (DS00001909A p. 246, DS00003421B p. 316, DS00003422B p. 337).
+inline constexpr RegisterInfo hbiConfiguration{RegisterPath::EscCsr, 0x150, 1, 0,
+                                                ReadEffect::Observe, WriteEffect::Unavailable};
+#endif
+
 // registerInfo checks the device and PDI. Gate the resulting route on the build.
 constexpr bool corePath(RegisterPath path) noexcept {
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI

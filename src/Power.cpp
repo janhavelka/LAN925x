@@ -67,7 +67,7 @@ PowerResult Controller::Power::start(Op op, SleepRequest request, std::int64_t d
     if (!polls || !csr || !valid(p.device,request) ||
         pm.writer != detail::FieldOwner::Power || pm.field.writeEffect != WriteEffect::Command ||
         (op == Op::Sleep && request.mode == PowerMode::D0) ||
-        (deep && (polls < 2 || maxFrames > detail::maxPollFrames(p))))
+        (deep && (polls < 2 || maxFrames > owner_.maxPollFrames())))
         return refused(op,Code::InvalidRequest);
     if (op == Op::Wake ? owner_.powerHold_ != PowerHold::Sleep :
         op == Op::CoreEnable ? owner_.powerHold_ != PowerHold::Core :
@@ -156,14 +156,25 @@ void Controller::Power::advanceHost() noexcept {
     const bool disable = op == Op::CoreDisable;
     const bool enable = op == Op::CoreEnable;
     const bool write = current == Step::First || current == Step::Second;
-    // Only compatibility SPI exposes the indirect engines (table 5-1).
+    // Both compatibility transports expose the indirect engines (table 5-1).
     const bool guard = owner_.profile_.pdi == SpiPdi::Compatibility && (disable || op == Op::Sleep);
     auto& bus = s.system_;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    const auto* parallel = owner_.parallelBinding();
+    if (parallel && op == Op::Sleep && parallel->profile_.addressing == ParallelAddressing::Indexed)
+        bus.reserve(0, current == Step::First ? 0 : 1); // Reserve the wake pointer until the sleep write.
+#endif
     detail::SystemReply reply{};
     Phase phase = Phase::SystemRead;
     switch (current) {
     case Step::Wake: case Step::Signature:
         phase = Phase::ByteTest;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (parallel && current == Step::Wake) {
+            reply = bus.wakeParallel();
+            break;
+        }
+#endif
         reply = bus.read(Reg::ByteTest,0,current == Step::Wake ? 2 : 1);
         break;
     case Step::Ready:

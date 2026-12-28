@@ -201,15 +201,18 @@ void Controller::PramEngine::moveData(std::size_t remaining, std::size_t count) 
         r.hostWords += words;
         r.hostBytes = validBytes(r, r.hostWords);
         r.detail.code = Code::Pending;
-    } else {
-        std::size_t known{};
+    }
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-        if (owner.parallelBinding()) known = system.parallelFifoWords();
-#endif
+    else if (owner.parallelBinding()) {
+        // A separate strobe retires each word. After an error no later
+        // word can reach the chip. Read data stays private for the burst.
+        const auto known = system.parallelFifoWords();
         r.hostWords += known;
         if (write_ && known) r.hostBytes = validBytes(r, r.hostWords);
-        if (r.detail.attempt.deviceEffectPossible) uncertainWords_ = words - known;
+        uncertainWords_ = system.parallelLastWordPossible() ? 1u : 0u;
     }
+#endif
+    else if (r.detail.attempt.deviceEffectPossible) uncertainWords_ = words;
 }
 
 PramReply Controller::PramEngine::publish(Phase phase, bool active) noexcept {
