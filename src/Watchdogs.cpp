@@ -53,7 +53,7 @@ WatchdogResult Controller::Watchdogs::startConsumeProcessStatus(std::int64_t dea
 WatchdogResult Controller::Watchdogs::start(Op op, std::int64_t deadlineUs,
                                            std::uint16_t polls) noexcept {
     if (session_ || owner_.busy_) return refused(op, Code::Busy);
-    if (!polls) return refused(op, Code::InvalidRequest);
+    if (!polls || !owner_.supportsCoreBytes()) return refused(op, Code::InvalidRequest);
     if (op == Op::WatchdogRead) {
         for (auto reg : fields)
             if (!allowed(owner_.profile_, reg)) return refused(op, Code::InvalidRequest);

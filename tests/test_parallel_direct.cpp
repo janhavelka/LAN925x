@@ -46,11 +46,13 @@ Result finish(Work& work, Result result, unsigned n = 64) {
 }
 
 struct Effects {
-    Word ram{}, al{}, ticks{};
+    Word ram{}, al{}, ticks{}, logical{}, phy{};
+    std::uint64_t time{};
     Bytes read{}, written{};
     unsigned reads{}, writes{};
     bool operator==(const Effects& rhs) const {
         return ram == rhs.ram && al == rhs.al && ticks == rhs.ticks &&
+               time == rhs.time && logical == rhs.logical && phy == rhs.phy &&
                read == rhs.read && written == rhs.written && reads == rhs.reads && writes == rhs.writes;
     }
 };
@@ -110,6 +112,26 @@ Effects exercise(Controller& owner, IrqModel& chip) {
           e.read == pattern && e.written == pattern, "direct window boundaries and exactly one handoff");
     e.reads = chip.buffers[2].reads;
     e.writes = chip.buffers[3].writes;
+
+    Controller::DcRead clock(owner);
+    chip.systemNs = 0x12345678ABCDEF01ULL;
+    const auto dc = finish(clock, clock.start(DcSource::System, deadline, 4));
+    if (dc.sample)
+        if (const auto* t = std::get_if<SystemTime<std::uint64_t>>(&dc.sample->value)) e.time = t->ns;
+    check(dc.detail.code == Code::Success && e.time == chip.systemNs && chip.systemLatches == 1,
+          "both halves of one system-time latch");
+
+    chip.core[0x600] = 0x45;
+    chip.core[0x603] = 0x78;
+    const auto mapping = owner.readFmmu(0, deadline, 4);
+    if (mapping.fmmu) e.logical = mapping.fmmu->logicalStart;
+    check(mapping.detail.code == Code::Success && e.logical == 0x78000045, "FMMU native lanes");
+
+    Controller::Mii service(owner);
+    const auto mi = finish(service, service.startRead(MiiPhy::A, 2, deadline, 4, 4));
+    e.phy = mi.data.value_or(0);
+    check(mi.detail.code == Code::Success && e.phy == 7 && chip.miReads == 1 && mi.restored &&
+          mi.release == CoreEffect::Completed && !chip.core[0x517], "MI read, restore and release");
     return e;
 }
 
@@ -138,7 +160,8 @@ void matrix(Device part, Map map, Byte pdi, bool big, ParallelWait wait, bool no
                 unsigned(start.detail.code), unsigned(start.detail.offset), model.edges.size(), model.errors);
         return;
     }
-    check(model.edges.front().read && !model.edges.front().ack && model.edges.front().activeNs >= 260,
+    check(model.edges.front().read && !model.edges.front().ack && model.edges.front().activeNs >= 260 &&
+          model.edges.front().waitReleaseNs >= 9,
           "first read uses conservative fixed timing before configuration validation");
     const auto before = model.edges.size();
     const auto put = owner.writeUserRam(1, 1, 0x7D, deadline, 4);
@@ -171,9 +194,9 @@ void matrix(Device part, Map map, Byte pdi, bool big, ParallelWait wait, bool no
                   "next command's first index write observes the pending write");
     }
     const auto actual = exercise(owner, model.chip);
-    check(!spi || actual == *spi, "same register, system, AL and window effects as SPI 0x82");
+    check(!spi || actual == *spi, "register, AL, clock, service and window effects match SPI 0x82");
     check(!model.errors && !model.chip.core[0x30D], "no timing, rights or address violation");
-    if (wait == ParallelWait::Fixed) {
+    {
         Controller::Reset reset(owner);
         auto result = reset.start(ResetScope::Chip, model.chip.bus.nowUs + deadline, 4);
         for (unsigned i = 0; i < 12 && result.detail.code == Code::Pending; ++i) {
@@ -182,11 +205,171 @@ void matrix(Device part, Map map, Byte pdi, bool big, ParallelWait wait, bool no
         }
         check(result.detail.code == Code::Success && owner.state() == AccessState::Closed,
               "three consecutive native reset-key bytes and bounded reset recovery");
+        check(!model.edges.back().ack, "reset recovery cannot depend on the previous WAIT configuration");
         ++model.chip.generation;
         check(owner.startup(model.chip.bus.nowUs + deadline, limits).detail.code == Code::Success,
               "configured timing is established again after a reset");
     }
 }
+
+void openGroups() {
+    mode = 0x91;
+    const auto silent = [](auto request, const char* message) {
+        ParallelModel model(direct53, 0x91, 0x40);
+        model.byteEnablesConnected = false;
+        auto p = declaration(Device::Lan9253, 0x91, false, ParallelWait::Fixed, 0);
+        p.byteEnablesConnected = false;
+        ParallelBinding binding(model.port(), p);
+        Controller owner(binding, 0x1234, board);
+        check(owner.startup(deadline, limits).detail.code == Code::Success, "open BE group setup");
+        const auto before = model.edges.size();
+        const auto d = request(owner);
+        check(d.code == Code::InvalidRequest && !d.attempts && model.edges.size() == before &&
+              owner.state() == AccessState::Ready, message);
+    };
+    silent([](Controller& c) { return c.readManager(0,deadline,4).detail; }, "open BE manager fields");
+    silent([](Controller& c) { return c.readFmmu(0,deadline,4).detail; }, "open BE FMMU fields");
+    silent([](Controller& c) {
+        Controller::Watchdogs w(c);
+        return w.startSnapshot(deadline,4).detail;
+    }, "open BE watchdog counters");
+    silent([](Controller& c) {
+        Controller::SyncPulses w(c);
+        return w.startSnapshot(deadline,4).detail;
+    }, "open BE SYNC fields");
+    silent([](Controller& c) {
+        Controller::LatchCapture w(c);
+        return w.startStatus({LatchChannel::Latch0,LatchRoute::SharedPad,true},deadline,4).detail;
+    }, "open BE latch fields");
+    silent([](Controller& c) {
+        Controller::PinFunctions w(c);
+        return w.startLed({PinPackage::Qfn64,8},Indicator::Run,deadline,4).detail;
+    }, "open BE LED fields");
+    silent([](Controller& c) {
+        Controller::EepromRead w(c);
+        return w.start(0,64,deadline,4,4).detail;
+    }, "open BE EEPROM access");
+    silent([](Controller& c) {
+        Controller::Mii w(c);
+        return w.startRead(MiiPhy::A,2,deadline,4,4).detail;
+    }, "open BE MI claim");
+#if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
+    silent([](Controller& c) {
+        Controller::EepromMaintenance w(c);
+        return w.startReload(deadline,4,4).detail;
+    }, "open BE EEPROM reload");
+#endif
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+    silent([](Controller& c) {
+        Controller::Wake w(c);
+        return w.startObserve(MiiPhy::A,deadline,4,4).detail;
+    }, "open BE wake service");
+#endif
+}
+
+void resetTiming() {
+    mode = 0x94;
+    const auto p = declaration(Device::Lan9253,0x94,false,ParallelWait::PushPull,0);
+    for (auto scope : {ResetScope::Digital,ResetScope::EtherCatCore}) {
+        ParallelModel model(direct53,0x94,2);
+        ParallelBinding binding(model.port(),p);
+        Controller owner(binding,0x1234,board);
+        check(owner.startup(deadline,limits).detail.code == Code::Success, "reset timing setup");
+        Controller::Reset reset(owner);
+        auto r = reset.start(scope,deadline,4);
+        check(r.detail.code == Code::Pending, "guard before reset");
+        r = reset.check();
+        const auto first = model.edges.size();
+        r = finish(reset,r);
+        check(r.detail.code == Code::Success && model.edges.size() > first &&
+              std::none_of(model.edges.begin()+static_cast<std::ptrdiff_t>(first),model.edges.end(),
+                  [](const auto& e) { return e.ack || e.waitReleaseNs < 9; }),
+              "module recovery uses conservative timing on every read and pointer write");
+    }
+    // At one microsecond per cycle, an indexed 8-bit reset write takes
+    // eight cycles. A fresh index signature, BYTE_TEST and READY need 19.
+    ParallelModel model(direct53,0x94,2);
+    ParallelBinding binding(model.port(),p);
+    Controller owner(binding,0x1234,board);
+    check(owner.startup(deadline,limits).detail.code == Code::Success, "reset budget setup");
+    Controller::Reset reset(owner);
+    const auto r = reset.start(ResetScope::Digital,deadline,4);
+    const auto before = model.edges.size();
+    model.chip.bus.nowUs = deadline - 24;
+    check(r.detail.code == Code::Pending && reset.check().detail.code == Code::Deadline &&
+          model.edges.size() == before, "reserve indexed recovery before issuing digital reset");
+}
+
+void fullWindow(Byte pdi) {
+    mode = pdi;
+    ParallelModel model(direct54,pdi);
+    model.order = 3;
+    ParallelBinding binding(model.port(),declaration(Device::Lan9254,pdi,true,ParallelWait::Fixed,0));
+    Controller owner(binding,0x1234,board);
+    check(owner.startup(deadline,limits).detail.code == Code::Success, "full window setup");
+    Bytes tx(8192), rx(tx.size());
+    for (unsigned i = 0; i < tx.size(); ++i) tx[i] = Byte(i ^ (i >> 8));
+    const unsigned units = 8192 / model.width();
+    const unsigned cycles = units * (1 + 4 / model.width());
+    Controller::FifoWrite w(owner);
+    Controller::FifoRead r(owner);
+    constexpr ScratchWindow window{0x1000,8192,SmDirection::PdiWrite};
+    const RamSpan span{0x1000,tx.size(),{nullptr,tx.data(),tx.size()}};
+    const auto at = model.chip.bus.nowUs;
+    const auto before = model.edges.size();
+    check(w.startScratch(window,span,at + cycles,4).detail.code == Code::Deadline &&
+          w.startScratch(window,{0x2FFF,2,span.storage},deadline,4).detail.code == Code::InvalidRequest &&
+          model.edges.size() == before, "exclusive deadline and 3000h limit before any pointer writes");
+    const auto wr = finish(w,w.startScratch(window,span,at + cycles + 1,4),units - 1);
+    const auto rd = finish(r,r.startScratch({0x1000,8192,SmDirection::PdiRead},
+        {0x1000,rx.size(),{rx.data(),nullptr,rx.size()}},deadline,4),units - 1);
+    check(wr.detail.code == Code::Success && wr.hostBytes == tx.size() && !wr.hostWords &&
+          rd.spanValid() && rd.hostBytes == tx.size() && !rd.hostWords && rx == tx &&
+          wr.detail.attempts == 3 * cycles && rd.detail.attempts == 3 * cycles &&
+          model.edges.size() - before == 2 * cycles && !model.errors, "8 KiB indexed round trip");
+}
+
+void interruptedRead() {
+    mode = 0x97;
+    ParallelModel model(direct54,0x97,2);
+    ParallelBinding binding(model.port(),declaration(Device::Lan9254,0x97,false,ParallelWait::PushPull,0));
+    Controller owner(binding,0x1234,board);
+    check(owner.startup(deadline,limits).detail.code == Code::Success, "clock fault setup");
+    model.refuseAddress = true;
+    check(owner.readUserRam(0,2,deadline,4).detail.code == Code::TransferError &&
+          owner.state() == AccessState::Ready, "refusal before address has no device effect");
+    Controller::DcRead clock(owner);
+    const auto before = model.edges.size();
+    model.cut = ParallelModel::Cut{0x914,0,true,true};
+    const auto dc = finish(clock,clock.start(DcSource::System,deadline,4));
+    check(dc.detail.code == Code::LengthMismatch && dc.detail.open.parallelResetRequired &&
+          !dc.sample && dc.snapshotRead == CoreEffect::Completed && model.chip.systemLatches == 1 &&
+          model.edges.size() == before + 3 && owner.state() == AccessState::Uncertain,
+          "lost upper timestamp word preserves the latch and stops without replay");
+}
+
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+void wakeTiming() {
+    mode = 0x95;
+    ParallelModel model(direct53,0x95,1);
+    model.order = 4;
+    ParallelBinding binding(model.port(),declaration(Device::Lan9253,0x95,false,ParallelWait::OpenDrain,0));
+    Controller owner(binding,0x1234,board);
+    Controller::Power power(owner);
+    constexpr SleepRequest request{PowerMode::D1};
+    check(owner.startup(deadline,limits).detail.code == Code::Success &&
+          finish(power,power.startSelect(request,deadline)).detail.code == Code::Success &&
+          finish(power,power.startSleep(request,deadline)).detail.code == Code::Success &&
+          model.chip.asleep, "arm indexed BYTE_TEST before D1");
+    model.edges.clear();
+    model.waitFault = ParallelModel::WaitFault::StuckActive;
+    const auto wake = finish(power,power.startWake(deadline,2));
+    check(wake.detail.code == Code::Success && !model.chip.asleep && !model.edges.empty() &&
+          !model.edges.front().read && model.edges.front().internal == 0x3064 &&
+          std::none_of(model.edges.begin(),model.edges.end(),[](const auto& e) { return e.ack; }),
+          "ignored wake write and initial polls cannot rely on WAIT_ACK");
+}
+#endif
 
 void openEnables() {
     mode = 0x91;
@@ -346,6 +529,14 @@ void declarations() {
 int main() {
     declarations();
     openEnables();
+    openGroups();
+    resetTiming();
+    fullWindow(0x94);
+    fullWindow(0x95);
+    interruptedRead();
+#if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
+    wakeTiming();
+#endif
     quarantine();
     for (auto map : {direct53, direct54}) {
         const auto part = map.part == 0x9253 ? Device::Lan9253 : Device::Lan9254;

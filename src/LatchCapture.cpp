@@ -84,7 +84,7 @@ LatchResult Controller::LatchCapture::start(Op op, LatchInput input, LatchModes 
                                              std::uint16_t polls) noexcept {
     if (session_ || owner_.busy_) return refused(op, Code::Busy);
     const auto& p = owner_.profile_;
-    if (!polls || !valid(modes.rising) || !valid(modes.falling) ||
+    if (!polls || !owner_.supportsCoreBytes() || !valid(modes.rising) || !valid(modes.falling) ||
         (input.channel != LatchChannel::Latch0 && input.channel != LatchChannel::Latch1) ||
         (edge && *edge != LatchEdge::Rising && *edge != LatchEdge::Falling) ||
         !input.pdiOwned || (input.route != LatchRoute::SharedPad &&

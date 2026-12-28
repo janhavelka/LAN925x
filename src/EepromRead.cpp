@@ -61,7 +61,7 @@ EepromReadResult Controller::EepromRead::start(std::uint32_t word, std::uint32_t
     const unsigned window = p.device == Device::Lan9252 ? 4u : 8u;
     const auto commands = std::uint32_t{limit} + End - 1u - (window == 4);
     const auto exchanges = std::uint32_t{csrPolls} + 3u;
-    if (!p.externalEepromDefaults || !detail::eepromCapacity(size,capacity) ||
+    if (!p.externalEepromDefaults || !owner_.supportsCoreBytes() || !detail::eepromCapacity(size,capacity) ||
         word >= capacity || window / 2 > capacity - word || limit < 2 || !csrPolls ||
         commands > owner_.maxPollFrames() / exchanges)
         return refused(Code::InvalidRequest);

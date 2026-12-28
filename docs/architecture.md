@@ -448,10 +448,16 @@ byte lanes. On the other buses the physical BE pins control the lanes.
 The cycle plan accounts for byte order. Declare open BE pins when
 reusing a compatible board. That binding admits aligned words and
 refuses byte requests. Startup samples adjacent passive fields in
-aligned words where needed.
+aligned words where needed. A grouped operation that needs a byte
+field is refused before its first transfer, even if it would first
+read a system DWORD or an aligned word. This includes manager and
+FMMU snapshots, the watchdog counters and the EEPROM and MI claims.
 
 Startup uses fixed waits until it verifies the loaded PDI, electrical
-configuration and extended timing at 0140h, 0150h and 0152h. After
+configuration and extended timing at 0140h, 0150h and 0152h. Also
+use fixed timing for chip, digital and core reset recovery and for
+the ignored wake write and return to D0. Allow 9 ns after CS goes
+inactive for a potentially driven WAIT_ACK output to turn off. After
 startup, the declared WAIT_ACK drive, polarity and removal delay
 select the sampling rule. A handshaked read or non-posted write
 requires observing WAIT and then ACK within the cycle deadline.

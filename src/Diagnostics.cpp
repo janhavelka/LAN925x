@@ -128,11 +128,8 @@ DiagnosticResult Controller::Diagnostics::startSnapshot(std::int64_t deadline, s
     const auto mode = owner_.board_.chipMode.value_or(255);
     if (!polls || !p.externalEepromDefaults ||
         mode > 3 || (mode == 1 && p.device == Device::Lan9252)) return refused(Code::InvalidRequest);
-#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     // The full snapshot includes native byte fields, including PDI Control.
-    if (const auto* bus = owner_.parallelBinding(); bus && bus->direct() && !bus->supportsCore(0, 1))
-        return refused(Code::InvalidRequest);
-#endif
+    if (!owner_.supportsCoreBytes()) return refused(Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(Code::NotReady);
     result_ = {};
     auto& snapshot = result_.snapshot;

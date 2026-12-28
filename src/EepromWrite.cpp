@@ -106,7 +106,7 @@ Result Controller::EepromMaintenance::begin(
     const auto size = owner_.board_.addressBytes;
     const unsigned window = p.device == Device::Lan9252 ? 4u : 8u;
     const bool writing = op == Operation::EepromWrite;
-    if (!p.externalEepromDefaults || limit < 2 || !csr ||
+    if (!p.externalEepromDefaults || !owner_.supportsCoreBytes() || limit < 2 || !csr ||
         (writing && (!detail::eepromCapacity(size,capacity) || word >= capacity)))
         return refused(op,Code::InvalidRequest);
     const auto sequence = plan(op);

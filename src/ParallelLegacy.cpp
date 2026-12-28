@@ -127,6 +127,9 @@ ParallelPlan SpiSystem::parallelPlan(const ParallelAccess& access, const Paralle
         // internal write bounds before ending the strobe.
         for (unsigned i = 0; i < plan.count; ++i) {
             auto& cycle = plan.cycles[i];
+            // Until 0150h has been checked the chip may drive WAIT_ACK
+            // even though we are using fixed timing (53/54 Table 8-5).
+            cycle.timing.waitReleaseNs = 9;
             if (cycle.direction == ParallelDirection::Write) {
                 cycle.dataBeforeStrobe = true;
                 cycle.timing.fixedActiveNs = profile.dataBits == 16 ? 560 : 400;

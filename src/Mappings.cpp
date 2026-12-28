@@ -183,7 +183,9 @@ MappingResult Controller::Mappings::start(Op op, std::size_t index, std::int64_t
                                           std::uint16_t polls, SmAction action,
                                           unsigned laterManagers, WireBudget* budget) noexcept {
     if (session_ || owner_.busy_) return refused(op, index, Code::Busy);
-    if (!polls || action > SmAction::AcknowledgeHigh) return refused(op, index, Code::InvalidRequest);
+    // Every plan includes a byte field, even when it starts with wider fields.
+    if (!polls || action > SmAction::AcknowledgeHigh || !owner_.supportsCoreBytes())
+        return refused(op, index, Code::InvalidRequest);
     const auto& p = owner_.profile_;
     const auto sequence = plan(op);
     // Only EventPass groups multiple Activate reads. Validate every bank

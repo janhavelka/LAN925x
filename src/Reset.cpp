@@ -59,10 +59,7 @@ ResetResult Controller::Reset::start(Scope scope, std::int64_t deadlineUs,
         rule.writer != detail::FieldOwner::Reset || rule.field.writeEffect != WriteEffect::Reset ||
         (chip ? !detail::corePath(rule.field.path) : rule.field.path != RegisterPath::System) ||
         rule.field.widthBytes != (chip ? 1 : 4)) return refused(scope, Code::InvalidRequest);
-#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    if (const auto* bus = owner_.parallelBinding(); chip && bus && bus->direct() &&
-        !bus->supportsCore(rule.field.address, 1)) return refused(scope, Code::InvalidRequest);
-#endif
+    if (chip && !owner_.supportsCoreBytes()) return refused(scope, Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(scope, Code::NotReady);
 
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(Reset));
@@ -104,7 +101,9 @@ void Controller::Reset::guard() noexcept {
     const bool chip = scope == Scope::Chip;
     auto& system = session_->system_;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    if (chip && system.parallelDirect())
+    if (scope == Scope::Digital && owner_.parallelBinding())
+        system.reserve(2, 1); // Account for native strobes and indexed discovery.
+    else if (chip && system.parallelDirect())
         system.reserve(3, 0, chipHoldUs, static_cast<detail::WireCount>(3 * system.parallelCoreCycles(0x41, 1)));
     else
 #endif
@@ -149,7 +148,10 @@ void Controller::Reset::advanceKey() noexcept {
         s.system_.reserve(3, 0, chipHoldUs, static_cast<detail::WireCount>(
             (2 - keyIndex_) * s.system_.parallelCoreCycles(0x41, 1)));
         reply = s.writeDirect();
-        if (final && reply.detail.code == Code::Success) reply.detail.code = Code::Pending;
+        if (final && reply.detail.code == Code::Success) {
+            s.system_.bootstrapParallel();
+            reply.detail.code = Code::Pending;
+        }
     } else
 #endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
@@ -246,9 +248,13 @@ void Controller::Reset::recover() noexcept {
             if (d.code != Code::Success) return;
             result_.sample.reset();
         }
-        const bool digital = scope == Scope::Digital;
-        if (digital) system.reserve(0,0,0,static_cast<std::uint16_t>(recoveryBytes(owner_.profile_,2) + extraResetBytes(2)));
-        const auto reply = system.write(Reg::ResetCtl, request(scope), 0, digital ? 0 : phy(scope) ? 1 : 2);
+        bool spiDigital = scope == Scope::Digital;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (owner_.parallelBinding()) spiDigital = false;
+#endif
+        if (spiDigital) system.reserve(0,0,0,static_cast<std::uint16_t>(
+            recoveryBytes(owner_.profile_,2) + extraResetBytes(2)));
+        const auto reply = system.write(Reg::ResetCtl, request(scope), 0, spiDigital ? 0 : phy(scope) ? 1 : 2);
         d = reply.detail;
         system.reserve(0, 0);
         d.phase = Phase::ResetRequest;
@@ -257,8 +263,11 @@ void Controller::Reset::recover() noexcept {
             if (phy(scope)) beforePhyWriteUs_ = reply.admittedUs;
             d.code = Code::Pending;
             step_ = phy(scope) ? Step::Phy : Step::ByteTest;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+            if (!phy(scope) && system.parallelDirect()) system.bootstrapParallel();
+#endif
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
-            if (digital) owner_.restoreSpi();
+            if (spiDigital) owner_.restoreSpi();
 #endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES

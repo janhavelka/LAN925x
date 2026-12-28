@@ -902,8 +902,8 @@ public:
     [[nodiscard]] SpanResult writeSpan(RamSpan span, std::int64_t deadlineUs, std::uint16_t polls,
                                        SpanOptions options = {}) noexcept;
 
-    /// Four-wire SPI with external EEPROM. Read-only host check,
-    /// at most 2 * pollsPerPhase + 1 exchanges. A match cannot open access.
+    /// Read-only host check with external EEPROM, at most
+    /// 2 * pollsPerPhase + 1 mapped exchanges. A match cannot open access.
     [[nodiscard]] ProbeResult probeHost(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept;
 
     class Startup;
@@ -1029,6 +1029,13 @@ private:
     }
     StartupBoard board_;
     std::uint32_t maxPollFrames() const noexcept;
+    // Validate a group with byte fields before any preceding word or host access.
+    bool supportsCoreBytes() const noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (const auto* bus = parallelBinding()) return !bus->direct() || bus->supportsCore(0, 1);
+#endif
+        return true;
+    }
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     static SpiObservation observeParallel(void* context) noexcept;
     ParallelBinding* parallelBinding() const noexcept;

@@ -106,7 +106,8 @@ software queue. Keep each result tied to its exact profile and proof.
 Prompt 57's [`bus-cycles`](../reports/prompt_57.md) covers offline plans for
 compatible and direct HBI modes. Prompt 58's [`parallel-legacy`](../reports/prompt_58.md)
 verifies compatible HBI with a simulated port. Prompt 59's
-[`parallel-direct`](../reports/prompt_59.md) verifies native cycles, direct
-RAM windows and recovery on the simulated port, with effect parity against
-SPI `0x82` on LAN9253 and LAN9254. The target adapter
+[`parallel-direct`](../reports/prompt_59.md) verifies native cycles, full
+8 KiB windows, open byte-enable refusals and reset recovery on the simulated
+port. Register, clock, MI and buffer effects match SPI `0x82` on LAN9253
+and LAN9254 in the tested scenarios. The target adapter
 belongs to prompt 60 and physical timing to case 81 in campaign 89.

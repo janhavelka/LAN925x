@@ -148,7 +148,8 @@ PinResult Controller::PinFunctions::start(Request r, std::int64_t until, std::ui
     }
     const auto seq = plan(op, first, r.led, r.leds.state);
     for (unsigned i = 0; i < seq.count; ++i)
-        if (!allowed(p,seq.fields[i])) return invalid;
+        if (!allowed(p,seq.fields[i]) || (seq.fields[i].width == 1 && !owner_.supportsCoreBytes()))
+            return invalid;
     if (owner_.state_ != AccessState::Ready) return refused(op, Code::NotReady);
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(PinFunctions));
     session_ = ::new (storage_) Session(owner_, until);

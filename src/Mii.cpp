@@ -551,7 +551,7 @@ MiiResult Controller::Mii::start(Operation op, MiiPhy phy, std::uint32_t number,
                                 task == PhyAction::SoftReset || task == PhyAction::Restart))
         fields += std::uint64_t{phyLimit_-1u} * (std::uint32_t{14} + limit);
 #endif
-    if (fields > owner_.maxPollFrames() / (std::uint32_t{csr}+3u))
+    if (!owner_.supportsCoreBytes() || fields > owner_.maxPollFrames() / (std::uint32_t{csr}+3u))
         return refused(op,Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY

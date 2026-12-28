@@ -165,7 +165,7 @@ WakeResult Controller::Wake::start(Op op, MiiPhy phy, std::int64_t deadline,
     // Largest claim is seven MI commands. Bound aggregate bytes before CS.
     const auto maxFrames = count_ * (120ull + 7ull * polls) * (3ull + csr);
     if ((phy != MiiPhy::A && phy != MiiPhy::B) ||
-        !p.externalEepromDefaults || rule.writer != detail::FieldOwner::Power ||
+        !p.externalEepromDefaults || !owner_.supportsCoreBytes() || rule.writer != detail::FieldOwner::Power ||
         rule.field.writeEffect != WriteEffect::Command || polls < 2 || !csr ||
         maxFrames > owner_.maxPollFrames()) return refused(op);
     if (owner_.state_ != AccessState::Ready) return refused(op,Code::NotReady);

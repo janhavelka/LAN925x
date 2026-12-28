@@ -112,6 +112,10 @@ void Controller::Power::beginHost() noexcept {
     }
     session_ = ::new (storage_) Session(owner_,deadline_);
     session_->beginGroup(&budget_);
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    // The ignored wake write and initial reads cannot rely on a live ACK.
+    if (wake && session_->system_.parallelDirect()) session_->system_.bootstrapParallel();
+#endif
     step_ = wake ? Step::Wake : Step::Control;
 }
 

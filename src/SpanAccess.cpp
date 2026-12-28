@@ -255,10 +255,7 @@ SpanResult Controller::SpanAccess::start(bool write, RamSpan span, std::int64_t 
         i += item.width;
     }
     if (guard_) {
-#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-        if (const auto* bus = owner_.parallelBinding(); bus && bus->direct() &&
-            !bus->supportsCore(0, 1)) return invalid;
-#endif
+        if (!owner_.supportsCoreBytes()) return invalid;
         const auto rule = detail::fieldRule(p.device,p.pdi,*guard_,0);
         if (!detail::corePath(rule.field.path) || rule.field.widthBytes != 1 ||
             rule.field.readEffect != R::Observe ||

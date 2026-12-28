@@ -145,7 +145,8 @@ SyncResult Controller::SyncPulses::start(Op op, std::optional<Channel> channel, 
         return refused(op, Code::InvalidRequest);
     const auto seq = plan(op, channel == Channel::Sync1);
     for (unsigned i = 0; i < seq.count; ++i)
-        if (!allowed(p, seq.fields[i])) return refused(op, Code::InvalidRequest);
+        if (!allowed(p, seq.fields[i]) || (seq.fields[i].width == 1 && !owner_.supportsCoreBytes()))
+            return refused(op, Code::InvalidRequest);
     if (owner_.state_ != AccessState::Ready) return refused(op, Code::NotReady);
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(SyncPulses));
     session_ = ::new (storage_) Session(owner_, deadlineUs);

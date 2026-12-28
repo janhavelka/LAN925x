@@ -33,6 +33,7 @@ struct ParallelModel {
         unsigned recoveryNs{};
         unsigned activeNs{}, output{}, enabled{};
         bool ack{};
+        unsigned waitReleaseNs{};
     };
     std::vector<Edge> edges;
     std::vector<Session> effects;
@@ -214,18 +215,37 @@ struct ParallelModel {
         const auto access = [&](unsigned a, unsigned n, Word& word) {
             return chip.access(static_cast<std::uint16_t>(a), n, !read, word, effect);
         };
-        // Adjacent passive startup fields and native byte reads of SM
-        // address/length. The EEPROM status pair shares a model sample.
+        // Adjacent passive startup fields and native slices of the SM
+        // and FMMU banks. The SPI model requires whole fields there.
         if (read && bytes == 2 && (first == 0 || first == 4 || first == 6 ||
                                    first == 0x140 || first == 0x150)) {
             value = chip.core[first] | (Word{chip.core[first + 1]} << 8);
             effect.recordCore(false, 2);
-        } else if (read && bytes == 1 && first >= 0x800 && first < 0x840 && first % 8 < 4) {
+        } else if (read && ((first >= 0x600 && first < 0x680 && first % 16 + bytes <= 13) ||
+                            (first >= 0x800 && first < 0x840 && first % 8 < 4))) {
             value = chip.core[first];
-            effect.recordCore(false, 1);
+            if (bytes == 2) value |= Word{chip.core[first + 1]} << 8;
+            effect.recordCore(false, bytes);
         } else if (read && bytes == 1 && (first == 0x502 || first == 0x503)) {
             if (first == 0x502) effect.error = access(first, 2, eepromStatus);
             value = (eepromStatus >> (8 * (first & 1u))) & 0xFFu;
+        } else if (bytes == 1 && (first == 0x510 || first == 0x511 ||
+                                 first == 0x514 || first == 0x515)) {
+            // Sample MI control once per status poll. Its command is in
+            // the high byte. MI data writes change just the selected lane.
+            const auto base = first & ~1u;
+            if (read) {
+                if (first == base) effect.error = access(base, 2, miWord);
+                value = (miWord >> (8 * (first & 1u))) & 0xFFu;
+            } else if (first == 0x510) {
+                if (value) return Error::Rights;
+                effect.recordCore(true, 1);
+            } else {
+                Word word = first == 0x511 ? value << 8 :
+                            first == 0x514 ? value | (Word{chip.core[0x515]} << 8) :
+                                             chip.core[0x514] | (value << 8);
+                effect.error = access(base, 2, word);
+            }
         } else {
             effect.error = access(first, bytes, value);
         }
@@ -264,7 +284,7 @@ struct ParallelModel {
             return outcome(Code::TransferError, Clock::NotStarted);
 
         edges.push_back({address, location, read, t.local, t.fifo, c.timing.recoveryNs,
-                         c.timing.fixedActiveNs, c.output, enabled, c.waitForAck});
+                         c.timing.fixedActiveNs, c.output, enabled, c.waitForAck, c.timing.waitReleaseNs});
         if (direct()) {
             const bool nonPosted = (extended & 2) != 0;
             const unsigned minRead = (width() == 1 ? 240u : 320u) +
@@ -362,7 +382,7 @@ struct ParallelModel {
         return result;
     }
 
-    Word eepromStatus{};
+    Word eepromStatus{}, miWord{};
 
     lan925x::ParallelPort port() {
         return {this,
