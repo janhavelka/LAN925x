@@ -15,7 +15,13 @@ using Frames = std::vector<Bytes>;
 using E = Effect;
 using O = Outcome;
 
-static_assert(sizeof(Record) <= 256 && sizeof(FixtureCases) <= 512);
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+// The wrapper and its controller each hold the optional port settings.
+constexpr std::size_t caseStorageLimit = 544;
+#else
+constexpr std::size_t caseStorageLimit = 512;
+#endif
+static_assert(sizeof(Record) <= 256 && sizeof(FixtureCases) <= caseStorageLimit);
 
 unsigned failures{};
 void check(bool valid, const char* message) {

@@ -200,6 +200,9 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
 #endif
     }
     d.operation = startupOperation(owner_.profile_.pdi);
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (d.code != Code::Success && d.code != Code::Pending) result.beckhoffEvents.reset();
+#endif
     result.validation = recipe_.result();
     return result;
 }

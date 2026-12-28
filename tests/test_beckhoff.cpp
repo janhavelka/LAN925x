@@ -58,11 +58,16 @@ void identification(Device device, Map map) {
         check(field.value == 5 && field.beckhoffEvents && field.beckhoffEvents->bytes == 2 &&
               field.beckhoffEvents->value == 0x4C79 && !field.lastCommand, "two earlier event bytes on a core read");
 
-        BeckhoffModel wrong(map,config);
-        wrong.chip.core[0x150] ^= 0x20;
-        Controller wrongOwner(wrong.port(),p,board(config));
-        check(wrongOwner.startup(end,limits).detail.code == Code::ConfigurationMismatch &&
-              wrongOwner.state() != AccessState::Ready, "reject sample mode mismatched against loaded configuration");
+        for (const auto bit : {1, 2, 0x10, 0x20}) {
+            BeckhoffModel wrong(map,config);
+            wrong.chip.core[0x150] ^= static_cast<Byte>(bit);
+            Controller wrongOwner(wrong.port(),p,board(config));
+            const auto rejected = wrongOwner.startup(end,limits);
+            check(rejected.detail.code == Code::ConfigurationMismatch && !rejected.beckhoffEvents &&
+                  wrongOwner.state() != AccessState::Ready && !wrong.trace.empty() &&
+                  wrong.trace.back().requested == Bytes{0x0A,0x83,0xFF,0xFF},
+                  "loaded mode, select and sample mismatches stop at configuration read");
+        }
     }
 }
 
@@ -131,18 +136,31 @@ void parity(Device device, Map map) {
     BeckhoffModel model(map);
     Controller owner(model.port(131),spi(device),board());
     check(owner.startup(end,limits).detail.code == Code::Success,"Beckhoff parity setup");
+    const auto first = model.trace.size();
     const auto got = exercise(owner,model.chip);
     (void)got;
-    const auto frame = [&](const Bytes& prefix,std::size_t n) {
-        return std::any_of(model.trace.begin(),model.trace.end(),[&](const Session& s) {
-            return s.requested.size() == n && std::equal(prefix.begin(),prefix.end(),s.requested.begin());
-        });
+    const auto read = [](Bytes header, std::size_t payload) {
+        header.resize(header.size() + payload);
+        header.back() = 0xFF;
+        return header;
     };
-    check(frame({0xFF,0xFB,0xFF,0xFF},4) && frame({0,6,0x2C,0xFF},131) &&
-          frame({0x7A,0x66,0x30,19},130),
-          "literal splits, extended read cap and no write filler");
+    Bytes writeFirst{0x7A,0x66,0x30}, writeLast{0x7E,0x5E,0x30};
+    for (unsigned i = 0; i < 180; ++i)
+        (i < 127 ? writeFirst : writeLast).push_back(static_cast<Byte>(37 * i + 19));
+    const std::vector<Bytes> expected{writeFirst, writeLast, {0xFF,0xFB,0xFF,0xFF},
+                                     read({0,6,0x2C,0xFF},127), read({3,0xFE,0x2C,0xFF},52)};
+    std::vector<Bytes> ramFrames;
+    for (auto i = first; i < model.trace.size(); ++i) {
+        const auto& s = model.trace[i];
+        if (s.requested == expected[2] || (s.requested.size() >= 3 &&
+            (s.requested[1] & 7) == 6 && (s.requested[2] & 0xE0) == 0x20 &&
+            s.requested[0] < 0x80)) ramFrames.push_back(s.requested);
+    }
+    check(ramFrames == expected && model.chip.bus.sessions == model.trace.size(),
+          "five exact RAM frames with one CS each, including both boundary splits");
     for (const auto& s : model.trace)
-        check(s.released && s.clocked == s.requested.size() && s.error == Error::None, "complete retired frame");
+        check(s.released && s.clocked == s.requested.size() && s.reported.received == s.clocked &&
+              s.error == Error::None, "complete retired full-duplex frame");
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     IrqModel normal(map);
     normal.hooks.observing = [&] { normal.bus.advance(1); };
@@ -176,6 +194,10 @@ void errors(Device device, Map map) {
         const auto* decoded = error ? std::get_if<BeckhoffError>(&error->decoded) : nullptr;
         const auto expected = i == 0 ? 0x50u : i == 1 ? 0x60u : i == 2 ? 0x48u : 0x80u + i - 2;
         check(view.detail.code == Code::Success && error && decoded && error->raw == expected &&
+              decoded->commandBits21 == (i < 3 ? 1 : 2) &&
+              decoded->clocksModulo8 == (i < 3 ? 0 : i - 2) &&
+              decoded->terminationMissing == (i == 0) && decoded->terminationError == (i == 1) &&
+              decoded->readBusy == (i == 2) &&
               model.chip.core[0xF80] == before, "all Beckhoff diagnostic bits and faulty register write discard");
     }
     check(model.chip.core[0x30D] == 10, "PDI error counter increments for each violation");
@@ -191,6 +213,38 @@ void errors(Device device, Map map) {
           "faulty RAM write can still modify completed bytes");
 }
 
+void interruptedWindow(Device device, Map map) {
+    BeckhoffModel model(map);
+    Controller owner(model.port(),spi(device),board());
+    check(owner.startup(end,limits).detail.code == Code::Success, "interrupted window setup");
+    const Bytes source{0x41,0x52,0x63};
+    constexpr ManagerSpan mapping{3, SmDirection::PdiWrite, SmMode::Mailbox, 0x1FFF, 3};
+    check(model.chip.configureBuffer(3,0x1FFF,3,true,false), "mapped write crosses extension boundary");
+    const auto token = owner.bindMapping(mapping);
+    check(token.has_value(), "interrupted window mapping");
+    if (!token) return;
+    Controller::BufferTransfer write(owner,*token,mapping);
+    const RamSpan span{0x1FFF,3,{nullptr,source.data(),source.size()}};
+    const auto first = model.trace.size();
+    const auto started = write.startMailbox(span,true,end,4);
+    check(started.detail.code == Code::Pending && started.hostBytes == 1 &&
+          started.opened == CoreEffect::Completed && started.closed == CoreEffect::None,
+          "first frame opens the mailbox and confirms one byte");
+    model.next.loseAfter = 0;
+    const auto lost = write.check();
+    check(lost.detail.code == Code::LengthMismatch && lost.hostBytes == 1 && lost.possibleBytes == 3 &&
+          lost.detail.open.bufferPossiblyOpened && lost.detail.open.writePossiblyCommitted &&
+          !lost.detail.open.fifoEngineActive && lost.closed == CoreEffect::Possible && !lost.beckhoffEvents,
+          "lost final reply leaves a possible close and possible write, with one confirmed byte");
+    const auto stopped = model.trace.size();
+    check(stopped == first + 2 && model.trace[first].requested == Bytes{0xFF,0xFC,0x41} &&
+          model.trace[first + 1].requested == Bytes{0,6,0x30,0x52,0x63}, "no retry on an accepted frame");
+    Bytes peer(source.size());
+    check(model.chip.networkAccess(3,false,0,peer) && peer == source, "peer can observe the committed mailbox");
+    check(write.startMailbox(span,true,end,4).detail.code != Code::Success && model.trace.size() == stopped,
+          "uncertain mailbox blocks another dispatch");
+}
+
 void refusalsAndFailures() {
     BeckhoffModel model(direct53);
     auto p = spi(Device::Lan9252);
@@ -199,6 +253,14 @@ void refusalsAndFailures() {
     auto badPort = model.port();
     badPort.beckhoff.reset();
     check(!probeHost(p,badPort,end,4).matched() && model.trace.empty(), "declaration required before CS");
+    auto shortIdle = model.port();
+    shortIdle.beckhoff->inactiveNs = 239;
+    check(probeHost(p,shortIdle,end,4).detail.code == Code::InvalidPort && model.trace.empty(),
+          "assumed inactive time enforced before CS");
+    check(probeHost(p,model.port(7),end,4).detail.code == Code::FrameTooLarge && model.trace.empty(),
+          "require capacity for upper-map identity before CS");
+    check(probeHost(p,model.port(),18,4).detail.code == Code::Deadline && model.trace.empty(),
+          "reserve all four minimum probe frames and inactive time before CS");
     auto wrongPdi = p;
     wrongPdi.pdi = SpiPdi::Compatibility;
     check(!probeHost(wrongPdi,model.port(),end,4).matched() && model.trace.empty(),
@@ -249,6 +311,7 @@ int main() {
         identification(device,map);
         parity(device,map);
         errors(device,map);
+        interruptedWindow(device,map);
     }
     return failures ? 1 : 0;
 }

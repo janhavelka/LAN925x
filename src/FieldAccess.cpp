@@ -186,9 +186,13 @@ FieldRule fieldRule(Device device, SpiPdi pdi, FieldSelector reg, std::size_t in
         bool supported = pdi == SpiPdi::Compatibility;
         supported |= beckhoff(pdi);
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
-    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS)
         supported |= pdi == SpiPdi::Direct;
+#elif defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        // The metadata still describes 82h. Only 05h can use the
+        // shared core path in this build.
+        if (pdi == SpiPdi::Direct && info->path == RegisterPath::EscDirect)
+            rule.field.path = RegisterPath::Invalid;
 #endif
         if (a.passiveMask && supported && info->readEffect == ReadEffect::Observe) {
             rule.reader = O::Passive;

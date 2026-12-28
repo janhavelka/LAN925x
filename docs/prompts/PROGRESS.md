@@ -65,7 +65,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [58](58_parallel-legacy.md) | Run the driver over the LAN9252-compatible parallel bus | COMPLETE [report](../reports/prompt_58.md) |
 | [59](59_parallel-direct.md) | Use direct mapped access on the parallel bus | COMPLETE [report](../reports/prompt_59.md) |
 | [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | COMPLETE [report](../reports/prompt_60.md) |
-| [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | NOT_STARTED |
+| [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | COMPLETE [report](../reports/prompt_61.md) |
 | [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | NOT_STARTED |
 | [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | NOT_STARTED |
 | [64](64_complete-checks.md) | Verify the complete library with every optional function | NOT_STARTED |
@@ -114,3 +114,7 @@ and LAN9254 in the tested scenarios. Prompt 60's
 adapter with host edge tests for drive direction, interrupted address
 phases and WAIT faults, plus target compilation. Physical timing
 belongs to case 81 in campaign 89.
+
+Prompt 61's [`beckhoff-spi`](../reports/prompt_61.md) covers the optional
+`0x05` transport, direct-map parity and ESP32-S3 compile-only integration.
+The original ET1100 framing comparison and physical case 82 remain open.

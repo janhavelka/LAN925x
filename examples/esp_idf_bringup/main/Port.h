@@ -46,7 +46,7 @@ inline bool valid(const Board& board) {
         const auto& declared = *board.beckhoff;
         // The polling SPI adapter has only the SDK's default sampling path.
         return p.pdi == lan925x::SpiPdi::Beckhoff && declared.mode == p.mode &&
-               !declared.lateSample && declared.inactiveNs <= 1000;
+               !declared.lateSample && declared.inactiveNs <= 1000 && p.clockHz % 1000 == 0;
     }
     if (p.pdi == lan925x::SpiPdi::Beckhoff) return false;
 #endif

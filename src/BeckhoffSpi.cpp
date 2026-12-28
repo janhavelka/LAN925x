@@ -55,7 +55,7 @@ SystemReply SpiSystem::exchangeBeckhoff(std::uint16_t address, std::size_t lengt
     if (size > port_.maxBytes || (reads && layout.read > port_.maxBytes) ||
         (writes && layout.write > port_.maxBytes)) return fail(OperationCode::FrameTooLarge);
 
-    // ET1100 v2.1 ?III.6.3, from the prompt's transcription. The
+    // ET1100 v2.1, section III, chapter 6.3, from prompt 61's transcription. The
     // Microchip data sheets establish the map and settings independently.
     const bool extended = address >= 0x2000;
     const unsigned command = source ? 4u : 3u;

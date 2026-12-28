@@ -69,6 +69,7 @@ generated case reports, outside the dispatch queue.
 | 58 | [report](prompt_58.md) | 524260a3b1d1f42e4b6410432b2f3fee8af05451 | COMPLETE |
 | 59 | [report](prompt_59.md) | 4a5a1e7c2b1205b193b5539cb28f256dd179bef3 | COMPLETE |
 | 60 | [report](prompt_60.md) | 2d1d7c01faf9b5fe0ab2f80c8c0b90267a32535a | COMPLETE |
+| 61 | [report](prompt_61.md) | b593afdb8ef828ddb57d87697b39bed2b7ff936f | COMPLETE |
 
 ## Checkpoint format
 

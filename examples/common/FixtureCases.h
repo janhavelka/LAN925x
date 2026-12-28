@@ -255,7 +255,7 @@ private:
     // a fresh admission sample before CS. Keep its final sample for the
     // monotonicity check when publishing the case, including after cleanup.
     SpiPort casePort() noexcept {
-        return {this, port_.maxBytes, [](void* context) {
+        SpiPort wrapped{this, port_.maxBytes, [](void* context) {
             auto& self = *static_cast<FixtureCases*>(context);
             if (self.entryPending_) self.entryPending_ = false;
             else self.last_ = self.port_.observe(self.port_.context);
@@ -264,6 +264,10 @@ private:
             const auto& port = static_cast<FixtureCases*>(context)->port_;
             return port.exchange(port.context, tx, rx, n, until);
         }};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        wrapped.beckhoff = port_.beckhoff;
+#endif
+        return wrapped;
     }
 
     static Record block(Record& r, Reason reason) noexcept {
