@@ -130,6 +130,54 @@ sample after software and driver delay can miss a short WAIT pulse.
 Include the [timed fallback](../spi.md#direct-timing) in the budget.
 The same independent supervisor requirement applies across the entire CS.
 
+## Half-duplex lane mapping
+
+The [optional S3 port](../../examples/esp_idf_bringup/README.md#optional-multi-lane-probe)
+uses SPI2 in mode 0. Wire SIO0 through SIO3 to D, Q, WP and HD.
+Leave the bus capability flags zero after validating the GPIOs.
+In v6.1.1 the [QUAD bits also occur in OCTAL](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/include/driver/spi_common.h#L61-L65).
+The [routing code](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_common.c#L690-L797)
+detects the four pins automatically. Explicit QUAD flags can also
+select the octal mux after quad setup. For example, on GPIO12 this
+would replace FSPICLK with FSPIIO6. See the [S3 mux functions](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/soc/esp32s3/register/soc/io_mux_reg.h#L241-L245).
+
+The [planner](../../examples/esp_idf_bringup/main/LanePlan.h) translates
+the [wire phases](../spi.md#multi-lane-instructions) to extended polling
+descriptors. DIO or QIO selects two or four lines. Separate
+[multiline flags](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L765-L798)
+apply that width to the command and address independently. Pack the
+address and any length most significant byte first. Leave payload
+bytes in wire order. Each launch enables at most one data direction.
+
+| Opcode hex | S3 mapping at the admitted clocks |
+| --- | --- |
+| 3B / 32, 6B / 62 | Serial opcode and address, dual or quad data. For reads append one zero byte to the address field. |
+| BB / B2 | Serial opcode, dual address and data. For BB append two zero bytes on LAN9252. On LAN9253/54 send them in a second launch. |
+| EB / E2 | Serial opcode, quad address and data. EB sends four zero bytes in the second launch. |
+| 0B / 02 in SQI | All quad. 0B sends three zero bytes in the second launch. |
+| 38, FF | Command only. Serial EQIO. RSTQIO uses serial in SPI or quad in SQI. |
+| 01 | Command then 39 output bytes at the command width. The direct rate option can issue serial SETCFG during startup on LAN9253/54 at 10 MHz. |
+| 03, serial 0B and serial 02 | Outside the lane interface. Use the four-wire port. Half duplex cannot provide simultaneous MOSI and MISO for READ termination or early samples. There is no SQI 03. |
+
+No opcode emitted by the lane controller at these settings needs a
+third launch. The [S3 register](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/soc/esp32s3/register/soc/spi_struct.h#L29-L103)
+has a five-bit address length minus one. The [low-level driver](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hal_gpspi/esp32s3/include/hal/spi_ll.h#L1008-L1083)
+left-aligns at most 32 bits. Hardware dummy output defaults off.
+Use zero SDK dummy cycles and `SPI_DEVICE_NO_DUMMY` to suppress
+[automatic compensation](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hal_gpspi/spi_hal_iram.c#L137-L181).
+Drive the required zeros explicitly. If the combined field exceeds
+32 bits, retire the header under low CS, check time and generation
+again, then use an eight-bit zero command and the remaining zeros
+as address bits immediately followed by RX. The pause precedes all
+initial dummy clocks. There are eight such clocks in SPI and six in SQI.
+
+Release the data lines after the final rising dummy edge and before
+the falling edge that launches data. No software intervention occurs
+at that boundary. The register setup cannot prove electrical release,
+line order or sample margin. Measure these and the pause under load in
+[prompt 80](../prompts/80_lanes-capture.md). Apply the same independent
+supervisor, retirement and CS rules as for four-wire polling.
+
 ## Exerciser waits
 
 The [exerciser](../../examples/esp_idf_bringup/README.md#fixture-exerciser)

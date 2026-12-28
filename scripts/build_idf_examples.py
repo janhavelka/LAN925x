@@ -18,12 +18,13 @@ def check_image(name, build):
     text = link_map.read_text(encoding="utf-8", errors="replace")
     linked = text.split("Linker script and memory map", 1)[1].split("Cross Reference Table", 1)[0]
     console = name in ("read", "fast", "bench", "direct")
-    port = console or name in ("declared", "segments")
+    port = console or name in ("declared", "segments", "lanes")
     for symbol, expected in {
         "lan925x::": port or name == "consumer",
         "spi_device_polling_start": port,
         "spi_device_polling_end": port,
         "spi_device_queue_trans": False,
+        "lan925x::Controller::exchangeLanes(": name == "lanes",
         "Lan925xCli": console,
         "FixtureCases": console,
         "lan925x::planDirect(": name == "direct",
@@ -52,6 +53,8 @@ def main():
     boards = ROOT / "tests/boards"
     fast = ["LAN925X_EXERCISER=ON", f"LAN925X_BOARD={boards / 'exerciser.h'}"]
     configurations = [
+        ("lanes", bringup, ["LAN925X_ENABLE_MULTI_LANE=ON",
+                            f"LAN925X_BOARD={boards / 'lanes_compile_only.h'}"]),
         ("segments", bringup, ["LAN925X_ENABLE_DIRECT_SPI=ON", "LAN925X_ENABLE_DIRECT_RATES=ON",
                                f"LAN925X_BOARD={boards / 'segments_compile_only.h'}"]),
         ("direct", bringup, ["LAN925X_EXERCISER=ON", "LAN925X_ENABLE_DIRECT_SPI=ON",

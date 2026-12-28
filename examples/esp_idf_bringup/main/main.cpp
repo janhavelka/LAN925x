@@ -2,6 +2,9 @@
 
 #ifdef LAN925X_BOARD_DECLARED
 #include "Port.h"
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+#include <LAN925x/Controller.h>
+#endif
 #ifdef LAN925X_EXERCISER
 #include "Exerciser.h"
 #include "esp_random.h"
@@ -28,13 +31,21 @@ struct S3 {
 #endif
     spi_device_handle_t device{};
     spi_transaction_t transaction{};
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    spi_transaction_ext_t extended{};
+
+    int begin(const bringup::LaneBoard& pins) {
+        return begin(pins.spi,pins.sio2,pins.sio3);
+    }
+#endif
+    std::size_t slots{};
     std::uint32_t generation{}; // Changed by the serialized owner only.
 
     lan925x::SpiObservation observe() const { return {esp_timer_get_time(), generation}; }
     void delayUs(unsigned us) const { esp_rom_delay_us(us); }
     int select(bool active) const { return gpio_set_level(cs, active ? 0 : 1); }
 
-    int begin(const bringup::Board& pins) {
+    int begin(const bringup::Board& pins, int sio2 = -1, int sio3 = -1) {
         cs = static_cast<gpio_num_t>(pins.cs);
         if (const int error = select(false)) return error; // Preload the output latch.
         gpio_config_t config{};
@@ -57,13 +68,17 @@ struct S3 {
         bus.sclk_io_num = pins.sck;
         bus.mosi_io_num = pins.mosi;
         bus.miso_io_num = pins.miso;
-        bus.quadwp_io_num = bus.quadhd_io_num = -1;
+        bus.quadwp_io_num = sio2;
+        bus.quadhd_io_num = sio3;
+        // Let v6.1.1 detect the validated pins. Requesting QUAD overlaps
+        // the OCTAL mask and would route native S3 pins a second time.
         bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
         bus.max_transfer_sz = bringup::capacity;
         if (const int error = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_DISABLED)) return error;
 
         spi_device_interface_config_t settings{};
         settings.mode = 0;
+        if (sio2 >= 0) settings.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_NO_DUMMY;
         settings.clock_speed_hz = static_cast<int>(pins.profile.clockHz);
         settings.spics_io_num = -1;
         settings.queue_size = 1; // Required by add_device even for polling only.
@@ -74,6 +89,7 @@ struct S3 {
     int acquire() const { return spi_device_acquire_bus(device, portMAX_DELAY); }
 
     int start(const std::uint8_t* tx, std::uint8_t* rx, std::size_t n) {
+        slots = n;
         transaction.length = transaction.rxlength = n * 8;
         transaction.tx_buffer = tx;
         transaction.rx_buffer = rx;
@@ -82,13 +98,39 @@ struct S3 {
         return error;
     }
 
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    int startLane(const bringup::LaneStep& step, const std::uint8_t* tx, std::uint8_t* rx) {
+        slots = step.slots();
+        extended = {};
+        extended.command_bits = 8;
+        extended.address_bits = static_cast<std::uint8_t>(8 * step.addressBytes);
+        auto& t = extended.base;
+        t.flags = SPI_TRANS_VARIABLE_CMD | SPI_TRANS_VARIABLE_ADDR;
+        if (step.width == 2) t.flags |= SPI_TRANS_MODE_DIO;
+        if (step.width == 4) t.flags |= SPI_TRANS_MODE_QIO;
+        if (step.wideCommand) t.flags |= SPI_TRANS_MULTILINE_CMD;
+        if (step.wideAddress) t.flags |= SPI_TRANS_MULTILINE_ADDR;
+        t.cmd = step.command;
+        t.addr = step.address;
+        t.tx_buffer = tx;
+        t.rx_buffer = rx;
+        if (rx) t.rxlength = step.dataBytes * 8;
+        if (tx) t.length = step.dataBytes * 8;
+        const int error = spi_device_polling_start(device,&t,portMAX_DELAY);
+        if (error) extended = {};
+        return error;
+    }
+#endif
+
     lan925x::SpiTransfer finish() {
         // A finite timeout would leave the descriptor live. With this SDK
         // and DMA off, only ESP_OK certifies completion after a start.
         if (spi_device_polling_end(device, portMAX_DELAY) != ESP_OK) std::abort();
-        const auto n = transaction.length / 8;
         transaction = {};
-        return {n, n};
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        extended = {};
+#endif
+        return {slots, slots};
     }
 
     int release() const {
@@ -300,6 +342,17 @@ void exercise() {
     for (;;) vTaskDelay(portMAX_DELAY);
 }
 #else
+[[maybe_unused]] lan925x::ProbeResult probe(S3Port& owner, const bringup::Board& pins) {
+    return lan925x::probeHost(pins.profile,owner.port(),esp_timer_get_time() + 2000,3);
+}
+
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+[[maybe_unused]] lan925x::ProbeResult probe(S3Port& owner, const bringup::LaneBoard& pins) {
+    lan925x::Controller controller(owner.lanePort(),pins.format,pins.spi.profile,pins.startup);
+    return controller.probeHost(esp_timer_get_time() + 2000,3);
+}
+#endif
+
 bool requested() {
     std::puts("Enter probe for one read-only host identification.");
     constexpr char command[] = "probe";
@@ -333,8 +386,7 @@ extern "C" void app_main() {
         const int error = owner.open(board);
         std::printf("SPI2 init=%d actual=%d kHz\n", error, owner.actualKHz());
         if (error) return;
-        const auto result = lan925x::probeHost(board.profile, owner.port(),
-                                               esp_timer_get_time() + 2000, 3);
+        const auto result = probe(owner,board);
         std::printf("Host %s status=%u attempts=%u native=%d cleanup=%d\n",
                     result.matched() ? "matched" : "unconfirmed",
                     static_cast<unsigned>(result.status), static_cast<unsigned>(result.attempts),

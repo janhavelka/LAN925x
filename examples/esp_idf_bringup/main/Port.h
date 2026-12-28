@@ -1,6 +1,7 @@
 #pragma once
 
 #include <LAN925x/HostProbe.h>
+#include "LanePlan.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +28,9 @@ inline constexpr bool validPin(int pin) {
 
 inline bool valid(const Board& board) {
     const auto& p = board.profile;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    if (p.lanes != lan925x::LaneFormat::Serial) return false;
+#endif
     const int pins[]{board.sck, board.mosi, board.miso, board.cs};
     for (unsigned i = 0; i < 4; ++i) {
         if (!validPin(pins[i])) return false;
@@ -50,6 +54,35 @@ inline bool valid(const Board& board) {
 
 inline constexpr std::size_t capacity = 64;
 
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+struct LaneBoard {
+    Board spi;
+    int sio2{-1}, sio3{-1};
+    lan925x::LaneFormat format{};
+    lan925x::StartupBoard startup{};
+};
+
+inline bool valid(const LaneBoard& board) {
+    using namespace lan925x;
+    const auto& pins = board.spi;
+    if (!valid(pins) || !validPin(board.sio2) || !validPin(board.sio3) ||
+        board.sio2 == board.sio3) return false;
+    for (int pin : {pins.sck,pins.mosi,pins.miso,pins.cs})
+        if (pin == board.sio2 || pin == board.sio3) return false;
+    auto p = pins.profile;
+    if (p.pdi == SpiPdi::Direct && p.clockHz != 10'000'000) return false;
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+    if (p.longFrames || p.segments || p.directWait != DirectWait::Continuous) return false;
+#endif
+    // Half duplex discards early SIO1 samples. Never synthesize events.
+    if (board.startup.spiConfiguration.value_or(0) & 4) return false;
+    if (board.format == LaneFormat::Serial || board.format == LaneFormat::Sqi) return false;
+    p.lanes = board.format;
+    return StartupRecipe(p,board.startup,1).next().has_value();
+}
+#endif
+
 // start either refuses or borrows the staging buffers until finish retires
 // the transaction. Only an independent supervisor can bound a stuck SDK.
 template<class Backend>
@@ -61,21 +94,38 @@ public:
 
     // One owner and device for the lifetime of the app, no retry after failure.
     int open(const Board& board) {
-        if (opened || !valid(board)) return refused;
-        opened = true;
-        if (const int error = sdk.begin(board)) return error;
-        if (const int error = sdk.frequencyKHz(actual)) return error;
-        if (actual != static_cast<int>(board.profile.clockHz / 1000)) return wrongClock;
-        hz = board.profile.clockHz;
+        if (const int error = initialize(board,board.profile)) return error;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         if (board.profile.longFrames) limit = 32'768; // Includes gaps for an entire 8 KiB span.
         usePin = board.profile.directWait == lan925x::DirectWait::WaitAck;
 #endif
-        generation = sdk.observe().generation;
-        ready = true;
         return 0;
     }
+
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    int open(const LaneBoard& board) {
+        if (const int error = initialize(board,board.spi.profile)) return error;
+        laneProfile = board.spi.profile;
+        return 0;
+    }
+
+    lan925x::LanePort lanePort() {
+        if (!laneProfile) return {};
+        return {this,capacity,4,1000,[](void* p) { return static_cast<Port*>(p)->sdk.observe(); },
+            [](void* p, const lan925x::LaneFrame& frame, const std::uint8_t* tx,
+               std::uint8_t* rx, std::int64_t deadline) {
+                auto& owner = *static_cast<Port*>(p);
+                const auto plan = mapLanes(frame,tx,*owner.laneProfile,capacity);
+                if (!plan.count) return lan925x::SpiTransfer{0,0,refused,0,lan925x::ClockActivity::NotStarted};
+                unsigned index{};
+                return owner.run(tx,rx,frame.wireBytes(),deadline,true,[&] {
+                    const auto& step = plan.steps[index++];
+                    return owner.shiftLane(step,deadline);
+                });
+            }};
+    }
+#endif
 
     int actualKHz() const { return actual; }
 
@@ -126,6 +176,9 @@ public:
 
 private:
     Backend& sdk;
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    std::optional<lan925x::SpiProfile> laneProfile{};
+#endif
     bool opened{}, ready{};
     int actual{};
     std::int64_t firstCs{-1};
@@ -138,6 +191,19 @@ private:
     bool active{}, failed{}, usePin{};
     std::int64_t last{};
 
+    template<class Wiring>
+    int initialize(const Wiring& board, const lan925x::SpiProfile& profile) {
+        if (opened || !valid(board)) return refused;
+        opened = true;
+        if (const int error = sdk.begin(board)) return error;
+        if (const int error = sdk.frequencyKHz(actual)) return error;
+        if (actual != static_cast<int>(profile.clockHz / 1000)) return wrongClock;
+        hz = profile.clockHz;
+        generation = sdk.observe().generation;
+        ready = true;
+        return 0;
+    }
+
     bool fits(std::int64_t deadline, unsigned delays) {
         const auto now = sdk.observe();
         const auto wire = (static_cast<std::int64_t>(size-pos) * 8'000'000 + hz-1) / hz;
@@ -148,9 +214,14 @@ private:
     }
 
     lan925x::SpiTransfer beginFrame(const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
-                                    std::int64_t deadline) {
+                                    std::int64_t deadline, bool lanes = false) {
         using lan925x::ClockActivity;
         lan925x::SpiTransfer result{0,0,refused,0,ClockActivity::NotStarted};
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+        if (lanes != laneProfile.has_value()) return result;
+#else
+        (void)lanes;
+#endif
         if (!ready || !tx || !rx || !n || n > limit) return result;
         ready = false;
         size = n;
@@ -178,17 +249,38 @@ private:
     }
 
     lan925x::SpiTransfer shift(std::size_t offset, std::size_t n, std::int64_t deadline) {
+        return transfer(offset,n,deadline,0,[&] { return sdk.start(outgoing,incoming,n); });
+    }
+
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+    lan925x::SpiTransfer shiftLane(const LaneStep& step, std::int64_t deadline) {
+        const auto prefix = 1 + step.addressBytes;
+        return transfer(pos,step.slots(),deadline,prefix,[&] {
+            return sdk.startLane(step,step.dataBytes && !step.read ? outgoing : nullptr,
+                                 step.read ? incoming : nullptr);
+        });
+    }
+#endif
+
+    template<class Start>
+    lan925x::SpiTransfer transfer(std::size_t offset, std::size_t n, std::int64_t deadline,
+                                 std::size_t prefix, Start start) {
         using lan925x::ClockActivity;
         lan925x::SpiTransfer r{0,0,refused,0,ClockActivity::Possible};
         if (!active || failed || offset != pos || !n || n > capacity || n > size-pos) return r;
         failed = true;
-        std::memcpy(outgoing,source+pos,n);
+        std::memcpy(outgoing,source+pos+prefix,n-prefix);
+        if (prefix) std::memset(incoming,0,n);
         if (!fits(deadline,2)) return r;
-        r.nativeError = sdk.start(outgoing,incoming,n);
+        r.nativeError = start();
         if (r.nativeError) return r;
         // Even a late start needs retirement before CS rises.
         r = sdk.finish();
-        if (r.received <= n) std::memcpy(destination+pos,incoming,r.received);
+        if (r.received <= n) {
+            const auto unused = r.received < prefix ? r.received : prefix;
+            std::memset(destination+pos,0,unused);
+            std::memcpy(destination+pos+unused,incoming,r.received-unused);
+        }
         // Only a prefix of this FIFO transaction can contribute to
         // the command totals. Keep valid progress in the other direction.
         if (r.sent > n || r.received > n) {
@@ -220,11 +312,19 @@ private:
 
     lan925x::SpiTransfer exchange(const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
                                  std::int64_t deadline) {
+        return run(tx,rx,n,deadline,false,[&] {
+            return shift(pos,size-pos > capacity ? capacity : size-pos,deadline);
+        });
+    }
+
+    template<class Next>
+    lan925x::SpiTransfer run(const std::uint8_t* tx, std::uint8_t* rx, std::size_t n,
+                            std::int64_t deadline, bool lanes, Next next) {
         using lan925x::ClockActivity;
-        auto result = beginFrame(tx,rx,n,deadline);
+        auto result = beginFrame(tx,rx,n,deadline,lanes);
         if (result.clocks == ClockActivity::NotStarted) return result;
         while (!result.nativeError && !failed && pos < size) {
-            const auto part = shift(pos,size-pos > capacity ? capacity : size-pos,deadline);
+            const auto part = next();
             result.nativeError = part.nativeError;
             result.cleanupError = part.cleanupError;
             result.clocks = part.clocks;

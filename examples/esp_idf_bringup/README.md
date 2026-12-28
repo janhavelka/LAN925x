@@ -44,6 +44,41 @@ It prints the initialization error and reported kHz, then the numeric
 [probe status](../../include/LAN925x/HostProbe.h), attempt count and errors
 if the probe ran. A match confirms host identity only.
 
+## Optional multi-lane probe
+
+The default is four-wire SPI. To use the half-duplex port, enable
+`LAN925X_ENABLE_MULTI_LANE` and supply a private header defining
+`constexpr bringup::LaneBoard board`. See the [synthetic declaration](../../tests/boards/lanes_compile_only.h)
+for the field order. Never flash the test input.
+
+~~~sh
+idf.py -C examples/esp_idf_bringup -B build/lanes -D IDF_TARGET=esp32s3 -D LAN925X_ENABLE_MULTI_LANE=ON -D LAN925X_BOARD=/absolute/path/to/lanes.h build
+~~~
+
+- Declare the ordinary board with MOSI and MISO wired to SIO0 and SIO1,
+  then SIO2 (WP) and SIO3 (HD). All four data lines must be bidirectional
+  and distinct from one another, SCK and CS. Check shared functions,
+  including EEPROM emulation pins on LAN9253/54. Use external EEPROM.
+- Leave `profile.lanes` at Serial. Choose `DualData`, `DualIo`, `QuadData`
+  or `QuadIo` separately. Declare [startup expectations](../../docs/architecture.md#compatibility-startup)
+  including disabled early SIO1 output on LAN9253/54. Start from known
+  SPI defaults. The half-duplex port cannot capture address-phase status.
+- Use mode 0 at 20 or 40 MHz for compatibility SPI on all three parts,
+  or 10 MHz with `LAN925X_ENABLE_DIRECT_SPI` on LAN9253/54 direct SPI.
+  Supply a ceiling valid for all lanes and both directions. Keep long
+  frames, Pause and WAIT_ACK off. Each command fits 64 slots including
+  overhead. The [mapping](../../docs/reference/esp-idf.md#half-duplex-lane-mapping)
+  uses at most two polling transfers under one manual CS.
+
+The same one-shot `probe` request calls `Controller::probeHost` with
+the selected SPI format. It never writes SETCFG, enters SQI or runs
+startup. The port also supports [controller operations](../../docs/architecture.md#multi-lane-spi)
+after independent board admission. Bind `owner.lanePort()` after successful
+`open` with the same format, profile and startup expectations for the
+whole generation. The fixture console remains four-wire only. Verify
+CS timing, the SCK pause, output enable, turnaround and input sampling
+on an authorized fixture before relying on any rate.
+
 ## Fixture exerciser
 
 Use a fresh build directory. This example does not select a board.
