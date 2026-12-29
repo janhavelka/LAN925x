@@ -1920,14 +1920,15 @@ address. A write request also returns the low 16-bit word from `0508h`.
 An empty successful poll verifies that emulation is loaded and idle,
 then ordinary startup can check READY, identity and loaded configuration
 in the same reset generation. Startup reports ESC Device Emulation
-from `0141h` independently.
+from `0141h` independently. Starting a new service poll or invalidating
+the controller discards the previous idle sample.
 
 The caller supplies 1–8 bytes per call in register byte order, up to 8 per
 read or reload request. The buffer must stay valid through supply completion.
 Serve a reload as two eight-byte requests using the reported word addresses.
 Use `finish` after the full data response, a processed write request, or
-an explicit error. The service rechecks busy and command before staging
-data and again before acknowledgement. It writes the executed command and
+an explicit error. The service rechecks busy and command before each data
+unit and again before acknowledgement. It writes the executed command and
 the selected error bits. It does not own storage, CRC policy, or persistence.
 A new reload closes normal access until the load is complete and startup
 has run again.
@@ -1938,6 +1939,11 @@ returns `checkAfterUs` and takes no CS before that time. The service observes
 three microsecond ticks before polling a staged data write and again after
 confirming its completion, covering the 1.5 µs gap despite tick rounding.
 Callers should schedule the next check at or after the returned timestamp.
+For a CSR poll limit `n`, a request poll uses at most `1 + 4*(n + 3)`
+exchanges. Each supplied data unit and the acknowledgement use at most
+`2*(n + 3)` exchanges, including the busy guard. The caller can call
+`check` while preparing a response to detect expiry or reset without SPI
+traffic. Expiry releases the session and reports the outstanding request.
 When a write or CSR launch is uncertain, restore bus ownership and use a
 new reset generation before serving another request. Discard a failed
 response and reconcile any write with caller-owned storage.
@@ -2943,6 +2949,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | Interrupted reset with `writePossiblyCommitted`, or an unfinished PDI key sequence | Stop the sequence. Do not send further keys, poll the final CMD or replay RESET_CTL. Resolve the reset externally, advance generation and start up again. | Require a known external reset or power cycle if a reset request or partial sequence cannot be ruled out or recovery timed out. Respect a possible shared RST# hold first. |
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
+| Outstanding emulated EEPROM request or uncertain response | Discard the failed response and reconcile any write with caller-owned storage. If only a request was observed, poll again with a fresh deadline and verify the current command. If a data write, acknowledgement or CSR launch is uncertain, restore bus ownership and establish a new reset generation before polling. | After reset, service the new load and observe an idle sample before startup. Discard old FIFO abort permission and never replay an acknowledgement. |
 | Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE. After possible RELOAD advance generation when the operation ends and verify routing before startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
 | Possible or completed port status clear | Preserve `beforeClear` and account for potential loss across the entire bank. Restore CS, resolve CSR and confirm MI ownership with the master. After startup take a new passive snapshot. Never repeat the clear to test delivery. | Isolate and reset externally if bus or claim state is unknown. A reset cannot recover lost evidence. |
 | Interrupted signal quality operation | Isolate both ports. Resolve bus, CSR and MII ownership and inspect the touched mask. Never resume a test write or replay a possible capture. It may have restarted the worst-value interval. Discard failed reads. Bus loss alone preserves the test masks. | A successful selected PHY reset or verified PHY soft reset clears that PHY's test bits. Chip reset or notification of external reset or power loss clears both. Reset externally if ownership is uncertain. Advance generation and revalidate before a fresh start. Test exit remains bench-unverified. |

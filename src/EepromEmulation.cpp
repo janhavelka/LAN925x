@@ -16,6 +16,7 @@ using Reg = SystemRegister;
 constexpr std::uint16_t event = 1u << 5, emulation = 1u << 5;
 constexpr std::uint16_t busy = 1u << 15, commandMask = 7u << 8;
 constexpr std::uint16_t errors = 0x2800;
+constexpr std::uint16_t loading = 1u << 12;
 constexpr std::uint16_t dataAddress = 0x508;
 // Three observed microsecond ticks cover 1.5 us even across a tick edge.
 constexpr unsigned dataHoldUs = 3;
@@ -87,12 +88,26 @@ EepromEmulationResult Controller::EepromEmulation::poll(std::int64_t deadlineUs,
     const auto now = owner_.port_.observe(owner_.port_.context);
     owner_.busy_ = false;
     if (owner_.revokedGeneration_ == now.generation) return outcome(op, Code::Invalidated);
-    if (now.nowUs < 0 || (ready && now.nowUs < owner_.last_.nowUs)) return outcome(op, Code::ClockError);
-    if (now.nowUs >= deadlineUs) return outcome(op, Code::Deadline);
-    if (!ready || now.generation != owner_.last_.generation) {
+    if (now.nowUs < 0 || now.nowUs < owner_.last_.nowUs) {
         owner_.state_ = AccessState::Closed;
         owner_.emulationGeneration_.reset();
+        auto result = outcome(op, Code::ClockError);
+        result.detail.attempt.invalidTime = true;
+        return result;
     }
+    if (now.nowUs >= deadlineUs) {
+        auto result = outcome(op, Code::Deadline);
+        result.detail.attempt.deadlineReached = true;
+        return result;
+    }
+    if (owner_.revokedGeneration_ || now.generation != owner_.last_.generation) {
+        owner_.abortable_.reset();
+        owner_.fifoOpen_ = {};
+    }
+    if (!ready || now.generation != owner_.last_.generation)
+        owner_.state_ = AccessState::Closed;
+    // Every new poll supersedes the last idle sample, even if it fails.
+    owner_.emulationGeneration_.reset();
     owner_.revokedGeneration_.reset();
     owner_.last_ = now;
     static_assert(sizeof(Session) <= sizeof(storage_) && alignof(Session) <= alignof(EepromEmulation));
@@ -139,7 +154,7 @@ EepromEmulationResult Controller::EepromEmulation::finish(EepromEmulatedError er
 EepromEmulationResult Controller::EepromEmulation::check() noexcept {
     const auto op = result_.detail.operation;
     if (running_) return outcome(op, Code::Busy);
-    if (!session_ || step_ == Step::AwaitAnswer) return outcome(op, Code::InvalidRequest);
+    if (!session_) return outcome(op, Code::InvalidRequest);
     running_ = true;
     auto result = advance();
     running_ = false;
@@ -168,6 +183,12 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
     auto& system = session_->system_;
     auto& d = result_.detail;
     const auto op = d.operation;
+    if (step_ == Step::AwaitAnswer) {
+        d.code = Code::Pending;
+        system.publish(d);
+        if (d.code != Code::Pending) release();
+        return result_;
+    }
     if (result_.checkAfterUs) {
         system.publish(d);
         if (d.code != Code::Pending || (system.last().nowUs < *result_.checkAfterUs && !--holdChecks_)) {
@@ -179,7 +200,7 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
         result_.checkAfterUs.reset();
         system.finishHold(dataHoldUs);
         if (step_ == Step::DataGap) {
-            step_ = remaining_ ? Step::Supply : Step::AwaitAnswer;
+            step_ = remaining_ ? Step::GuardSupply : Step::AwaitAnswer;
             if (!remaining_) {
                 data_ = nullptr;
                 d.code = Code::Success;
@@ -208,7 +229,11 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
     detail::CoreRequest field{0x502, 2};
     unsigned laterReads{}, laterWrites{};
     if (step_ == Step::Event) { field = {0x220, 4}; laterReads = 1; }
-    if (step_ == Step::Address) field = {0x504, 4};
+    if (step_ == Step::Status) laterReads = 1;
+    if (step_ == Step::Address) {
+        field = {0x504, 4};
+        laterReads = unsigned(result_.request->command == Cmd::Write);
+    }
     if (step_ == Step::Word) field = {dataAddress, 2};
     if (step_ == Step::GuardFinish) laterWrites = 1;
     if (step_ == Step::Supply) {
@@ -221,24 +246,29 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
     if (step_ == Step::Finish)
         field.data = (static_cast<std::uint32_t>(result_.request->command) << 8) | error_;
 
+    const bool outstanding = d.open.eepromCommandOutstanding;
+    const bool csrPending = session_->step_ == Session::Step::Pending;
     detail::CoreReply reply{};
-    if (session_->step_ == Session::Step::Pending) {
-        reply = session_->checkCore();
-    } else if (step_ == Step::Supply || step_ == Step::GuardSupply) {
+    if (step_ == Step::Supply || step_ == Step::GuardSupply) {
         const auto frames = dataFrames(result_.suppliedBytes, remaining_);
-        const auto later = frames - unsigned(step_ == Step::Supply);
-        // Reserve later data units and gaps before admitting the next CSR command.
-        system.reserve(static_cast<std::uint16_t>(later * 2), static_cast<std::uint16_t>(later * 2),
-                       frames * 2 * dataHoldUs);
-        session_->field_ = field;
-        session_->left_ = polls_;
-        reply = session_->launchCore();
+        const auto later = frames - 1;
+        const auto writes = later + unsigned(step_ == Step::GuardSupply);
+        const auto holds = frames * 2 - unsigned(step_ == Step::Supply && csrPending);
+        // Reserve the subsequent busy guards, data writes and their gaps.
+        system.reserve(static_cast<std::uint16_t>(later * 3 + writes * 2),
+                       static_cast<std::uint16_t>(later + writes * 2), holds * dataHoldUs);
+        if (csrPending) reply = session_->checkCore();
+        else {
+            session_->field_ = field;
+            session_->left_ = polls_;
+            reply = session_->launchCore();
+        }
     } else {
         reply = session_->advanceGroup(field, polls_, laterReads, laterWrites);
     }
     d = reply.detail;
     d.operation = op;
-    d.open.eepromCommandOutstanding = result_.request.has_value();
+    d.open.eepromCommandOutstanding = outstanding;
     if (d.code == Code::Pending) {
         if (step_ == Step::Supply && d.phase == OperationPhase::CsrLaunch) {
             mayHaveWritten_ = true;
@@ -252,10 +282,14 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
     }
 
     switch (step_) {
-    case Step::Event: step_ = *reply.value & event ? Step::Status : Step::IdleStatus; break;
+    case Step::Event:
+        d.open.eepromCommandOutstanding = bool(*reply.value & event);
+        step_ = d.open.eepromCommandOutstanding ? Step::Status : Step::IdleStatus;
+        break;
     case Step::IdleStatus:
+        d.open.eepromCommandOutstanding = bool(*reply.value & busy);
         if (!(*reply.value & emulation)) d.code = Code::ConfigurationMismatch;
-        else if (*reply.value & (busy | 0x1000 | errors)) d.code = Code::NotReady;
+        else if (*reply.value & (busy | loading | errors)) d.code = Code::NotReady;
         else owner_.emulationGeneration_ = system.last().generation;
         release();
         return result_;
@@ -272,10 +306,7 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
             return result_;
         }
         result_.request = EepromEmulatedRequest{command};
-        if (command == Cmd::Reload) {
-            owner_.state_ = AccessState::Closed;
-            owner_.emulationGeneration_.reset();
-        }
+        if (command == Cmd::Reload) owner_.state_ = AccessState::Closed;
         step_ = Step::Address;
         break;
     }
@@ -307,14 +338,12 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
         d.code = Code::Pending;
         (void)hold();
         return result_;
-        break;
     case Step::Finish:
         d.open.eepromCommandOutstanding = false;
         release();
         return result_;
     default: break;
     }
-    d.open.eepromCommandOutstanding = result_.request.has_value();
     if (step_ != Step::AwaitAnswer) d.code = Code::Pending;
     return result_;
 }

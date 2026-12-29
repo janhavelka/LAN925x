@@ -40,6 +40,9 @@ AccessState Controller::state() noexcept {
 bool Controller::invalidate() noexcept {
     if (busy_) return false;
     state_ = AccessState::Closed;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    emulationGeneration_.reset();
+#endif
     return true;
 }
 

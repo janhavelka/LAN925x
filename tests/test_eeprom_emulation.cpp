@@ -43,7 +43,7 @@ struct Model {
                 for (unsigned i = 0; i < size; ++i) chip.core[address + i] = static_cast<Byte>(value >> (8 * i));
                 return true;
             }
-            if (address != 0x502 || size != 2 || (value & 0xD8FF & ~0x0800u) ||
+            if (address != 0x502 || size != 2 || (value & 0xD0FF) ||
                 (value >> 8 & 7) != (chip.core[0x503] & 7)) return false;
             ack = value;
             ++answers;
@@ -145,10 +145,23 @@ void bootAndRuntime(Device device, Map map) {
           run(m, service, service.finish()).detail.code == Code::Success && m.captured == initial && m.ack == 0x100,
           "unaligned portions preserve the exact eight bytes and read command");
     m.request(2,0x2F,0xBEEF);
+    const auto writeStart = m.chip.log.size();
     const auto write = run(m, service, service.poll(deadline,4));
     check(write.request && write.request->writeWord == 0xBEEF &&
           run(m, service, service.finish(ErrorBit::Both)).detail.code == Code::Success && m.ack == 0x2A00,
           "runtime write exposes the little-endian word and allows only the two error bits");
+    const std::vector<Bytes> expected{
+        {2,3,4,0x20,2,4,0xC0}, {2,3,4,2,5,2,0xC0}, {2,3,4,4,5,4,0xC0},
+        {2,3,4,8,5,2,0xC0}, {2,3,4,2,5,2,0xC0}, {2,3,4,2,5,2,0x80}
+    };
+    std::vector<Bytes> commands;
+    for (auto i = writeStart; i < m.chip.log.size(); ++i) {
+        const auto& frame = m.chip.log[i];
+        if (frame.requested[0] == 2 && frame.requested[2] == 4) commands.push_back(frame.requested);
+        check(frame.released && frame.reported.received == 7, "each write-service frame receives seven bytes");
+    }
+    check(commands == expected && m.chip.log.size() - writeStart == 24,
+          "write service polls event, status, address, word and fresh status before the exact acknowledgement");
 
     m.loading = true;
     for (const auto* data : {&initial,&second}) {
@@ -227,6 +240,16 @@ void missingAnswer(Device device, Map map) {
         check(run(peer,independent,independent.poll(deadline,4)).request.has_value() &&
               run(peer,independent,independent.finish()).detail.code == Code::Success,
               "second controller can answer independently");
+        const auto before = m.chip.log.size();
+        check(service.check().detail.code == Code::Pending && m.chip.log.size() == before,
+              "waiting for the caller does not clock the bus");
+        m.chip.bus.nowUs = deadline;
+        const auto expired = service.check();
+        check(expired.detail.code == Code::Deadline && expired.detail.attempt.deadlineReached &&
+              expired.detail.attempt.deadlineAfterReturn && !expired.detail.attempt.lateReturn() &&
+              expired.detail.open.eepromCommandOutstanding && !expired.detail.open.csrCommandOutstanding &&
+              !expired.request && m.chip.log.size() == before && owner.state() != AccessState::Validating,
+              "missing answer expires and releases the session with the chip request outstanding");
     }
     check(!m.answers && m.chip.core[0x220] == 0x20 && owner.state() != AccessState::Ready,
           "abandoning a missing answer leaves the AL request pending");
@@ -239,6 +262,11 @@ void serviceGuards(Device device, Map map) {
     m.loaded();
     check(run(m,service,service.poll(deadline,4)).detail.code == Code::Success,
           "record an idle load sample");
+    const auto idle = m.chip.log.size();
+    check(owner.invalidate() && owner.startup(deadline,{2,2,2}).detail.code == Code::NotReady &&
+          m.chip.log.size() == idle, "invalidation discards the startup admission sample");
+    check(run(m,service,service.poll(deadline,4)).detail.code == Code::Success,
+          "record another idle load sample");
     // Busy can precede AL event publication. The new status supersedes idle.
     m.chip.core[0x503] = 0x94;
     const auto busy = run(m,service,service.poll(deadline,4));

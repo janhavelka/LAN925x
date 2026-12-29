@@ -122,6 +122,8 @@ cyclic transfers, interrupted reads and writes, services and reset recovery.
 The original ET1100 framing comparison and physical case 82 remain open.
 
 Prompt 62's [`eeprom-emulation`](../reports/prompt_62.md) covers selector
-`000`, boot and runtime responses, and startup after an idle emulation
-sample. Other selectors remain in prompt 63. Case 83 owns pre-READY
-write, upper data byte and timing measurements.
+`000`, boot and runtime responses, and startup after a fresh idle sample.
+The independent review verified busy checks between data writes, expiry
+without an answer, and invalidation of FIFO recovery after reset.
+Other selectors remain in prompt 63. Case 83 owns pre-READY write, upper
+data byte and timing measurements.

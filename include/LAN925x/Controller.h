@@ -1782,10 +1782,6 @@ private:
 };
 #endif
 
-/// One external EEPROM window. Keep network assignment and exclusive PDI
-/// access stable. Both address and capacity count 16-bit words. Allow at
-/// least two EEPROM polls to witness READ busy and then idle. At most
-/// three exchanges per call. Command and claim rights are bench-unverified.
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
 enum class EepromEmulatedCommand : std::uint8_t { Read = 1, Write = 2, Reload = 4 };
 enum class EepromEmulatedError : std::uint16_t {
@@ -1815,6 +1811,7 @@ public:
     /// Append 1–8 bytes from the caller's buffer, retained until this supply ends.
     [[nodiscard]] EepromEmulationResult supply(const std::uint8_t* bytes, std::size_t count) noexcept;
     [[nodiscard]] EepromEmulationResult finish(EepromEmulatedError error = EepromEmulatedError::None) noexcept;
+    /// Also checks expiry or reset without SPI traffic while awaiting a caller response.
     [[nodiscard]] EepromEmulationResult check() noexcept;
 private:
     enum class Step : std::uint8_t { Signature, Event, IdleStatus, Status, Address, Word, AwaitAnswer,
@@ -1837,6 +1834,10 @@ private:
 };
 #endif
 
+/// One external EEPROM window. Keep network assignment and exclusive PDI
+/// access stable. Both address and capacity count 16-bit words. Allow at
+/// least two EEPROM polls to witness READ busy and then idle. At most
+/// three exchanges per call. Command and claim rights are bench-unverified.
 class Controller::EepromRead final {
 public:
     explicit EepromRead(Controller& owner) noexcept : owner_(owner) {}
