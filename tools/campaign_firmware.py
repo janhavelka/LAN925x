@@ -17,7 +17,7 @@ def board_header(bundle):
         f'    {{{p["silicon"]}, {p["chip_mode"]}, {p["address_bytes"]}{spi_config}}},',
         f'    {p["firmware"]}u, {len(image)//2}, {{{pins["irq"]}, false}}, '
         f'{{{pins["sync"]}, {str(p["sync_active_high"]).lower()}}},',
-        f"    true, false, false, false, false, true, lan925x::IrqPin::{irq}, 3}};",
+        f"    true, false, false, false, false, true, lan925x::IrqPin::{irq}, 3, {p['straps']}}};",
         "constexpr bringup::Settings campaignSettings{",
         f'    lan925x::PinPackage::{p["package"]}, {image[6]}, {image[7]},',
         f'    {limits["samples"]}, {limits["period_us"]}, {limits["deadline_us"]},',

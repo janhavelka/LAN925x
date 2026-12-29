@@ -383,10 +383,37 @@ void campaignReplay() {
                 r.m.advanceTimers(25ull * us);
                 if (t.action == Action::Remap) r.m.core[0x801] = 17;
                 if (t.action == Action::Repeat) r.m.core[0x806] = 1;
+                if (t.action == Action::Link) {
+                    r.m.setPhyLink(2,false);
+                    r.m.setPhyLink(2,true);
+                }
             }, [&](unsigned, unsigned us) { r.m.bus.advance(us); return true; });
         bringup::report(result);
         return result;
     };
+    {
+        Rig r(parts[2],true,false,true);
+        r.config.startup.chipMode = 3;
+        r.config.campaignStraps = 0xC3;
+        r.m.setStrapInputs(0xC3);
+        r.m.reset();
+        r.m.generation = 0;
+        r.m.core[0x301] = 99; // External port, never the counter for connector A.
+        r.m.core[0x305] = 5;
+        r.m.setPhyLink(2,true);
+        r.m.phys[2][1] = 36;
+        r.m.phys[2][31] = 0x1058;
+        check(run("link-0",{Action::Link,0},r).code == OperationCode::Success, "mode 11 PHY A");
+    }
+    {
+        Rig r(parts[2],true,false,true);
+        r.m.core[0x500] = 1;
+        r.m.eeprom.resize(128);
+        r.m.eeprom[4] = 100;
+        r.m.eeprom[6] = 1;
+        check(run("eeprom-2",{Action::Eeprom,2},r).code == OperationCode::Success &&
+              r.m.eepromReads == 1 && !r.m.core[0x501], "one commanded read and release");
+    }
     for (bool sending : {false,true}) for (bool mailbox : {false,true}) {
         Rig r(parts[2],true,false,true);
         auto& m = r.m;
@@ -465,6 +492,38 @@ void campaignPaths() {
         check(run({Action::Reject}).code == OperationCode::InvalidRequest && r.m.log.empty(),
               "over-ceiling probe has no edges");
         check(run(table[1]).code == OperationCode::Success && r.m.log.size() == 3, "campaign probe");
+        {
+            Rig cold(part,fast,false);
+            const auto boot = cold.m.generation;
+            cold.m.reset();
+            cold.m.generation = boot;
+            cold.m.readyLowReads = 1;
+            const auto outcome = campaign::execute(cold.owner.port(),cold.config,settings,table[1],
+                [](unsigned) {}, [](unsigned, unsigned) { return false; });
+            check(outcome.code == OperationCode::Success && cold.m.log.size() == 5,
+                  "ignored first CS and low READY both bounded");
+        }
+        for (auto action : {Action::Cut,Action::Fault}) {
+            Rig cut(part,fast,false);
+            const auto result = campaign::execute(cut.owner.port(),cut.config,settings,{action,4352,257,1},
+                [](unsigned) {}, [](unsigned, unsigned) { return true; });
+            const auto& burst = cut.m.log.back().requested;
+            check(result.code == OperationCode::Invalidated && result.phase == OperationPhase::FifoData &&
+                  result.open.fifoEngineActive && result.open.writePossiblyCommitted &&
+                  result.attempts == 5 && burst.size() == 63 && burst[0] == 2 && burst[2] == 32,
+                  "missed cut stops at first burst with live engine and no diagnostic");
+        }
+        for (bool mirror : {false,true}) {
+            Rig changed(part,fast,false);
+            changed.config.campaignStraps = changed.m.core[0xE04];
+            if (mirror) changed.m.core[0x141] |= 1;
+            else changed.m.core[0xE04] ^= 16;
+            const auto result = campaign::execute(changed.owner.port(),changed.config,settings,{Action::Al},
+                [](unsigned) {}, [](unsigned, unsigned) { return false; });
+            check(result.code == OperationCode::ConfigurationMismatch &&
+                  result.operation == Operation::CompatibilityStartup,
+                  "changed strap or AL ownership stops before consumption");
+        }
         check(run(table[2]).code == OperationCode::Success, "campaign startup");
         check(run({Action::Startup,0,1}).code == OperationCode::ConfigurationMismatch,
               "startup terminal mismatch code");

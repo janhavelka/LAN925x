@@ -122,6 +122,11 @@ void campaignStartup(Part p, unsigned hz) {
               trace.result.validation.status == (mismatch ? StartupStatus::Mismatch : StartupStatus::Matched),
               "campaign startup result and per-call trace");
         check(chip.log.size() == frames.size(), "capture never rereads a field");
+        check(trace.hostCount == 4 && trace.host[0].address == 100 && trace.host[0].raw != 0x87654321 &&
+              trace.host[1].address == 100 && trace.host[1].raw == 0x87654321 &&
+              trace.host[2].address == 116 && (trace.host[2].raw & 0x08000000) &&
+              trace.host[3].address == 80 && trace.host[3].raw == (unsigned(p.map.part) << 16 | 0x1234),
+              "preserve ignored first CS and all discovery samples");
         for (unsigned i = 0; i < frames.size() && i < chip.log.size(); ++i)
             check(chip.log[i].requested == frames[i], "startup command or early mismatch boundary");
         for (unsigned i = 0; i < trace.count; ++i) {

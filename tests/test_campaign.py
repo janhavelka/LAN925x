@@ -52,6 +52,9 @@ class Baseline(unittest.TestCase):
                 c.admit(bad)
         for changes in (dict(extra=1), dict(package="Qfn64"), dict(marking="unknown"),
                         dict(build_word=1), dict(straps=196), dict(adapter="unidentified"),
+                        dict(chip_mode=1, straps=193), dict(straps=448),
+                        dict(idle_levels=dict(self.profile["idle_levels"], test=1)),
+                        dict(occupied=[8,8]), dict(limits=dict(c.LIMITS, rail_min_mv=2900)),
                         dict(service_pads=dict(self.profile["service_pads"], gpio1=True)),
                         dict(limits=dict(c.LIMITS, reset_min_us=100)),
                         dict(part=9251), dict(ceiling_hz=30000000), dict(silicon=-1),
@@ -77,6 +80,8 @@ class Baseline(unittest.TestCase):
                     c.compare(self.profile, trial, capture)
         for name, path, wrong in (
             ("admit", ("rail_mv",), 3500), ("admit", ("strap_hold_ns",), 10),
+            ("admit", ("magnetics_mv",), 2300), ("probe-reset", ("edges",), 0),
+            ("blocking-warm", ("host", 2, 1), 0), ("stepped-cold", ("host", 1, 1), 0xffffffff),
             ("admit", ("rails_to_release_us",), 24999), ("admit", ("analog_mv",), 2800),
             ("probe-loaded", ("frames", 0, "valid_ps", 8), 99999999),
             ("probe-reset", ("frames", 1, "mosi"), "0b007400"), ("probe-no-edge", ("edges",), 1),
@@ -89,6 +94,7 @@ class Baseline(unittest.TestCase):
             ("mailbox-out-partial", ("releases",), 2), ("launch-only", ("pops",), 1),
             ("combined", ("consuming_rereads",), 1), ("lost-edge", ("isr_us",), 101),
             ("al-source", ("control_reads",), [2,2]), ("repeated", ("repeated_us",), 155),
+            ("repeated", ("repeat_assert_us",), 185), ("repeated", ("repeat_deassert_us",), 251),
             ("masked", ("timer_clears",), 1), ("combined", ("al_after",), 1),
             ("ch0-pulse", ("falling_ns", 1), 0), ("ch0-ack", ("ack_ns",), 0),
             ("pdi-expiry", ("stopped_us",), [0, 1000]), ("process-expiry", ("expiry_us",), 0),
@@ -100,6 +106,8 @@ class Baseline(unittest.TestCase):
             ("fault-shared", ("supervisor_release",), False), ("link-0", ("status_words", 1), 36),
             ("load-write-256", ("sessions_us", 2, 0, 1), 0),
             ("link-1", ("phy",), 2), ("eeprom-2", ("window_hex",), "0000"),
+            ("eeprom-0", ("polls",), [64]), ("eeprom-4", ("polls",), [0x8140, 0x2040]),
+            ("owner-conflict", ("commands",), [256]),
             ("load-read-64", ("samples_us", 1, 0), 2), ("fault-chip", ("generation_after",), 0),
             ("fault-retirement", ("replayed",), [1])):
             with self.subTest(trial=name), self.assertRaises(ValueError):
@@ -234,6 +242,7 @@ class Baseline(unittest.TestCase):
             lines = [f"campaign {b['seal']} 86 21 0", "SPI2 init=0 actual=40000 kHz", f"request {t['request']}"]
             if t["case"] == 67:
                 lines.extend(f"call {us}" for us in data["call_us"])
+                lines.extend(f"host {a} {v}" for a,v in data["host"])
                 lines.extend(f"field {a} {w} {v}" for a,w,v in data["fields"])
             elif name == "launch-only":
                 lines.append("bench 1 0 0")
@@ -269,13 +278,18 @@ class Baseline(unittest.TestCase):
                 captures[name] = []
             else:
                 captures[name].append(line)
-        self.assertEqual(len(captures), 21)
+        self.assertEqual(len(captures), 23)
         for name, body in captures.items():
             with self.subTest(name=name):
                 trial = self.trials[name]
                 p = self.profile
+                if name == "link-0":
+                    p = dict(p, chip_mode=3, straps=195)
+                    trial = next(t for t in c.freeze(p)["requests"] if t["name"] == name)
+                    self.assertEqual(trial["expected"]["port"], 2)
                 data = c.synthetic(p,trial)
                 if trial["action"] == "Startup":
+                    data["host"] = [list(map(int, s.split()[1:])) for s in body if s.startswith("host ")]
                     data["fields"] = [list(map(int, s.split()[1:])) for s in body if s.startswith("field ")]
                     data["call_us"] = [int(s[5:]) for s in body if s.startswith("call ")]
                 if name == "free-run":
@@ -284,7 +298,7 @@ class Baseline(unittest.TestCase):
                     times = [list(map(int, s.split()[1:])) for s in body if s.startswith("sample ")]
                     data.update(samples_us=times, sessions_us=[[[s+1,e-1]] for _,s,e in times])
                 c.compare(p,trial,data)
-                tag = dict(c.identity(self.bundle,trial), boot=21, generation=0)
+                tag = dict(c.identity(self.bundle if p is self.profile else c.freeze(p),trial), boot=21, generation=0)
                 lines = [f"campaign {tag['seal']} 86 21 0", "SPI2 init=0 actual=40000 kHz",
                          f"request {trial['request']}", *body]
                 c.transcript(p,trial,tag,data,lines)
@@ -315,6 +329,52 @@ class Baseline(unittest.TestCase):
         p["service_pads"]["run_active_high"] = False
         led = next(t for t in c.trials(p) if t["name"] == "led")
         self.assertEqual(led["expected"]["levels"], [1,0,1])
+
+    def test_discovery_and_injected_mismatch(self):
+        trial = self.trials["probe-cold"]
+        wire = c.synthetic(self.profile, trial)
+        # A cold target may ignore the first CS. Preserve its complete
+        # waveform. Duplicating a successful read must still fail.
+        first = deepcopy(wire["frames"][0])
+        for key in ("edges_ps", "sample_ps", "valid_ps"):
+            first[key] = [v + 4000000 for v in first[key]]
+        for key in ("cs_low_ps", "cs_high_ps"):
+            first[key] += 4000000
+        wire["frames"].insert(1, first)
+        wire["edges"] += len(first["edges_ps"])
+        with self.assertRaises(ValueError):
+            c.compare(self.profile, trial, wire)
+        wire["frames"][0]["miso"] = "00000000"
+        self.assertEqual(c.compare(self.profile, trial, wire)["sessions"], 4)
+        trial = self.trials["lane-control"]
+        data = c.synthetic(self.profile, trial)
+        data["bursts"][0]["words"][0] ^= 2 << 16
+        wrong = bytearray.fromhex(data["host_hex"])
+        wrong[2] ^= 2
+        data["host_hex"] = data["peer_hex"] = wrong.hex()
+        with self.assertRaises(ValueError):
+            c.compare(self.profile, trial, data)
+
+    def test_cut_requires_linked_validation(self):
+        with patch.object(c, "plan", return_value=c.plan()):
+            for name, changes in (
+                ("fault-chip", dict(startup_us=16, transitions_us=[11,16])),
+                ("fault-shared-revalidate", dict(interrupted_boot=1)),
+                ("fault-host-revalidate", dict(validated_us=300000)),
+                ("fault-retirement-revalidate", dict(validated_us=26100)),
+                ("interrupt-fifo-revalidate", dict(reset_us=26011)),
+                ("free-run", {}), ("link-0", {})):
+                i = next(i for i, r in enumerate(self.records)
+                         if r["event"] == "result" and r["tag"]["name"] == name)
+                result = deepcopy(self.records[i])
+                if changes:
+                    result["observation"].update(changes)
+                else:
+                    result["elapsed_ms"] = 1
+                with self.subTest(name=name):
+                    report = c.evaluate(self.bundle, self.records[:i] + [result])
+                    self.assertEqual(report["first_failure"], result["tag"]["request"])
+                    self.assertEqual(report["rows"][result["tag"]["request"]-1]["end_line"], i+1)
 
     def test_statistics_and_deadline(self):
         t = self.trials["load-read-64"]

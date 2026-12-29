@@ -13,9 +13,10 @@ struct StartupCapture {
         std::uint8_t width{};
         std::uint32_t raw{};
     };
+    std::array<Field, 5> host{}; // Two BYTE_TEST, two READY, one ID_REV at most.
     std::array<Field, 13> fields{};
     std::array<std::int64_t, 57> durations{};
-    unsigned count{}, calls{};
+    unsigned hostCount{}, count{}, calls{};
     CompatibilityResult result{};
     bool invalid{};
 
@@ -69,6 +70,14 @@ private:
             if (n != 7 || tx[1] != 3 || tx[2] != 4 || tx[6] != 192 ||
                 (tx[5] != 1 && tx[5] != 2) || self.pending.width) self.invalid = true;
             self.pending = {static_cast<std::uint16_t>(tx[3] | (tx[4] << 8)), tx[5], 0};
+        } else if (tx[1] == 0 && (tx[2] == 0x64 || tx[2] == 0x74 || tx[2] == 0x50)) {
+            if (self.hostCount == self.host.size()) {
+                self.invalid = true;
+                return wire;
+            }
+            const auto value = std::uint32_t{rx[n-4]} | (std::uint32_t{rx[n-3]} << 8) |
+                               (std::uint32_t{rx[n-2]} << 16) | (std::uint32_t{rx[n-1]} << 24);
+            self.host[self.hostCount++] = {tx[2], 4, value};
         } else if (tx[1] == 3 && tx[2] == 0) {
             if (!self.pending.width || self.count == self.fields.size()) {
                 self.invalid = true;

@@ -23,16 +23,25 @@ def terminal(line, code, operation, p, data):
     require(effect and 7 <= sent <= 2**32 - 1 and phase, "missing transfer")
     read = 7 if p["hz"] == 20000000 else 8 if p["part"] == 9252 else 9
     if op == 1:
-        require((phase, address, sent) == (3, 80, 3 * read), "probe terminal")
+        require((phase, address, sent) == (3, 80, len(data["frames"]) * read), "probe terminal")
     elif op == 3:
         count = (12 if p["part"] == 9252 else 13) - int(code == 17)
         discovery = sent - count * (3 * read + 7)
         require((phase, address) == (7, 768) and discovery in (3*read, 4*read, 5*read),
                 "startup terminal")
-        if data.get("stepped"):
-            require(len(data["call_us"]) == 2 * count + discovery // read, "missing startup call")
+        if "host" in data:
+            require(discovery == len(data["host"]) * read, "discovery traffic")
     elif op in (17, 18):
         require((phase, address) == (18, 780 if op == 17 else 788), "wrong FIFO terminal")
+        if "bursts" in data:
+            bursts = data["bursts"]
+            header = 3 if op == 18 else read - 4
+            payload = sum(header + 4 * len(b["words"]) for b in bursts)
+            # Two setup writes, idle read and one to sixteen polls before
+            # each burst and at completion. The port sends full DWORDs.
+            polling = sent - payload - 14 - read
+            require(polling % read == 0 and len(bursts) + 1 <= polling // read <= 16 * (len(bursts) + 1),
+                    "impossible FIFO traffic")
     elif op == 51:
         require((phase, address, sent) == (8, 156, read), "counter terminal")
 
@@ -87,11 +96,13 @@ def transcript(p, trial, tag, data, lines):
     elif action == "Startup":
         for duration in data["call_us"]:
             expect("call", duration)
+        for offset, raw in data["host"]:
+            expect("host", offset, raw)
         for field in data["fields"]:
             expect("field", *field)
         if data["rejected"]:
             code = 17
-    elif action == "Fault" or name == "interrupt-fifo":
+    elif action in ("Cut", "Fault"):
         # Deliberately cut before completion. Only a separate, reviewed
         # supervisor capture may account for the outstanding operation.
         require(next(body, None) is None, "fault did not cut at the approved boundary")

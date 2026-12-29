@@ -9,7 +9,7 @@ namespace bringup {
 enum class Action {
     Disabled, Probe, Reject, Startup, UserRam, Fifo, Alias, Range, Al, Manager, Remap,
     Repeat, Launch, Monitor, Refresh, IrqClock, Rollover, Difference, Latch, Pulse, ClockWrite,
-    Start, Extension, FreeRun, Timer, Pin, Link, WrongPort, Eeprom, Load, Reset, Fault
+    Start, Extension, FreeRun, Timer, Pin, Link, WrongPort, Eeprom, Load, Reset, Fault, Cut
 };
 
 struct Trial {
@@ -58,7 +58,7 @@ inline void bytes(const Byte* data, unsigned length) {
 }
 
 inline OperationResult fifo(Controller& chip, unsigned address, unsigned length, bool write,
-                            std::int64_t until, bool exportData = true) {
+                            std::int64_t until, bool exportData = true, bool cut = false) {
     Byte data[257]{};
     if (!length || length > sizeof data) return {};
     const auto pattern = [&](unsigned i) { return Byte(address + i * 17 + 31 * (address >> 12)); };
@@ -69,8 +69,17 @@ inline OperationResult fifo(Controller& chip, unsigned address, unsigned length,
     RamSpan span{address, length, {write ? nullptr : data, write ? data : nullptr, length}};
     Controller::FifoRead reader(chip);
     Controller::FifoWrite writer(chip);
-    auto result = write ? finish(writer, writer.startScratch(window, span, until, 16))
-                        : finish(reader, reader.startScratch(window, span, until, 16));
+    auto result = write ? writer.startScratch(window, span, until, 16)
+                        : reader.startScratch(window, span, until, 16);
+    while (result.detail.code == Code::Pending) {
+        // Even a missed supervisor trigger must not let a second burst or
+        // a diagnostic through. Abandon the live engine and fail the trial.
+        if (cut && result.hostWords) {
+            result.detail.code = Code::Invalidated;
+            return result.detail;
+        }
+        result = write ? writer.check() : reader.check();
+    }
     if (result.detail.code == Code::Success) {
         if (exportData) bytes(data, length);
         else if (!write) {
@@ -154,23 +163,30 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         trace.run(port, profile, board, t.a != 0, deadline(now(), 2000));
         for (unsigned i = 0; i < trace.calls; ++i)
             std::printf("call %lld\n", static_cast<long long>(trace.durations[i]));
+        for (unsigned i = 0; i < trace.hostCount; ++i) {
+            const auto& field = trace.host[i];
+            std::printf("host %u %lu\n", unsigned(field.address), static_cast<unsigned long>(field.raw));
+        }
         for (unsigned i = 0; i < trace.count; ++i) {
             const auto& field = trace.fields[i];
             std::printf("field %u %u %lu\n", unsigned(field.address), unsigned(field.width),
                         static_cast<unsigned long>(field.raw));
         }
         if (trace.invalid) return {};
-        return trace.result.detail;
+        return Fixture::validate(trace.result, fixture.campaignStraps);
     }
     Controller chip(port, profile, board);
     if (t.action == Action::Probe || t.action == Action::Reject)
-        return chip.probeHost(deadline(now(), 2000), 1).detail;
-    const auto startup = chip.startup(deadline(now(), 2000), {2,1,1});
-    if (startup.detail.code != Code::Success) return startup.detail;
+        return chip.probeHost(deadline(now(), 2000), 2).detail;
+    const auto startup = Fixture::validate(chip.startup(deadline(now(), 2000), {2,1,1}),
+                                           fixture.campaignStraps);
+    if (startup.code != Code::Success) return startup;
     const auto until = deadline(now(), 32000);
     switch (t.action) {
     case Action::Fifo:
         return fifo(chip, t.a, t.b, t.c != 0, until);
+    case Action::Cut:
+        return fifo(chip, t.a, t.b, true, until, false, true);
     case Action::Range:
         return fifo(chip, t.a, 2, false, until);
     case Action::Alias:
@@ -368,7 +384,11 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         const auto end = deadline(now(),6000000);
         Controller::PhyPorts ports(chip);
         const auto initial = finish(ports,ports.startSnapshot(end,4));
-        if (!initial.snapshot || t.a >= initial.snapshot->portCount) return initial.detail;
+        if (!initial.snapshot) return initial.detail;
+        // The connector selects the integrated PHY. In CHIP_MODE 11 the
+        // receive counter for A belongs to logical port 2 (port 0 is MII).
+        const unsigned logical = !t.a && board.chipMode == 3 ? 2u : t.a;
+        if (logical >= initial.snapshot->portCount) return {};
         const auto phy = t.a ? MiiPhy::B : MiiPhy::A;
         for (unsigned i = 0; i < 3; ++i) {
             const auto sample = finish(mi,mi.startConsumeLink(phy,end,32,4));
@@ -380,7 +400,7 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         if (!mode.data) return mode.detail;
         const auto final = finish(ports,ports.startSnapshot(end,4));
         if (final.snapshot) std::printf("phy %u %u %u\n", unsigned(*mode.data),
-            unsigned(initial.snapshot->ports[t.a].receive), unsigned(final.snapshot->ports[t.a].receive));
+            unsigned(initial.snapshot->ports[logical].receive), unsigned(final.snapshot->ports[logical].receive));
         return final.detail;
     }
     case Action::Eeprom: {
@@ -389,11 +409,15 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         if (r.data) bytes(r.data->data(),r.windowBytes);
         return r.detail;
     }
-    case Action::Load:
     case Action::Fault: {
+        const auto end = deadline(now(), static_cast<int>(settings.deadlineUs));
+        if (!compete(settings.busUs,settings.cpuUs)) return {};
+        return fifo(chip,4352,64,true,end,false,true);
+    }
+    case Action::Load: {
         struct Sample { std::int64_t scheduled, begin, end; };
         Sample samples[256]{};
-        const auto count = t.action == Action::Load ? settings.samples : 1u;
+        const auto count = settings.samples;
         if (!count || count > 256) return {};
         OperationResult last{};
         const auto origin = now();
@@ -404,8 +428,7 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
             if (!compete(settings.busUs,settings.cpuUs)) return {};
             const auto begin = now();
             const auto end = deadline(scheduled,static_cast<int>(settings.deadlineUs));
-            last = fifo(chip,4352,t.action == Action::Load ? t.a : 64,
-                                t.action == Action::Fault || t.b, end, false);
+            last = fifo(chip,4352,t.a,t.b != 0,end,false);
             if (last.code != Code::Success) return last;
             samples[i] = {scheduled,begin,now()};
             if (i == count / 2) {

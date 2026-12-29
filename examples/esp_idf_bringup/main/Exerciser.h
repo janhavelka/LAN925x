@@ -39,6 +39,20 @@ struct Fixture {
     // A board must opt into changing the ESC's IRQ output separately.
     lan925x::IrqPin drive{lan925x::IrqPin::Disabled};
     std::uint8_t interval10Us{};
+#if LAN925X_CAMPAIGN
+    std::optional<std::uint16_t> campaignStraps{};
+
+    static lan925x::OperationResult validate(const lan925x::CompatibilityResult& result,
+                                             std::optional<std::uint16_t> straps) {
+        auto detail = result.detail;
+        // The generic startup recipe reports these fields. The campaign
+        // additionally depends on exact pad routing and PDI-owned AL Control.
+        if (straps && detail.code == lan925x::OperationCode::Success &&
+            (result.validation.straps != straps || result.validation.deviceEmulation != false))
+            detail.code = lan925x::OperationCode::ConfigurationMismatch;
+        return detail;
+    }
+#endif
 
     lan925x::examples::Setup setup() const {
         return {board.profile, startup, verified, false, isolatedPeer, resetIsolated,
@@ -171,11 +185,20 @@ class Monitor {
 public:
     Monitor(Port<Backend>& port, const Fixture& f)
         : owner(port), chip(port.port(), f.board.profile, f.startup), clearTimer(f.clearTimer),
-          drive(canArm(f) ? f.drive : lan925x::IrqPin::Disabled), interval(f.interval10Us) {}
+          drive(canArm(f) ? f.drive : lan925x::IrqPin::Disabled), interval(f.interval10Us) {
+#if LAN925X_CAMPAIGN
+        straps = f.campaignStraps;
+#endif
+    }
 
     lan925x::OperationResult startup() {
         const auto spi = owner.port();
-        return chip.startup(deadline(spi.observe(spi.context).nowUs, 2000), {2,1,1}).detail;
+        const auto result = chip.startup(deadline(spi.observe(spi.context).nowUs, 2000), {2,1,1});
+#if LAN925X_CAMPAIGN
+        return Fixture::validate(result, straps);
+#else
+        return result.detail;
+#endif
     }
 
     // Only the explicit ARM mode on an isolated, declared IRQ net.
@@ -348,6 +371,7 @@ private:
     lan925x::IrqPin drive;
     std::uint8_t interval;
 #if LAN925X_CAMPAIGN
+    std::optional<std::uint16_t> straps{};
     bool consume{};
     void (*afterClear)(){};
 #endif

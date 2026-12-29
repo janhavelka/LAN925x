@@ -106,7 +106,7 @@ def sample_profile(part=9254, hz=40000000):
                 straps=0 if part == 9252 else 192, image=image.hex(), debugger=False,
                 pins=PINS.copy(), occupied=[0, 3, 19, 20, 43, 44, 45, 46],
                 directions=dict(sck="out", mosi="out", miso="in", cs="out", irq="in", sync="in"),
-                irq_drive="open-drain-low", sync_active_high=True, rail_mv=3300,
+                irq_drive="open-drain-low", sync_active_high=True, rail_mv=3300, magnetics_mv=3300,
                 safety=dict.fromkeys(SAFETY, True), limits=LIMITS.copy(),
                 equipment=list(EQUIPMENT), approvals=list(APPROVALS))
 
@@ -136,6 +136,7 @@ def admit(p):
     keys(p["idle_levels"], reference["idle_levels"], "idle levels")
     require(all(type(v) is int and v in (0, 1) for v in p["idle_levels"].values())
             and p["idle_levels"]["cs"] == 1 and p["idle_levels"]["sck"] == 0
+            and p["idle_levels"]["test"] == 0
             and p["build_word"] == 0 and p["adapter"] == "s3-spi2", "invalid idle levels, adapter or ESC build")
     keys(p["service_pads"], reference["service_pads"], "service routing")
     require(all(type(v) is bool for v in p["service_pads"].values())
@@ -160,10 +161,14 @@ def admit(p):
     size = (4 if large else 0) if first else (232 if large else 192)
     require(0 <= p["straps"] <= (63 if first else 32767) and
             p["straps"] & (7 if first else 239) == size | p["chip_mode"], "strap conflict")
+    # In two-port mode on 53/54 one pad supplies both sampled bits.
+    require(first or p["chip_mode"] >= 2 or (p["straps"] >> 8) & 1 == p["chip_mode"],
+            "100FD_A contradicts CHIP_MODE0")
     keys(p["pins"], PINS, "pin map")
     pins = list(p["pins"].values())
     require(all(type(i) is int and 0 <= i <= 48 and i not in range(22, 26)
                 for i in pins + p["occupied"]) and len(set(pins)) == len(pins)
+            and len(set(p["occupied"])) == len(p["occupied"])
             and not set(pins).intersection(p["occupied"] + [0, 3, 19, 20, *range(26, 38), 43, 44, 45, 46])
             and (not p["debugger"] or not set(pins).intersection(range(39, 43)))
             and p["directions"] == reference["directions"] and p["irq_drive"] == "open-drain-low",
@@ -180,6 +185,9 @@ def admit(p):
     require(limits["rail_min_mv"] + limits["rail_error_mv"] <= p["rail_mv"]
             <= limits["rail_max_mv"] - limits["rail_error_mv"]
             and p["rail_mv"] in (1800, 3300) and limits["probe_pf"] <= 30
+            and 2250 <= p["magnetics_mv"] <= 3600
+            and 9 * p["rail_mv"] <= 10 * limits["rail_min_mv"]
+            and 10 * limits["rail_max_mv"] <= 11 * p["rail_mv"]
             and 1620 <= limits["rail_min_mv"] < limits["rail_max_mv"] <= 3600
             and limits["reset_min_us"] >= 200
             and limits["call_us"] <= 2000 and limits["recovery_us"] <= limits["wait_ms"] * 1000
@@ -261,7 +269,7 @@ def restore_channels(t):
     """Lengths of the operator/peer's saved, non-consuming state, in bytes."""
     action, name = t["action"], t["name"]
     fields = dict(idle_levels=5)
-    if action == "Fifo":
+    if action in ("Fifo", "Cut"):
         address, size, _ = t["args"]
         fields.update(scratch=size + int(address % 4096 != 0) + int((address + size) % 4096 != 0))
     elif action in ("Load", "Fault", "Reset"):
@@ -356,6 +364,7 @@ def evaluate(bundle, records, *, issue=False, issued=None):
     rows = []
     failed = None
     blocked = set()
+    interrupted = None
     line = 0
     for trial in bundle["requests"]:
         case = trial["case"]
@@ -416,6 +425,21 @@ def evaluate(bundle, records, *, issue=False, issued=None):
             require(encode(result["tag"]) == encode(tag) and type(result["elapsed_ms"]) is int
                     and 0 < result["elapsed_ms"] <= p["limits"]["wait_ms"], "lost or late result")
             row["metrics"] = compare(p, trial, result["observation"])
+            data = result["observation"]
+            if interrupted:
+                previous, cut = interrupted
+                recovery = data["validated_us"] - cut["fault_us"]
+                require(trial["name"] == previous["name"] + "-revalidate"
+                        and data["interrupted_boot"] == previous["boot"]
+                        and data["reset_us"] == cut["transitions_us"][-1]
+                        and data["validated_us"] >= data["ready_us"]
+                        and data["validated_us"] - data["reset_us"] >= sum(data["call_us"])
+                        and recovery <= p["limits"]["recovery_us"], "unverified recovery")
+                row["metrics"].update(recovery_us=recovery, interrupted_request=previous["request"],
+                                      duration_us=data["validated_us"] - data["reset_us"])
+                interrupted = None
+            elif trial["action"] in ("Cut", "Fault"):
+                interrupted = (tag, data)
             require(row["metrics"].get("duration_us", 0) <= result["elapsed_ms"] * 1000,
                     "result precedes measurement")
             if p["source"] == "serial":
@@ -436,6 +460,7 @@ def evaluate(bundle, records, *, issue=False, issued=None):
         row["end_line"] = line
     require(not issue, "no fresh admission or prior trial incomplete")
     if failed is None:
+        require(interrupted is None, "missing fresh validation")
         sentinel = object()
         require(next(records, sentinel) is sentinel, "duplicate or unexpected result")
     groups = {int(i): v for i, v in bundle["cases"].items()}
