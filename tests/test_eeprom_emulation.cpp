@@ -232,6 +232,68 @@ void missingAnswer(Device device, Map map) {
           "abandoning a missing answer leaves the AL request pending");
 }
 
+void serviceGuards(Device device, Map map) {
+    Model m(map);
+    Controller owner(m.port(),profile(device),board);
+    Work service(owner);
+    m.loaded();
+    check(run(m,service,service.poll(deadline,4)).detail.code == Code::Success,
+          "record an idle load sample");
+    // Busy can precede AL event publication. The new status supersedes idle.
+    m.chip.core[0x503] = 0x94;
+    const auto busy = run(m,service,service.poll(deadline,4));
+    const auto stopped = m.chip.log.size();
+    check(busy.detail.code == Code::NotReady && busy.detail.open.eepromCommandOutstanding &&
+          owner.startup(deadline,{2,2,2}).detail.code == Code::NotReady && m.chip.log.size() == stopped,
+          "fresh busy state withholds startup before CS");
+
+    m.request(1,9);
+    check(run(m,service,service.poll(deadline,4)).request.has_value(),"prepare a two-unit answer");
+    const Bytes data{1,2,3,4,5,6,7,8};
+    auto answer = service.supply(data.data(),8);
+    for (unsigned i = 0; i < 32 && answer.detail.code == Code::Pending && answer.suppliedBytes != 4; ++i) {
+        if (answer.checkAfterUs) m.chip.bus.nowUs = *answer.checkAfterUs;
+        answer = service.check();
+    }
+    check(answer.suppliedBytes == 4 && answer.checkAfterUs.has_value(), "first unit confirmed");
+    m.chip.core[0x503] = 0;
+    const auto before = m.chip.log.size();
+    answer = run(m,service,answer);
+    bool upperWrite = false;
+    for (auto i = before; i < m.chip.log.size(); ++i)
+        upperWrite |= m.chip.log[i].requested == Bytes{2,3,4,12,5,4,0x80};
+    check(answer.detail.code == Code::Invalidated && answer.suppliedBytes == 4 && !upperWrite &&
+          answer.detail.open.writePossiblyCommitted && !answer.detail.open.eepromCommandOutstanding && !m.answers,
+          "busy clearing between data units suppresses the upper write and acknowledgement");
+}
+
+void resetDiscardsFifoRecovery(Device device, Map map) {
+    Model m(map);
+    Controller owner(m.port(),profile(device),board);
+    Work service(owner);
+    m.loaded();
+    check(run(m,service,service.poll(deadline,4)).detail.code == Code::Success &&
+          owner.startup(deadline,{2,2,2}).detail.code == Code::Success,"prepare emulated owner with active PDI");
+    Bytes data(8);
+    {
+        Controller::FifoRead read(owner);
+        const auto started = read.startScratch({0x1100,8,SmDirection::PdiRead},
+                                                {0x1100,8,{data.data(),nullptr,8}},deadline,4);
+        check(started.detail.code == Code::Pending && started.detail.open.fifoEngineActive,
+              "old generation grants recovery for an abandoned FIFO");
+    }
+    m.chip.reset();
+    m.chip.waitingForRise = false;
+    m.chip.core[0x502] = 0x60;
+    m.chip.core[0xE04] = 4;
+    check(run(m,service,service.poll(deadline,4)).detail.code == Code::Success,
+          "service starts in a fresh generation before normal startup");
+    const auto before = m.chip.log.size();
+    Controller::FifoAbort abort(owner);
+    check(abort.start(deadline,4).detail.code == Code::InvalidRequest && m.chip.log.size() == before,
+          "old FIFO abort cannot reach the reset generation");
+}
+
 void interruptedAnswer(Device device, Map map) {
     for (unsigned scenario = 0; scenario < 5; ++scenario) {
         Model m(map);
@@ -270,6 +332,8 @@ int main() {
         bootAndRuntime(device,map);
         refusals(device,map);
         missingAnswer(device,map);
+        serviceGuards(device,map);
+        resetDiscardsFifoRecovery(device,map);
         interruptedAnswer(device,map);
     }
     return failures ? 1 : 0;
