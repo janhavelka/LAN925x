@@ -131,3 +131,8 @@ selectors, configuration validation and port handoff. The independent
 review verified the final CSR tail budget and the external reset gate
 across both HBI endpoints. Case 83 owns pre-READY write, upper data byte
 and timing measurements.
+
+Prompt 64's [`complete-evidence`](../reports/prompt_64.md) covers the host
+option matrix, package consumers and source-omission checks. The inventory
+maps each applicable variant to the bench case that owns its remaining
+measurement.

@@ -1,7 +1,7 @@
 # Prompt 64 — Verify the complete library with every optional function
 
 Status: COMPLETE
-Revision: 5be5ef0ac4a5d85f9ff8b8508bd24ac9035c5fdc
+Revision: 5502750f037dba034d31898aa1b5deeb13901321
 Output: complete-evidence
 Checks: PASS
 
@@ -9,8 +9,9 @@ Checks: PASS
 
 ## Inventory and scope
 
-The tested code is the prompt 64 checkpoint above, based on the reviewed
-prompt 63 result `dab2f95d24bd457995ec4e343dc985d2232420e1`. That revision
+The independent review checked the revision above, the implementation at
+`5be5ef0ac4a5d85f9ff8b8508bd24ac9035c5fdc`, and the reviewed prompt 63 result
+`dab2f95d24bd457995ec4e343dc985d2232420e1`. The latter revision
 includes the final-fragment CSR tail reservation and the external-reset
 interlock shared across the HBI bootstrap and loaded endpoints. The option
 and sanitizer runs include both repairs. This resumption updates the evidence
@@ -25,7 +26,8 @@ open. The all-feature results account for all 867 variants across 309 rows.
 | LAN9254 | 172 | 101 | 7 | 16 | 8 | 2 | 0 |
 
 - The inventory checker now requires a driver test for every operation,
-  observation and refusal. Board and peer rows name the bench case. The HBI
+  observation and refusal. The checker also verifies the bench case mapping
+  for all applicable rows. Board and peer rows carry explicit cases. The HBI
   startup and GPIO tests provide explicit evidence for 0150h and 0152h.
 - Added a standalone read of ASIC Configuration at 0142h, masking everything
   outside `8080h` on LAN9252 and `C0C0h` on LAN9253/54. See DS00001909A
@@ -45,9 +47,10 @@ open. The all-feature results account for all 867 variants across 309 rows.
 
 ## Local checks
 
-Artifacts are under `C:/esp/build/p64`. The Release matrix includes the
-default build, all options with console maintenance, console maintenance
-alone and each of the 20 library options. `DIRECT_RATES` and `PHY_EEE_WRITE`
+Audit artifacts are under `C:/esp/build/p64/audit`. The 23 Release
+profiles include the default build, all options with console maintenance,
+console maintenance alone and each of the 20 library options.
+`DIRECT_RATES` and `PHY_EEE_WRITE`
 each have a negative build with the feature alone and a positive build with
 its prerequisite. The negative builds fail at the two `Capabilities.h`
 diagnostics. The builds used GCC 15.1, strict C++17 and warnings as errors
@@ -55,32 +58,26 @@ with RTTI and exceptions disabled. The all-feature Debug pass used trapping
 UBSan and `_GLIBCXX_ASSERTIONS`.
 
 - The Release profiles cover 66 CTest suites each, or 67 with `MULTI_LANE`.
-  The all-feature UBSan profile covers 67. `matrix.log`, `matrix-rerun.log`
-  and the per-profile results retain the full checkout runs. The sole
-  exception in `clock_controls`, `phy_altint` and `phy_id_write` was
-  `Campaign.test_plan_never_runs_a_fixture` during an intermediate report
-  and index mismatch. The other 20 fixture-runner tests passed in each.
-  Both campaign tests passed on the repaired metadata using console Python
-  3.11 (`campaign-plan-resume.log`). The native suites were rerun
-  sequentially (`matrix-native.log` and `*/resume-native.xml`). The Windows
-  sandbox denied the named pipe used to launch the simulated fixture console
-  during the resumption, and automatic approval rejected the escalated runs.
-  The complete results combine the retained fixture cases with the fresh
-  campaign and native checks. CTest registrations and executable inputs for
-  the retained fixture cases match the checkpoint.
-- The all-feature Release and UBSan inventory reconciliation matched the
-  retained `complete-evidence.csv` byte for byte. The budget example passed
+  The all-feature UBSan profile covers 67. `matrix.log` and the per-profile
+  JUnit files record the full runs, including the fixture runner in every
+  profile. The clock-control fixture replay passed with the final report
+  and index metadata. The simulated console used console Python 3.12 and
+  the local anonymous-pipe adapter. The Windows named-pipe backend remains
+  unverified.
+- The all-feature Release and UBSan inventory reconciliations both account
+  for 867 variants and reproduce the 819 applicable bench mappings from
+  the checked-in inventory. The budget example passed
   throughout, including the 592 B and 640 B LAN9253 layouts. In a separate
   default build, omitting 29 guarded source files left 27 byte-identical
   archive members with equal section sizes and symbols. The archives were
   358,086 and 342,254 B. Omitted members contained 2,320 B of compiler
   metadata and archive overhead accounts for the rest of the difference.
-  Both imported only `abort`. See `omit-resume.log`.
+  Both imported only `abort`. See `omit.log`.
 - In a disposable copy, removed the Beckhoff SPI implementation and its
   `beckhoff-spi` suite registration. The reduced archive built without
   that transport. The exact suite-name delta was `beckhoff-spi` and the
   unchanged inventory rejected `PDI:0x05` for lacking its passing result.
-  See `negative-resume.log`.
+  See `negative.log`.
 - PlatformIO Core and the ESP-IDF 6.1.1 Component Manager each verified a
   93-file archive. Both extractions passed first-and-alone header builds,
   exported CMake target and direct source consumers, with all 20 feature
@@ -94,15 +91,15 @@ UBSan and `_GLIBCXX_ASSERTIONS`.
   client measured 128 B and 1,680 B for the largest checked workspace.
   The all-option archives imported `abort`, `memcpy`, `memmove` and
   `memset`. The default archives imported only `abort`. The archive
-  audit found no writable objects. See `ship-off.log`, `ship-all.log`,
-  `final-platformio.log`, `final-esp-idf.log` and `verify-resume.log`.
-- The retained all-option host console script completed `free-run` and
+  audit found no writable objects. The audit repeated the consumer and
+  client runs and verified the retained package inputs in `packages.log`.
+- The all-option host console script completed `free-run` and
   `scratch` on the LAN9252 compatibility model and `events` and `eeprom`
   on the LAN9254 direct model. The JSONL records contain model identity,
   startup, bounded requests and simulated outcomes. The registered
   `console_transcript`, `portable_independent`, `portable_refusal` and
-  `portable_release` suites also passed in the fresh native matrix. See
-  `console-fixture-evidence-resume.log` for the replay and fixture log audit.
+  `portable_release` suites passed in the full matrix. See `console.log`
+  and the simulated JSONL records.
 - Repository integrity, 21 repository tests, inventory rejection tests,
   prompt metadata, whitespace and 32 cached reference fingerprints passed.
 
@@ -147,8 +144,10 @@ settings. The first-use walkthrough still requires these external inputs.
 ## Bench measurements
 
 The following handoff groups physical and peer questions from the inventory
-and [coverage map](../prompts/COVERAGE.md). `bench-handoff.csv` links each of
-the 819 applicable inventory variants to the case numbers below. The other
+and [coverage map](../prompts/COVERAGE.md). The all-feature standalone check
+writes the name and case numbers for each of the 819 applicable inventory
+variants into `coverage.csv`. The inventory retains the mapping used to
+generate the CSV. The other
 48 variants have silicon exclusions. Each case applies to its declared part,
 revision, board, image, port and mode. Measurements are pending.
 
@@ -172,10 +171,12 @@ revision, board, image, port and mode. Measurements are pending.
 | [83](../prompts/83_emulation-capture.md) | Six emulated bootstrap selectors and loaded-interface handoff, runtime read/write/reload, error/expiry/reset. Measure pre-READY access, the final data write and CSR tail, 0508h upper bits, and peer behavior when the host pauses. Each selector needs its own profile. |
 | [84](../prompts/84_digital-capture.md), [85](../prompts/85_board-options.md) | Network-only digital I/O, pin polarity/direction, third-port MII routing, copper/fiber media and JTAG/test pins. Do the peer image and the physical connections implement the intended routing on the selected package? |
 
-Retained ESP32-S3 compile-only evidence in `xtensa.log` used the pinned
+The retained ESP32-S3 compile-only evidence in `C:/esp/build/p64/xtensa.log` used the pinned
 ESP-IDF v6.1.1 configuration and linker inputs to build all 56 component
 units and link declared and all-feature Beckhoff bring-up images. This
-verified those build inputs. Fresh ESP-IDF configuration, Arduino target
+verified those build inputs. The audit checked the extracted sources,
+board declarations, SDK revision and link maps in `xtensa-inputs.log`.
+Fresh ESP-IDF configuration, Arduino target
 builds, local Clang and AddressSanitizer remain unverified for this stage.
 Hosted CI is deferred, including host, package, Arduino and ESP-IDF jobs.
 Physical qualification, external interoperability and conformance remain

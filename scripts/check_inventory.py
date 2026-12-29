@@ -116,12 +116,36 @@ def fixture_cases(header):
     return names
 
 
+def silicon_excluded(variant):
+    fields = variant.get("fields")
+    return (variant["pdi_read"] == variant["pdi_write"] == "no" or
+            bool(fields and all(field[1] == "Reserved" for field in fields)))
+
+
+def bench_cases_for(document, row):
+    if "bench_cases" in row:
+        return row["bench_cases"]
+    return document["bench_cases_by_prompt"].get(str(row["owner_prompt"]), [])
+
+
 def check_inventory(document, prompts, sources, expected_selectors, registered):
     require(document["schema_version"] == 1, "Unsupported inventory schema")
     require(document["editions"] == {p: sources[p]["edition"] for p in PARTS},
             "Inventory editions must match the pinned PDF manifest")
     require(document["field_columns"] == ["bits", "name", "PDI type", "reset default"],
             "Unexpected field columns")
+
+    def valid_bench_cases(cases):
+        return isinstance(cases, list) and bool(cases) and all(
+            type(case) is int and 65 <= case <= 85 and case in prompts for case in cases
+        ) and len(cases) == len(set(cases))
+
+    defaults = document["bench_cases_by_prompt"]
+    prompt_keys = {str(number) for number in prompts}
+    require(isinstance(defaults, dict) and all(
+        prompt in prompt_keys and valid_bench_cases(cases)
+        for prompt, cases in defaults.items()
+    ), "Invalid bench cases by owning prompt")
     seen = set()
     linked = set()
     occupied = {part: set() for part in PARTS}
@@ -150,10 +174,7 @@ def check_inventory(document, prompts, sources, expected_selectors, registered):
                                                "console_wire", "console_transcript", "fixture_runner"},
                     f"{key}: missing driver test")
         if row["disposition"] in {"board", "peer"}:
-            cases = row.get("bench_cases")
-            require(isinstance(cases, list) and cases and all(
-                type(case) is int and 65 <= case <= 85 and case in prompts for case in cases
-            ) and len(cases) == len(set(cases)), f"{key}: missing or invalid bench measurement")
+            require("bench_cases" in row, f"{key}: missing board or peer bench measurement")
         require(("case_names" in row) != ("no_case" in row),
                 f"{key}: provide fixture cases or a safety/equipment reason")
         if "case_names" in row:
@@ -228,6 +249,10 @@ def check_inventory(document, prompts, sources, expected_selectors, registered):
                              for i in range(count) for byte in range(width)]
             require(not occupied[part].intersection(addresses), f"{context}: overlapping register bank")
             occupied[part].update(addresses)
+        if "bench_cases" in row or (row["disposition"] != "excluded" and
+                                     any(not silicon_excluded(v) for v in row["variants"].values())):
+            require(valid_bench_cases(bench_cases_for(document, row)),
+                    f"{key}: missing or invalid bench measurement")
     require(linked == registered, f"Unlinked fixture cases: {registered - linked}")
     for part in PARTS:
         require(counts[part] == MAP_COUNTS[part],
@@ -274,6 +299,7 @@ def mutation_checks(document, arguments):
         "invalid HBI span": lambda d: variant(d, "HBI-indexed:0x00", "pin").update(width_bytes=0),
         "missing fixture link": lambda d: row(d, "system", "0x009C").pop("case_names"),
         "missing bench measurement": lambda d: row(d, "pin", "peer:DIO").pop("bench_cases"),
+        "missing software bench mapping": lambda d: d["bench_cases_by_prompt"].pop("61"),
         "missing optional driver test": lambda d: row(d, "pin", "PDI:0x05").update(test_names=[]),
         "metadata and fixture only": lambda d: row(d, "system", "0x009C")["test_names"].remove("host_timers"),
         "untested refusal": lambda d: row(d, "core", "0x0020").update(test_names=[]),

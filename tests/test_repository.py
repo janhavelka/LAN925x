@@ -84,7 +84,15 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(statuses[part, "core", "0x0139"],
                              "excluded" if part == "LAN9252" else "operation")
             self.assertEqual(statuses[part, "core", "0x0144"], "open")
-        complete = check_standalone.reconcile(self.document, tests, io.StringIO(), all_features=True)
+        complete_output = io.StringIO()
+        complete = check_standalone.reconcile(self.document, tests, complete_output, all_features=True)
+        complete_output.seek(0)
+        for row in csv.DictReader(complete_output):
+            self.assertEqual(bool(row["bench_cases"]), row["status"] != "excluded")
+            if row["address"] == "PDI:0x05":
+                self.assertEqual(row["bench_cases"], "82")
+            if row["address"] == "0x0152":
+                self.assertEqual(row["bench_cases"], "67 72 81 83")
         for part in check_inventory.PARTS:
             self.assertEqual(complete[part]["open"], 0)
             self.assertGreater(complete[part]["board"], 0)

@@ -51,6 +51,9 @@ Filter `coverage.csv` by part and status. The default profile marks
 optional rows `open`. The all-feature run resolves them using the named
 tests or records a board, peer or silicon exclusion disposition. A register
 with every bit reserved counts as excluded on that part.
+The all-feature `coverage.csv` lists applicable operations and bench case
+numbers. The [handoff](docs/reports/prompt_64.md#bench-measurements)
+describes the measurement question for each case.
 Release also checks the unstripped archive for unexpected code, imports
 and writable storage. Review unfamiliar compiler helpers and weak or GNU
 unique objects before changing the allowlist.

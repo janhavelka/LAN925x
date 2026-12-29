@@ -11,7 +11,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-from check_inventory import INVENTORY, PARTS, ROOT, check_inventory, inputs, read_json, require
+from check_inventory import (INVENTORY, PARTS, ROOT, bench_cases_for, check_inventory, inputs,
+                             read_json, require, silicon_excluded)
 
 FLAGS = ("-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror "
          "-fno-exceptions -fno-rtti")
@@ -33,7 +34,7 @@ def passed_tests(results):
 def reconcile(document, passed, output, *, all_features=False):
     counts = {part: Counter() for part in PARTS}
     table = csv.writer(output)
-    table.writerow(("part", "space", "address", "owner", "status", "tests", "reason", "bench_cases"))
+    table.writerow(("part", "space", "address", "owner", "status", "tests", "reason", "bench_cases", "name"))
     for row in document["rows"]:
         key = (row["space"], row["address"])
         missing = set(row["test_names"]) - passed
@@ -41,19 +42,17 @@ def reconcile(document, passed, output, *, all_features=False):
         owner = row["owner_prompt"]
         for part, variant in row["variants"].items():
             status = row["disposition"]
-            fields = variant.get("fields")
+            excluded = silicon_excluded(variant) or status == "excluded"
             # Keep the whole optional backlog visible, even where an address
             # already has metadata or a partial read on the compatibility path.
             if not all_features and 39 < owner < 65:
                 status = "open"
-            elif variant["pdi_read"] == variant["pdi_write"] == "no":
-                status = "excluded"
-            elif fields and all(field[1] == "Reserved" for field in fields):
-                # The read-only LAN9252 byte at 030Eh has no error code.
+            elif excluded:
                 status = "excluded"
             counts[part][status] += 1
+            cases = [] if excluded else bench_cases_for(document, row)
             table.writerow((part, *key, owner, status, " ".join(row["test_names"]), row["reason"],
-                            " ".join(map(str, row.get("bench_cases", [])))))
+                            " ".join(map(str, cases)), row["name"]))
     required = {"portable_independent", "portable_refusal", "portable_release", "console_wire",
                 "console_transcript", "fixture_runner", "probe_compatibility", "compatibility_startup"}
     require(required <= passed, f"Missing standalone checks: {sorted(required - passed)}")

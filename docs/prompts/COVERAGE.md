@@ -72,8 +72,9 @@ owns. [Prompt 39](39_standalone-checks.md) fails if an applicable row has no tes
 operation, tested refusal, bench procedure, exclusion or named evidence gap.
 Rows of optional functions stay open there. [Prompt 64](64_complete-checks.md)
 reconciles all-feature CTest results and requires a driver test for each
-software disposition. The inventory records `bench_cases` for board and
-peer dispositions.
+software disposition. The inventory maps applicable functions to bench
+cases by owning prompt or row. Board and peer rows declare their case
+numbers explicitly.
 Keep the inventory as the only list. Do not start a second table of
 operations, commands or cases.
 
