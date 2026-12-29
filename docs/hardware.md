@@ -326,25 +326,27 @@ The following cross-checks concern the cited editions. Resolve discrepancies
 with the manufacturer before releasing a board. Review [current product
 documents](reference/README.md) for the actual silicon revision.
 
-- **LAN9254 supply and IRQ.** DS00003663C pp. 4, 8 refer to pin 58 for
-  VDD33BIAS. Use **74** in the schematic review. Pin 58 is RUNLED/E2PSIZE.
-  The IRQ reference to 44 on p. 16 conflicts with p. 39 and pin **57**.
-  Compare DS00003422B pp. 12–15 with the
+- **LAN9254 supply and IRQ.** DS00003663C table 2-1 pp. 2–3 assigns
+  VDD33BIAS to **74** and IRQ to **57**. The prose on pp. 4 and 8 gives
+  58 for VDD33BIAS, but that pin is RUNLED/E2PSIZE. Page 16 gives 44
+  for IRQ while p. 39 agrees with the table. Compare DS00003422B
+  figure 3-1 and table 3-1 pp. 12–15 with the
   [EV57N07A schematic, DS50003032B p. 34](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/UserGuides/EVB-LAN9254-DIGIO-Evaluation-Board-UG-50003032.pdf#page=34).
 - **LAN9254 PHY B.** Table 3-1 on p. 15 duplicates pin 78. Figure 3-1,
   DS00003663C pp. 10, 12 and the same schematic agree on TXPB = 78 and
   TXNB = 79.
 - **LAN9254 MII_LINK.** DS00003663C p. 31 names both 36 and 49 for
-  MII_LINK. DS00003422B table 3-1 pp. 14–15 assigns MII_LINK to **62**,
-  MII_LINKPOL to 36 and MII_RXCLK to 49. Verify all three nets.
+  MII_LINK. For three-port SPI, DS00003422B table 3-1 pp. 14–15 assigns
+  MII_LINK to **62**, MII_LINKPOL to 36 and MII_RXCLK to 49. Verify all three nets.
 - **LAN9253/54 LED polarity.** Figure 11-10 (53 p. 275, 54 p. 296)
   labels the inverse of the sampled pin level as the LEDPOL strap.
   Use table 3-11 pp. 28–32 for the physical level and HW_CFG note 4
   (53 p. 378, 54 p. 400) for the reset value. A high sample clears
   that LED's polarity bit (active low). A low sample sets it (active
   high). Read the current polarity and verify it against the circuit.
-- **LAN9253 timing pins.** The order in DS00003644B p. 30 conflicts with
-  the pin table. Check SYNC0 on **34** and SYNC1 on **18**.
+- **LAN9253 timing pins.** The digital I/O text in DS00003644B p. 30
+  reverses SYNC0 and SYNC1. Its table 2-1 p. 2 and DS00003421B
+  figure 3-1 and table 3-1 pp. 12–14 agree on SYNC0 **34** and SYNC1 **18**.
 - **LAN9253/54 regulator capacitor.** DS00003644B p. 3 and DS00003663C
   p. 4 give a capacitance unit for ESR in one sentence. See the separate
   capacitance and resistance specifications in §4.1 of each data sheet.

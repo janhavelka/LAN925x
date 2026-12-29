@@ -99,13 +99,20 @@ Process data status 0 means expired. A 1 also covers the disabled case.
 Both counters saturate at 255. A network-side write to either counter
 clears both. Collect a baseline before asking the master to clear evidence.
 
-**Documentation conflict.** The process data timer notes on pp. 258 / 329 /
-351 name *Watchdog Time PDI* when describing disable by zero, although the
-two count registers are distinct. [Beckhoff section II §2.10.2–4](https://download.beckhoff.com/download/document/io/ethercat-development-products/ethercat_esc_datasheet_sec2_registers_v3.3.pdf#page=83)
-describes the timers individually. Confirm zero semantics for the exact
-silicon before depending on them. On an isolated fixture vary one timer
-at a time and independently stop master writes and local accesses.
-Observing a stopped PDI via that same PDI can restart its timer.
+**Ambiguous disable note.** Zero at `0x0410` disables the PDI watchdog
+according to all three data sheets (52 §§12.14.42–43 p. 258, 53/54
+§§11.16.43–44 pp. 329/351). The process data note at `0x0420` also
+names the PDI count. [Beckhoff section II §2.10.2–4](https://download.beckhoff.com/download/document/io/ethercat-development-products/ethercat_esc_datasheet_sec2_registers_v3.3.pdf#page=83)
+describes independent settings for Beckhoff controllers. Which zero
+setting disables the LAN925x process watchdog remains open. The
+[driver](../architecture.md#watchdog-diagnostics) withholds the process
+interval if either count is zero.
+
+On an isolated fixture first establish expiry with both counts nonzero.
+Then set each count to zero in turn with the other still nonzero.
+Stop master writes and local accesses independently. Check expiry
+counters as well as status. Observing a stopped PDI via that same PDI
+can restart its timer.
 
 The [ordinary snapshot](../architecture.md#watchdog-diagnostics) reads
 DL first and skips the acknowledging register. Both the snapshot and

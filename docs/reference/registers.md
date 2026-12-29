@@ -173,6 +173,8 @@ pp. 26–29, plus 53 pp. 312, 368–369 and 54 pp. 333, 390–392.
 ## Reset scopes
 
 Table 6-1 and §6.2 (52 pp. 38–42, 53/54 pp. 46–50) give these effects.
+For the RST# pulse see §6.2.1.3 and the ESC Reset PDI sequence
+(52 pp. 40 and 235, 53 pp. 48 and 304, 54 pp. 48 and 325).
 
 | Reset | Command | Resets | Straps and EEPROM |
 | --- | --- | --- | --- |

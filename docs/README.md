@@ -31,20 +31,29 @@ Read the cited figures and footnotes for the intended revision.
 
 ## Findings to resolve
 
-The 2026-12-21 review compared manufacturer documents, ETG and Beckhoff
-guides, SDK code and independent examples. These are engineering findings.
-Only a correction published by the manufacturer is vendor errata.
+The 2026-12-29 review checked all eight items from 2026-12-21 against
+the [cited editions](reference/README.md), implementation and host tests.
+Two source conflicts and one ambiguous watchdog note remain. The other
+five items are integration checks. None establishes a driver defect or
+a failure on hardware. Item numbers preserve the original order.
 
-| Priority | Finding | Action before relying on it |
+### Documentation issues
+
+| Item | What the sources establish | What remains open |
 | --- | --- | --- |
-| Before schematic release | [LAN9254 pin references conflict](hardware.md#documentation-conflicts-and-errata) for VDD33BIAS, IRQ, MII_LINK and the PHY B pair. The LAN9253 checklist also reverses the SYNC order. | Cross-check package drawing, schematic and footprint. Confirm disputed nets with Microchip. Check the Schmitt input correction for 54 separately. |
-| Before reusing a board | [LAN9252 SPI evaluation board](reference/boards.md#lan9252-spi-board) grounds pins 9 and 10. LAN9253 can drive pin 10 and must not enable ERRLED on pin 9. | Confirm actual continuity, clock sources, straps, host voltage and PDI before fitting a different part. |
-| Before enabling upper FIFO addresses | [LAN9253/54 procedure notes and address registers disagree](reference/registers.md#process-ram-limits) at `0x2000`. | Keep 8 KiB for resource planning. Restrict initial `0x80` tests to the lower 4 KiB and keep the upper range a separate option. Obtain revision-specific clarification and exercise guarded patterns to detect aliasing. |
-| Before direct SPI | [Direct timing is preliminary](spi.md#direct-timing). Even 20 MHz can miss first-byte readiness with no dummy clocks. | Start with FASTREAD at 10 to 12 MHz, which needs no WAIT_ACK. Capture timing at the receiving pin before raising the clock. Host ID reads exercise a different path. |
-| Before resetting the chip from the host | [The PDI reset command](reference/registers.md#reset-scopes) drives RST# low for at least 80 ms. | Check whether RST# also resets the MCU. Plan for both restarting together. |
-| Before accepting a deadline | [ESP-IDF v6.1.1](reference/esp-idf.md) can retain an in-flight transaction after a timeout. | Prove buffer lifetime, bus isolation and bounded recovery under contention and delayed completion. |
-| Before publishing data | [SM handoff](reference/process-data.md) and [event acknowledgement](reference/events-and-clocks.md) occur at different points. A matching working counter can accompany stale data. | Compare complete images, direction, sequence and sample age. Inject a failed last chunk and a stalled producer. |
-| Before relying on watchdog disable | [The process data timer note names the PDI timer](reference/events-and-clocks.md). | Confirm the zero-count behavior on the intended revision. Exercise both watchdogs independently and keep local command expiry. |
+| 1 · Pin assignments | [LAN9254 pin references disagree](hardware.md#documentation-conflicts-and-errata). The package drawing supports VDD33BIAS 74, IRQ 57, MII_LINK 62 in three-port SPI and TXPB/TXNB 78/79. The LAN9253 checklist reverses SYNC0/1 in its digital I/O text. The pin tables give 34/18. | Check the footprint and selected mux against the drawings and confirm disputed nets with Microchip before release. Apply the separate LAN9254 Schmitt input correction to OSCI. |
+| 3 · Compatibility FIFO | On LAN9253/54 the [FIFO procedures and address registers](reference/registers.md#process-ram-limits) give upper limits of `0x1FFF` and `0x2FFF` respectively. The 8 KiB capacity and direct map cannot settle access through `0x80`. | Keep the [default lower 4 KiB](architecture.md#process-ram-windows). The upper window requires explicit selection, revision-specific clarification and [guarded alias tests](prompts/68_ram-capture.md) before qualification. |
+| 8 · Watchdog disable | All three parts document zero at `0x0410` as disabling the PDI watchdog. The [process watchdog note](reference/events-and-clocks.md#two-hardware-watchdogs-and-a-separate-application-deadline) at `0x0420` also names the PDI count. | Determine which zero count disables the process watchdog on the fitted revision. Vary one count at a time and retain application command expiry. |
+
+### Integration checks
+
+| Item | When the warning applies | What to verify |
+| --- | --- | --- |
+| 2 · Board reuse | The [EVB-LAN9252-SPI schematic](reference/boards.md#lan9252-spi-board) grounds pins 8–10. A LAN9253 substitution changes their functions. WAIT_ACK defaults to disabled. | Confirm actual continuity, clock straps, voltage and PDI. On grounded pads keep ERRLED off pin 9, WAIT_ACK off pin 10 and PME off both. |
+| 4 · Direct SPI | Continuous single-lane reads of LAN9253/54 `0x82` core or RAM at 20 MHz with reset dummy counts fall short of the [preliminary timing limits](spi.md#direct-timing). READ allows 50 ns of the required 370 ns. FASTREAD allows 450 ns of 610 ns. | Start with 10–12 MHz FASTREAD. At 12 MHz the nine clocks give 750 ns without WAIT_ACK. Check receiver margin and any extra waits on the actual route. Host ID reads use a different path. |
+| 5 · Shared reset | The [EtherCAT system reset](reference/registers.md#reset-scopes) drives RST# low for at least 80 ms. The host triggers it with three consecutive byte writes to core `0x0041` (`52 45 53` in hex). The `RESET_CTL` resets do not drive this pulse. | Trace RST# to the MCU and other devices. Plan for a joint restart if they share the reset net. |
+| 6 · ESP-IDF deadline | In [v6.1.1](reference/esp-idf.md#a-timeout-leaves-work-to-finish), a timeout in `spi_device_get_trans_result` or `spi_device_polling_end` can leave accepted work outstanding. The [example port](reference/esp-idf.md#polling-port-waits) uses `portMAX_DELAY` and can stall inside the SDK. | Keep buffers live until the SDK releases them. Verify independent supervision, bus isolation and recovery if a call stalls. |
+| 7 · Data freshness | Reading the first byte can [clear a SyncManager write notification](reference/events-and-clocks.md#who-acknowledges-each-al-event) before the full image arrives. A [matching working counter](reference/process-data.md#what-a-master-test-can-prove) can accompany a repeated image. | Check direction, complete bytes, sequence and age. Test a stalled producer and a failed final chunk. [Release before the first FIFO pop](reference/process-data.md#open-and-close-a-buffer-exactly-once) remains unmeasured. |
 
 ## How to read the evidence
 

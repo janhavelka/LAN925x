@@ -49,11 +49,18 @@ Use the following two connection options separately.
 Trace reset at SW1 and TP1. Check for access to TP4 (IRQ), TP6 (SYNC0)
 and TP5 (SYNC1) even if test posts are unpopulated. J1 is IN and J2 OUT.
 Figure A-2 shows U2, a 24FC512 with 2 kΩ pull-ups R19/R20. Confirm
-E2PSIZE and the programmed image independently. Figure A-1 grounds
-LAN9252 pins 9 and 10. Review both before any LAN9253 substitution
-because the new device can drive WAIT_ACK or PME on pin 10. Pin 9
-becomes ERRLED/PME. DS00003421B §11.12 p. 275 forbids enabling ERRLED
-on a pin tied to ground.
+E2PSIZE and the programmed image independently.
+
+Figure A-1 on p. 18 shows LAN9252 pins 8, 9 and 10 tied to ground.
+Verify continuity on the assembly before substituting a LAN9253. If
+those connections are present, check each pad against DS00003421B.
+
+- **8** selects crystal mode with CLK_25 off at power-on (table 3-12 p. 34).
+- **9** must have ERRLED disabled (§11.12.1 p. 275).
+- **10** carries WAIT_ACK. Leave it disabled at its SPI default (pp. 141,
+  145 and 315). An enabled push-pull output could drive against ground.
+
+Keep PME off both 9 and 10 (PME_PIN_SEL and PME_EN, p. 58).
 
 For a different connector family see the
 [EVB-LAN9252-HBIPLUS](https://www.microchip.com/en-us/development-tool/EVB-LAN9252-HBIPLUS)

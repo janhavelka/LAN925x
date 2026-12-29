@@ -120,7 +120,7 @@ claiming a deadline.
 
 | v6.1.1 source | Consequence for the binding |
 | --- | --- |
-| [Queue and result](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1206-L1280) | Queue space and completion have different tick waits. A result timeout after successful enqueue leaves the transaction outstanding. |
+| [Queue and result](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1206-L1280) | A queue-space timeout leaves the new request unsubmitted. After successful enqueue, a result timeout leaves the request outstanding until its completion is retrieved. |
 | [Transmit and acquire](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1283-L1315) | `spi_device_transmit` uses `portMAX_DELAY` twice. `spi_device_acquire_bus` rejects a finite wait. |
 | [Polling start](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1366-L1409) | Also requires `portMAX_DELAY`. Checking a deadline before the call cannot bound lock acquisition. |
 | [Polling end and polling transmit](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_spi/src/gpspi/spi_master.c#L1413-L1459) | The timeout return precedes descriptor cleanup, clearing polling state and releasing the implicit lock. The convenience wrapper uses indefinite waits. |
