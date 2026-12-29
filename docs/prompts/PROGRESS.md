@@ -140,4 +140,6 @@ measurement.
 Prompt 86's [`campaign-baseline`](../reports/prompt_86.md) prepares
 65–74 offline with a frozen compatibility profile, per-trial admission
 and restoration, synthetic captures, dispatcher replays and compile-only
-firmware. Physical rows stay open under 89.
+firmware. The audit checks pre-transfer mailbox state, independent
+watchdog timing, FIFO session counts and recovery on a fresh boot.
+Physical rows stay open under 89.

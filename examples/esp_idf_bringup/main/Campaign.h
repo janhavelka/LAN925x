@@ -112,6 +112,16 @@ OperationResult handoff(Controller& chip, Trial trial, std::int64_t until, Delay
         f.ecatRead != sending || f.ecatWrite == sending || span.start != 4096 || span.length != 16 ||
         span.mode != (mailbox ? SmMode::Mailbox : SmMode::Buffered) ||
         span.direction != (sending ? SmDirection::PdiWrite : SmDirection::PdiRead)) return {};
+    // The peer must have finished its handoff. Inspect the same passive
+    // snapshot used for the map, never reopen the payload to check it.
+    const auto& state = *sm.manager;
+    if (state.readOpen || state.writeOpen || (mailbox && state.mailboxFull != !sending) ||
+        (!mailbox && !sending && trial.action == Action::Manager && !state.lastBuffer)) {
+        auto detail = sm.detail;
+        detail.code = Code::ConfigurationMismatch;
+        return detail;
+    }
+    if (!mailbox && trial.c) std::printf("status %u\n", unsigned(state.status));
     const auto token = chip.bindMapping(span);
     if (!token) return {};
     Controller::BufferTransfer transfer(chip, *token, span);
@@ -216,13 +226,13 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
     case Action::Repeat: {
         auto activation = chip.consumeActivation(0,until,4);
         if (!activation.activation) return activation.detail;
-        if (!activation.activation->repeatRequest) return {};
+        if (!activation.activation->enabled || !activation.activation->repeatRequest) return {};
         auto high = chip.controlManager(0,SmAction::AcknowledgeHigh,until,4);
         if (high.detail.code != Code::Success) return high.detail;
         wait(10000);
         activation = chip.consumeActivation(0,until,4);
         if (!activation.activation) return activation.detail;
-        if (activation.activation->repeatRequest) return {};
+        if (!activation.activation->enabled || activation.activation->repeatRequest) return {};
         return chip.controlManager(0,SmAction::AcknowledgeLow,until,4).detail;
     }
     case Action::Al: {

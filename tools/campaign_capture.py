@@ -1,7 +1,7 @@
 """Import the complete, ordered one-shot firmware transcript. No transport here."""
 import re
 
-from campaign_trials import require
+from campaign_trials import load_frames, require
 
 
 # Numeric codes on the existing exerciser's OperationResult line.
@@ -42,8 +42,51 @@ def terminal(line, code, operation, p, data):
             polling = sent - payload - 14 - read
             require(polling % read == 0 and len(bursts) + 1 <= polling // read <= 16 * (len(bursts) + 1),
                     "impossible FIFO traffic")
+        elif "fifo_polls_words" in data:
+            require(sent == sum(load_frames(p, data, data["fifo_polls_words"][-1])), "load traffic")
+        else:
+            # BufferTransfer reports the final span (one byte for the
+            # partial mailbox). One burst, two polls with limit eight.
+            words = 1 if len(data.get("spans", [])) == 3 else 4
+            header = 3 if op == 18 else read - 4
+            polling = sent - 14 - header - words * 4
+            require(polling % read == 0 and 3 <= polling // read <= 17, "handoff traffic")
     elif op == 51:
         require((phase, address, sent) == (8, 156, read), "counter terminal")
+    elif op in (20, 21, 26, 55):
+        require((phase, address, sent) == {20: (8, 88, 3 * read), 21: (20, 84, 7),
+                                          26: (20, 84, 7), 55: (20, 140, 7)}[op], "IRQ terminal")
+    elif op == 8:
+        phy = data["cause"] in ("phy-a", "phy-b")
+        require((phase, address) == ((12, 504) if phy else (2, 116)), "reset terminal")
+        if data["cause"] == "chip":
+            # Three staged keys and the recovery probe.
+            require((sent-42) % read == 0 and 10 <= (sent-42)//read <= 70, "chip reset traffic")
+        else:
+            require((sent-7) % read == 0 and 4 <= (sent-7)//read <= (19 if phy else 34),
+                    "reset traffic")
+    else:
+        # Final indirect write ends at CMD, final read at DATA.
+        write = op in (7, 12, 15, 36, 37, 57, 59, 67)
+        require((phase, address) == ((6, 772) if write else (7, 768)), "CSR terminal")
+        writes = {7: 1, 12: 2, 15: 1, 36: 1, 37: 1, 41: 4 if data.get("accepted") else 0,
+                  57: 1, 59: 1, 67: 2 if data.get("address") == 0x920 else 1,
+                  68: 2 if code == 1 else 0}.get(op, 0)
+        reads = {4: 1, 7: 0, 12: 1, 15: 1, 32: 1, 33: 7, 35: 3, 36: 1, 37: 1,
+                 40: 6, 41: 4 if code == 17 else 18 + len(data.get("polls", [])) - int(p["part"] == 9252),
+                 57: 2, 59: int(p["part"] != 9252), 67: 0, 68: 12 if code == 1 else 1}.get(op)
+        if op == 45:
+            # The final passive PHY snapshot reads more fields if MI link detection is active.
+            ports = 2 if p["chip_mode"] < 2 else 3
+            require(any((sent - count * (3 * read + 7)) % read == 0 and
+                        0 <= sent - count * (3 * read + 7) <= 3 * count * read
+                        for count in (3 + 3 * ports, 4 + 4 * ports)), "PHY snapshot traffic")
+        if reads is not None:
+            minimum = reads * (3 * read + 7) + writes * (2 * read + 14)
+            if op == 59 or (op in (33, 35, 40) and p["part"] != 9252):
+                minimum += read  # power management guard for pin routing
+            require((sent - minimum) % read == 0 and 0 <= sent - minimum <= 3 * read * (reads + writes),
+                    "CSR traffic")
 
 
 def operation(trial):
@@ -115,6 +158,8 @@ def transcript(p, trial, tag, data, lines):
         mailbox, write, _ = trial["args"] or [0, 0, 0]
         expect("map", 8192, 4096, 16, 4096, 16, 1 - write, mailbox)
         if action == "Manager":
+            if name == "overrun":
+                expect("status", data["sm_status"])
             expect("data", data["bytes_hex"] if name == "overrun" else data["receiver"])
         else:
             expect("remapped", data["new_address"])
@@ -123,7 +168,7 @@ def transcript(p, trial, tag, data, lines):
     elif action == "Monitor":
         parts = take().split()
         require(len(parts) == 8 and parts[0] == "irq" and parts[-1] in ("1", "2"), "IRQ dispatch")
-        require(list(map(int, parts[1:-1])) == [data["isr_us"], data["owner_us"], data["first_cs_us"],
+        require(list(map(int, parts[1:-1])) == [data["isr_us"], data["owner_us"], data["select_us"],
                                                data["repeated_us"], data["edges"], 1], "IRQ correlation")
         expect("sources", data["irq_before"], data["al_before"], data["irq_after"], data["al_after"],
                data["timer_clears"], 0, data["recheck_us"])

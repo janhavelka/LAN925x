@@ -31,6 +31,11 @@ def probe_vector(p):
     return [prefix + addr + tail for addr in ("64", "74", "50")]
 
 
+def wire_us(p, n):
+    """Round up the minimum wire time for n bytes at the configured clock."""
+    return (n * 8000000 + p["hz"] - 1) // p["hz"]
+
+
 def check_discovery(p, host):
     """Only BYTE_TEST and not-ready HW_CFG may have one initial miss each."""
     i = 0
@@ -145,9 +150,10 @@ def manager_trials(p):
                 "Observe PDI acknowledge high once, then return both low.", dict(request=[0, 1, 0],
                 acknowledge=[0, 1, 0], payload_reads=0), **peer)
     yield trial(69, "overrun", "Manager", "Master post buffered images 1, 2, 3 before PDI reads one. "
-                "Compare latest coherent bytes and released index.", dict(published=[1, 2, 3], received=3,
+                "Capture SM0 status at selection and compare the released index to the latest publication.",
+                dict(published=[1, 2, 3], received=3,
                 images_hex=["11"*16, "22"*16, pattern(4096,16).hex()],
-                opens=1, releases=1, bytes_hex=pattern(4096, 16).hex()), args=(0, 0, 0), **peer)
+                opens=1, releases=1, bytes_hex=pattern(4096, 16).hex()), args=(0, 0, 1), **peer)
     yield trial(69, "remap", "Remap", "Install buffered inbound SM0 at 1000 and FMMU0 at logical 2000, "
                 "length 16. After the map line move SM0 to 1100 within 500 ms. Revoke the old token and "
                 "attempt continuation. Count only accesses after revocation.", dict(old_address=4096,
@@ -180,13 +186,13 @@ def interrupt_trials():
         yield trial(70, "pdi-expiry" if pdi else "process-expiry", "Refresh",
                     "Master set divider 2498, counts 1000 and SM control bit 6. Use the final DL Status "
                     "read for PDI expiry or the final peer process write for process expiry. Stop the selected "
-                    "refresh at t=0. Keep the other source at 10 ms intervals. Peer alone samples "
+                    "refresh at t=0. Keep the other source at 0, 10, ... 110 ms. Peer alone samples "
                     "expiry and counter. Disable monitor and diagnostic traffic.",
                     dict(divider=2498, count=1000, expired="pdi" if pdi else "process",
                          counter_delta=1, other_delta=0, diagnostic_reads=0),
                     args=(int(pdi),), equipment=["peer"], permissions=["irq"])
     yield trial(70, "irq-crystal", "IrqClock", "Disconnect the input. Verify isolation before selecting "
-                "the crystal. Count cycles for the gated interval. Restore saved IRQ_CFG.",
+                "the crystal. Count cycles for a 1000 us gate. Restore saved IRQ_CFG.",
                 dict(disconnected=True, restored=True), equipment=["isolated_irq", "counter"],
                 permissions=["irq_clock"])
 
@@ -306,19 +312,29 @@ def load_trials(p):
     for size in (64, 256):
         for write in (False, True):
             yield trial(73, f"load-{'write' if write else 'read'}-{size}", "Load",
-                        "Run the declared periodic workload on manager-free 1100. Inject CPU and bus "
+                        "Guard manager-free 1100 with A5 on both sides. Run the declared periodic workload. Inject CPU and bus "
                         "competition between sessions. Record scheduled, start, bus busy and finish "
                         "times in us. Compare master bytes and AL event before and after the snapshot.",
-                        dict(length=size, samples=limits["samples"], cpu_pct=limits["cpu_load_pct"],
+                        dict(length=size, write=write, guards_before="a5a5", guards_after="a5a5",
+                             samples=limits["samples"], cpu_pct=limits["cpu_load_pct"],
                              bus_pct=limits["bus_load_pct"], snapshot_consumed=0,
                              event_before=1, event_after=1, bytes_hex=pattern(4352, size).hex()),
                         args=(size, int(write)), equipment=["peer", "load"], permissions=["scratch", "load"])
     for idx, cause in enumerate(("chip", "digital", "core", "phy-a", "phy-b", "host", "shared", "retirement")):
+        stimulus = ("Capture the PDI reset keys 52 45 53." if not idx else
+                    f"Capture RESET_CTL write { (1, 64, 2, 4)[idx-1]:08X}." if idx < 5 else
+                    ("Reset only the MCU. Keep the ESC running.",
+                     "Assert the shared MCU and ESC reset line.",
+                     "Stop the owner without resetting either processor until retirement.")[idx-5])
         yield trial(73, f"fault-{cause}", "Reset" if idx < 5 else "Fault",
-                    "Keep outputs inhibited. Inject only the named fault during load. For host, shared "
+                    f"Keep outputs inhibited. {stimulus} For host, shared "
                     "or retirement stop at the first write burst. Use independent supervisor, prove SDK "
                     "retirement, restore idle and revalidate. Compare the recorded write IDs across boots.",
                     dict(cause=cause, old_writes=[1], replayed=[], flags_after=[],
+                         reset_keys=[82,69,83] if not idx else [],
+                         reset_ctl=[(1,64,2,4)[idx-1]] if 1 <= idx <= 4 else [],
+                         mcu_reset_at_fault=idx in (5,6), shared_reset_at_fault=idx == 6,
+                         owner_halted_at_fault=idx == 7,
                          flags_before=["transferNotRetired", "busNotReleased", "fifoEngineActive",
                                        "writePossiblyCommitted"]
                          if idx >= 5 else ["reset"],
@@ -475,7 +491,7 @@ def fifo_compare(p, t, data):
     e = t["expected"]
     address, length = e["address"], e["length"]
     writing = e["direction"] == "write"
-    header = 3 if writing else len(bytes.fromhex(probe_vector(p)[0])) - 4
+    header = fifo_header(p, writing)
     needed = (length + address % 4 + 3) // 4
     words, progress = [], 0
     for burst in data["bursts"]:
@@ -541,11 +557,13 @@ def synthetic(p, t):
                         reset_us=26010, ready_us=27010)
     elif action == "Fifo":
         data.update(fifo_sample(p, t))
+    elif name == "overrun":
+        data.update(sm_status=1, published_indices=[0, 1, 0], released_index=0)
     elif action == "Launch":
         data.update(peer_released=False)
     elif action == "Monitor":
         data.update(assert_us=-1 if data["masked"] else 100, isr_us=101 if data["edges"] else -1,
-                    owner_us=120, first_cs_us=125, acknowledge_us=-1 if data["masked"] else 150,
+                    owner_us=120, select_us=125, first_cs_us=126, acknowledge_us=-1 if data["masked"] else 150,
                     deassert_us=-1 if data["masked"] else 151, recheck_us=250,
                     repeated_us=200 if name == "repeated" else -1,
                     repeat_assert_us=199 if name == "repeated" else -1,
@@ -604,19 +622,35 @@ def synthetic(p, t):
         schedule = range(0, limits["samples"] * limits["period_us"], limits["period_us"])
         starts = [at + limits["period_us"] * data["cpu_pct"] // 100 + 5 for at in schedule]
         extra = 100 if data["length"] == 256 else 0
-        data.update(samples_us=[[at, start, start + 105 + extra] for at, start in zip(schedule, starts)],
-                    sessions_us=[[[s + 3, s + 43 + extra], [s + 55 + extra, s + 80 + extra]] for s in starts],
+        capacity = (64 - fifo_header(p, data["write"])) // 4
+        words = data["length"] // 4
+        grants = [[1, min(capacity, words-i)] for i in range(0, words, capacity)] + [[1, 0]]
+        sizes = load_frames(p, data, grants)
+        widths = [wire_us(p, n) + 2 for n in sizes]
+        widths[-1] += max(0, 65 + extra - sum(widths))
+        sessions = []
+        for start in starts:
+            cursor = start + 1
+            sample = []
+            for width in widths:
+                sample.append([cursor, cursor + width])
+                cursor += width + 1
+            sessions.append(sample)
+        latency = max(105 + extra, sum(widths) + len(widths) + 1)
+        data.update(samples_us=[[at, start, start + latency] for at, start in zip(schedule, starts)],
+                    sessions_us=sessions, fifo_polls_words=[deepcopy(grants) for _ in schedule],
                     cpu_us=[limits["period_us"] * data["cpu_pct"] // 100 for _ in schedule],
                     competing_bus_us=[limits["period_us"] * data["bus_pct"] // 100 for _ in schedule],
                     peer_samples=[data["bytes_hex"] for _ in schedule])
     elif action in ("Cut", "Fault", "Reset"):
         cut = action != "Reset"
-        data.update(fault_us=10, generation_before=0, generation_after=1,
-                    transitions_us=[11, 12, 13, 26010] if cut else [11,100010],
+        data.update(fault_us=40, generation_before=0, generation_after=1,
+                    transitions_us=[41, 42, 43, 26010] if cut else [41,100010],
                     writes_us=[5], post_reset_commands=0, supervisor_release=True)
         if cut:
-            data.update(burst_start_us=5, burst_end_us=11, accepted_bursts=1,
+            data.update(burst_start_us=5, burst_end_us=41, accepted_bursts=1,
                         cut_at="first-write", idle_after_reset=True,
+                        release_cs_high=True, sdk_retired=True, reset_assert_us=50,
                         peer_prefix_hex=pattern(4352, 4).hex())
         else:
             data.update(startup_us=100010)
@@ -630,19 +664,45 @@ def stats(values):
     return dict(maximum=max(values), mean=mean(values))
 
 
+def fifo_header(p, writing):
+    return 3 if writing else len(bytes.fromhex(probe_vector(p)[0])) - 4
+
+
+def load_frames(p, data, grants):
+    """Reconstruct CS sizes from independent poll and DWORD counts, including completion."""
+    read = fifo_header(p, False) + 4
+    header = fifo_header(p, data["write"])
+    sizes = [read, 7, 7]  # idle, address/length, launch
+    remaining = data["length"] // 4
+    for i, (polls, words) in enumerate(grants):
+        require(1 <= polls <= 16 and (0 < words <= min(remaining, (64-header)//4)
+                                     if remaining else words == 0), "load FIFO progress")
+        sizes.extend([read] * polls)
+        if not words:
+            require(i == len(grants)-1, "extra completion")
+            return sizes
+        sizes.append(header + words*4)
+        remaining -= words
+    raise ValueError("missing FIFO completion")
+
+
 def workload(p, data):
     limits = p["limits"]
     times = data["samples_us"]
     require(len(times) == limits["samples"] == len(data["sessions_us"])
-            == len(data["cpu_us"]) == len(data["competing_bus_us"]) == len(data["peer_samples"])
+            == len(data["fifo_polls_words"]) == len(data["cpu_us"]) == len(data["competing_bus_us"])
+            == len(data["peer_samples"])
             and all(sample == data["bytes_hex"] for sample in data["peer_samples"]), "sample count or data")
     latency, jitter, busy = [], [], []
     previous = -1
     for i, (scheduled, start, end) in enumerate(times):
         cursor = start
         bus = 0
-        for low, high in data["sessions_us"][i]:
-            require(cursor <= low < high <= end, "CS order")
+        sizes = load_frames(p, data, data["fifo_polls_words"][i])
+        sessions = data["sessions_us"][i]
+        require(len(sessions) == len(sizes), "missing or extra CS")
+        for (low, high), n in zip(sessions, sizes):
+            require(cursor <= low < high <= end and high-low >= wire_us(p, n), "CS order or duration")
             bus += high - low
             cursor = high
         for samples, duty in (("cpu_us", "cpu_pct"), ("competing_bus_us", "bus_pct")):
@@ -718,21 +778,35 @@ def compare(p, trial, data):
             require(command[:3] == b"\x02\x03\x04" and int.from_bytes(command[3:5], "little") == address
                     and command[5:] == bytes([width, 192]), "unexpected CSR write")
         durations = data["call_us"]
+        read = fifo_header(p, False) + 4
+        traffic = len(data["host"]) * read + len(fields) * (3 * read + 7)
         require(len(durations) == (len(data["host"]) + 2 * len(fields) if data["stepped"] else 1)
-                and min(durations) >= 0 and max(durations) <= limits["call_us"]
-                and 0 < sum(durations) <= 2000
+                and min(durations) > 0 and max(durations) <= limits["call_us"]
+                and wire_us(p, traffic) <= sum(durations) <= 2000
                 and 0 < data["ready_us"] - data["reset_us"] <= limits["startup_us"], "startup time")
         ready = data["ready_us"] - data["reset_us"]
         return dict(longest_call_us=max(durations), ready_us=ready, duration_us=max(ready, sum(durations)))
     elif action == "Fifo":
         return fifo_compare(p, trial, data)
+    elif name == "overrun":
+        history = data["published_indices"]
+        require(len(history) == len(data["published"]) and all(0 <= i <= 2 for i in history)
+                and all(a != b for a,b in zip(history, history[1:]))
+                and 0 <= data["sm_status"] < 64 and data["sm_status"] & 1
+                and data["sm_status"] >> 4 == history[-1] == data["released_index"],
+                "unconfirmed buffered image")
+        return dict(released_index=history[-1])
     elif action == "Launch":
         return dict(released_at_launch=data["peer_released"])
     elif action == "Monitor":
         start = data["assert_us"]
         owner = data["owner_us"]
         ack, low = data["acknowledge_us"], data["deassert_us"]
+        # A latched READY bit may predate the isolated stimulus. No other
+        # source may appear or disappear unaccounted for in this capture.
         require(all(0 <= data[k] < 2**32 for k in ("irq_before", "al_before", "irq_after", "al_after"))
+                and not (data["irq_before"] | data["irq_after"]) & ~0x40080001
+                and not (data["irq_before"] ^ data["irq_after"]) & 0x40000000
                 and bool(data["irq_before"] & 524288) == data["host"]
                 and bool(data["irq_before"] & 1) == (data["al"] and name != "repeated")
                 and data["al_before"] == int(data["al"])
@@ -742,7 +816,7 @@ def compare(p, trial, data):
         require((start == ack == low == -1 if data["masked"] else
                  0 <= start <= owner and data["first_cs_us"] <= ack <= low <= data["recheck_us"])
                 and (start <= data["isr_us"] <= owner if data["edges"] else data["isr_us"] == -1)
-                and 0 <= owner <= data["first_cs_us"] <= data["recheck_us"] <= owner + 4000
+                and 0 <= owner <= data["select_us"] <= data["first_cs_us"] <= data["recheck_us"] <= owner + 4000
                 and data["timer_clears"] == int(data["host"] and not data["masked"]), "IRQ sequence")
         repeated = data["repeat_assert_us"]
         if name == "repeated":
@@ -758,9 +832,11 @@ def compare(p, trial, data):
     elif name.endswith("-expiry"):
         interval = (data["divider"] + 2) * 40 * data["count"] / 1000
         stopped, other = data["stopped_us"], data["continuing_us"]
-        require(len(stopped) == 1 and len(other) == 12 and other[0] <= stopped[0] < other[1]
-                and other[-1] >= data["expiry_us"] and
-                all(abs(b - a - 10000) <= limits["timer_error_us"] for a, b in zip(other, other[1:])),
+        require(stopped == [0] and len(other) == 12 and other[-1] >= data["expiry_us"]
+                and all(abs(t - i * 10000) + uncertainty / 1000 <= limits["timer_error_us"]
+                        for i, t in enumerate(other))
+                and all(abs(b - a - 10000) + uncertainty / 1000 <= limits["timer_error_us"]
+                        for a, b in zip(other, other[1:])),
                 "watchdog refresh")
         for source in ("pdi", "process"):
             initial, final = data[source + "_counters"]
@@ -768,9 +844,10 @@ def compare(p, trial, data):
                     "watchdog counters")
         measured = data["expiry_us"] - stopped[-1]
         require(abs(measured - interval) + uncertainty / 1000 <= limits["timer_error_us"], "expiry")
-        return dict(expiry_us=measured, duration_us=other[-1] - other[0])
+        return dict(expiry_us=measured, duration_us=other[-1] - min(0, other[0]))
     elif action == "IrqClock":
-        require(data["gate_us"] > 0 and abs(data["cycles"] / data["gate_us"] - 25) * 10**6
+        require(abs(data["gate_us"] - 1000) + uncertainty / 1000 <= limits["timer_error_us"]
+                and abs(data["cycles"] / data["gate_us"] - 25) * 10**6
                 <= limits["clock_error_ppm"] * 25, "IRQ clock")
         return dict(duration_us=data["gate_us"], measured_hz=round(data["cycles"] * 10**6 / data["gate_us"]))
     elif action == "Rollover":
@@ -838,6 +915,7 @@ def compare(p, trial, data):
         require(0 <= before <= after < 255 and after - before == data["peer_errors"]
                 and all(0 <= word < 65535 for word in data["status_words"])
                 and [(word >> 2) & 1 for word in data["status_words"]] == data["samples"]
+                and all(bool(data["status_words"][i] & 32) == data["auto_negotiation"] for i in (0, 2))
                 and 0 <= data["mode_word"] < 65535 and data["mode_word"] & 0x1C == 0x18
                 and bool(data["mode_word"] & 0x1000) == data["auto_negotiation"],
                 "PHY link latch, mode or counter")
@@ -867,11 +945,17 @@ def compare(p, trial, data):
                 and data["generation_after"] == 1, "stale recovery")
         if action == "Reset":
             minimum = {"fault-chip": 80000, "fault-phy-a": 102, "fault-phy-b": 102}.get(name, 0)
-            require(events[-1] == data["startup_us"] and events[-1] - events[0] >= minimum,
+            read = fifo_header(p, False) + 4
+            startup = wire_us(p, 3 * read + len(startup_vector(p)) * (3 * read + 7))
+            require(events[-1] == data["startup_us"] and events[-1] - events[0] >= minimum + startup,
                     "reset hold or validation time")
         else:
             require(data["burst_start_us"] == data["writes_us"][0] < data["fault_us"]
                     <= data["burst_end_us"] <= events[1] and data["accepted_bursts"] == 1
+                    and data["burst_end_us"] - data["burst_start_us"] >= wire_us(p, 63)
+                    and data["sdk_retired"] and data["release_cs_high"]
+                    and events[2] <= data["reset_assert_us"]
+                    and events[3] - data["reset_assert_us"] - uncertainty / 1000 >= limits["reset_min_us"]
                     and data["cut_at"] == "first-write" and data["idle_after_reset"]
                     and data["peer_prefix_hex"] == pattern(4352, 4).hex(), "missing cut or peer evidence")
         if trial["case"] == 73:

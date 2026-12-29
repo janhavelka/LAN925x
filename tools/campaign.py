@@ -273,7 +273,7 @@ def restore_channels(t):
         address, size, _ = t["args"]
         fields.update(scratch=size + int(address % 4096 != 0) + int((address + size) % 4096 != 0))
     elif action in ("Load", "Fault", "Reset"):
-        fields.update(scratch=t["args"][0] if action == "Load" else 64, peer_map=8)
+        fields.update(scratch=t["args"][0] + 2 if action == "Load" else 64, peer_map=8)
     elif name in ("reference", "user-ram", "upper-alias"):
         fields.update(scratch={"reference": 1, "user-ram": 4, "upper-alias": 3}[name])
     elif t["case"] == 69:
@@ -418,7 +418,8 @@ def evaluate(bundle, records, *, issue=False, issued=None):
             else:
                 request = take("request", "commands")
             require(encode(request) == encode(expected), "wrong command")
-            if issued:
+            if p["source"] == "serial":
+                require(issued is not None, "missing request ledger")
                 require(encode(issued(trial["request"])) == encode(request), "unissued or changed request")
             fields = ["transcript"] if p["source"] == "serial" else []
             result = take("result", "elapsed_ms", "observation", *fields)
@@ -515,14 +516,14 @@ def campaign(mode, directory):
                 out.write(encode(record) + "\n")
         return
     require(encode(read(frozen)) == encode(bundle), "changed campaign inputs")
+    # Check the final request as well. A replay has no following issue
+    # step to detect an unissued or changed last command.
+    def issued(number):
+        return read(directory / f"request-{number}.json")
+
     if mode == "issue":
         require(not (directory / "summary.json").exists(), "campaign closed")
-        # A retained result cannot authorize the next serial effect unless its
-        # request was already persisted here, under that exact boot and seal.
-        def issued(number):
-            return read(directory / f"request-{number}.json")
-        request = evaluate(bundle, import_records(raw), issue=True,
-                           issued=issued if bundle["profile"]["source"] == "serial" else None)
+        request = evaluate(bundle, import_records(raw), issue=True, issued=issued)
         path = directory / f"request-{request['tag']['request']}.json"
         write(path, request)
         print(encode(request))
@@ -532,7 +533,7 @@ def campaign(mode, directory):
         with raw.open("x", encoding="utf-8") as out:
             for record in model_records(bundle):
                 out.write(encode(record) + "\n")
-    summary = evaluate(bundle, import_records(raw))
+    summary = evaluate(bundle, import_records(raw), issued=issued)
     write(directory / "summary.json", summary)
     require(summary["first_failure"] is None, "campaign stopped, inspect private evidence")
     print(summary["baseline"], len(summary["rows"]), "trials, offline comparison only")

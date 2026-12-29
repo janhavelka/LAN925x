@@ -33,8 +33,9 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    Freeze the workspace with the reviewed binaries and instrument settings.
    A seal detects input drift. It cannot authenticate equipment.
 3. Simulation fills `private.jsonl` and evaluates it once. To check a retained
-   run copy only the profile, frozen file and unmodified private log to a
-   fresh directory. Use `--campaign replay --workspace DIRECTORY`. Both
+   run copy the profile, frozen file and unmodified private log to a
+   fresh directory. For serial evidence include every original
+   `request-N.json`, including the last one. Use `--campaign replay --workspace DIRECTORY`. Both
    routes write a new `summary.json` and refuse to overwrite evidence.
    A missing result, wrong tag, timeout, unaccounted operation, failed
    cleanup or restore stops the sequence. A blocked equipment group can be
@@ -75,7 +76,9 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
 4. For `admit`, repeat case 65 before any bus access. Match the complete
    setup, including reset width, oscillator startup, rail uncertainty,
    loading, JTAG, reserved, test and idle voltages. Record VDDIO,
-   3.3 V analog, core and magnetics supplies in mV. Measure the interval
+   3.3 V analog, core and magnetics supplies in mV. Compare the measured
+   magnetics rail with its declared nominal `magnetics_mv` and the absolute
+   supply limits including error. Measure the interval
    from the last stable rail to reset release in us and strap setup and
    hold around release in ns. Apply [board limits](hardware.md#rails-and-ethernet)
    and [reset timing](hardware.md) with measurement error. Keep CS idle
@@ -132,10 +135,14 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    ps timebase. Record minimum MOSI setup and hold. Check the [pin limits](spi.md#pin-and-register-timing)
    with two timestamp errors, measured frequency, duty, CS gaps, worst
    receiver margin and latency. Reject extra frames or writes. The negative
-   vector must produce zero edges.
+   vector must produce zero edges. Include any ignored first BYTE_TEST
+   or not-ready HW_CFG. Each permits at most one unsuccessful sample
+   before the matching one. ID_REV must match on the first attempt.
 2. **67.** Exercise blocking and stepped cold, warm and mismatch rows.
-   Scope reset and READY. Log all call durations and raw field triples
-   in decimal. Check loaded bytes 0, 1 and on 53/54 byte 2 against ESC
+   Scope reset and READY. Log all call durations, the ordered host
+   [offset, DWORD] pairs and raw ESC field triples in decimal. Check
+   the `host` lines against the analyzer, including ignored transfers.
+   Check loaded bytes 0, 1 and on 53/54 byte 2 against ESC
    0140, 0141 and 0150. Exclude unloaded clock bits 3 and 2 at 0141.
    Check the external address-width status, resources, ESC identity,
    Product ID and sampled straps separately. Compare the analyzer's
@@ -161,9 +168,14 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    physical 1000, length 16 decimal and matching direction. For inbound
    use ECAT write and for outbound ECAT read. Capture initial ownership,
    first byte, penultimate byte and final release. Record mailbox full
-   transitions and whole or 6/9/1 spans. Compare both endpoints. Toggle
+   transitions and whole or 6/9/1 spans. Compare both endpoints. The
+   owner refuses an open transfer, empty inbound mailbox or full
+   outbound mailbox from the original status sample. Toggle
    repeat high then low within the 10 ms acknowledgement window. For
-   overrun send the three distinct frozen images. For remap move SM0
+   overrun send the three distinct frozen images. Record the peer's
+   three published buffer indices and the released index (0–2). Match
+   the final pair against SM0 status bits 5:4 in the `status` line and
+   verify a single read of the latest bytes. For remap move SM0
    within 500 ms of the map line. The owner checks the new base before
    revoking the old token. Confirm no old payload access. Have the
    peer issue AL Control 2 and verify status, code and alias. For launch
@@ -176,7 +188,9 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    one two-byte read. Keep the mask, event request and raw interrupt
    status before and after the pass. Correlate ISR, owner and first CS
    with the physical assertion, acknowledgement, inactive interval and
-   recheck in us.
+   recheck in us. Use a common origin. The third timestamp on the
+   `irq` line is `select_us`, the owner's last sample before select.
+   Capture `first_cs_us` at the pin and use that edge for latency.
    Absent edges use -1 for the missing timestamp. Distinguish a masked
    timer, registration after assertion and deliberate ISR suppression.
    Recheck masks and events without reading Control again. A masked
@@ -185,11 +199,13 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    For watchdogs configure 0400, 0410 and 0420 with the frozen divider
    and counts. Use a dedicated refresh manager with Control bit 6.
    Log every qualifying access and both unsaturated counter pairs.
-   Stop just one source after the final DL Status read or peer write,
-   maintain the other for twelve accesses at 10 ms intervals and compute expiry
+   Set zero at the last DL Status read or peer write of the stopped
+   source. Time the other twelve accesses from 0 through 110 ms in
+   10 ms steps. Check each offset and interval against the frozen
+   tolerance including uncertainty. Compute expiry
    from the final refresh. No diagnostic poll or zero-count inference.
    The isolated crystal test requires a disconnected receiver and an
-   independent cycle counter. Restore IRQ_CFG and wiring.
+   independent cycle counter gated for 1000 us. Restore IRQ_CFG and wiring.
 6. **71.** Trigger port receive captures with two peer writes to 0900.
    Bracket the low-word wrap. Compare local elapsed ns to trigger
    spacing and system elapsed ns to its own timebase. Apply both signs
@@ -220,25 +236,44 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    polarity. Restore automatic LED mode and output levels.
    Unplug and replug A then B in separate five-second
    windows. Capture three link samples, both partner and companion state,
-   PHY status 31 and receive counters before and after. Use the actual
+   PHY status 31 and receive counters before and after. Compare
+   negotiation completion at both stable samples with the 100FD
+   strap and PHY 31. Use the actual
    CHIP_MODE mapping for PHY A. Return MI ownership. For EEPROM, the
    peer either retains ownership or hands off before the command.
    Compare word indices 0, 2, 4 at twice the byte offset per word against
    4-byte (52) or 8-byte (53/54) reader windows. Preserve any command
    rejection in the private result and stop on it. Never program EEPROM.
-8. **73.** Reserve 1100 and inject CPU occupation including a competing
+8. **73.** Reserve 1100 and both adjacent bytes. Save all three regions,
+   seed A5 guards at 10FF and 1140 (or 1200 for 256 bytes), and verify
+   both before restoration. Inject CPU occupation including a competing
    bus reservation with CS inactive before each operation. Record each
    scheduled, start and finish timestamp, every CS pair and independently
-   measured CPU and competing slot durations in us. Verify the master's
+   measured CPU and competing slot durations in us. For each data sample
+   log `sessions_us` from idle check to completion, excluding the separate
+   snapshot. Enter `fifo_polls_words` as one [poll count, DWORD count]
+   pair per burst and a final [poll count, 0]. Count the successful poll
+   each time. The runner reconstructs each CS length and checks its
+   minimum wire duration. Verify the master's
    bytes for each sample and an unchanged pending AL cause across the
    passive snapshot. The owner also compares each read with the pattern.
    The evaluator calculates jitter, latency, total busy time, throughput
    and deadline misses. Record maxima and means as sample statistics.
-   Inject one reset per trial. For the FIFO cut, host-only, shared and
+   Inject one fault per trial. For command resets log the decoded
+   `reset_keys` bytes at ESC 0041 or the `reset_ctl` DWORD at host 01F8.
+   Leave the unused list empty. Record host reset, shared reset and
+   owner halt at the fault separately from recovery. For a host-only
+   reset keep the ESC running until isolation. For the retirement test
+   halt the owner without either reset. For the FIFO cut, host-only, shared and
    retirement trials cut at the first write burst. Retain the transcript
    through request only, and independently capture the first burst
    interval, accepted count, first four bytes via the peer, write times, open
-   flags and each ordered recovery transition. Only an observed cut
+   flags and each ordered recovery transition. Use one supervisor timebase
+   through the next validation. Mark isolation, confirmed SDK retirement,
+   exclusive release with CS high and recovery reset release in order.
+   Record `reset_assert_us` for that recovery pulse after release of
+   the bus. Resolve the live FIFO by reset and reconcile the possible
+   write by independent peer observation. Only an observed cut
    with supervisor release and a fresh validation is expected. A lost
    reply by itself never proves a cut. Re-admit on a new boot for the
    separate read-only revalidation. Keep all old commands retired.

@@ -41,6 +41,7 @@ struct Backend {
     unsigned selects{}, releases{}, acquisitions{}, deny{};
     std::int64_t first{-1}, until{100000};
     SpiTransfer transfer{};
+    bool timeWire{};
 
     explicit Backend(Part p) : model(p.map) {}
     int begin(const Board& b) { khz = static_cast<int>(b.profile.clockHz / 1000); return 0; }
@@ -57,6 +58,7 @@ struct Backend {
     }
     void delayUs(unsigned us) { model.bus.advance(us); }
     int start(const Byte* tx, Byte* rx, std::size_t n) {
+        if (timeWire) model.elapsed = static_cast<std::int64_t>((n + 4) / 5); // 40 MHz
         const auto spi = model.port();
         transfer = spi.exchange(spi.context,tx,rx,n,until);
         return 0;
@@ -383,6 +385,10 @@ void campaignReplay() {
                 r.m.advanceTimers(25ull * us);
                 if (t.action == Action::Remap) r.m.core[0x801] = 17;
                 if (t.action == Action::Repeat) r.m.core[0x806] = 1;
+                if (t.action == Action::Rollover) {
+                    r.m.systemNs = 0x800000000ULL + 600000;
+                    r.m.captureReceive({600000,0,0},0);
+                }
                 if (t.action == Action::Link) {
                     r.m.setPhyLink(2,false);
                     r.m.setPhyLink(2,true);
@@ -414,7 +420,10 @@ void campaignReplay() {
         check(run("eeprom-2",{Action::Eeprom,2},r).code == OperationCode::Success &&
               r.m.eepromReads == 1 && !r.m.core[0x501], "one commanded read and release");
     }
-    for (bool sending : {false,true}) for (bool mailbox : {false,true}) {
+    for (bool sending : {false,true}) for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        const bool mailbox = scenario == 1 || scenario == 2;
+        const bool overrun = scenario == 3;
+        if (sending && overrun) continue;
         Rig r(parts[2],true,false,true);
         auto& m = r.m;
         check(m.configureBuffer(0,4096,16,mailbox,!sending),"setup manager");
@@ -426,16 +435,33 @@ void campaignReplay() {
         m.core[0x60c] = 1;
         Bytes expected(16);
         for (unsigned i = 0; i < 16; ++i) expected[i] = Byte(31 + 17 * i);
+        const auto& bank = m.buffers[0];
+        unsigned indices[3]{};
+        if (overrun) {
+            Bytes first(16, 17), second(16, 34);
+            check(m.networkAccess(0,true,0,first), "publish first image");
+            indices[0] = bank.latest;
+            check(m.networkAccess(0,true,0,second), "publish second image");
+            indices[1] = bank.latest;
+        }
         if (!sending) check(m.networkAccess(0,true,0,expected),"master publish");
-        auto name = mailbox ? (sending ? "mailbox-out-partial" : "mailbox-in-partial")
-                            : (sending ? "buffer-out" : "buffer-in");
-        const auto d = run(name,{Action::Manager,mailbox,sending,mailbox},r);
+        indices[2] = bank.latest;
+        auto name = overrun ? "overrun" :
+                    scenario == 2 ? (sending ? "mailbox-out-partial" : "mailbox-in-partial") :
+                    mailbox ? (sending ? "mailbox-out" : "mailbox-in") :
+                              (sending ? "buffer-out" : "buffer-in");
+        const auto d = run(name,{Action::Manager,mailbox,sending,scenario >= 2},r);
         check(d.code == OperationCode::Success && !d.open.bufferPossiblyOpened, "handoff closed");
+        if (overrun) {
+            check(bank.writes == 3 && bank.reads == 1 && bank.consumer == bank.latest,
+                  "only the latest publication consumed once");
+            std::printf("peer %u %u %u %u\n",indices[0],indices[1],indices[2],unsigned(bank.consumer));
+        }
         if (sending) {
             Bytes received(16);
             check(m.networkAccess(0,false,0,received) && expected == received,"master receives complete image");
         }
-        if (!sending && !mailbox)
+        if (!sending && scenario == 0)
             check(run("remap",{Action::Remap},r).code == OperationCode::InvalidRequest,"revoke after map change");
     }
     struct Example { const char* name; Trial trial; };
@@ -447,12 +473,75 @@ void campaignReplay() {
         {"free-run",{Action::FreeRun}}, {"gpt",{Action::Timer}}, {"wrong-port",{Action::WrongPort}},
         {"forbidden-pin",{Action::Pin,2}}, {"owner-conflict",{Action::Eeprom}},
         {"repeat",{Action::Repeat}}, {"load-write-64",{Action::Load,64,1}},
+        {"load-read-256",{Action::Load,256,0}},
+        {"user-ram",{Action::UserRam}}, {"al",{Action::Al}},
+        {"led",{Action::Pin}}, {"gpo",{Action::Pin,1}},
+        {"rollover",{Action::Rollover}}, {"difference-behind",{Action::Difference}},
+        {"ch0-pulse",{Action::Pulse}}, {"ch0-ack",{Action::Pulse,0,0,1}},
+        {"ch1-pending",{Action::Latch,1}},
+        {"clock-09a0",{Action::ClockWrite,6,1000000}}, {"clock-0981",{Action::ClockWrite,8,1}},
+#if LAN925X_ENABLE_CLOCK_CONTROLS
+        {"clock-0920",{Action::ClockWrite,1,1000}},
+#endif
+#if LAN925X_ENABLE_SYNC_START
+        {"start-owner-0",{Action::Start}}, {"start-owner-1",{Action::Start,1}},
+#endif
+#if LAN925X_ENABLE_UPPER_FIFO_WINDOW
+        {"upper-alias",{Action::Alias}},
+#endif
+#if LAN925X_ENABLE_IRQ_CLOCK_TEST
+        {"irq-crystal",{Action::IrqClock}},
+#endif
+        {"fault-chip",{Action::Reset,0}}, {"fault-core",{Action::Reset,2}},
+        {"fault-phy-a",{Action::Reset,3}}, {"fault-phy-b",{Action::Reset,4}},
         {"fault-digital",{Action::Reset,1}},
     };
     for (const auto& e : examples) {
         Rig r(parts[2],true,false,true);
         r.m.core[0x806] = 3;
+        auto& m = r.m;
+        const auto action = e.trial.action;
+        if (action == Action::Load) {
+            r.sdk.timeWire = true;
+            for (unsigned i = 0; i < e.trial.a; ++i) m.ram[256+i] = Byte(31 + 17*i);
+        }
+        if (action == Action::UserRam)
+            for (unsigned i = 0; i < 4; ++i) m.core[4092+i] = Byte(1 + i*34);
+        if (action == Action::Al) check(m.requestAl(2), "master AL request");
+        if (action == Action::Pin) m.core[0x152] = 1;
+        if (action == Action::Rollover) {
+            m.systemNs = 0x800000000ULL - 500000;
+            m.captureReceive({0xFFFFFFFFu-399999,0,0},0);
+        }
+        if (action == Action::Difference) m.core[0x92C] = 100;
+        if (action == Action::Pulse) {
+            m.core[0x151] = 4;
+            m.core[0x9A0] = 0x40;
+            m.core[0x9A1] = 0x42;
+            m.core[0x9A2] = 0x0F;
+            m.core[0x982] = e.trial.c ? 0 : 100;
+            m.pulse(0);
+        }
+        if (action == Action::Latch) {
+            m.core[0x980] = 0x20;
+            m.core[0x9A9] = 1;
+            m.latchLevel(1,true,1020);
+            m.latchLevel(1,false,1070);
+            m.latchLevel(1,true,1120);
+        }
+        if (action == Action::Start) m.core[0x980] = Byte(e.trial.a);
+        if (action == Action::ClockWrite) m.core[0x980] = Byte(e.trial.a >= 6);
         const auto outcome = run(e.name,e.trial,r);
+        if (action == Action::Load) {
+            check(outcome.code == OperationCode::Success, "loaded samples completed");
+            for (const auto& frame : m.log)
+                std::printf("capture %lld %lld %u\n", static_cast<long long>(frame.selectedUs),
+                            static_cast<long long>(frame.retiredUs), unsigned(frame.clocked));
+        }
+        if (action == Action::Pulse)
+            check(m.releases[0] == e.trial.c, "acknowledge only the zero-length pulse");
+        if (action == Action::Latch)
+            check(m.edgeReads[2] == 1, "one consume for two pending edges");
         if (e.trial.action == Action::Refresh) {
             unsigned reads{};
             for (const auto& frame : r.m.log) {
@@ -528,6 +617,28 @@ void campaignPaths() {
         check(run({Action::Startup,0,1}).code == OperationCode::ConfigurationMismatch,
               "startup terminal mismatch code");
         check(run({Action::Range,8191}).code == OperationCode::InvalidRequest, "guarded boundary");
+        for (unsigned state : {0u, 8u, 0x48u, 0x80u}) {
+            const bool sending = state == 8 || state == 0x80;
+            Rig bad(part,fast,false);
+            auto& m = bad.m;
+            check(m.configureBuffer(0,4096,16,true,!sending), "mailbox state control");
+            m.core[0x601] = 32;
+            m.core[0x604] = 16;
+            m.core[0x607] = 7;
+            m.core[0x609] = 16;
+            m.core[0x60b] = sending ? 1 : 2;
+            m.core[0x60c] = 1;
+            m.core[0x805] |= Byte(state);
+            const auto outcome = campaign::execute(bad.owner.port(),bad.config,settings,
+                {Action::Manager,1,sending,1},[](unsigned) {},[](unsigned,unsigned) { return false; });
+            bool fifoTraffic{};
+            for (const auto& frame : m.log) {
+                const auto& tx = frame.requested;
+                if (tx.size() >= 3 && tx[1] == 3 && tx[2] >= 8) fifoTraffic = true;
+            }
+            check(!fifoTraffic && outcome.code == OperationCode::ConfigurationMismatch,
+                  "empty inbound, full outbound or open mailbox refused before FIFO");
+        }
         check(run({Action::Fifo,4097,257,1}).code == OperationCode::Success, "campaign refills");
         check(run({Action::Fifo,4097,257,0}).code == OperationCode::Success, "campaign read");
         check(run({Action::WrongPort}).code == OperationCode::InvalidRequest, "wrong PHY refused");

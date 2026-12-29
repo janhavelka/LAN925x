@@ -10,6 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import campaign as c
 from campaign_firmware import board_header
+from campaign_trials import load_frames
 
 EXERCISER = sys.argv.pop() if len(sys.argv) > 1 and Path(sys.argv[-1]).is_file() else None
 
@@ -82,6 +83,7 @@ class Baseline(unittest.TestCase):
             ("admit", ("rail_mv",), 3500), ("admit", ("strap_hold_ns",), 10),
             ("admit", ("magnetics_mv",), 2300), ("probe-reset", ("edges",), 0),
             ("blocking-warm", ("host", 2, 1), 0), ("stepped-cold", ("host", 1, 1), 0xffffffff),
+            ("stepped-warm", ("call_us",), [0]*28 + [1]), ("blocking-warm", ("call_us",), [1]),
             ("admit", ("rails_to_release_us",), 24999), ("admit", ("analog_mv",), 2800),
             ("probe-loaded", ("frames", 0, "valid_ps", 8), 99999999),
             ("probe-reset", ("frames", 1, "mosi"), "0b007400"), ("probe-no-edge", ("edges",), 1),
@@ -92,18 +94,29 @@ class Baseline(unittest.TestCase):
             ("lower-read-1000-1", ("bursts", 0, "credit_word"), 0x80000201),
             ("upper-write-2001-63", ("after_hex",), "55aa"), ("lane-control", ("bursts", 0, "words", 0), 0),
             ("mailbox-out-partial", ("releases",), 2), ("launch-only", ("pops",), 1),
+            ("overrun", ("sm_status",), 17), ("overrun", ("released_index",), 2),
             ("combined", ("consuming_rereads",), 1), ("lost-edge", ("isr_us",), 101),
             ("al-source", ("control_reads",), [2,2]), ("repeated", ("repeated_us",), 155),
             ("repeated", ("repeat_assert_us",), 185), ("repeated", ("repeat_deassert_us",), 251),
             ("masked", ("timer_clears",), 1), ("combined", ("al_after",), 1),
+            ("host", ("select_us",), 127), ("combined", ("irq_before",), 0xffffffff),
+            ("host", ("irq_after",), 0x80000000),
             ("ch0-pulse", ("falling_ns", 1), 0), ("ch0-ack", ("ack_ns",), 0),
             ("pdi-expiry", ("stopped_us",), [0, 1000]), ("process-expiry", ("expiry_us",), 0),
+            ("pdi-expiry", ("continuing_us",), list(range(-9000,111000,10000))),
+            ("process-expiry", ("continuing_us",), [i*10060 for i in range(12)]),
             ("irq-crystal", ("cycles",), 24), ("rollover", ("system_ns", 1), 16),
             ("ch0-pulse", ("edges_ns", 2), 0), ("ch1-pending", ("captured_ns",), 1120),
             ("extension-4", ("high",), 99), ("free-run", ("ticks", 1), 999),
             ("gpt", ("expiries_us", 1), 20000), ("led", ("levels", 1), 0),
             ("interrupt-fifo", ("transitions_us", 1), 0), ("fault-host", ("writes_us",), [5, 6]),
             ("fault-shared", ("supervisor_release",), False), ("link-0", ("status_words", 1), 36),
+            ("link-0", ("status_words",), [4,0,4]), ("fault-host", ("shared_reset_at_fault",), True),
+            ("fault-retirement", ("mcu_reset_at_fault",), True), ("fault-shared", ("sdk_retired",), False),
+            ("fault-chip", ("reset_keys",), [82,69,83,83]), ("fault-core", ("reset_ctl",), [1]),
+            ("fault-host", ("reset_assert_us",), 25900), ("interrupt-fifo", ("release_cs_high",), False),
+            ("load-write-64", ("guards_after",), "a500"), ("load-read-256", ("fifo_polls_words", 2), [[1,0]]),
+            ("load-read-64", ("sessions_us", 0), [[1006,1109]]),
             ("load-write-256", ("sessions_us", 2, 0, 1), 0),
             ("link-1", ("phy",), 2), ("eeprom-2", ("window_hex",), "0000"),
             ("eeprom-0", ("polls",), [64]), ("eeprom-4", ("polls",), [0x8140, 0x2040]),
@@ -216,6 +229,12 @@ class Baseline(unittest.TestCase):
             c.write(path/"request-1.json",rows[1])
             c.campaign("issue",path)
             self.assertEqual(c.read(path/"request-2.json")["commands"], ["campaign", "86 10002 2 CONFIRM"])
+            # Replay must also verify the ledger, even with no later issue.
+            raw.write_text("".join(c.encode(r) + "\n" for r in rows[:4]))
+            (path/"request-1.json").write_text(c.encode(dict(rows[1], commands=["other"])))
+            with self.assertRaises(ValueError):
+                c.campaign("replay",path)
+            self.assertEqual(c.read(path/"summary.json")["rows"][0]["end_line"], 2)
 
     def test_target_import(self):
         # Emulated target text exercises parsing only, including the independent
@@ -258,6 +277,14 @@ class Baseline(unittest.TestCase):
                 lines.append("data " + data["host_hex"])
             lines.append(terminals[name])
             c.transcript(p,t,tag,data,lines)
+            if name == "eeprom-2":
+                # Extra busy polls can be legal, but they must also be in
+                # the target's byte count. One additional CSR read is 34 B.
+                longer = dict(data, polls=[0x8140, 0x8140, 0x40])
+                c.compare(p,t,longer)
+                with self.assertRaises(ValueError):
+                    c.transcript(p,t,tag,longer,lines)
+                c.transcript(p,t,tag,longer,lines[:-1]+[result(41,7,768,842)])
             for broken in (lines[1:], lines[:-1], lines + lines[-1:],
                            lines[:-1] + [lines[-1].replace("op=", "op=99")],
                            lines[:-1] + [lines[-1].replace("cleanup=0", "cleanup=-1")],
@@ -278,7 +305,8 @@ class Baseline(unittest.TestCase):
                 captures[name] = []
             else:
                 captures[name].append(line)
-        self.assertEqual(len(captures), 23)
+        self.assertGreaterEqual(len(captures), 42)
+        self.assertTrue({"overrun", "ch1-pending", "mailbox-out", "fault-chip"} <= captures.keys())
         for name, body in captures.items():
             with self.subTest(name=name):
                 trial = self.trials[name]
@@ -287,6 +315,13 @@ class Baseline(unittest.TestCase):
                     p = dict(p, chip_mode=3, straps=195)
                     trial = next(t for t in c.freeze(p)["requests"] if t["name"] == name)
                     self.assertEqual(trial["expected"]["port"], 2)
+                if name == "ch0-ack":
+                    image = bytearray.fromhex(p["image"])
+                    image[4] = 0
+                    image[14] = c.image_crc(image)
+                    p = dict(p, image=image.hex())
+                    trial = next(t for t in c.freeze(p)["requests"] if t["name"] == name)
+                self.assertNotIn("blocked", trial)
                 data = c.synthetic(p,trial)
                 if trial["action"] == "Startup":
                     data["host"] = [list(map(int, s.split()[1:])) for s in body if s.startswith("host ")]
@@ -294,9 +329,20 @@ class Baseline(unittest.TestCase):
                     data["call_us"] = [int(s[5:]) for s in body if s.startswith("call ")]
                 if name == "free-run":
                     data["ticks"] = [0,250000]
-                if name == "load-write-64":
+                if name == "overrun":
+                    peer = body.pop().split()
+                    self.assertEqual(peer[0], "peer")
+                    data.update(published_indices=list(map(int, peer[1:4])), released_index=int(peer[4]),
+                                sm_status=int(body[1].split()[1]))
+                if trial["action"] == "Load":
                     times = [list(map(int, s.split()[1:])) for s in body if s.startswith("sample ")]
-                    data.update(samples_us=times, sessions_us=[[[s+1,e-1]] for _,s,e in times])
+                    frames = [list(map(int, s.split()[1:])) for s in body if s.startswith("capture ")]
+                    body = [s for s in body if not s.startswith("capture ")]
+                    data.update(samples_us=times, sessions_us=[])
+                    for i, (_, start, end) in enumerate(times):
+                        sample = [f for f in frames if start <= f[0] and f[1] <= end]
+                        self.assertEqual([f[2] for f in sample], load_frames(p, data, data["fifo_polls_words"][i]))
+                        data["sessions_us"].append([f[:2] for f in sample])
                 c.compare(p,trial,data)
                 tag = dict(c.identity(self.bundle if p is self.profile else c.freeze(p),trial), boot=21, generation=0)
                 lines = [f"campaign {tag['seal']} 86 21 0", "SPI2 init=0 actual=40000 kHz",
@@ -304,6 +350,8 @@ class Baseline(unittest.TestCase):
                 c.transcript(p,trial,tag,data,lines)
                 with self.assertRaises(ValueError):
                     c.transcript(p,trial,tag,data,lines[:-1])
+                with self.assertRaises(ValueError):
+                    c.transcript(p,trial,tag,data,lines[:-1]+[lines[-1].replace("offset=", "offset=6")])
 
     def test_saved_channels_and_acknowledgement(self):
         i = next(i for i, r in enumerate(self.records) if r["tag"]["name"] == "irq-crystal")
