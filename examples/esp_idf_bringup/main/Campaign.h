@@ -9,7 +9,7 @@ namespace bringup {
 enum class Action {
     Disabled, Probe, Reject, Startup, UserRam, Fifo, Alias, Range, Al, Manager, Remap,
     Repeat, Launch, Monitor, Refresh, IrqClock, Rollover, Difference, Latch, Pulse, ClockWrite,
-    Start, Extension, FreeRun, Timer, Pin, Link, WrongPort, Eeprom, Load, Reset, Fault, Cut
+    Start, Extension, FreeRun, Timer, Pin, Link, WrongPort, Eeprom, Load, Reset, Fault, Cut, Option
 };
 
 struct Trial {

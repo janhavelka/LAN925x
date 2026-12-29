@@ -65,6 +65,9 @@ inline bool valid(const Board& board) {
     } else if (board.waitAck != -1) return false;
 #endif
     if (p.pdi == lan925x::SpiPdi::Direct && p.clockHz == 10'000'000) return true;
+#if LAN925X_OPTION_CAMPAIGN && LAN925X_ENABLE_DIRECT_RATES
+    if (p.pdi == lan925x::SpiPdi::Direct && p.higherDirectClock && p.clockHz == 80'000'000 / 6) return true;
+#endif
 #endif
     // Existing host-only probes on either map. The exerciser also
     // requires an admitted startup recipe before touching any GPIO.

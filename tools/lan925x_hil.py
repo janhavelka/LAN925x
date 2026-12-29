@@ -430,6 +430,7 @@ def main(argv=None):
     mode.add_argument("--campaign", choices=("sample", "prepare", "simulate", "issue", "replay"),
                       help="prepare or replay private campaign records offline")
     parser.add_argument("--workspace", type=Path, help="private campaign directory")
+    parser.add_argument("--variant", help="optional profile for campaign sample")
     mode.add_argument("--campaign-plan", action="store_true",
                       help="validate and list all HIL cases offline, without opening a device")
     mode.add_argument("--list", action="store_true")
@@ -447,23 +448,25 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     if args.campaign:
-        if not args.workspace or len(argv) != 4 or "--campaign" not in argv or "--workspace" not in argv:
-            parser.error("use --campaign MODE --workspace DIRECTORY alone")
+        sample_option = args.campaign == "sample" and args.variant and "--variant" in argv
+        if (not args.workspace or len(argv) != (6 if sample_option else 4) or
+                "--campaign" not in argv or "--workspace" not in argv or (args.variant and not sample_option)):
+            parser.error("use --campaign MODE --workspace DIRECTORY, with --variant only for sample")
         try:
             from campaign import campaign
-            campaign(args.campaign, args.workspace)
+            campaign(args.campaign, args.workspace, args.variant)
         except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
             print(f"Campaign refused: {error}", file=sys.stderr)
             return 1
         return 0
-    if args.workspace:
-        parser.error("--workspace requires --campaign")
+    if args.workspace or args.variant:
+        parser.error("--workspace and --variant require --campaign")
     if args.campaign_plan:
         if len(argv) != 1:
             parser.error("--campaign-plan takes no other options")
         try:
-            from campaign import plan as campaign_plan
-            print(json.dumps(campaign_plan(), indent=2))
+            from campaign import plan as campaign_plan, VARIANTS
+            print(json.dumps(dict(**campaign_plan(), optional_profiles=list(VARIANTS)), indent=2))
         except (OSError, KeyError, TypeError, ValueError) as error:
             parser.error(f"Cannot plan the campaign: {error}")
         return 0

@@ -8,11 +8,16 @@
 #ifdef LAN925X_EXERCISER
 #include "Exerciser.h"
 #if LAN925X_CAMPAIGN
+#if LAN925X_OPTION_CAMPAIGN
+#include "OptionCampaign.h"
+#else
 #include "Campaign.h"
+#endif
 #endif
 #include "esp_random.h"
 #include "esp_rom_serial_output.h"
-#elif defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+#endif
+#if LAN925X_ENABLE_PARALLEL_BUS && (!defined(LAN925X_EXERCISER) || LAN925X_OPTION_CAMPAIGN)
 #include "S3ParallelGpio.h"
 #endif
 #include "driver/gpio.h"
@@ -192,6 +197,7 @@ Mode request() {
     }
 }
 
+#if !LAN925X_OPTION_CAMPAIGN
 [[maybe_unused]] void console(S3& sdk, Port<S3>& owner) {
     std::uint64_t boot{};
     esp_fill_random(&boot, sizeof boot);
@@ -301,7 +307,10 @@ bool asserted(Input input) {
     }
 }
 
+#endif
+
 #if LAN925X_CAMPAIGN
+#if !LAN925X_OPTION_CAMPAIGN
 // One bounded notification experiment. Keep the task alive after registration
 // even on failure. The supervisor owns isolation and the next boot.
 void irqTrial(Port<S3>& owner, Trial t) {
@@ -351,9 +360,11 @@ void irqTrial(Port<S3>& owner, Trial t) {
     report(t.b ? monitor.stimulus(false) : d.last);
 }
 
-unsigned campaignRequest(std::uint64_t boot) {
+#endif
+
+unsigned campaignRequest(std::uint32_t firmware, std::uint64_t boot) {
     std::printf("campaign %s %lu %llu 0\n", campaignSeal,
-                static_cast<unsigned long>(fixtureConfig.firmware), static_cast<unsigned long long>(boot));
+                static_cast<unsigned long>(firmware), static_cast<unsigned long long>(boot));
     if (std::fflush(stdout) || std::ferror(stdout)) return 0;
     char text[64];
     std::size_t n{};
@@ -363,7 +374,7 @@ unsigned campaignRequest(std::uint64_t boot) {
         if (esp_rom_output_rx_one_char(&c)) {
             vTaskDelay(1);
         } else if (c == '\n') {
-            return selectTrial({text,n}, fixtureConfig.firmware, boot, campaignTrials);
+            return selectTrial({text,n}, firmware, boot, campaignTrials);
         } else {
             text[n++] = static_cast<char>(c);
         }
@@ -371,6 +382,7 @@ unsigned campaignRequest(std::uint64_t boot) {
     return 0;
 }
 
+#if !LAN925X_OPTION_CAMPAIGN
 void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
     const auto trial = campaignTrials[number-1];
     std::printf("request %u\n", number);
@@ -433,9 +445,94 @@ void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
         report(monitor.startup());
     }
 }
+#else
+void optionalTrial(unsigned number) {
+    using namespace lan925x;
+    const auto t = campaignTrials[number-1];
+    if (t.a == 18 || (t.a == 19 && (t.b == 8 || t.b == 9))) {
+        // These controls must leave the GPIO and transport untouched.
+        std::printf("request %u\n",number);
+        report(OperationResult{});
+        return;
+    }
+    const auto run = [&](Controller& chip) {
+        std::printf("request %u\n",number);
+        if (std::fflush(stdout) || std::ferror(stdout)) return;
+        report(options::execute(chip,optionSettings,t,[] { return esp_timer_get_time(); },
+                                [](unsigned us) { esp_rom_delay_us(us); }));
+    };
+#if LAN925X_OPTION_HBI
+    static const std::uint32_t generation{};
+    static S3ParallelGpio sdk(generation);
+    static ParallelGpioPort<S3ParallelGpio> owner(sdk);
+    const int error = owner.open(optionBoard);
+    std::printf("HBI GPIO init=%d\n",error);
+    if (error) return;
+    ParallelBinding binding(owner.port(),optionBoard.profile);
+#if LAN925X_OPTION_EMULATION
+    const EmulationPorts endpoints = EmulationParallelPorts{&binding,&binding,optionBoard.designRevision,
+        {nullptr,[](void*, bool, std::int64_t) { return OperationResult{OperationCode::Success}; }}};
+    Controller chip(endpoints,optionStartup);
+#else
+    Controller chip(binding,optionBoard.designRevision,optionBoard.startup);
+#endif
+    run(chip);
+#else
+    static S3 sdk;
+    static S3Port owner(sdk);
+    const int error = owner.open(optionBoard);
+    std::printf("SPI2 init=%d actual=%d kHz\n",error,owner.actualKHz());
+    if (error) return;
+#if LAN925X_OPTION_LANES
+    Controller chip(owner.lanePort(),optionBoard.format,optionBoard.spi.profile,optionBoard.startup);
+#else
+#if LAN925X_OPTION_EMULATION
+    auto framing = optionBoard.profile;
+    framing.externalEepromDefaults = false;
+    const EmulationPorts endpoints = EmulationSpiPorts{owner.port(),owner.port(),framing,framing,
+        {nullptr,[](void*, bool, std::int64_t) { return OperationResult{OperationCode::Success}; }},2};
+    Controller chip(endpoints,optionStartup);
+#else
+    Controller chip(owner.port(),optionBoard.profile,optionStartup);
+#endif
+#if LAN925X_ENABLE_BECKHOFF_SPI
+    if (t.a == 17) {
+        const auto until = deadline(esp_timer_get_time(),2000);
+        const auto initial = options::startup(chip,optionSettings,until,true);
+        std::printf("request %u\n",number);
+        if (initial.code != OperationCode::Success) return report(initial);
+        const std::uint8_t tx[] = {0x83,0x26,0x2C,0xFF,0,0,0};
+        std::uint8_t rx[sizeof tx]{};
+        const auto port = owner.port();
+        const auto outcome = port.exchange(port.context,tx,rx,sizeof tx,until);
+        if (outcome.nativeError || outcome.cleanupError || outcome.sent != sizeof tx ||
+            outcome.received != sizeof tx) return;
+        const auto count = chip.readField(EscRegister::PdiErrorCount,until,4);
+        if (count.detail.code != OperationCode::Success || !count.value) return report(count.detail);
+        const auto code = chip.readField(EscRegister::PdiErrorCode,until,4);
+        if (code.detail.code != OperationCode::Success || !code.value) return report(code.detail);
+        std::printf("termination %lu %lu\n",static_cast<unsigned long>(*count.value),
+                    static_cast<unsigned long>(*code.value));
+        return report(code.detail);
+    }
+#endif
+#endif
+    run(chip);
+#endif
+}
+#endif
 #endif
 
 void exercise() {
+#if LAN925X_OPTION_CAMPAIGN
+    if (!valid(optionBoard) || request() != Mode::Campaign) return;
+    std::uint64_t boot{};
+    esp_fill_random(&boot,sizeof boot);
+    if (const auto number = campaignRequest(optionSettings.firmware,boot)) {
+        optionalTrial(number);
+        std::fflush(stdout);
+    }
+#else
     if (!admitted(&fixtureConfig)) return;
     const auto mode = request();
     if (mode == Mode::Offline) return;
@@ -444,7 +541,7 @@ void exercise() {
     esp_fill_random(&boot, sizeof boot);
     if (!boot) return;
     if (mode != Mode::Campaign) return;
-    const auto number = campaignRequest(boot);
+    const auto number = campaignRequest(fixtureConfig.firmware,boot);
     if (!number) return;
 #endif
     static S3 sdk;
@@ -482,6 +579,7 @@ void exercise() {
     // A handler may still refer to the owner, including after partial
     // registration. Park this task until independent recovery.
     for (;;) vTaskDelay(portMAX_DELAY);
+#endif
 #endif
 }
 #else

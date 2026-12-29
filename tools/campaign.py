@@ -7,6 +7,9 @@ import sys
 
 from campaign_trials import trials, synthetic, compare, probe_vector, startup_vector
 from campaign_capture import blank, transcript
+from campaign_options import (OPTIONS_APPROVALS, OPTIONS_EQUIPMENT, VARIANTS, check_profile,
+                              admission_sample, check_admission, compare_option, definition, option_sample, option_trials,
+                              sample_option)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -115,8 +118,16 @@ def keys(value, expected, message):
     require(type(value) is dict and set(value) == set(expected), message)
 
 
+def optional_profile(name):
+    return sample_option(sample_profile, name, image_crc)
+
+
 def admit(p):
-    reference = sample_profile()
+    optional = type(p) is dict and "option" in p
+    if optional:
+        require(type(p["option"]) is dict and type(p["option"].get("variant")) is str,
+                "optional variant")
+    reference = optional_profile(p["option"]["variant"]) if optional else sample_profile()
     keys(p, reference, "unknown or missing admission field")
     for key, example in reference.items():
         value = p[key]
@@ -135,9 +146,10 @@ def admit(p):
                 "incomplete part, errata or partner identity")
     keys(p["idle_levels"], reference["idle_levels"], "idle levels")
     require(all(type(v) is int and v in (0, 1) for v in p["idle_levels"].values())
-            and p["idle_levels"]["cs"] == 1 and p["idle_levels"]["sck"] == 0
+            and p["idle_levels"]["cs"] == reference["idle_levels"]["cs"]
+            and p["idle_levels"]["sck"] == reference["idle_levels"]["sck"]
             and p["idle_levels"]["test"] == 0
-            and p["build_word"] == 0 and p["adapter"] == "s3-spi2", "invalid idle levels, adapter or ESC build")
+            and p["build_word"] == 0 and p["adapter"] == reference["adapter"], "invalid idle levels, adapter or ESC build")
     keys(p["service_pads"], reference["service_pads"], "service routing")
     require(all(type(v) is bool for v in p["service_pads"].values())
             and not p["service_pads"]["gpio1"], "GPIO1 must be excluded for the refusal")
@@ -145,37 +157,41 @@ def admit(p):
     packages = {9252: ("Qfn64", "Tqfp64"), 9253: ("Qfn64",), 9254: ("Tqfp80",)}
     require(p["package"] in packages[p["part"]] and 0 <= p["design"] < 65535
             and 0 <= p["silicon"] < 65535 and 0 < p["firmware"] < 2**32, "silicon identity")
-    require(p["pdi"] == 128 and p["external"] and p["mode"] == 0
-            and p["hz"] in (20000000, 40000000) and p["hz"] <= p["ceiling_hz"] <= 80000000,
-            "compatibility profile")
-    require(re.fullmatch("[0-9a-f]+", p["image"]) and len(p["image"]) % 4 == 0, "image hex")
-    image = bytes.fromhex(p["image"])
-    large = p["address_bytes"] == 2
-    require((large and 4096 <= len(image) <= 524288 or
-             p["address_bytes"] == 1 and 128 <= len(image) <= 2048)
-            and image[0] == 128 and not image[1] & 129 and not image[2] & (255 if first else 248)
-            and not (image[10] | image[11]) & (127 if first else 63)
-            and not any(image[12:14]) and not image[15] and image[14] == image_crc(image),
-            "external EEPROM layout or CRC")
-    require(0 <= p["chip_mode"] <= 3 and not (first and p["chip_mode"] == 1), "CHIP_MODE")
-    size = (4 if large else 0) if first else (232 if large else 192)
-    require(0 <= p["straps"] <= (63 if first else 32767) and
-            p["straps"] & (7 if first else 239) == size | p["chip_mode"], "strap conflict")
-    # In two-port mode on 53/54 one pad supplies both sampled bits.
-    require(first or p["chip_mode"] >= 2 or (p["straps"] >> 8) & 1 == p["chip_mode"],
-            "100FD_A contradicts CHIP_MODE0")
-    keys(p["pins"], PINS, "pin map")
-    pins = list(p["pins"].values())
-    require(all(type(i) is int and 0 <= i <= 48 and i not in range(22, 26)
-                for i in pins + p["occupied"]) and len(set(pins)) == len(pins)
-            and len(set(p["occupied"])) == len(p["occupied"])
-            and not set(pins).intersection(p["occupied"] + [0, 3, 19, 20, *range(26, 38), 43, 44, 45, 46])
-            and (not p["debugger"] or not set(pins).intersection(range(39, 43)))
-            and p["directions"] == reference["directions"] and p["irq_drive"] == "open-drain-low",
-            "conflicting or unsupported pins")
+    if optional:
+        check_profile(p, reference, image_crc)
+    else:
+        require(p["pdi"] == 128 and p["external"] and p["mode"] == 0
+                and p["hz"] in (20000000, 40000000) and p["hz"] <= p["ceiling_hz"] <= 80000000,
+                "compatibility profile")
+        require(re.fullmatch("[0-9a-f]+", p["image"]) and len(p["image"]) % 4 == 0, "image hex")
+        image = bytes.fromhex(p["image"])
+        large = p["address_bytes"] == 2
+        require((large and 4096 <= len(image) <= 524288 or
+                 p["address_bytes"] == 1 and 128 <= len(image) <= 2048)
+                and image[0] == 128 and not image[1] & 129 and not image[2] & (255 if first else 248)
+                and not (image[10] | image[11]) & (127 if first else 63)
+                and not any(image[12:14]) and not image[15] and image[14] == image_crc(image),
+                "external EEPROM layout or CRC")
+        require(0 <= p["chip_mode"] <= 3 and not (first and p["chip_mode"] == 1), "CHIP_MODE")
+        size = (4 if large else 0) if first else (232 if large else 192)
+        require(0 <= p["straps"] <= (63 if first else 32767) and
+                p["straps"] & (7 if first else 239) == size | p["chip_mode"], "strap conflict")
+        # In two-port mode on 53/54 one pad supplies both sampled bits.
+        require(first or p["chip_mode"] >= 2 or (p["straps"] >> 8) & 1 == p["chip_mode"],
+                "100FD_A contradicts CHIP_MODE0")
+        keys(p["pins"], PINS, "pin map")
+        pins = list(p["pins"].values())
+        require(all(type(i) is int and 0 <= i <= 48 and i not in range(22, 26)
+                    for i in pins + p["occupied"]) and len(set(pins)) == len(pins)
+                and len(set(p["occupied"])) == len(p["occupied"])
+                and not set(pins).intersection(p["occupied"] + [0, 3, 19, 20, *range(26, 38), 43, 44, 45, 46])
+                and (not p["debugger"] or not set(pins).intersection(range(39, 43)))
+                and p["directions"] == reference["directions"] and p["irq_drive"] == "open-drain-low",
+                "conflicting or unsupported pins")
     keys(p["safety"], SAFETY, "safety declaration")
     require(all(v is True for v in p["safety"].values()), "admission refused")
-    for key, choices in (("equipment", EQUIPMENT), ("approvals", APPROVALS)):
+    for key, choices in (("equipment", EQUIPMENT + (OPTIONS_EQUIPMENT if optional else ())),
+                         ("approvals", APPROVALS + (OPTIONS_APPROVALS if optional else ()))):
         values = p[key]
         require(all(v in choices for v in values) and len(values) == len(set(values)), key)
     require("observe" in p["approvals"] and "scope" in p["equipment"], "admission unavailable")
@@ -207,12 +223,25 @@ def admit(p):
 def freeze(p):
     admit(p)
     cases = plan()["cases"]
-    baseline = [c for c in cases if c["prepare"] == 86]
-    groups = {c["id"]: dict(output=c["output"], dependencies=[i for i in c["depends_on"] if i >= 65],
+    optional = "option" in p
+    admitted_case = definition(p)[0] if optional else None
+    selected = [c for c in cases if c["id"] in (65, admitted_case)] if optional else [
+        c for c in cases if c["prepare"] == 86]
+    selected_ids = {c["id"] for c in selected}
+    groups = {c["id"]: dict(output=c["output"], dependencies=[i for i in c["depends_on"] if i in selected_ids],
                             inventory=[row[1:] for row in c["inventory"] if row[0] == f"LAN{p['part']}"])
-              for c in baseline}
-    requests = list(trials(p))
-    require({t["case"] for t in requests} | {74} == groups.keys(), "missing baseline case")
+              for c in selected}
+    requests = [next(trials(p)), *option_trials(p)] if optional else list(trials(p))
+    require({t["case"] for t in requests} | (set() if optional else {74}) == groups.keys(),
+            "missing campaign case")
+    if optional:
+        # Case 65's rail and idle checks remain applicable, with the selected
+        # transport's exact independent signal names and package declaration.
+        requests[0]["instructions"][1] = ("Compare the independently identified board, image, straps, "
+                                             "pin directions, idle levels and rail/reset records.")
+        requests[0]["expected"].update(idle_cs=p["idle_levels"]["cs"], idle_sck=p["idle_levels"]["sck"],
+                                       pin_map_ref=p["option"]["pin_map_ref"], medium_ref=p["option"]["medium_ref"])
+        require("reader" in p["equipment"], "independent image reader unavailable")
     require(len({t["name"] for t in requests}) == len(requests), "duplicate trial")
     unavailable = set()
     for number, trial in enumerate(requests, 1):
@@ -220,9 +249,9 @@ def freeze(p):
         if any(dep in unavailable for dep in groups[case]["dependencies"]):
             trial["blocked"] = "dependency"
         elif not set(trial["permissions"]) <= set(p["approvals"]):
-            trial["blocked"] = "denied"
+            trial["blocked"] = "not-authorized" if optional else "denied"
         elif not set(trial["equipment"]) <= set(p["equipment"]):
-            trial["blocked"] = "unavailable"
+            trial["blocked"] = "not-fitted" if optional else "unavailable"
         if trial.get("blocked") and not trial["optional"]:
             unavailable.add(case)
         trial["request"] = number
@@ -231,8 +260,8 @@ def freeze(p):
         if not trial.get("blocked"):
             trial["send"] = commands(p, trial)
     body = dict(profile=p, cases=groups, requests=requests,
-                vectors=dict(probe_mosi=probe_vector(p), startup=startup_vector(p)),
-                outside=[c["id"] for c in cases if c["prepare"] != 86])
+                vectors={} if optional else dict(probe_mosi=probe_vector(p), startup=startup_vector(p)),
+                outside=[c["id"] for c in cases if c["id"] not in selected_ids])
     return dict(**body, seal=digest(body))
 
 
@@ -262,6 +291,21 @@ def preflight(trial):
         checks.append("mi_assigned")
     if action == "Eeprom":
         checks.append("ownership_verified")
+    case = trial["case"]
+    if case >= 75:
+        checks += ["image_from_independent_reader", "directions_measured", "current_limit_set"]
+        if case == 76:
+            checks += ["sacrificial_media", "separate_approval", "backup_restore_verified"]
+        if case == 77:
+            checks += ["wake_route_free", "packet_controls_reviewed", "clock_consumers_isolated"]
+        if trial["expected"].get("option") == "waitack" or trial["expected"].get("wait") not in (None, "fixed"):
+            checks += ["wait_idle_measured", "wait_drive_measured", "wait_margin_measured"]
+        if case in (80, 81, 82, 83):
+            checks += ["initial_interface_verified", "supervisor_retirement_available"]
+        if case in (84, 85):
+            checks += ["host_disconnected", "output_loads_isolated"]
+        if "scan" in trial["permissions"]:
+            checks.append("scan_separately_permitted")
     return dict.fromkeys(checks, True)
 
 
@@ -269,6 +313,8 @@ def restore_channels(t):
     """Lengths of the operator/peer's saved, non-consuming state, in bytes."""
     action, name = t["action"], t["name"]
     fields = dict(idle_levels=5)
+    if "option_restore" in t:
+        fields.update(t["option_restore"])
     if action in ("Fifo", "Cut"):
         address, size, _ = t["args"]
         fields.update(scratch=size + int(address % 4096 != 0) + int((address + size) % 4096 != 0))
@@ -299,6 +345,10 @@ def restore_channels(t):
 
 def saved_state(p, trial):
     state = {k: "00" * n for k, n in trial["restore_bytes"].items()}
+    if "eeprom_image" in state:
+        state["eeprom_image"] = p["image"]
+    if "loaded_words" in state:
+        state["loaded_words"] = p["image"][:32]
     state["idle_levels"] = bytes(p["idle_levels"][k] for k in sorted(p["idle_levels"])).hex()
     return state
 
@@ -321,6 +371,23 @@ def identity(bundle, trial):
                 case=trial["case"], request=trial["request"], name=trial["name"])
 
 
+def observation(p, trial):
+    if trial["case"] == 65 and "option" in p:
+        result = synthetic(p, trial)
+        result["option_setup"] = admission_sample(p)
+        return result
+    return option_sample(p, trial) if trial["case"] >= 75 else synthetic(p, trial)
+
+
+def compare_capture(p, trial, data):
+    if trial["case"] == 65 and "option" in p:
+        data = data.copy()
+        check_admission(p, data.pop("option_setup", None))
+    if trial["case"] >= 75:
+        return compare_option(p, trial, data)
+    return compare(p, trial, data)
+
+
 def model_records(bundle):
     p = bundle["profile"]
     require(p["source"] == "model", "synthetic input requires model profile")
@@ -330,10 +397,10 @@ def model_records(bundle):
         tag = dict(**identity(bundle, trial), boot=10000 + trial["request"], generation=0)
         greeting = f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0" if trial["send"] else ""
         saved = saved_state(p, trial)
-        yield dict(event="admit", tag=tag, setup=synthetic(p, bundle["requests"][0]),
+        yield dict(event="admit", tag=tag, setup=observation(p, bundle["requests"][0]),
                    saved=saved, preflight=trial["preflight"].copy(), greeting=greeting)
         yield request_for(trial, tag)
-        yield dict(event="result", tag=tag, elapsed_ms=7000, observation=synthetic(p, trial))
+        yield dict(event="result", tag=tag, elapsed_ms=7000, observation=observation(p, trial))
         yield dict(event="restore", tag=tag, isolated=True, before=saved.copy(), after=saved.copy(),
                    retired=True, owner_released=True)
 
@@ -345,10 +412,10 @@ def forms(bundle):
         tag = dict(**identity(bundle, t), boot=None, generation=0)
         p = bundle["profile"]
         saved = blank(saved_state(p, t))
-        yield dict(event="admit", tag=tag, setup=blank(synthetic(p, bundle["requests"][0])),
+        yield dict(event="admit", tag=tag, setup=blank(observation(p, bundle["requests"][0])),
                    saved=saved, preflight=blank(t["preflight"]), greeting=None)
         yield dict(event="request", tag=tag, commands=t["send"])
-        result = dict(event="result", tag=tag, elapsed_ms=None, observation=blank(synthetic(p, t)))
+        result = dict(event="result", tag=tag, elapsed_ms=None, observation=blank(observation(p, t)))
         if p["source"] == "serial":
             result["transcript"] = []
         yield result
@@ -366,6 +433,7 @@ def evaluate(bundle, records, *, issue=False, issued=None):
     blocked = set()
     interrupted = None
     line = 0
+    last = None
     for trial in bundle["requests"]:
         case = trial["case"]
         row = dict(case=case, trial=trial["name"], request=trial["request"], optional=trial["optional"])
@@ -395,7 +463,7 @@ def evaluate(bundle, records, *, issue=False, issued=None):
             require(encode(tag) == encode(dict(**identity(bundle, trial), boot=tag["boot"], generation=0)),
                     "wrong admission identity")
             boots.add(tag["boot"])
-            compare(p, bundle["requests"][0], admission["setup"])
+            compare_capture(p, bundle["requests"][0], admission["setup"])
             require(encode(admission["preflight"]) == encode(trial["preflight"]), "unconfirmed trial setup")
             saved = admission["saved"]
             keys(saved, trial["restore_bytes"], "missing restoration channel")
@@ -403,6 +471,9 @@ def evaluate(bundle, records, *, issue=False, issued=None):
                     all(type(saved[k]) is str and len(saved[k]) == 2 * size and
                         re.fullmatch("[0-9a-f]+", saved[k]) for k, size in trial["restore_bytes"].items()),
                     "invalid saved setup")
+            for channel in ("eeprom_image", "loaded_words"):
+                if channel in saved:
+                    require(saved[channel] == saved_state(p, trial)[channel], "backup does not match image")
             greeting = f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0" if trial["send"] else ""
             require(admission["greeting"] == greeting, "wrong target greeting")
             expected = request_for(trial, tag)
@@ -425,9 +496,18 @@ def evaluate(bundle, records, *, issue=False, issued=None):
             result = take("result", "elapsed_ms", "observation", *fields)
             require(encode(result["tag"]) == encode(tag) and type(result["elapsed_ms"]) is int
                     and 0 < result["elapsed_ms"] <= p["limits"]["wait_ms"], "lost or late result")
-            row["metrics"] = compare(p, trial, result["observation"])
+            row["metrics"] = compare_capture(p, trial, result["observation"])
             data = result["observation"]
-            if interrupted:
+            if "option" in p:
+                if "previous_boot" in data:
+                    require(last is not None and data["previous_boot"] == last[0]["boot"] and
+                            last[1].get("retired_us", 0) <= data["reset_us"] < data["validated_us"]
+                            <= data["elapsed_us"] and
+                            data["validated_us"] - data["reset_us"] <= p["limits"]["recovery_us"],
+                            "unverified optional recovery")
+                if last and last[1].get("retired_us", 0):
+                    require("previous_boot" in data, "missing new boot after interruption")
+            elif interrupted:
                 previous, cut = interrupted
                 recovery = data["validated_us"] - cut["fault_us"]
                 require(trial["name"] == previous["name"] + "-revalidate"
@@ -453,7 +533,8 @@ def evaluate(bundle, records, *, issue=False, issued=None):
                     and restored["retired"] is True and restored["owner_released"] is True
                     and saved == restored["before"] == restored["after"], "restoration failed")
             row["status"] = "simulated" if p["source"] == "model" else "compared"
-        except (ValueError, KeyError, TypeError, IndexError, ArithmeticError):
+            last = (tag, data)
+        except (ValueError, KeyError, TypeError, IndexError, ArithmeticError, AttributeError):
             failed = trial["request"]
             blocked.add(case)
             row["status"] = "failed"
@@ -465,7 +546,8 @@ def evaluate(bundle, records, *, issue=False, issued=None):
         sentinel = object()
         require(next(records, sentinel) is sentinel, "duplicate or unexpected result")
     groups = {int(i): v for i, v in bundle["cases"].items()}
-    baseline = "blocked" if blocked.intersection(groups[74]["dependencies"]) else "compared"
+    required = groups[74]["dependencies"] if 74 in groups else groups.keys()
+    baseline = "blocked" if blocked.intersection(required) else "compared"
     if failed:
         baseline = "stopped"
     if p["source"] == "model" and baseline == "compared":
@@ -477,13 +559,15 @@ def evaluate(bundle, records, *, issue=False, issued=None):
         proof[str(i)] = dict(output=group["output"], results=statuses if i != 74 else [baseline],
                              exclusions=[r["request"] for r in scope if "start_line" not in r],
                              inventory_entries=len(group["inventory"]))
-    return dict(source=p["source"], physical_credit=False, profile_ref=digest(p), seal=bundle["seal"],
+    option_summary = {"variant": p["option"]["variant"]} if "option" in p else {}
+    return dict(**option_summary, source=p["source"], physical_credit=False, profile_ref=digest(p), seal=bundle["seal"],
                 part=p["part"], design=p["design"], silicon=p["silicon"], pdi=p["pdi"],
                 build_ref=digest(p["build"]), image_ref=digest(p["image"]), proof=proof,
                 hz=p["hz"], limits=p["limits"], first_failure=failed,
                 baseline=baseline, cases={str(i): c["output"] for i, c in bundle["cases"].items()},
                 outside_scope=bundle["outside"], consumer_qualification="none",
-                open_conflicts=["upper-alias", "launch-only", "extension-3", "extension-4", "eeprom-0"],
+                open_conflicts=(["signal-quality"] if option_summary else
+                                ["upper-alias", "launch-only", "extension-3", "extension-4", "eeprom-0"]),
                 rows=rows)
 
 
@@ -494,7 +578,7 @@ def import_records(path):
             yield decode(line)
 
 
-def campaign(mode, directory):
+def campaign(mode, directory, variant=None):
     require(directory is not None, "campaign needs --workspace")
     directory = directory.resolve()
     profile = directory / "profile.json"
@@ -502,7 +586,7 @@ def campaign(mode, directory):
     raw = directory / "private.jsonl"
     if mode == "sample":
         directory.mkdir(parents=True, exist_ok=True)
-        write(profile, sample_profile())
+        write(profile, optional_profile(variant) if variant else sample_profile())
         return
     bundle = freeze(read(profile))
     if mode == "prepare":
@@ -536,4 +620,5 @@ def campaign(mode, directory):
     summary = evaluate(bundle, import_records(raw), issued=issued)
     write(directory / "summary.json", summary)
     require(summary["first_failure"] is None, "campaign stopped, inspect private evidence")
-    print(summary["baseline"], len(summary["rows"]), "trials, offline comparison only")
+    print(summary.get("variant", "compatibility"), summary["baseline"], len(summary["rows"]),
+          "trials, offline comparison only")

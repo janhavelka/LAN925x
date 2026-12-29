@@ -116,6 +116,8 @@ def transcript(p, trial, tag, data, lines):
     if action == "External":
         require(not lines, "unexpected host activity")
         return
+    if action == "Option":
+        return option_transcript(p, trial, tag, data, lines)
     prefix = [f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0",
               f"SPI2 init=0 actual={p['hz']//1000} kHz", f"request {trial['request']}"]
     require(lines[:3] == prefix, "wrong target or request")
@@ -211,3 +213,87 @@ def blank(value):
     if type(value) is list:
         return [blank(v) for v in value]
     return None
+
+# Optional firmware keeps the existing operation line, including errors.
+OPTION_RESULT = re.compile(
+    r"op=(\d+) phase=(\d+) code=(\d+) offset=(\d+) tx=(\d+) rx=(\d+) native=(-?\d+) cleanup=(-?\d+) "
+    r"late=([01]) effect=([01]) generationChanged=([01]) invalidTime=([01]) deadlineReached=([01]) "
+    r"open=([01]{10})"
+)
+
+
+def option_transcript(p, t, tag, data, lines):
+    require(lines and lines[0] == f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0",
+            "wrong optional firmware identity")
+    op, a, _ = t["args"]
+    silent = op == 18 or op == 19 and a in (8, 9)
+    prefix = [lines[0]]
+    if not silent:
+        prefix.append("HBI GPIO init=0" if p["adapter"] == "s3-hbi" else
+                      f"SPI2 init=0 actual={p['hz']//1000} kHz")
+    prefix.append(f"request {t['request']}")
+    require(lines[:len(prefix)] == prefix and len(lines) > len(prefix), "missing optional response")
+    match = OPTION_RESULT.fullmatch(lines[-1])
+    require(match, "missing optional terminal result")
+    operation, phase, code, offset, tx, rx, native, cleanup, late, effect, generation, clock, deadline = (
+        int(value) for value in match.groups()[:-1])
+    flags = match.group(14)
+    require(0 <= operation <= 101 and 0 <= phase <= 34 and 0 <= offset <= 65535
+            and 0 <= rx <= tx <= 500000 and not (cleanup or clock), "invalid optional result")
+    status = data["terminal"]
+    if status == "completed":
+        require(code == 1 and not (native or late or generation or deadline or "1" in flags),
+                "failed or unretired optional result")
+        require(tx > 0, "missing optional operation traffic")
+    elif status == "refused":
+        require(code in (0, 12, 16, 17) and not (native or late or generation or deadline or "1" in flags)
+                and (not silent and op != 15 or not (operation or phase or tx or effect)),
+                "optional refusal performed unsafe traffic")
+    else:
+        require(status == "interrupted" and code in (5, 6, 7, 8, 9, 12, 16, 17)
+                and not (flags[0] == "1" or flags[1] == "1"), "interruption without retirement")
+    body = lines[len(prefix):-1]
+    expected = []
+    if op == 2 and status == "completed":
+        raw = data["tdr_raw"]
+        fault = raw >> 9 & 3
+        expected.append(f"phy {data['action']} {fault if fault else 255} "
+                        f"{raw & 255 if fault else 255} {data['matched_raw'] if data['action'] == 13 else 255}")
+    if op in (3, 4):
+        # The independent programmer remains the authority for the full image.
+        commands = data["commands"]
+        if commands == [1, 2, 1]:
+            i = 4 * data["word"]
+            old = int.from_bytes(bytes.fromhex(data["original_hex"][i:i+4]), "little")
+            new = int.from_bytes(bytes.fromhex(data["readback_hex"][i:i+4]), "little")
+            expected = [f"word {data['word']} {old} {new} 2"]
+        elif commands == [4]:
+            expected = ["word 0 0 0 2"]
+        else:
+            require(len(body) == 1 and re.fullmatch(r"word \d+ \d+ \d+ 0",body[0]), "refused EEPROM launch")
+            expected = body
+    if op == 5:
+        expected = ["stimulus"]
+        if data["state"] != 3:
+            phy = data["port"]
+            expected.append(f"wake {phy} {data['phy_flags'][phy]}")
+            if data["cause"] == "simultaneous":
+                expected.append(f"wake {phy ^ 1} {data['phy_flags'][phy ^ 1]}")
+    if op == 6:
+        expected = ["mmd " + " ".join(map(str,row)) for row in data["mmd"]]
+    if op == 8:
+        expected = ["data " + data["payload_hex"]] if "payload_hex" in data else body
+        require(len(expected) == 1 and re.fullmatch(r"data [0-9a-f]{32,256}",expected[0]),
+                "missing scratch readback")
+    if op == 9:
+        expected = ["map 8192 4096 16 4096 16 1 0",
+                    "data " + bytes((31 + 17 * i) % 256 for i in range(16)).hex()]
+    if op == 12:
+        expected = ["cut armed"]
+    if op in (13, 14) and status == "completed":
+        expected = ["data 2f405162"]
+    if op == 17:
+        expected = [f"termination {data['error_request']} {data['error_code']}"]
+    if op == 19:
+        expected = [f"eeprom {cmd} {address}" for cmd, address in zip(data["commands"], data["word_addresses"])]
+    require(body == expected, "optional target data mismatch")
