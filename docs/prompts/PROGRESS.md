@@ -68,7 +68,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | COMPLETE [report](../reports/prompt_61.md) |
 | [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | COMPLETE [report](../reports/prompt_62.md) |
 | [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | COMPLETE [report](../reports/prompt_63.md) |
-| [64](64_complete-checks.md) | Verify the complete library with every optional function | PARTIAL [report](../reports/prompt_64.md) |
+| [64](64_complete-checks.md) | Verify the complete library with every optional function | COMPLETE [report](../reports/prompt_64.md) |
 | [86](86_campaign-baseline.md) | Implement the campaign runner and compatibility measurements | NOT_STARTED |
 | [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | NOT_STARTED |
 | [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | NOT_STARTED |
