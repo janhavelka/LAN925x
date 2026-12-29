@@ -11,7 +11,7 @@ Checks: PASS
 
 The phase b dispatch receipt matched main and origin/main at
 `d49ab307d7a9565eccb617619ab1ce654a7b9da0`.
-Eligibility selected [26](../prompts/26_sync-pulses.md) with 25 complete.
+Eligibility selected [26](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/26_sync-pulses.md) with 25 complete.
 Checked the [host IRQ](prompt_22.md) and [clock](prompt_25.md) producers,
 CSR session, field assignments, model, tests and package inputs.
 The following focused checks cover working changes on that base for
@@ -218,7 +218,7 @@ The inventory self-test passed 309 rows, 132 selectors and 11 rejections.
   sequence reached a status read or control write.
 
 Closure changes only the ledger, index and report. Eligibility selects
-[27](../prompts/27_edge-capture.md) next. Start time writes remain with
+[27](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/27_edge-capture.md) next. Start time writes remain with
 prompt 44. Physical routing, signal timing, timed AL clearing and lost
 events remain open for [bench 71](../prompts/71_clock-capture.md).
 Hosted CI is deferred. No local Clang or ASan run, hardware access,

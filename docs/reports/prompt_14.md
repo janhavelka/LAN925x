@@ -311,7 +311,7 @@ The inventory self-test rejected all 11 mutations.
   The manuals specify 200 ns setup and 10 ns hold on pp. 317/391/413.
 
 Closure changes only the ledger, index and this report. Eligibility
-selected [prompt 15](../prompts/15_al-dl.md) with 14 complete.
+selected [prompt 15](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/15_al-dl.md) with 14 complete.
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware, physical timing, interoperability
 or conformance evidence. Physical reset checks remain with

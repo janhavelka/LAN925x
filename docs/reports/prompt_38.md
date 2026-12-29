@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `8f2ee7952dfbd5804b52384bb7743bad3259dd12`.
-Eligibility selected [38](../prompts/38_fixture-runner.md) with 37 complete.
+Eligibility selected [38](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/38_fixture-runner.md) with 37 complete.
 Checked the [console report](prompt_37.md), [wire format](../../examples/common/Lan925xCli.h),
 [model binding](../../examples/01_bringup_cli/main.cpp) and
 [case owner](../../examples/common/FixtureCases.h) against the checkout.
@@ -103,7 +103,7 @@ Phase c began with main equal to origin/main at
 The native receipt on `8f2ee79` covered the phase b edits. Both inventory
 checks, whitespace, Release build, 43/43 tests, eligibility, reports,
 repository checks and 13 repository tests passed. Reviewed all eight
-paths against [prompt 38](../prompts/38_fixture-runner.md), the console
+paths against [prompt 38](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/38_fixture-runner.md), the console
 and case contracts, qualification procedure, worksheet page 1 and
 example boundary. Two fresh parallel read-only reviews covered sources
 and rights, and independent transcript vectors.

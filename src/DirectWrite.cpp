@@ -1,10 +1,12 @@
-#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
 #include "ControllerSession.h"
 
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
 #include <algorithm>
 
-namespace lan925x {
-namespace detail {
+namespace lan925x::detail {
 
 // DS00003421B pp. 166, 171-175 and DS00003422B pp. 187, 192-196.
 // No credit for the adapter's CS hold or inactive time. Wait under the
@@ -85,14 +87,8 @@ SystemReply SpiSystem::transferDirect(std::size_t address, std::size_t length,
     return reply;
 }
 
-} // namespace detail
-} // namespace lan925x
+} // namespace lan925x::detail
 #endif
-
-#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
-    (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
-    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
-#include "ControllerSession.h"
 
 namespace lan925x {
 detail::CoreReply Controller::Session::writeDirect() noexcept {

@@ -1,5 +1,4 @@
 """Case 75–85 declarations and offline instrument comparisons."""
-from copy import deepcopy
 from itertools import product
 from math import ceil
 
@@ -74,7 +73,7 @@ def interface(case, selection, pdi):
     return "s3-spi2"
 
 
-def pin_roles(case, part, selection, pdi):
+def pin_roles(case, selection, pdi):
     adapter = interface(case, selection, pdi)
     if adapter == "equipment":
         if case == 84:
@@ -140,7 +139,7 @@ def sample_option(base, name, crc):
     image[14] = crc(image)
     chip = TOPOLOGIES[selection][0] if case == 85 else 0
     straps = (int(selection) << 5) | ((int(selection) & 1) << 3) | 4 if case == 83 else (0 if part == 9252 else 192)
-    roles = pin_roles(case, part, selection, pdi)
+    roles = pin_roles(case, selection, pdi)
     fixed = dict(sck=12, mosi=11, miso=13, cs=10, irq=8, sio2=14, sio3=9, wait=15)
     free = iter((1, 2, 4, 5, 6, 7, 16, 17, 18, 21, 38, 39, 40, 41, 42, 47, 48, 8, 9, 10, 11, 12, 13, 14, 15))
     if adapter.endswith("hbi"):
@@ -309,20 +308,17 @@ def option_trials(p):
                       dict(stage=name, word=opt["word"], word_count=len(p["image"])//4),
                       operation=operation, **scope)
     elif case == 77:
-        for port, state, cause in product((0, 1), range(4),
-                                          ("cs", "magic", "filter", "near-match", "masked", "energy",
-                                           "link-up", "link-down", "simultaneous", "manual")):
-            if (state == 3 and cause != "manual") or (state != 3 and cause == "manual"):
-                continue
-            if state == 0 and cause in ("cs", "manual"):
+        causes = ("cs", "magic", "filter", "near-match", "masked", "energy",
+                  "link-up", "link-down", "simultaneous", "manual")
+        for port, state, (index, cause) in product((0, 1), range(4), enumerate(causes)):
+            if (state == 3) != (cause == "manual") or (state == 0 and cause == "cs"):
                 continue
             yield add(f"wake-{port}-d{state}-{cause}",
                       f"Prepare D{state} and separately observe PHY {port} through {selection}. "
                       f"Inject only {cause}; for simultaneous apply both ports on the same trigger. "
                       "Record stimulus, current, clocks, all causes and first safe access. Revalidate on wake.",
                       dict(port=port, state=state, cause=cause, route=selection),
-                      operation=5, a=port, b=state * 16 + ("cs", "magic", "filter", "near-match", "masked",
-                              "energy", "link-up", "link-down", "simultaneous", "manual").index(cause),
+                      operation=5, a=port, b=state * 16 + index,
                       equipment=("current", "packet", "partner", "counter"), permissions=("power", "reset"),
                       restore=(("pmt_irq", 12), ("phy_wake", 24), ("phy_control", 4)))
         yield add("wake-extended-defaults", "Read the documented MMD defaults before modifying the PHY masks.",
@@ -382,14 +378,14 @@ def option_trials(p):
                            select_high=bool(int(selection[2]))), operation=op, equipment=("peer", "fault_injector"),
                       permissions=("scratch", "bus-fault"), restore=(("scratch", 18),))
     elif case == 83:
-        for stage in ("initial", "network-read", "network-write", "reload", "missing-answer", "error-answer",
-                      "reset-mid-load", "retire-revalidate", "external-straps", "host-stopped"):
+        stages = ("initial", "network-read", "network-write", "reload", "missing-answer", "error-answer",
+                  "reset-mid-load", "retire-revalidate", "external-straps", "host-stopped")
+        for index, stage in enumerate(stages):
             yield add("emulation-" + stage, f"Use selector {selection} with the declared image and peer. "
                       f"Capture {stage} from the first request to the last completed answer or fault. "
                       "Compare all answer bytes and the loaded image through the independent peer.",
                       dict(stage=stage, selector=int(selection)), operation=0 if stage == "host-stopped" else 19,
-                      a=("initial", "network-read", "network-write", "reload", "missing-answer", "error-answer",
-                         "reset-mid-load", "retire-revalidate", "external-straps", "host-stopped").index(stage),
+                      a=index,
                       equipment=("peer", "fault_injector"), permissions=("emulation", "reset"),
                       restore=(("loaded_words", 16),))
             if stage == "missing-answer":
@@ -717,7 +713,7 @@ def compare_option(p, t, data):
     shape(data, sample)
     require(all(data[k] == v for k, v in sample.items() if k not in MEASUREMENTS),
             "optional vector, operation effect, cleanup or refusal mismatch")
-    case, part, pdi, selection = definition(p)
+    case, _, pdi, selection = definition(p)
     limits = p["option"]["limits"]
     ns = 2 * p["limits"]["uncertainty_ps"] / 1000
     require(0 < data["elapsed_us"] <= p["limits"]["wait_ms"] * 1000 and

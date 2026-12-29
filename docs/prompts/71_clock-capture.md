@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [40](40_idf-exerciser.md), [44](44_clock-controls.md), [67](67_startup-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [44](../reports/prompt_44.md), [67](67_startup-capture.md)
 
 ## Source audit
 
@@ -17,7 +17,7 @@ run. Compare system and local time over a rollover of the low 32 bits, which
 happens every 4.29 s. Measure SYNC0 and SYNC1 timing and acknowledge mode.
 Apply known edges to the LATCH inputs with a calibrated delay. With
 `0x0980[0]` assigned to the host, write the cycle time and activation and the
-clock fields of [prompt 44](44_clock-controls.md). Test its optional start
+clock fields of [prompt 44](../reports/prompt_44.md). Test its optional start
 time write with `0x0980[0]` at 0 and at 1. Use bench frames to find which
 Activation bit extends a 32-bit start time.
 

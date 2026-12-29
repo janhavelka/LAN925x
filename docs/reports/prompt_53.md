@@ -10,7 +10,7 @@ Checks: PASS
 ### Phase b, grouped operations
 
 The first checkpoint started from `033101783a43f7c79d77459e12b6396f662f947f`.
-[53](../prompts/53_direct-parity.md) followed completed producers
+[53](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/53_direct-parity.md) followed completed producers
 [40](prompt_40.md) and [52](prompt_52.md). Checked the example and case
 profile gates against 40 and the SPI session, User RAM, window and
 posted write paths against 52. This checkpoint tests changes on that base.
@@ -343,7 +343,7 @@ the findings against the diff, direct timing and AL event ownership.
 | LAN9252 direct SPI, indirect engines on 82h | Unsupported by silicon. No enabling prompt. |
 
 Closure changes only the ledger, report and index. Eligibility selects
-[54](../prompts/54_direct-rates.md) with 53 complete. Hosted CI is
+[54](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/54_direct-rates.md) with 53 complete. Hosted CI is
 deferred. Clang and AddressSanitizer jobs remain unverified. No fixture,
 electrical timing, interoperability or conformance evidence. Direct
 timing remains preliminary until [78](../prompts/78_direct-capture.md).

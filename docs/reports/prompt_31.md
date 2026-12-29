@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified clean main equal to origin/main at
 `169ae459fe5bbf0003d6467c3cd546db43fa003c`.
-Eligibility selected [31](../prompts/31_host-timers.md) with 30
+Eligibility selected [31](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/31_host-timers.md) with 30
 complete. Checked the [host IRQ producer](prompt_22.md), startup,
 register rights, session handling, timing, recovery, tests and package
 inputs. Focused checks below cover working changes on this base for
@@ -193,7 +193,7 @@ and reject elapsed comparisons across reset generations.
   ESP32-S3 build from phase c.
 
 Closure changes only the ledger, index and this report. Eligibility selects
-[prompt 32](../prompts/32_pin-functions.md) with 31 complete.
+[prompt 32](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/32_pin-functions.md) with 31 complete.
 Hosted CI remains deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Bench 72](../prompts/72_services-capture.md) must check the modeled

@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified main equal to origin/main at
 `99d4dc98ff6c2a52241ff39b6241d36f059c7ea7`.
-Eligibility selected [49](../prompts/49_wake-sources.md). Checked
+Eligibility selected [49](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/49_wake-sources.md). Checked
 [45](prompt_45.md) against MMD selection, [48](prompt_48.md) against
 power, readiness and IRQ handling, and both against the current
 model, tests and package lists. Evidence below covers working changes

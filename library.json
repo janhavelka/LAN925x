@@ -1,7 +1,7 @@
 {
   "name": "LAN925x",
   "version": "0.1.0-dev.1",
-  "description": "Portable C++17 LAN9252, LAN9253 and LAN9254 register lookup, SPI host identification and EtherCAT process RAM budgeting",
+  "description": "Portable C++17 driver for LAN9252, LAN9253 and LAN9254 EtherCAT controllers with SPI, process RAM transfers, diagnostics and optional parallel bus access",
   "keywords": ["ethercat", "lan9252", "lan9253", "lan9254", "microchip"],
   "authors": [
     {

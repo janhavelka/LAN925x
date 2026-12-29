@@ -74,14 +74,13 @@ PramReply Controller::PramEngine::start(std::variant<ScratchWindow, ImageWindow>
                                         RamSpan span, std::uint16_t polls, WireBudget* budget) noexcept {
     auto& owner = session_.owner_;
     if (owner.busy_ || running_ || session_.step_ != Session::Step::Idle) return refused(Code::Busy);
-    bool direct = false;
-#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    direct = session_.system_.parallelDirect();
-#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    direct = owner.profile_.pdi == SpiPdi::Direct;
+    const bool direct = detail::directMapped(owner.profile_.pdi);
+#elif defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    const bool direct = session_.system_.parallelDirect() || detail::beckhoff(owner.profile_.pdi);
+#else
+    const bool direct = detail::beckhoff(owner.profile_.pdi);
 #endif
-    direct |= detail::beckhoff(owner.profile_.pdi);
     if (!polls || (!direct && !allowed(owner.profile_, span.storage.source != nullptr)))
         return refused(Code::InvalidRequest);
     if (owner.state_ != AccessState::Ready) return refused(Code::NotReady);

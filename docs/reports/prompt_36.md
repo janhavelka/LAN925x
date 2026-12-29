@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `6851c2df3c8e68e4504e9ba53ac11a825a7dfbe2`.
-Eligibility selected [36](../prompts/36_fixture-cases.md) with 35 complete.
+Eligibility selected [36](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/36_fixture-cases.md) with 35 complete.
 Checked [portable-client](prompt_35.md), its public calls, model tests and
 bus ownership against the checkout. The following focused checks cover
 the working changes on that base.
@@ -124,7 +124,7 @@ Both inventory checks, whitespace, Release configure and build, all 40
 suites, eligibility, reports and both repository checks passed.
 
 Two fresh parallel read-only reviews covered source rights and independent
-vectors. Checked the full ten-file diff against [prompt 36](../prompts/36_fixture-cases.md),
+vectors. Checked the full ten-file diff against [prompt 36](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/36_fixture-cases.md),
 the producer contract, fixture selection, verification levels and recovery
 rules. Verified 32 cached PDFs and rechecked the pages above. For the
 wire vectors also checked Table 10-1 and Figures 10-4, 10-5 and 10-11

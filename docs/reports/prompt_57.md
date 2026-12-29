@@ -132,9 +132,9 @@ faults and flags for retirement, release, possible commit, CSR, FIFO,
 opened buffers, EEPROM and MII remain execution obligations. This stage
 has no port execution through which to inject them. For uncertain or
 interrupted effects, use the [recovery contract](../architecture.md#recovery).
-Reconcile the HBI unit counter and external reset in [prompt 58](../prompts/58_parallel-legacy.md).
+Reconcile the HBI unit counter and external reset in [prompt 58](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/58_parallel-legacy.md).
 Direct access and actual adapter retirement are covered by
-[59](../prompts/59_parallel-direct.md) and [60](../prompts/60_parallel-port.md).
+[59](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/59_parallel-direct.md) and [60](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/60_parallel-port.md).
 
 No console command or fixture case can execute the offline planner on a
 qualified parallel bus. Hardware, timing captures, interoperability and

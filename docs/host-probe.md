@@ -15,8 +15,8 @@ unverified.
 | LAN9252 | `0x80` | `0064 → 0074 → 0050` | `9252` | Indirect only |
 | LAN9253 | `0x80` | `0064 → 0074 → 0050` | `9253` | Indirect |
 | LAN9254 | `0x80` | `0064 → 0074 → 0050` | `9254` | Indirect |
-| LAN9253 | `0x82` | `3064 → 3074 → 3050` | `9253` | [Optional static FASTREAD](architecture.md#direct-startup) |
-| LAN9254 | `0x82` | `3064 → 3074 → 3050` | `9254` | [Optional static FASTREAD](architecture.md#direct-startup) |
+| LAN9253 | `0x82` | `3064 → 3074 → 3050` | `9253` | [Optional direct FASTREAD](architecture.md#direct-startup) |
+| LAN9254 | `0x82` | `3064 → 3074 → 3050` | `9254` | [Optional direct FASTREAD](architecture.md#direct-startup) |
 | LAN9253 | `0x05` | `0140 → 3064 → 3074 → 3050` | `9253` | [Optional Beckhoff SPI](architecture.md#beckhoff-spi) |
 | LAN9254 | `0x05` | `0140 → 3064 → 3074 → 3050` | `9254` | [Optional Beckhoff SPI](architecture.md#beckhoff-spi) |
 
@@ -189,7 +189,7 @@ and open source comparison](reports/prompt_61.md).
 
 Wait for `87654321`, then bit 27 of HW_CFG. Reject an all-ones READY
 or ID word. Poll only the current pre-ready register. Read ID once.
-The [CSR read prompt](prompts/10_csr-read.md) must guard indirect read
-commands separately. Keep the [direct core timing](spi.md#direct-timing)
+The [CSR reader](architecture.md#private-core-reads) checks command
+identity and completion separately. Keep the [direct core timing](spi.md#direct-timing)
 and [register side effects](reference/register-catalog.md) distinct
 from these upper-window system reads.

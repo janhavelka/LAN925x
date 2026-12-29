@@ -11,7 +11,7 @@ Checks: PASS
 
 The first checkpoint started on verified main at
 `26db6eb05741e8d24f93c3660417d7848d12d188`.
-Eligibility selected [55](../prompts/55_lane-transport.md) with 54
+Eligibility selected [55](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/55_lane-transport.md) with 54
 complete. Checked [buffer handoff](prompt_21.md) and [direct rates](prompt_54.md)
 against the live system executor, FIFO planning, direct timing, controller
 and reset code. Checks below cover the working changes for external
@@ -355,13 +355,13 @@ opcode widths, register waits and timing figures cited above.
   maps and binaries with lanes on and off. No target rebuild was
   needed. Closure changes only documentation and progress records.
 
-Eligibility selects [56](../prompts/56_lane-port.md) with 55 complete.
+Eligibility selects [56](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/56_lane-port.md) with 55 complete.
 
 ### Evidence limits
 
 No live case or console command until bidirectional routing, bus
 turnaround and independent recovery are verified. The example port
-belongs to [56](../prompts/56_lane-port.md) and electrical evidence
+belongs to [56](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/56_lane-port.md) and electrical evidence
 to [80](../prompts/80_lanes-capture.md). No hardware, interoperability,
 conformance, Clang or AddressSanitizer result. Hosted CI deferred.
 The wrapper owns default native and repository checks, commit and sync.

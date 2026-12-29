@@ -2,7 +2,10 @@
 
 Apply [common rules](COMMON.md) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [86](86_campaign-baseline.md)
+Prerequisites in [sequence](SEQUENCE.json) · None
+
+Start from the [baseline runner and evidence](../reports/prompt_86.md).
+Review the existing optional paths and tests before filling gaps.
 
 ## Deliverable
 

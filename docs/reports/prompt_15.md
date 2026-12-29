@@ -228,7 +228,7 @@ clock rates above. Each extraction passed both sets of cases.
   fault. No command was replayed.
 
 Closure changes only the ledger, index and this report. Eligibility
-selected [prompt 16](../prompts/16_mappings.md) with 15 complete.
+selected [prompt 16](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/16_mappings.md) with 15 complete.
 Hosted GCC, Clang, sanitizer, package and target jobs remain
 deferred. No local Clang or ASan run, hardware, physical timing, master
 interoperability or conformance evidence. Peer measurements remain with

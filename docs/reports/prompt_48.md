@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `6886e7fe668ac1617cd9054cbedffd4a8e96f5de`.
-Eligibility selected [48](../prompts/48_power-states.md) with 47 complete.
+Eligibility selected [48](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/48_power-states.md) with 47 complete.
 Checked [21](prompt_21.md) against FIFO and buffer handoff,
 [22](prompt_22.md) against host IRQ and PMT_CTRL, [30](prompt_30.md)
 against MI ownership and PHY status, and [39](prompt_39.md) against

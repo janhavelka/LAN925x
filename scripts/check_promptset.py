@@ -10,6 +10,7 @@ import sys
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 PLAN = DOCS / "prompts"
 REPORTS = DOCS / "reports"
+BASELINE = (*range(1, 65), 86)
 STATES = {"NOT_STARTED", "PARTIAL", "BLOCKED", "COMPLETE"}
 
 
@@ -23,23 +24,24 @@ def table(file, prefix):
             if re.match(prefix, line)]
 
 
-def report_row(directory, prompt, state, output):
-    n = prompt["id"]
+def report_row(directory, n, state, title=None, output=None):
     name = f"prompt_{n}.md"
     content = (directory / name).read_text(encoding="utf-8")
     fields, _, evidence = content.partition("\n## Evidence\n")
     lines = fields.splitlines()
-    require(lines and lines[0] == f"# Prompt {n} — {prompt['title']}" and evidence.strip(),
+    heading = lines and re.fullmatch(fr"# Prompt {n} — (.+)", lines[0])
+    require(heading and (title is None or heading[1] == title) and evidence.strip(),
             f"{name} needs a matching title and evidence")
     for key in ("Status", "Revision", "Output", "Checks"):
         require(sum(line.startswith(key + ":") for line in lines) == 1,
                 f"{name} needs exactly one {key} field")
     revision = re.findall(r"^Revision: ([0-9a-f]{40})$", fields, re.M)
     checks = re.findall(r"^Checks: (PASS|BLOCKED|FAIL|NOT RUN)$", fields, re.M)
-    require(len(revision) == len(checks) == 1 and f"Status: {state}" in lines and
-            f"Output: {output}" in lines, f"{name} has inconsistent metadata")
+    keys = re.findall(r"^Output: ([a-z0-9-]+)$", fields, re.M)
+    require(len(revision) == len(checks) == len(keys) == 1 and f"Status: {state}" in lines and
+            (output is None or keys[0] == output), f"{name} has inconsistent metadata")
     require(state != "COMPLETE" or checks == ["PASS"], f"{name} needs passing checks")
-    return f"| {n} | [report]({name}) | {revision[0]} | {state} |"
+    return f"| {n} | [{heading[1]}]({name}) | `{keys[0]}` | {revision[0]} | {state} |", keys[0]
 
 
 def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
@@ -53,13 +55,13 @@ def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
     # final campaign goes to a runner, even for an old --target 65..85.
     cases = data.get("hil_cases", [])
     require(isinstance(cases, list), "Expected a list of HIL cases")
-    if cases or len(prompts) > 64:
+    if "hil_cases" in data or prompts[0]["id"] == 87:
         require([p["id"] for p in cases] == list(range(65, 86)) and
                 all(p["kind"] == "physical" for p in cases), "Expected HIL cases 65 through 85")
-        require([p["id"] for p in prompts] == [*range(1, 65), 86, 87, 88, 89] and
+        require([p["id"] for p in prompts] == [87, 88, 89] and
                 [p["id"] for p in prompts if p["kind"] == "physical"] == [89],
                 "Only the final campaign may dispatch physical work")
-        require([p["depends_on"] for p in prompts[-4:]] == [[64], [86], [87], [88]],
+        require([p["depends_on"] for p in prompts] == [[], [87], [88]],
                 "The HIL campaign requires all preparation stages in order")
     else:
         require([p["id"] for p in prompts] == list(range(1, len(prompts) + 1)),
@@ -68,7 +70,17 @@ def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
     ledger = table(plan / "PROGRESS.md", r"^\| \[\d")
     require(len(ledger) == len(records), "Unexpected number of progress rows")
     report_path = "../" + report_dir.relative_to(plan.parent).as_posix()
-    done, outputs, files, reports, index, report_files = set(), {}, {}, [], [], set()
+    outputs, files, reports, index, report_files = {}, {}, [], [], set()
+    # Finished instructions are no longer runnable. Their checked reports
+    # still supply inputs to the retained case specifications.
+    if cases:
+        for n in BASELINE:
+            row, outputs[n] = report_row(report_dir, n, "COMPLETE")
+            reports.append(row)
+            report_files.add(f"prompt_{n}.md")
+            files[n] = f"{report_path}/prompt_{n}.md"
+        require(len(set(outputs.values())) == len(outputs), "Duplicate baseline output")
+    done = set(outputs)
     physical = set()
     eligible, states = [], {}
     for pos, (prompt, row) in enumerate(zip(records, ledger)):
@@ -102,6 +114,8 @@ def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
                 f"Prerequisite links mismatch in {name}")
         require(f"]({report_path}/index.md)" in body and "](PROGRESS.md)" in body,
                 f"Wrong checkpoint links in {name}")
+        if cases and n == 87:
+            require(f"]({files[86]})" in body, "Missing baseline report in prompt 87")
         if n in physical:
             require("](COMMON.md#physical-work)" in body, f"Missing bench rules in {name}")
         if is_case:
@@ -109,7 +123,8 @@ def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
             require(prompt["prepare"] == owner and all(d < n for d in deps),
                     f"Wrong preparation or dependency in case {n}")
             require(f"[campaign 89]({files[89]})" in body, f"Missing campaign link in case {n}")
-            require(f"| [{n}]({name}) | " in (plan / files[owner]).read_text(encoding="utf-8"),
+            coverage = f"| {n} | " if owner == 86 else f"| [{n}]({name}) | "
+            require(table(plan / files[owner], re.escape(coverage)),
                     f"Missing offline coverage for case {n}")
         prefix = f"| [{n}]({name}) | {title} | "
         index.append(prefix + (", ".join(map(str, deps)) or "None") + " |")
@@ -118,7 +133,7 @@ def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
         states[n] = state
         ready = done.issuperset(deps)
         if cases and n == 89:
-            ready = len(done) == len(prompts) - 1
+            ready = all(p["id"] in done for p in prompts[:-1])
             # Keep blocked evidence on file while repairing and re-freezing a build.
             require(state in {"NOT_STARTED", "BLOCKED"} or ready, "Finish software before starting HIL")
         if is_case and state != "NOT_STARTED":
@@ -128,7 +143,8 @@ def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
         link = ""
         if state != "NOT_STARTED":
             link = f" [report]({report_path}/prompt_{n}.md)"
-            reports.append(report_row(report_dir, prompt, state, output[0]))
+            report, _ = report_row(report_dir, n, state, title, output[0])
+            reports.append(report)
             report_files.add(f"prompt_{n}.md")
         require(row == f"{prefix}{state}{link} |", f"Check progress row {n}")
         if state == "COMPLETE":
@@ -139,7 +155,7 @@ def check(plan=PLAN, report_dir=REPORTS, target=None, *, campaign=False):
     if cases and states[89] == "COMPLETE":
         require(all(p["id"] in done for p in cases), "Incomplete HIL case evidence")
     require(index == table(plan / "README.md", r"^\| \[\d"), "Plan index mismatch")
-    require(set(files.values()) == {p.name for p in plan.glob("[0-9]*.md")}, "Prompt file mismatch")
+    require({p["file"] for p in records} == {p.name for p in plan.glob("[0-9]*.md")}, "Prompt file mismatch")
     require(reports == table(report_dir / "index.md", r"^\| \d"), "Report index mismatch")
     require(report_files == {p.name for p in report_dir.glob("prompt_*.md")}, "Report file mismatch")
     if campaign:

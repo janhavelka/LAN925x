@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import sys
 
+from check_promptset import BASELINE
+
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = ROOT / "docs/reference/chip-inventory.json"
 PARTS = ("LAN9252", "LAN9253", "LAN9254")
@@ -267,7 +269,7 @@ def check_inventory(document, prompts, sources, expected_selectors, registered):
 
 def inputs():
     plan = read_json(ROOT / "docs/prompts/SEQUENCE.json")
-    prompts = {p["id"] for p in plan["prompts"] + plan["hil_cases"]}
+    prompts = set(BASELINE) | {p["id"] for p in plan["prompts"] + plan["hil_cases"]}
     sources = {s["id"]: s for s in read_json(ROOT / "docs/reference/sources.json")["sources"]}
     selectors = selectors_from_header((ROOT / "include/LAN925x/Registers.h").read_text(encoding="utf-8"))
     header = (ROOT / "examples/common/FixtureCases.h").read_text(encoding="utf-8")

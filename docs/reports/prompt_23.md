@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b started on main at `8e156cad882f45dfad144439261084f0689f503a`,
 matching origin/main.
-Eligibility selected [23](../prompts/23_al-events.md) with 22 complete.
+Eligibility selected [23](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/23_al-events.md) with 22 complete.
 Checked the [AL Control](prompt_15.md), [mapping](prompt_16.md),
 [buffer](prompt_21.md) and [host IRQ](prompt_22.md) producers against the
 controller, access rules, tests and packaging. These focused results cover
@@ -291,7 +291,7 @@ passed again. Each of six optimized UBSan reruns passed the event suite,
 builds from the correction.
 
 Only the report, index and ledger changed for closure. Eligibility
-selects [24](../prompts/24_watchdogs.md) next. Hosted CI deferred.
+selects [24](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/24_watchdogs.md) next. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 [Prompt 69](../prompts/69_manager-capture.md) covers physical buffer
 handoff and [70](../prompts/70_interrupt-capture.md) covers IRQ timing.

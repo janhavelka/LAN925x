@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b started on clean main at `63895b7f5be00489828d167d7829129fefe1c5dc`,
 matching origin/main.
-Eligibility selected [29](../prompts/29_mii-management.md) with 28
+Eligibility selected [29](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/29_mii-management.md) with 28
 complete. Checked the [prompt 13 producer](prompt_13.md), startup
 recipe, field ownership, grouped CSR transfers, model, tests and
 package inputs. Checks below cover working changes on this base for
@@ -333,7 +333,7 @@ selection, 24 component objects, ELF and binary for each existing
 ESP32-S3 build. Production and package inputs are unchanged.
 
 Closure changes only the ledger, index and this report.
-[Prompt 30](../prompts/30_phy-status.md) consumes `mii-management`.
+[Prompt 30](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/30_phy-status.md) consumes `mii-management`.
 [Bench 72](../prompts/72_services-capture.md) must confirm write enable,
 BUSY visibility and physical routing. [Bench 85](../prompts/85_board-options.md)
 covers media and reset wiring. Hosted CI deferred. No local Clang or

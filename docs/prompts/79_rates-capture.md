@@ -3,13 +3,13 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [54](54_direct-rates.md), [78](78_direct-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [54](../reports/prompt_54.md), [78](78_direct-capture.md)
 
 ## Source audit
 
 [Direct timing](../spi.md#direct-timing),
 [WAIT_ACK hazards](../hardware.md#port-and-strap-review) and the reports of
-[prompt 54](54_direct-rates.md) and [prompt 78](78_direct-capture.md).
+[prompt 54](../reports/prompt_54.md) and [prompt 78](78_direct-capture.md).
 
 ## Fixture and procedure
 

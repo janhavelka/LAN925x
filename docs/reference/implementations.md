@@ -54,10 +54,11 @@ and then service the new request. Test the same sequence after a timeout.
 
 The [EVB-LAN9252-SAMD51 example](https://github.com/Microchip-MPLAB-Harmony/ethercat/blob/ff34fe37114d5dd85db4a365154e2831cc860abb/driver/docs/readme_drvlan9252.md#L25-L40)
 uses PDI `0x80`. DS00001909A p. 209 allows access to process RAM by CSR
-and by FIFO. The planned bulk path uses the 16-DWORD FIFOs. Pages 210–213
+and by FIFO. The [bulk path](../architecture.md#compatibility-fifo-control)
+uses the 16-DWORD FIFOs. Pages 210–213
 describe valid bytes at the edges and pp. 218–222 define the command fields.
 
-| Pinned C or C++ source | Observation | Check to add |
+| Pinned C or C++ source | Observation | Regression check |
 | --- | --- | --- |
 | Harmony [CSR access](https://github.com/Microchip-MPLAB-Harmony/ethercat/blob/ff34fe37114d5dd85db4a365154e2831cc860abb/driver/lan9252/src/drv_lan9252.c#L217-L249) and [AL event read](https://github.com/Microchip-MPLAB-Harmony/ethercat/blob/ff34fe37114d5dd85db4a365154e2831cc860abb/driver/lan9252/src/drv_lan9252.c#L145-L163) | `HW_EscRead` splits by alignment. The busy loop in `HW_GetALEventRegister` is compiled out. | Delay busy clearance after the command. Assert that no data is consumed early, including at the fastest permitted bus setting. |
 | SOES [Linux HAL](https://github.com/OpenEtherCATsociety/SOES/blob/28459b2cb65853fcb67985c83d3e3540a18cdf4a/soes/hal/linux-lan9252/esc_hw.c#L137-L215) and [kernel driver](https://github.com/OpenEtherCATsociety/SOES/blob/28459b2cb65853fcb67985c83d3e3540a18cdf4a/drivers/linux/lan9252/lan9252.c#L127-L163) | `ESC_read_pram` handles the first unaligned word, allocates a rounded buffer, then ignores the remaining read's return count. The kernel driver supplies FASTREAD framing. | Simulate a short final transfer. Keep the last complete image and mark the failed operation. Use caller-owned storage. |

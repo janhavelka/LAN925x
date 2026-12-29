@@ -3,7 +3,7 @@
 #include "LAN925x/ParallelBus.h"
 #include "LAN925x/StartupRecipe.h"
 
-#include <algorithm>
+#include <initializer_list>
 
 namespace lan925x {
 namespace {
@@ -191,8 +191,8 @@ ParallelPlan planParallel(const ParallelProfile& p, const ParallelAccess& a,
     const bool indexed = p.addressing == ParallelAddressing::Indexed;
     const bool big = p.order == ParallelOrder::Big;
     const bool swap = big && bytes == 2;
-    const bool dword = a.target == ParallelTarget::SystemDword || a.target == ParallelTarget::FifoDword;
     const bool fifo = a.target == ParallelTarget::FifoDword;
+    const bool dword = a.target == ParallelTarget::SystemDword || fifo;
     const bool core = a.target == ParallelTarget::CoreUnit;
     const bool local = a.target == ParallelTarget::IndexedLocal;
     const bool setup = indexed && !fifo && !local;
@@ -205,11 +205,11 @@ ParallelPlan planParallel(const ParallelProfile& p, const ParallelAccess& a,
     plan.postedWritePending = h.postedWritePending;
     unsigned address = a.address;
     unsigned enables = 0;
-    std::uint32_t coreValue = a.value;
+    std::uint32_t value = a.value;
     if (core && bytes == 2) {
         const unsigned lane = a.address & 1u;
         enables = a.coreBytes == 2 ? 3u : 1u << (lane ^ unsigned(big));
-        if (a.coreBytes == 1) coreValue = (a.value & 0xFFu) << (8 * lane);
+        if (a.coreBytes == 1) value = (a.value & 0xFFu) << (8 * lane);
         address &= ~1u;
     }
 
@@ -237,10 +237,10 @@ ParallelPlan planParallel(const ParallelProfile& p, const ParallelAccess& a,
         const unsigned offset = dword ? a.units[i] * bytes : 0u;
         const unsigned physicalByte = dword ? offset : address & 3u;
         const bool config = local && address >= parallelByteOrder;
-        const unsigned valueByte = core ? 0u : local && write ? 0u :
+        const unsigned valueByte = core || (local && write) ? 0u :
                                    big && !config ? 4 - bytes - physicalByte : physicalByte;
         append(plan, p, a.direction, physical + offset, fifo && p.addressing <= ParallelAddressing::DualLatch,
-               swap && !config, valueByte, core ? coreValue : a.value, enables);
+               swap && !config, valueByte, value, enables);
         auto& cycle = plan.cycles[plan.count - 1];
         cycle.completesDword = dword && i + 1 == a.unitCount;
         if (core) {

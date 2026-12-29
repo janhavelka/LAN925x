@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `037cefb41cfbb979f5027abd1e3a54a63ffd0861`.
-Eligibility selected [35](../prompts/35_portable-consumer.md) with 34
+Eligibility selected [35](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/35_portable-consumer.md) with 34
 complete. Checked the producer reports for [recovery](prompt_14.md),
 [external EEPROM](prompt_28.md), [host timers](prompt_31.md),
 [pins](prompt_32.md), [diagnostics](prompt_33.md) and
@@ -224,7 +224,7 @@ capture on all three parts against the cited pages.
   and binary. No target rebuild was needed for closure.
 
 Closure changes only this report, the index and the ledger. Eligibility
-selects [36](../prompts/36_fixture-cases.md) with 35 complete.
+selects [36](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/36_fixture-cases.md) with 35 complete.
 Hosted CI deferred. Clang and ASan unrun. These are host simulations and
 compile checks only. No hardware, physical timing, stack interoperability
 or conformance evidence.

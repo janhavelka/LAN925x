@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [21](21_buffer-handoff.md), [40](40_idf-exerciser.md), [67](67_startup-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [21](../reports/prompt_21.md), [40](../reports/prompt_40.md), [67](67_startup-capture.md)
 
 ## Source audit
 
@@ -17,7 +17,7 @@ followed by a read through the same FIFO code can hide a shared error. Prove
 each direction against a second path: a network master reading and writing the
 same RAM, or CSR access to process RAM (52 p. 209, 53 p. 277), which the
 driver never uses. Send those CSR frames with the bench option of
-[prompt 40](40_idf-exerciser.md). Confirm the second path first.
+[prompt 40](../reports/prompt_40.md). Confirm the second path first.
 
 Cover unaligned heads and tails, 1 to 4, 63, 64, 65, 256 and 257 bytes,
 several refills and both window ends. On 53/54 test the optional `0x80` range

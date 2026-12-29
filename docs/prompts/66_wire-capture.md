@@ -13,7 +13,7 @@ Prerequisites in [sequence](SEQUENCE.json) · [65](65_fixture-admission.md)
 
 ## Fixture and procedure
 
-Use the bring-up app from [prompt 7](7_idf-port.md). Start with LAN9252 and
+Use the bring-up app from [prompt 7](../reports/prompt_7.md). Start with LAN9252 and
 `0x80`. Repeat on each other part as its own profile. Observe cold power,
 reset exit, first CS, BYTE_TEST, READY and ID_REV. Compare READ at 20 MHz with
 FASTREAD at 40 MHz inside board and instruction limits. Judge a rate by its

@@ -11,7 +11,7 @@ Checks: PASS
 
 The phase b dispatch receipt matched main and origin/main at
 `4bf4aeca4d272caff4822c385415a5385d00bd2c`.
-Eligibility selected [27](../prompts/27_edge-capture.md) with 26 complete.
+Eligibility selected [27](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/27_edge-capture.md) with 26 complete.
 Checked the [write](prompt_13.md) and [time](prompt_25.md) producers,
 [SYNC routing](prompt_26.md), field owners, CSR session, recovery rules,
 model, tests and package lists. The focused checks cover working changes
@@ -202,7 +202,7 @@ selectors and 11 rejections.
   22 component objects, ELF and binary per existing ESP32-S3 build.
 
 Closure changes only the ledger, index and this report. Eligibility
-selects [28](../prompts/28_eeprom-read.md) next. Exact clearing on
+selects [28](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/28_eeprom-read.md) next. Exact clearing on
 partial reads and the effect of mode changes on pending flags remain
 for [bench 71](../prompts/71_clock-capture.md). Hosted CI is deferred.
 No local Clang or ASan run, hardware access, physical timing,

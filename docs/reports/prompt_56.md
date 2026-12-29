@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified main equal to origin/main at
 `d8fdaff9a90563bba4a5f85766b883e95ce02737`.
-Eligibility selected [56](../prompts/56_lane-port.md) with 55 complete.
+Eligibility selected [56](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/56_lane-port.md) with 55 complete.
 Checked [7](prompt_7.md) and [55](prompt_55.md) against the polling
 port, controller, phase producer and model. Results below cover the
 working changes on that base.

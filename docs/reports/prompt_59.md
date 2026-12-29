@@ -169,10 +169,10 @@ Checked the addressing and byte swaps against 53 pp. 72–73 and 80 and
   validation, whitespace and 32 cached PDF hashes passed. The repository
   and package checks used the process-local temporary-directory helper
   so their scratch folders inherit access inside the sandbox. The ledger
-  checker identifies [prompt 60](../prompts/60_parallel-port.md) as next.
+  checker identifies [prompt 60](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/60_parallel-port.md) as next.
 
 A console case needs the parallel port adapter from
-[prompt 60](../prompts/60_parallel-port.md). No hardware, port access
+[prompt 60](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/60_parallel-port.md). No hardware, port access
 or live test was used. Timing measurements, hardware recovery and
 interoperability remain assigned to [case 81](../prompts/81_parallel-capture.md)
 under [campaign 89](../prompts/89_hil-campaign.md). Hosted CI is deferred.

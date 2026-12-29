@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [40](40_idf-exerciser.md), [49](49_wake-sources.md), [67](67_startup-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [49](../reports/prompt_49.md), [67](67_startup-capture.md)
 
 ## Source audit
 
@@ -24,7 +24,7 @@ supports.
 Measure entry and exit time, current, first valid access and revalidation.
 Test near-match packets, a masked cause and two simultaneous sources on both
 ports. Check the CLK_25 output in D3 on 53/54. Read the extended PHY registers
-of [prompt 45](45_phy-mmd.md) once and compare them with the documented
+of [prompt 45](../reports/prompt_45.md) once and compare them with the documented
 defaults. Verify that no old state is reused after wake.
 
 ## Review and checkpoint

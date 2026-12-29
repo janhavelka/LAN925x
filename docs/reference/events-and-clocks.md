@@ -119,7 +119,7 @@ DL first and skips the acknowledging register. Both the snapshot and
 the separate status read can restart the PDI timer. The catalog describes
 the full 16-bit process status register. The consume reads only its low
 byte. Confirm the acknowledgement granularity and the order of DL
-sampling and reload in [prompt 70](../prompts/70_interrupt-capture.md).
+sampling and reload in [case 70](../prompts/70_interrupt-capture.md).
 
 Keep a local monotonic expiry for commands. Valid repeated bus writes can
 keep the hardware watchdog alive while a command or measurement ages.
@@ -143,7 +143,7 @@ subtract one from the other.
 | Cyclic unit control | `0x0980` | Read-only for the PDI. Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Bit 4 is always 1 when the PDI controls system time. |
 | Activation and cycles | `0x0981`, `0x09A0/4` | PDI writes require `0x0980[0]` set. SYNC0 interval zero selects single shot. The SYNC1 value is relative to SYNC0. Both use ns. |
 | Activation status | `0x0984` | Bits 0 and 1 mark pending first SYNC0 and SYNC1 pulses. Bit 2 records a start outside the selected horizon at activation. |
-| Next pulses | `0x0990`, `0x0998` | Read each as independent 64-bit system ns. Neither describes a PDI latch. The start write note at `0x0990` requires `0x0980[0]` clear, assigning the unit to ECAT. [SYNC operations](../architecture.md#sync-pulses) leave it read-only. |
+| Next pulses | `0x0990`, `0x0998` | Read each as independent 64-bit system ns. Neither describes a PDI latch. [SYNC pulse operations](../architecture.md#sync-pulses) only read these fields. The separate [SYNC start option](../architecture.md#clock-controls) writes `0x0990` with `0x0980[0]` clear under the disputed ECAT assignment rule below. |
 | Pulse length | `0x0982–0x0983` | Nonzero values use 10 ns units. Zero selects acknowledge mode. Separate the two one-byte status reads. |
 | Latch controls and status | `0x09A8/9`, `0x09AE/F` | Both edges are always captured. Control bits 0 and 1 set the mode of the rising and falling edge: 0 continuous, 1 single event. Status bits 0 and 1 flag single events only. Bit 2 samples pin state. |
 | Latch 0 rising / falling | `0x09B0` / `0x09B8` | Each time is 64 bits. Reading a time may clear its event according to ownership. |
@@ -187,7 +187,7 @@ and port 0 note from `0x0918` (52 pp. 278–279, 53 pp. 349–350,
 columns. It writes the low and high DWORDs separately on 53/54.
 Treat the first write as a possible clock change. The model checks
 register contents only. Verify the effect on system time and when each
-half takes effect with the reference peer in [prompt 71](../prompts/71_clock-capture.md).
+half takes effect with the reference peer in [case 71](../prompts/71_clock-capture.md).
 
 The [capture operation](../architecture.md#latch-capture) treats a
 PDI-owned single event as possibly consumed as soon as the low command

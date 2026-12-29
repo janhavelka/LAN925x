@@ -234,7 +234,7 @@ with both bounds above. The inventory self-test passed all 309 rows and
   write reached 131,106 exchanges and abort took another 65,536.
 
 Closure changes only the ledger, index and this report. Eligibility
-selected [prompt 19](../prompts/19_fifo-read.md) with 18 complete.
+selected [prompt 19](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/19_fifo-read.md) with 18 complete.
 Hosted CI remains deferred. No local Clang or ASan, hardware, timing
 measurement, interoperability or conformance run. The upper window
 and physical FIFO and manager effects remain bench-unverified.

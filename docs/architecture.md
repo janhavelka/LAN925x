@@ -7,7 +7,7 @@ responsibilities below can coexist in one firmware build.
 | Owner | Responsibility | Example |
 | --- | --- | --- |
 | ESC silicon | Forwards frames in hardware, maps data and protects memory, runs its distributed clock. | Inserts the most recently published input image as the frame passes. |
-| LAN925x | Identifies the SPI host, validates SPI startup, resolves registers and transfers process RAM. | The read-only probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
+| LAN925x | Identifies the host interface, validates startup, resolves registers and transfers process RAM. | The read-only SPI probe checks the design revision in `ID_REV`. Startup also checks the silicon revision in Product ID. |
 | Selected slave stack in firmware | Handles EtherCAT application state requests, validates enabled mappings and services configured mailboxes. | Responds to a configuration upload over CANopen over EtherCAT (CoE). |
 | Application | Owns acquisition, permissions, object dictionary values, units, freshness and output policy. Supplies the board's bus and clock. | Validates a gain change, timestamps samples and marks gaps. |
 
@@ -29,10 +29,10 @@ known bytes in an isolated test. Let the stack decode the mailbox and
 decide how to answer. Use the same split for AL transitions, distributed
 clock control, watchdogs, reset recovery and EEPROM provisioning.
 
-The [feature map](prompts/COVERAGE.md) shows which prompt covers which chip
-function. The library covers every function that a host can use, also those
-that no current product needs. Functions outside the standard path are build
-options and stay off by default.
+The [feature map](prompts/COVERAGE.md) links chip functions to software
+work, bench cases and caller responsibilities. Check the [device limits](device-support.md)
+and [verification status](verification.md) for the selected profile.
+Optional functions stay off by default.
 
 ## Consumer contract
 
@@ -160,9 +160,10 @@ and [physical placement of its four blocks](reference/process-data.md).
 
 ## Offline startup recipe
 
-Use [StartupRecipe.h](../include/LAN925x/StartupRecipe.h) with a four-wire
-SPI `0x80`, [static `0x82`](#direct-startup) or [Beckhoff `0x05`](#beckhoff-spi) profile and an external
-configuration EEPROM. The [host probe](host-probe.md)
+For SPI with external EEPROM, [StartupRecipe.h](../include/LAN925x/StartupRecipe.h)
+accepts `0x80`, [direct `0x82`](#direct-startup) and [Beckhoff `0x05`](#beckhoff-spi)
+profiles. Direct startup checks the [selected timing](#direct-rate-options)
+for the first core read. The [host probe](host-probe.md)
 checks the part and the exact design revision in `SpiProfile::revision`.
 The recipe checks the separate Product ID silicon revision. Obtain both
 expectations independently of the replies. These synthetic LAN9253 values
@@ -395,8 +396,9 @@ first one did.
 
 ## Compatible parallel controller
 
-Keep a `ParallelBinding` with the port and declared 0x88–0x8F profile
-for the lifetime of its controller. Construct the controller with that
+Compatible parallel HBI supports 0x88–0x8D on all three parts and
+0x8E–0x8F on LAN9254. Keep a `ParallelBinding` with the port and declared
+profile for the lifetime of its controller. Construct the controller with that
 binding, the exact design revision and the external EEPROM strap
 expectations. Leave `StartupBoard::spiConfiguration` empty. The parallel
 declaration supplies the expected HBI fields at 0150h and 0152h.
@@ -1740,7 +1742,7 @@ before traffic. No documented assignment bit grants them. In particular,
 With `LAN925X_ENABLE_SYNC_START`, use
 `Controller::SyncStart::start(ns, networkLeavesToHost, deadlineUs, polls)`
 on any of the three parts. This option is **bench-unverified** through
-[prompt 71](prompts/71_clock-capture.md). Have the peer keep 0980 bit 0
+[case 71](prompts/71_clock-capture.md). Have the peer keep 0980 bit 0
 clear and the unit inactive. Clear auto-activation and extension with
 the peer before starting. The [conflicting notes](reference/events-and-clocks.md#read-the-right-clock)
 matter even for a 64-bit request because both SPI modes write two
@@ -2478,7 +2480,7 @@ increment are used. See [the source audit](reports/prompt_45.md).
 | --- | --- | --- |
 | `Pcs` (3) | Presence 5, 6 | Capability 20. Use only `startConsumeWakeErrors` for 22, which saturates at 65535 and clears on read. |
 | `AutoNegotiation` (7) | Presence 5, 6 | Local advertisement 60 and partner advertisement 61 |
-| `Vendor1` (30) | Presence 5, 6 and device status 8 | Signal quality belongs to prompt 47. |
+| `Vendor1` (30) | Presence 5, 6 and device status 8 | Use the separate [signal quality operations](#signal-quality). |
 
 `startEdpdRead` reads PHY register 16. `startEdpdUpdate` takes a nonzero
 mask within `0xFC0B` and a value inside that mask. It preserves unrelated
@@ -2510,7 +2512,7 @@ index, then PHY 13 in data mode. The final access uses PHY 14 once.
 Readback cannot exclude interference between samples. Stop on any
 observed loss and follow [recovery](#recovery). Address readback,
 device 30 access and EEE behavior remain bench-unverified until
-[prompt 77](prompts/77_wake-capture.md).
+[case 77](prompts/77_wake-capture.md).
 
 `MiiResult::mmd` holds the selector and MI effects indexed by
 `MmdPhase`. For indirect requests `read` and `write` cover only the
@@ -2526,7 +2528,7 @@ consumer to work with LAN9253/54 signal quality fields. It defaults to
 off and works independently of the generic MMD option.
 The [test register address and reset behavior](hardware.md#documentation-conflicts-and-errata)
 remain unconfirmed. The entire feature is bench-unverified until
-[prompt 75](prompts/75_phy-capture.md).
+[case 75](prompts/75_phy-capture.md).
 
 `SignalQualitySettings::enabledWord()` checks both filters, both scales
 and all seven thresholds before returning the final square-mode
@@ -2863,11 +2865,11 @@ wire time, reset, scheduling and cleanup. No call sleeps.
 
 For `Chip`, send `52 45 53` (hex) in three consecutive core commands.
 On compatibility SPI and HBI each gets a separate idle check, DATA stage and
-CMD launch. Only the first two get matching completion polls. Direct
-SPI uses three separate four-byte frames with a posted write wait after
-each. It uses `31F8` for RESET_CTL in the other scopes.
+CMD launch. Only the first two get matching completion polls. Microchip
+SPI `0x82` uses three separate four-byte frames with a posted write wait
+after each. It uses `31F8` for RESET_CTL in the other scopes.
 After the third launch use `checkAfterUs` to schedule the first recovery
-read. Calling early takes no CS and the Nth early call ends with
+read at least 80 ms later. Calling early takes no CS and the Nth early call ends with
 `NotReady`. On SPI the first BYTE_TEST transaction supplies a CS rise. A live
 signature on that very first read could mean the last command stalled,
 so the SPI operation ends with `Invalidated`. HBI can return a live

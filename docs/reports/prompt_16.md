@@ -208,7 +208,7 @@ rows per part, including the six entries with no valid range.
   and absence of a last buffer for the unwritten state.
 
 Closure changes only the ledger, index and this report. Eligibility
-selected [prompt 17](../prompts/17_image-window.md) with 16 complete.
+selected [prompt 17](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/17_image-window.md) with 16 complete.
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware, timing, master interoperability
 or conformance evidence. Peer measurements remain with

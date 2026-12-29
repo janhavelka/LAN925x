@@ -189,7 +189,7 @@ Changing only reserved bits still permits a later matching completion.
   spans made no callbacks. Each successful read matched the independently
   constructed four frames, low bytes, effect and cumulative counts.
 - Closure changes only this report, the index and the ledger. The checker
-  selected [prompt 11](../prompts/11_verify-compatibility.md).
+  selected [prompt 11](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/11_verify-compatibility.md).
 
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan,

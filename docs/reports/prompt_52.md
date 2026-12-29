@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `8f6f74ed9e25530a21946c368bb8a7811bd9a9fc`.
-Eligibility selected [52](../prompts/52_direct-writes.md) with 51 complete.
+Eligibility selected [52](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/52_direct-writes.md) with 51 complete.
 Checked [21](prompt_21.md) against ImageWindow, PramEngine and the two-sided
 handoff tests. Checked [51](prompt_51.md) against the startup recipe, field
 rights, direct plans and system framing. Phase b checks cover the following
@@ -34,7 +34,7 @@ working changes on that base.
   manager. Prefetch can access it before the first usable data clock.
   No FIFO launch, credits or abort. Direct users check the passive
   SmStatus field before granting access. Grouped readManager and other
-  named controls remain for [53](../prompts/53_direct-parity.md).
+  named controls remain for [53](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/53_direct-parity.md).
 - Added both guarded sources to CMake and both package manifests,
   registered [direct_writes](../../tests/test_direct_write.cpp) and
   extended [ChipModel](../../tests/support/ChipModel.h) with internal
@@ -208,6 +208,6 @@ and separation of the direct map from the compatibility FIFO.
   symbols, ESP32-S3 ELF, map and binary. Firmware was not rebuilt.
 
 Closure changes only the ledger, report and index. Eligibility selects
-[53](../prompts/53_direct-parity.md) with 52 complete. Hosted CI deferred.
+[53](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/53_direct-parity.md) with 52 complete. Hosted CI deferred.
 No Clang, ASan, Arduino, hardware, interoperability or conformance result.
 Timing and actual handoff require [bench 78](../prompts/78_direct-capture.md).

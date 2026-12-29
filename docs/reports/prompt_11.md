@@ -192,7 +192,7 @@ unchanged. Both stepped and blocking calls now exercise these cases.
   and every poll used, a match took 103 CS sessions and 808 bytes each
   way on 52 or 109 sessions and 947 bytes each way on 53/54.
 - Closure changes only this report, the index and the ledger. The
-  checker selected [prompt 12](../prompts/12_field-access.md).
+  checker selected [prompt 12](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/12_field-access.md).
 
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware access, timing qualification,

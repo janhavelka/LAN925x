@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b started on clean main at `4c3aef819d8a27b198c2cd9be9b826da2029aedb`,
 matching origin/main. The retry resumed the uncommitted changes on that base.
-Eligibility selected [33](../prompts/33_diagnostics.md) with 32 complete.
+Eligibility selected [33](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/33_diagnostics.md) with 32 complete.
 Checked the [AL/DL](prompt_15.md), [mapping](prompt_16.md),
 [host IRQ](prompt_22.md), [watchdog](prompt_24.md),
 [clock](prompt_25.md) and [PHY](prompt_30.md) contracts, register
@@ -206,7 +206,7 @@ failed frame progress and a watchdog reload despite a lost reply.
   first snapshot unchanged.
 
 Closure changes only this report, the index and the ledger. Eligibility
-selects [prompt 34](../prompts/34_stack-access.md) with 33 complete.
+selects [prompt 34](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/34_stack-access.md) with 33 complete.
 Hosted CI deferred. Clang and ASan unrun. No hardware, interoperability
 or conformance evidence. Verify physical
 side effects and recovery under [bench 72](../prompts/72_services-capture.md)

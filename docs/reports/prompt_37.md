@@ -12,7 +12,7 @@ Checks: PASS
 Phase b began with main equal to origin/main at
 `8355ecea9f45f048f3dec4a5c38f911b058b8c4f`.
 Checked the [prompt 36 report](prompt_36.md), closure receipt, case
-registry, model and tests. Eligibility selected [37](../prompts/37_console.md)
+registry, model and tests. Eligibility selected [37](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/37_console.md)
 with 36 complete. The following local results cover the working changes
 on that base.
 
@@ -136,7 +136,7 @@ Phase c began with main equal to origin/main at
 The phase b native receipt covered the working changes on `8355ece`.
 Both inventory checks, whitespace, strict Release build, 42/42 tests,
 eligibility, reports, repository integrity and 13 repository tests passed.
-Reviewed all 13 paths against [prompt 37](../prompts/37_console.md),
+Reviewed all 13 paths against [prompt 37](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/37_console.md),
 the fixture contract, peer conventions, recovery rules and package lists.
 Two fresh parallel read-only reviews covered source rights and independent
 vectors. The following changes and checks are on top of `6ed703c`.

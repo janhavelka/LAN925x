@@ -3,13 +3,13 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [40](40_idf-exerciser.md), [60](60_parallel-port.md), [65](65_fixture-admission.md)
+Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [60](../reports/prompt_60.md), [65](65_fixture-admission.md)
 
 ## Source audit
 
 [Board selection](../reference/boards.md#selecting-a-fixture), the parallel
 timing tables of the fitted part and the cycle vectors of
-[prompt 57](57_parallel-cycles.md).
+[prompt 57](../reports/prompt_57.md).
 
 ## Fixture and procedure
 

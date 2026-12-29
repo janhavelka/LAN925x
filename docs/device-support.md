@@ -3,8 +3,14 @@
 For a compact new two-port instrument evaluate **LAN9253**. The first
 [driver verification path](decisions.md) is LAN9252 in compatibility mode.
 It also suits existing SPI designs and fiber links. Choose LAN9254 when its
-extra parallel pins solve a board constraint. See the [host probe matrix](host-probe.md)
-for implemented combinations. [Compatibility startup](architecture.md#compatibility-startup)
+extra parallel pins solve a board constraint. See the [SPI probe matrix](host-probe.md)
+for Microchip and Beckhoff SPI combinations. The optional parallel bus
+supports [compatible](architecture.md#compatible-parallel-controller)
+and [direct](architecture.md#direct-parallel-controller) addressing.
+[EEPROM emulation](architecture.md#eeprom-emulation) has separate boot
+requirements on LAN9253/54.
+
+[Compatibility startup](architecture.md#compatibility-startup)
 checks external EEPROM and SPI `0x80` observations on all three parts.
 Optional [dual, quad and SQI commands](architecture.md#multi-lane-spi)
 use a caller-supplied port on these three compatibility maps and
@@ -19,8 +25,9 @@ include stack spans, mapping, events, diagnostics, clocks, pins, IRQ,
 timers, EEPROM, MII, PHY services, wake, power and reset. The same
 service-specific build options apply to both SPI modes.
 With [direct rate options](architecture.md#direct-rate-options), LAN9253/54
-can also transfer a whole RAM span per command or run through 14,754,098 Hz
-with continuous clocks at reset dummy counts. SETCFG, timed pauses or
+can also transfer a whole RAM span per command. With continuous clocks and
+reset dummy counts, the single-lane FASTREAD limit is 14,754,098 Hz.
+Check [multi-lane timing](spi.md#direct-lane-timing) separately. SETCFG, timed pauses or
 WAIT_ACK extend the modeled range to 80 MHz subject to the board limit.
 WAIT_ACK requires dedicated pin 10 and matching EEPROM settings.
 Direct timing remains preliminary.
@@ -78,8 +85,10 @@ for DS00003614B, AN3621 and the individual data sheets.
 **Size and access are separate checks.** The 8 KiB figure for LAN9253/54
 comes from the resource registers and selection guide. The [compatibility
 FIFO instructions disagree with the address registers](reference/registers.md#process-ram-limits).
-Restrict initial `0x80` work to `0x1000–0x1FFF`. The upper half needs
-clarification for that path. Validate direct `0x82` timing independently.
+By default, `0x80` FIFO access stops at `0x1FFF`. On LAN9253/54, testing
+`0x2000–0x2FFF` requires both `LAN925X_ENABLE_UPPER_FIFO_WINDOW` and
+`FifoWindow::ExtendedUnverified`. Aliasing remains unresolved. Direct
+`0x82` access uses the full map and has separate timing limits.
 
 **Example 1 — measurement node.** Assume eight channels sampled at 4 kS/s each,
 packed into 24-bit values, one 1 ms bus cycle and four samples per channel per

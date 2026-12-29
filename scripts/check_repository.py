@@ -43,7 +43,10 @@ def heading_ids(body):
 def check_docs():
     count = 0
     pdf_pages = {s["url"]: s["pages"] for s in read_sources().values()}
-    for page in [*ROOT.glob("*.md"), *DOCS.rglob("*.md"), ROOT / "examples/README.md"]:
+    # Limit examples to the shipped overview and the source directories.
+    # Installed components can include their own READMEs with unrelated links.
+    examples = ROOT / "examples"
+    for page in [*ROOT.glob("*.md"), *DOCS.rglob("*.md"), examples / "README.md", *examples.glob("*/README.md")]:
         body = markdown_body(page)
         for link in re.findall(r"\]\(([^ )]+)\)", body):
             path = urlsplit(link)
@@ -156,4 +159,4 @@ if __name__ == "__main__":
     except (OSError, KeyError, TypeError, ValueError) as error:
         sys.exit(f"Check failed: {error}")
     print(f"OK: packages, {links} links, {sources} primary PDFs indexed, {inventory_rows} chip inventory rows, "
-          f"{complete}/{total} prompts complete")
+          f"{complete}/{total} current prompts complete")

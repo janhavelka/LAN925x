@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b started on main at `177b0527bb89e901e1e8c20ca0f7d02f93fdd4b1`,
 matching origin/main.
-Eligibility selected [28](../prompts/28_eeprom-read.md) with 27 complete.
+Eligibility selected [28](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/28_eeprom-read.md) with 27 complete.
 Checked the [prompt 13 producer](prompt_13.md), startup declaration,
 field ownership, grouped CSR engine, model, tests and package inputs.
 Results here cover working changes on this base for four-wire Microchip
@@ -211,7 +211,7 @@ and 11 rejection cases.
   model had released it and only the readback failed.
 
 Closure changes only the ledger, index and this report. Eligibility selects
-[29](../prompts/29_mii-management.md) next. Physical rights, timing and
+[29](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/29_mii-management.md) next. Physical rights, timing and
 contents remain for [bench 72](../prompts/72_services-capture.md).
 Hosted CI deferred. No local Clang or ASan run, hardware access,
 interoperability or conformance evidence.

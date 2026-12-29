@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [23](23_al-events.md), [24](24_watchdogs.md), [40](40_idf-exerciser.md), [67](67_startup-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [23](../reports/prompt_23.md), [24](../reports/prompt_24.md), [40](../reports/prompt_40.md), [67](67_startup-capture.md)
 
 ## Source audit
 
@@ -12,7 +12,7 @@ and the board's IRQ circuit.
 
 ## Fixture and procedure
 
-Use the notification path of [prompt 40](40_idf-exerciser.md). Exercise host
+Use the notification path of [prompt 40](../reports/prompt_40.md). Exercise host
 and AL sources singly and together. Capture assertion, ISR signal, first CS,
 acknowledgement, de-assertion interval and recheck under a repeated event.
 With the peer, configure both watchdogs and stop one refresh source while the

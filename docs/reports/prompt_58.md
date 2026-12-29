@@ -172,7 +172,7 @@ SPI path and accounts for native HBI cycles, which transfer one direction
 at a time.
 
 No console case can exercise this transport without the adapter from
-[prompt 60](../prompts/60_parallel-port.md). Host simulation supplies
+[prompt 60](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/60_parallel-port.md). Host simulation supplies
 the only new transport evidence. Physical timing, interoperability and
 conformance remain open for the appropriate bench work. Hosted CI is
 deferred. GCC, Clang, sanitizer, package, Arduino and ESP-IDF jobs on

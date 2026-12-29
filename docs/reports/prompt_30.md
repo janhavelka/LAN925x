@@ -10,7 +10,7 @@ Checks: PASS
 ### Phase b delivery
 
 Phase b started on clean main at `51c7f6ea43e4b4a5d7f4a08bfefdff0bd6714a20`,
-matching origin/main. Eligibility selected [30](../prompts/30_phy-status.md)
+matching origin/main. Eligibility selected [30](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/30_phy-status.md)
 with 29 complete. Checked the [MII producer](prompt_29.md), startup
 mode and descriptor checks, register ownership, grouped CSR transfers,
 tests and package inputs. The following focused checks cover the

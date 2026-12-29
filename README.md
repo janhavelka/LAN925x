@@ -2,95 +2,42 @@
 
 [![CI](https://github.com/janhavelka/LAN925x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/janhavelka/LAN925x/actions/workflows/ci.yml)
 
-Portable C++17 foundation for Microchip LAN9252, LAN9253 and LAN9254
-EtherCAT SubDevice Controllers (ESCs). Intended for an external MCU using
-SPI, including ESP32-S3 with ESP-IDF.
+Portable C++17 driver for the Microchip LAN9252, LAN9253 and LAN9254
+EtherCAT SubDevice Controllers (ESCs). An external MCU can validate
+startup, access registers, exchange process data and service events
+without an Ethernet MAC. The driver uses no dynamic allocation and has
+no SDK or EtherCAT stack dependency.
 
-**Development status · 0.1.0-dev.1** — Identify a declared controller with
-a [read-only SPI probe](https://github.com/janhavelka/LAN925x/blob/main/docs/host-probe.md),
-look up [registers and access effects](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/register-catalog.md)
-and budget process RAM and FIFO bursts offline. The first target is LAN9252
-with external serial EEPROM, Microchip SPI `0x80` and **40 MHz FASTREAD**.
-The host probe stops at ID_REV. [Compatibility startup](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-startup)
-also verifies the loaded configuration on all three parts. FIFO transfers and
-SyncManager handoff are model-tested. [Host IRQ operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-interrupts)
-support polling and selective acknowledgement. [Host timers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-timers)
-provide a 25 MHz counter and a programmable countdown with a sticky interrupt.
-[GPIO and LED operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#gpio-and-leds)
-check declared wiring and loaded routing before updating outputs.
-A [bounded AL event pass](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#al-event-service)
-can run on a wakeup or a caller's timer. [Watchdog diagnostics](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#watchdog-diagnostics)
-keep process event acknowledgement separate from ordinary sampling.
-[Clock observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-observations)
-distinguish system time from local capture times.
-[Optional clock controls](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-controls)
-require coordination with the network. Enable `LAN925X_ENABLE_CLOCK_CONTROLS`
-for LAN9253/54 adjustments or `LAN925X_ENABLE_SYNC_START` for the
-bench-unverified 64-bit start on all three parts. Both default to off.
-[SYNC operations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#sync-pulses)
-read the next pulse per channel, acknowledge one signal or update PDI-owned
-cycle and activation settings. [LATCH capture](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#latch-capture)
-sets the mode of each edge and reads one coherent 64-bit timestamp.
-[External EEPROM reads](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#external-eeprom-read)
-require network assignment. PDI command rights remain bench-unverified.
-[Single-word writes and reloads](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#external-eeprom-maintenance)
-require `LAN925X_ENABLE_EEPROM_WRITE` and default to off.
-[MII management](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#mii-management)
-selects either integrated PHY or a declared third-port PHY after startup.
-[PHY observations](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-observations)
-separate passive ESC counters and port status from consuming PHY reads.
-[Extended PHY access](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#extended-phy-registers)
-requires `LAN925X_ENABLE_PHY_MMD`. LAN9253/54 Energy Efficient Ethernet
-writes also require `LAN925X_ENABLE_PHY_EEE_WRITE`. Both default to off.
-[PHY maintenance](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-maintenance)
-adds isolated loopback, cable tests and mode changes. Enable
-`LAN925X_ENABLE_PHY_MAINTENANCE` explicitly. These operations can drop a link.
-[Signal quality](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#signal-quality)
-on LAN9253/54 requires `LAN925X_ENABLE_SIGNAL_QUALITY` and a confirmed
-PHY_TSTWRITE address. Preparation puts both PHYs in test mode. The address
-and reset procedure remain unconfirmed.
-[Power transitions](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#power-states)
-require `LAN925X_ENABLE_POWER`. The option defaults to off. D3 stops
-CLK_25 on LAN9253/54. SPI wake remains bench-unverified.
-[PHY wake sources and PME](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-wake-sources)
-require `LAN925X_ENABLE_WAKE` and an explicit IRQ or PME route. This
-option defaults to off. Startup leaves wake settings and causes intact.
-[Multi-lane SPI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#multi-lane-spi)
-supports dual, quad and SQI commands on all three `0x80` maps and on
-LAN9253/54 `0x82` with direct SPI enabled. Supply a lane port and
-enable `LAN925X_ENABLE_MULTI_LANE`. The default remains four-wire SPI.
-[Beckhoff SPI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#beckhoff-spi)
-uses PDI `0x05` and direct mapping on LAN9253/54. Enable
-`LAN925X_ENABLE_BECKHOFF_SPI` and declare the port settings explicitly.
-Framing awaits comparison with the ET1100 original and timing needs bench verification.
-[Compatible parallel HBI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatible-parallel-controller)
-uses the same controller operations with a caller-provided port. Enable
-`LAN925X_ENABLE_PARALLEL_BUS` for `0x88–0x8D` on all three devices or
-`0x8E–0x8F` on LAN9254. An uncertain transfer counter requires a reset
-through the external chip pin. The port has host simulation coverage only.
-[Direct parallel HBI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-parallel-controller)
-uses the same option for `0x90–0x95` on LAN9253/54 and `0x96–0x97` on
-LAN9254. It supports fixed waits or WAIT_ACK and native access to all
-8 KiB of process RAM.
-[Direct SPI planning](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md#direct-timing)
-checks one LAN9253/54 core or RAM frame offline. Enable
-`LAN925X_ENABLE_DIRECT_SPI` for the 10 to 12 MHz profile with reset
-dummy counts. On these two parts the same option enables
-[direct startup and passive reads](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-startup)
-with external EEPROM. Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
-and [direct process RAM transfers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-ram-transfers)
-for checked writes and buffered handoff on this map.
-Add `LAN925X_ENABLE_DIRECT_RATES` for [long frames, higher clocks, SETCFG
-and held-CS transfers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-rate-options).
-Select each separately. With SETCFG enabled, startup programs the SPI
-dummy counts and checks the new framing before opening the controller.
-Segmented transfers can use timed pauses or a dedicated WAIT_ACK input.
-The [diagnostic snapshot](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics)
-records identity, status, events and error counters without acknowledging
-pending requests. It can restart the PDI watchdog.
-No board or cycle rate is qualified.
+**Development version `0.1.0-dev.1`**. Host tests use simulated controllers,
+clocks and peers. ESP32-S3 builds check integration. No board, silicon
+revision, timing margin or end-to-end EtherCAT cycle has been qualified.
 
-[Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [Part comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md) · [PDFs and data sheets](https://github.com/janhavelka/LAN925x/tree/main/docs/reference) · [SPI details](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md) · [Implementation plan](https://github.com/janhavelka/LAN925x/tree/main/docs/prompts)
+[Offline examples](examples/README.md) · [Engineering guide](https://github.com/janhavelka/LAN925x/blob/main/docs/README.md) · [API and ownership](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md) · [Verification status](https://github.com/janhavelka/LAN925x/blob/main/docs/verification.md) · [Changelog](CHANGELOG.md)
+
+## Run on a host
+
+With CMake 3.20+ and a C++17 compiler, build the
+[RAM budget example](examples/host/budget.cpp) from a checkout or unpacked package.
+The commands below assume a single-configuration generator.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLAN925X_BUILD_EXAMPLES=ON
+cmake --build build --target lan925x_budget
+./build/lan925x_budget
+```
+
+The example reports **592 B and 640 B** used on LAN9253, without any device
+access. For Visual Studio, add `--config Release` to the build command and
+run `.\build\Release\lan925x_budget.exe`.
+
+A full checkout also includes the simulated bus, two-controller example
+and test suite. With Python 3.10+ installed, run the tests separately.
+
+```sh
+cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DLAN925X_BUILD_TESTS=ON
+cmake --build build-tests --config Release --parallel 2
+ctest --test-dir build-tests -C Release --output-on-failure --no-tests=error
+```
 
 ## Which chip?
 
@@ -100,34 +47,18 @@ No board or cycle rate is qualified.
 | LAN9253 | 8 KiB | 8 / 8 | 2 | Compact new board with optional direct SPI access |
 | LAN9254 | 8 KiB | 8 / 8 | 2 | Direct digital I/O up to 32 pins or separate parallel address and data buses |
 
-All three have 64-bit Distributed Clocks. An MCU without an Ethernet MAC can
-host any of them. A third copper port needs an external PHY. The common
-register interface still requires model-specific SPI handling.
-The 8 KiB figure describes capacity. LAN9253/54 data sheets give
-[conflicting limits for compatibility FIFO access](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/registers.md#process-ram-limits)
-above `0x1FFF`. [Image window planning](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#process-ram-windows)
-checks one image, mailbox spans or unassigned scratch RAM after startup
-without issuing any transfers. On compatibility SPI, upper addresses require both
-`LAN925X_ENABLE_UPPER_FIFO_WINDOW` and an explicit
-`FifoWindow::ExtendedUnverified` declaration on LAN9253/54.
-See the [one-page selection sheet](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/LAN925x-selection.pdf).
+All three have 64-bit Distributed Clocks. A third copper port requires an
+external PHY. Check [part and package differences](https://github.com/janhavelka/LAN925x/blob/main/docs/device-support.md)
+and [pin conflicts](https://github.com/janhavelka/LAN925x/blob/main/docs/hardware.md#documentation-conflicts-and-errata)
+before choosing a board.
 
-## Supported functions
-
-| Function | Host evidence | Measurement needed |
-| --- | --- | --- |
-| Four-wire `0x80`, external EEPROM and startup | All three parts. Identity, configuration readback and configuration word codec. | Wire timing, straps, loaded image and command rights on the selected revision. |
-| Process RAM, stack access, IRQ, diagnostics and pins | Checked FIFO and User RAM, SyncManager and AL handoff, event acknowledgement, watchdogs, reset recovery, GPIO and LEDs. Upper compatibility FIFO window is opt-in on LAN9253/54. | Address alias and boundary checks, peer handoff, signal timing, reset and recovery. |
-| Timers and distributed clocks | Host timers, clock snapshots, SYNC/LATCH, optional IRQ clock output, 53/54 clock controls and optional 64-bit SYNC start. | Counter and pin timing, SYNC/LATCH edge correlation and network clock behavior. |
-| External EEPROM maintenance and emulation | Optional word write/reload and LAN9253/54 emulation across six bootstrap selectors. | Write/reload rights, pre-READY access, CSR timing and loaded-interface handoff. |
-| PHY, wake and power | MI and PHY observations. Optional mode, cable, signal quality, MMD/EDPD, EEE, alternate IRQ, identifier, wake, PME and power operations. | Link and power transitions, IRQ flags, EEE, test register address and restoration. |
-| Direct and multi-lane SPI | Optional `0x82` static and configured framing, long and segmented transfers on LAN9253/54. Dual, quad and SQI on supported maps. | Wire limits, lane turnaround, WAIT_ACK and interrupted transfer behavior. |
-| Beckhoff SPI and parallel HBI | Optional `0x05` on LAN9253/54. Optional compatible and direct HBI on the documented part and wiring combinations. | ET1100 framing comparison, CS inactive time, HBI timing, turnaround and recovery. |
-| Digital I/O, port routing and media | Mode and access guards, host observations and network-only refusals. | Digital pin mapping and polarity with a peer, third-port routing, fiber and test pins. |
-
-Host evidence comes from fakes, simulations and compile checks. The
-[qualification handoff](https://github.com/janhavelka/LAN925x/blob/main/docs/reports/prompt_64.md#bench-measurements)
-identifies the case and measurement for each group.
+On compatibility SPI the **default FIFO window is `0x1000–0x1FFF`**
+on all three parts. The LAN9253/54 data sheets
+[disagree about the upper FIFO limit](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/registers.md#process-ram-limits).
+Access through `0x2FFF` requires both `LAN925X_ENABLE_UPPER_FIFO_WINDOW`
+and `FifoWindow::ExtendedUnverified` on these two parts. Check for aliasing
+on the fitted silicon before relying on upper addresses. The direct map
+uses the full 8 KiB independently of that option.
 
 ## Size a measurement node
 
@@ -153,92 +84,112 @@ int main() {
 The example fits all three parts. The same layout with 1,265 input bytes
 needs 4,099 bytes, three more than LAN9252 provides. Check placement,
 timing and configuration independently. See
-[the calculation API](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md)
+[the calculation API](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#current-api)
 and [a worked memory map](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/process-data.md).
-
-## Probe a declared controller
-
-Give `probeHost` an exclusive, synchronous SPI port, actual clock, board
-ceiling, known revision and one absolute deadline. It reads BYTE_TEST,
-HW_CFG and ID_REV. It selects READ through 30 MHz and FASTREAD above that
-up to the lesser of 80 MHz and the declared board limit. The
-[profile matrix and wire examples](https://github.com/janhavelka/LAN925x/blob/main/docs/host-probe.md)
-explain setup and errors. A match identifies the host interface only.
-Keep all general writes and image traffic disabled until the loaded PDI,
-EEPROM status and resources have also been verified.
-
-For four-wire SPI `0x80`, [Controller](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#controller-lifetime)
-binds one port, SPI profile and startup board declaration. Its read-only
-probe checks the reset generation and deadline again before returning.
-Use `Controller::Startup` for stepped validation or `controller.startup`
-for a blocking call. Both issue only the indirect read commands needed
-to validate the configuration after a host match. Once ready, use
-`controller.readField` for one [passive field](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/register-catalog.md#passive-reads)
-at a time. Reads that acknowledge events stay with their owning operations.
-Use [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram)
-for a checked byte, word or DWORD read or write. Coordinate with EtherCAT
-writers and initialize assigned bytes before relying on their contents.
-Use [Controller::FifoRead](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-fifo-control)
-for a mapped image, one span or unassigned scratch RAM. Keep the destination
-private until the read succeeds. A failed launch can consume a notification.
-Use [Controller::FifoWrite](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-fifo-control)
-with an immutable source. Check through engine completion. A failed transfer
-can already have changed the image. Never replay it automatically.
-Use [Controller::BufferTransfer](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#buffer-handoff)
-to keep a mailbox cursor across spans or transfer a whole buffered image.
-The stack checks manager status and grants each access.
-Use [stepped resets](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#resets)
-only after checking the board reset net. A chip reset can also restart
-the host. Keep the port exclusive through the last check.
-
-## Run on a host
-
-From a full checkout, use a C++17 compiler and CMake 3.20 or newer for these commands.
-
-```sh
-cmake -S . -B build -DLAN925X_BUILD_TESTS=ON -DLAN925X_BUILD_EXAMPLES=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure --no-tests=error
-./build/lan925x_budget
-```
 
 ## Use in firmware
 
-Choose one integration path for a pinned revision. The core uses no dynamic
-allocation and needs no SDK, stack, generator or network download.
+Pin the source revision, include `<LAN925x/LAN925x.h>` and choose one
+integration method. `lan925x::VERSION` gives the package version.
 
 | Consumer | Integration |
 | --- | --- |
-| CMake | `add_subdirectory(path/to/LAN925x)` and link `LAN925x::LAN925x`. |
-| Source snapshot | Use [LAN925xSources.cmake](cmake/LAN925xSources.cmake) to compile the sources into the parent target. |
-| ESP-IDF | Register the library root as a component. See the [ESP32-S3 project](examples/esp_idf/CMakeLists.txt). |
-| PlatformIO | Use the library manifest. See the [native example](examples/consumer/platformio.ini). |
+| [CMake target](examples/consumer/CMakeLists.txt) | Use `add_subdirectory(path/to/LAN925x)` and link `LAN925x::LAN925x`. |
+| [Source snapshot](cmake/LAN925xSources.cmake) | Compile `LAN925X_SOURCES` in your C++17 target and add `LAN925X_INCLUDE_DIR` to its include path. |
+| [ESP-IDF](examples/esp_idf/CMakeLists.txt) | Add the library root to `EXTRA_COMPONENT_DIRS`. The ESP32-S3 example uses ESP-IDF v6.1.1. |
+| [PlatformIO](examples/consumer/platformio.ini) | Use the local library as a dependency and enable C++17. |
 
-Optional functions default to off. For CMake and ESP-IDF, set the selected
-`LAN925X_ENABLE_*` cache option to `ON` before configuring. The CMake
-target propagates its feature definitions to consumers. For a source
-snapshot, use `target_compile_definitions(firmware PRIVATE LAN925X_ENABLE_<OPTION>=1)`.
-For PlatformIO, use `build_flags = -DLAN925X_ENABLE_<OPTION>=1`. Apply the
-same feature set to the library and every translation unit that includes
-its public headers. Use `LAN925X_ENABLE_ALL=ON` for the CMake acceptance build.
-`LAN925X_ENABLE_DIRECT_RATES` requires `LAN925X_ENABLE_DIRECT_SPI`.
-`LAN925X_ENABLE_PHY_EEE_WRITE` requires `LAN925X_ENABLE_PHY_MMD`.
+## Probe a declared controller
 
-The [offline examples](examples/README.md) show how a sensor can prepare
-a complete measurement from bounded reads. `lan925x::VERSION` gives the
-full package version. See [LICENSE](LICENSE) for the current distribution status.
+The first target is LAN9252 with four-wire Microchip SPI, process data
+interface (PDI) `0x80` and an external configuration EEPROM. Compare
+20 MHz READ with 40 MHz FASTREAD only within the board's clock limit.
+
+1. Supply an exclusive synchronous [`SpiPort`](include/LAN925x/HostProbe.h).
+   The `observe` callback returns monotonic time in microseconds and the
+   reset generation. Each `exchange` completes one chip-select (CS) session
+   including cleanup. The caller owns the bus, scheduling and buffers.
+2. Declare the part, PDI, exact host design revision, mode, actual clock,
+   board limit and reset framing in `SpiProfile`. For startup also declare
+   the independent silicon revision, chip mode, EEPROM address width and
+   LAN9253/54 SPI settings in [`StartupBoard`](include/LAN925x/StartupRecipe.h).
+3. For identification alone, [`probeHost`](https://github.com/janhavelka/LAN925x/blob/main/docs/host-probe.md)
+   reads BYTE_TEST, HW_CFG and ID_REV on `0x80`. A match cannot open
+   process data access. Startup includes this check, so a separate probe
+   is optional.
+4. Bind `lan925x::Controller controller(port, profile, board)`.
+   For blocking startup, save the result of `controller.startup(deadlineUs, limits)`.
+   For stepped startup, use [`Controller::Startup`](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-startup).
+   Supply one absolute deadline and nonzero host, EEPROM and CSR poll
+   limits. After the host match, compatibility startup writes indirect
+   read commands to check the loaded configuration and resources.
+   Only `result.detail.code == lan925x::OperationCode::Success` opens access.
+
+Keep each operation exclusive through its final check. The
+[ESP-IDF polling example](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/esp-idf.md)
+waits for accepted SPI work to finish before releasing CS or reusing
+buffers. A local deadline cannot interrupt a stalled SDK call. Provide
+independent supervision.
+
+## Supported functions
+
+The default build includes the following operations for compatibility SPI.
+
+| Task | API and limits |
+| --- | --- |
+| Inspect registers and diagnose errors | [Register lookup](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/register-catalog.md) runs offline. After startup, use `readField` or [passive diagnostics](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#passive-diagnostics). Even passive reads can restart the PDI watchdog. |
+| Move data | [FIFO reads and writes](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatibility-fifo-control) handle scratch or mapped RAM. [`BufferTransfer`](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#buffer-handoff) tracks mailbox spans and complete buffered images. [User RAM](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#user-ram) has separate operations. |
+| Service events | [Host IRQ](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#host-interrupts), [AL events](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#al-event-service) and [watchdogs](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#watchdog-diagnostics) separate observations from acknowledgements. |
+| Measure time | Read host timers and [distributed clocks](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-observations), configure [SYNC](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#sync-pulses) and capture [LATCH](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#latch-capture) timestamps. |
+| Manage peripherals | Check [GPIO and LED routes](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#gpio-and-leds), read an [assigned EEPROM window](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#external-eeprom-read) and access PHYs through [MII](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#mii-management). |
+| Recover after faults | [Stepped resets](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#resets) distinguish PHY, core, digital and whole-chip effects. Chip reset drives RST# low for at least 80 ms and can restart a host on the same net. |
+
+### Optional features
+
+All library options default to off. Set each CMake or ESP-IDF option to
+`ON` before configuring. The target exports the definitions to consumers.
+For a source snapshot or PlatformIO build, define each selected macro as
+`1` for the library and **every** translation unit using its headers.
+`LAN925X_ENABLE_ALL=ON` enables all library options in CMake for testing.
+
+| Build option | Capability and conditions |
+| --- | --- |
+| `LAN925X_ENABLE_DIRECT_SPI` | [Microchip SPI `0x82`](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-startup) on LAN9253/54. The static four-wire profile uses 10–12 MHz FASTREAD for core and RAM. At 20 MHz the reset dummy counts give too little [first-sample time](https://github.com/janhavelka/LAN925x/blob/main/docs/spi.md#direct-timing). |
+| `LAN925X_ENABLE_DIRECT_RATES` | Requires `LAN925X_ENABLE_DIRECT_SPI`. Select [higher clocks, SETCFG, long frames, timed pauses or WAIT_ACK](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-rate-options) explicitly. |
+| `LAN925X_ENABLE_MULTI_LANE` | [Dual, quad and SQI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#multi-lane-spi) with a lane port on `0x80`, or on `0x82` with direct SPI enabled. |
+| `LAN925X_ENABLE_BECKHOFF_SPI` | [PDI `0x05`](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#beckhoff-spi) on LAN9253/54. The ET1100 framing comparison and physical timing checks remain open. |
+| `LAN925X_ENABLE_PARALLEL_BUS` | [Compatibility HBI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatible-parallel-controller) `0x88–0x8D` on all parts and `0x8E–0x8F` on LAN9254. [Direct HBI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#direct-parallel-controller) `0x90–0x95` on LAN9253/54 and `0x96–0x97` on LAN9254. |
+| `LAN925X_ENABLE_UPPER_FIFO_WINDOW` | [Upper compatibility FIFO window](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#process-ram-windows) on LAN9253/54. Also requires explicit selection for the transfer. |
+| `LAN925X_ENABLE_CONFIG_AREA` | [Offline configuration codec and digital I/O mapping](https://github.com/janhavelka/LAN925x/blob/main/docs/config-area.md). Digital I/O mode operates without host register access. |
+| `LAN925X_ENABLE_EEPROM_WRITE` | [External EEPROM word writes and reloads](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#external-eeprom-maintenance) under a verified assignment. |
+| `LAN925X_ENABLE_EEPROM_EMULATION` | [LAN9253/54 emulation](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#eeprom-emulation) with caller-owned data. Enable the selected boot and loaded transports too. |
+| `LAN925X_ENABLE_CLOCK_CONTROLS` | [PDI-owned clock adjustments](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#clock-controls) on LAN9253/54. |
+| `LAN925X_ENABLE_SYNC_START` | 64-bit SYNC start on all three parts. Confirm ownership with the network. |
+| `LAN925X_ENABLE_IRQ_CLOCK_TEST` | Crystal clock output on an isolated IRQ pin. |
+| `LAN925X_ENABLE_PHY_MMD` | [Extended PHY registers](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#extended-phy-registers) and energy-detect power-down settings. |
+| `LAN925X_ENABLE_PHY_EEE_WRITE` | LAN9253/54 Energy Efficient Ethernet writes for isolated tests. Requires `LAN925X_ENABLE_PHY_MMD`. |
+| `LAN925X_ENABLE_PHY_MAINTENANCE` | [PHY tests and mode changes](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-maintenance) can drop a link. |
+| `LAN925X_ENABLE_PHY_ALTINT` | Alternate PHY interrupt handling. Flag recheck behavior needs measurement. |
+| `LAN925X_ENABLE_PHY_ID_WRITE` | Replace one integrated PHY identifier word. |
+| `LAN925X_ENABLE_SIGNAL_QUALITY` | [LAN9253/54 signal quality](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#signal-quality) puts both PHYs in test mode. Confirm the test register address and reset procedure with Microchip first. |
+| `LAN925X_ENABLE_POWER` | [Power transitions](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#power-states). D3 stops CLK_25 on LAN9253/54. |
+| `LAN925X_ENABLE_WAKE` | [PHY wake sources](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#phy-wake-sources). Verify the IRQ or PME route and exclude occupied pads. |
 
 ## Integrating an EtherCAT device
 
-An application can attach a selected slave stack directly to its local
-driver adapter. Use [checked spans](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#stack-access)
-for core addresses and mapped buffers. Keep failed reads out of the stack.
-The product owns its object dictionary, scaling, device
-identity, process data and output policy. This repository keeps hardware
-access independent of those choices. See the [stack and library examples](https://github.com/janhavelka/LAN925x/blob/main/docs/ecosystem.md).
+The selected stack validates mappings and handles EtherCAT state and
+mailbox protocols. Use [checked spans](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#stack-access)
+for register and process RAM access. The application owns the object
+dictionary, data layout, acquisition, command permissions, sample age
+and output policy. A matching working counter cannot establish freshness.
 
-- [Board connections](https://github.com/janhavelka/LAN925x/blob/main/docs/hardware.md) and [printable bench record](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/LAN925x-bring-up.pdf)
-- [Design decisions](https://github.com/janhavelka/LAN925x/blob/main/docs/decisions.md) and [verification status](https://github.com/janhavelka/LAN925x/blob/main/docs/verification.md)
-- [Foundation audit and library comparison](https://github.com/janhavelka/LAN925x/blob/main/docs/library-comparison.md)
-- [Start or resume development](https://github.com/janhavelka/LAN925x/blob/main/START_HERE.md) and [contributor checks](https://github.com/janhavelka/LAN925x/blob/main/CONTRIBUTING.md)
-- [Change log](CHANGELOG.md) and [distribution terms](LICENSE)
+Keep write data immutable until completion. Publish a received image only
+after the whole transfer succeeds. A failed launch can consume a notification
+before the first host byte arrives. Inspect `detail.open` and the
+[recovery table](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#recovery) before any new access.
+Never replay an uncertain write automatically. After a chip, digital or core
+reset, advance the generation and run startup again.
+
+See the [hardware guide](https://github.com/janhavelka/LAN925x/blob/main/docs/hardware.md), [data sheets](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/README.md)
+and [contributor checks](https://github.com/janhavelka/LAN925x/blob/main/CONTRIBUTING.md).
+The project has [no open-source license](LICENSE) yet.

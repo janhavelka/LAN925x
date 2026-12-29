@@ -42,12 +42,12 @@
 
 Implement the chip operation, its refusals and its tests. Leave the decision
 to use it with the caller. Use the [ownership test](../architecture.md#what-belongs-in-this-repository)
-before expanding a prompt. In particular the library never retries, polls in
-the background, stores settings, answers a protocol request, chooses an
-application state or decides what a value means. A prompt that says the
+before expanding a prompt. The library never replays an uncertain effect
+or polls in the background. The caller owns persistent settings. The
+stack handles mailbox protocols and application state requests. A prompt that says the
 caller must allow something asks for a plain parameter or a build option.
 Do not build permits, leases or an authorization framework. The mapping
-token of [prompt 16](16_mappings.md) and the window session of [prompt 17](17_image-window.md)
+token of [prompt 16](../reports/prompt_16.md) and the window session of [prompt 17](../reports/prompt_17.md)
 are plain values that describe a buffer.
 
 Every chip function that the host can use gets an implementation, even if no
@@ -71,7 +71,7 @@ optional operation in its own source file and guard the whole file with one
 build macro `LAN925X_ENABLE_<NAME>` that defaults to off. Build both
 settings. Register host tests in CTest with
 checks active in Release. Test through public calls against the chip model
-from [prompt 5](5_chip-model.md). Extend that model with the data sheet's behavior before
+from [prompt 5](../reports/prompt_5.md). Extend that model with the data sheet's behavior before
 writing the operation, and keep its tables independent of production code.
 
 For each bus operation assert the exact MOSI bytes or bus cycles, CS count,
@@ -79,12 +79,12 @@ RX length, device effect and maximum calls. Inject a refusal before CS, a short 
 late return, a lost reply after the chip accepted a command, a reset and a
 failed CS release. Prove that a bad request is silent and that a failed
 effect is never repeated. Report every open flag from
-[prompt 4](4_operation-result.md) and check the matching row of the recovery table from
-[prompt 14](14_reset-recovery.md). Test a second controller where state is involved.
+[prompt 4](../reports/prompt_4.md) and check the matching row of the recovery table from
+[prompt 14](../reports/prompt_14.md). Test a second controller where state is involved.
 
 Update the rows this prompt owns in the [chip inventory](COVERAGE.md#close-gaps-by-feature)
-with test names or the reason for a refusal. After [prompt 36](36_fixture-cases.md) also
-add a named case and a console command, or record why neither is safe.
+with test names or the reason for a refusal. Add a [named case](../../examples/common/README.md)
+and a console command, or record why neither is safe.
 
 Host results, target builds, bench measurements and master interoperability
 are different kinds of evidence. Never infer one from another or carry a
@@ -105,8 +105,8 @@ the lead follows [AGENTS.md](../../AGENTS.md).
 The [owner's CI rule](../../AGENTS.md#ci-and-local-verification) covers
 the whole [sequence](SEQUENCE.json) (`runner_ci` is `deferred`). All runners
 apply it to every prompt, including physical work, retries, reviews and
-resumes. Do not dispatch, inspect, poll or wait for hosted CI. Prompt 64,
-the end of a selection and a blocked bench session have no CI handoff.
+resumes. Do not dispatch, inspect, poll or wait for hosted CI. Neither a
+completed selection nor a blocked bench session requires a CI handoff.
 GitHub can still run workflows automatically on push or pull request.
 
 Once local checks, required reviews and any required measurements pass,
@@ -118,8 +118,7 @@ the exact final published revision outside the queue after the whole plan
 or on explicit request. Preserve required merge and release checks.
 
 Where a prompt mentions CI, add the job or configuration and run the same
-commands locally. [Prompt 7](7_idf-port.md) prepares the workflow for every later option,
-so later prompts rarely need to change it. Leave checks available only on
+commands locally. Leave checks available only on
 the hosted runner for later verification. On Windows these may include
 Clang and the address sanitizer. Run the required local builds and tests
 using the Windows commands below.
@@ -164,8 +163,9 @@ A case needs passing checks on at least one named profile for its declared
 scope. Record each further part or board as another profile row in the same
 report. A second board that is missing or fails does not reopen the first
 profile. Campaign completion requires a complete result for every case.
-A measurement that contradicts the driver reopens the software prompt and
-its dependents under lead control. While preparing a new handoff, mark 89
+If a measurement contradicts the driver, record the affected report and
+return the defect to offline preparation. Reopen affected active work
+under lead control and repeat rehearsal. While preparing a new handoff, mark 89
 and its started cases `BLOCKED`. Retain the old evidence under its exact
 build. Rehearse again before a new measurement.
 
@@ -173,13 +173,13 @@ Repeat [admission](65_fixture-admission.md) for every new setup. Key results
 by model, independently identified revision, board and wiring, PDI, EEPROM
 image, adapter, firmware build, clock and case. Set workload, sample counts,
 limits, pass criteria and uncertainty **before** measuring. Drive the board
-through the port from [prompt 7](7_idf-port.md). Another live port needs the same
+through the port from [prompt 7](../reports/prompt_7.md). Another live port needs the same
 evidence of bounded return and retirement. Never use an unsupported
 interface to discover which PDI is present.
 
 A measurement may need an access that the library refuses. Prepare and
 review the exact frame offline. Only the rehearsed, separately authorized
-procedure may send it with the bench option from [prompt 40](40_idf-exerciser.md),
+procedure may send it with the bench option from [prompt 40](../reports/prompt_40.md),
 with the controller closed. Run a new startup afterwards. Never relax a
 refusal in the library to make a measurement possible.
 

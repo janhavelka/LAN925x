@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b started on main at `ed76043110f4d471e9420bb55c22a76d25d00c8c`,
 equal to origin/main.
-Eligibility selected [22](../prompts/22_host-irq.md) with 21 complete.
+Eligibility selected [22](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/22_host-irq.md) with 21 complete.
 Reviewed the [checked writes](prompt_13.md), [system framing](prompt_6.md),
 [recovery](prompt_14.md), controller sessions, model, tests and package
 inputs. The focused results below cover the working changes on this base.
@@ -247,7 +247,7 @@ three parts.
   objects, ELF and binary for each unchanged ESP32-S3 build.
 
 Closure updates only the ledger, index and this report. Eligibility selects
-[prompt 23](../prompts/23_al-events.md) with 22 complete.
+[prompt 23](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/23_al-events.md) with 22 complete.
 Hosted CI remains deferred. No Clang, ASan, physical measurements,
 interoperability or conformance results are claimed.
 [Prompt 70](../prompts/70_interrupt-capture.md) covers physical IRQ timing,

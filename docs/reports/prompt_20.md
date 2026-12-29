@@ -239,7 +239,7 @@ passed 309 rows and 132 selectors and rejected all 11 mutations.
   returned a closed window. Guards and gaps stayed intact.
 
 Closure changes only the ledger, index and this report. Eligibility
-selects [prompt 21](../prompts/21_buffer-handoff.md) with 20 complete.
+selects [prompt 21](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/21_buffer-handoff.md) with 20 complete.
 Hosted CI is deferred. No Clang, ASan, hardware, timing measurement,
 interoperability or conformance run. LAN9253/54 procedure notes limit
 the FIFO to `0x1FFF` while the address registers allow `0x2FFF`.

@@ -136,7 +136,7 @@ prompt 4. The prompt checker selected 4 through phase c.
 - The phase c package extractions match the accepted files, including
   equivalent ESP-IDF manifest content after YAML serialization. Closure
   changes only the ledger, this report and the report index. The prompt
-  checker selected [prompt 5](../prompts/5_chip-model.md) after closure.
+  checker selected [prompt 5](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/5_chip-model.md) after closure.
 
 Hosted GCC, Clang, ASan/UBSan, package and ESP32-S3 jobs remain deferred.
 No local Clang or ASan run, hardware access, programming, timing measurement,

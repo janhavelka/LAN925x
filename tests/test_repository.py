@@ -152,7 +152,11 @@ class DocumentationTests(unittest.TestCase):
             root = Path(temp)
             (root / "docs").mkdir()
             (root / "examples").mkdir()
+            (root / "examples/demo").mkdir()
             (root / "examples/README.md").touch()
+            generated = root / "examples/demo/managed_components/dependency"
+            generated.mkdir(parents=True)
+            (generated / "README.md").write_text("[External](missing.md)", encoding="utf-8")
             (root / "docs/guide.md").write_text(
                 "## SPI access\n```sh\n# Hidden\n```\n## SPI access\n[Second](#spi-access-1)\n",
                 encoding="utf-8")
@@ -164,6 +168,11 @@ class DocumentationTests(unittest.TestCase):
                                 f"[PDF]({pdf['url']}#page={pdf['pages']})\n"
                                 f"[Code]({source}{'a' * 40}/driver.c#L8)\n", encoding="utf-8")
                 self.assertEqual(check_docs(), 2)
+                nested = root / "examples/demo/README.md"
+                nested.write_text("[Guide](../../docs/guide.md#missing)\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "invalid heading"):
+                    check_docs()
+                nested.unlink()
                 for bad in ("docs/guide.md#hidden", "#missing", source + "main/driver.c",
                             pdf["url"] + "#page=0", f"{pdf['url']}#page={pdf['pages'] + 1}",
                             "https://ww1.microchip.com/downloads/unknown.pdf"):
@@ -203,8 +212,8 @@ class PromptSetTests(unittest.TestCase):
         (self.plan / "README.md").write_text("\n".join(index), encoding="utf-8")
         self.progress(prompts, states)
 
-    def progress(self, prompts, states):
-        ledger, reports = [], []
+    def progress(self, prompts, states, reports=None):
+        ledger, reports = [], list(reports or [])
         for prompt, state in zip(prompts, states, strict=True):
             n, title, output = prompt["id"], prompt["title"], prompt["produces"][0]
             prefix = f"| [{n}]({prompt['file']}) | {title} | "
@@ -212,7 +221,7 @@ class PromptSetTests(unittest.TestCase):
             if state != "NOT_STARTED":
                 report, sha = f"prompt_{n}.md", "a" * 40
                 link = f" [report](../reports/{report})"
-                reports.append(f"| {n} | [report]({report}) | {sha} | {state} |")
+                reports.append(f"| {n} | [{title}]({report}) | `{output}` | {sha} | {state} |")
                 (self.reports / report).write_text(
                     f"# Prompt {n} — {title}\nStatus: {state}\nRevision: {sha}\n"
                     f"Output: {output}\nChecks: PASS\n\n## Evidence\nReviewed.\n",
@@ -222,29 +231,57 @@ class PromptSetTests(unittest.TestCase):
         (self.reports / "index.md").write_text("\n".join(reports), encoding="utf-8")
 
     def campaign(self, states):
-        # Use the actual dependency graph with isolated test evidence.
+        # Retain the completed reports. Generate campaign evidence only here.
         for path in check_promptset.PLAN.glob("[0-9]*.md"):
             copyfile(path, self.plan / path.name)
         for name in ("SEQUENCE.json", "README.md"):
             copyfile(check_promptset.PLAN / name, self.plan / name)
         data = json.loads((self.plan / "SEQUENCE.json").read_text(encoding="utf-8"))
+        prior = []
+        for n in check_promptset.BASELINE:
+            name = f"prompt_{n}.md"
+            copyfile(check_promptset.REPORTS / name, self.reports / name)
+            row, _ = check_promptset.report_row(self.reports, n, "COMPLETE")
+            prior.append(row)
         records = data["prompts"] + data["hil_cases"]
         self.progress(records, [states.get(p["id"], "COMPLETE" if p["kind"] == "software"
-                                           else "NOT_STARTED") for p in records])
+                                           else "NOT_STARTED") for p in records], prior)
         return data
+
+    def test_completed_work_only_supplies_evidence(self):
+        self.campaign({87: "PARTIAL", 88: "NOT_STARTED"})
+        self.assertEqual(check_promptset.check(self.plan, self.reports), ("87_campaign-options.md", 0, 3))
+        for n in (1, 39, 64, 86):
+            self.assertIsNone(check_promptset.check(self.plan, self.reports, n)[0])
+        obsolete = self.plan / "86_campaign-baseline.md"
+        obsolete.touch()
+        with self.assertRaisesRegex(ValueError, "Prompt file mismatch"):
+            check_promptset.check(self.plan, self.reports)
+        obsolete.unlink()
+        report = self.reports / "prompt_86.md"
+        original = report.read_text(encoding="utf-8")
+        for old, new, error in (("Checks: PASS", "Checks: FAIL", "passing checks"),
+                                ("| 65 |", "| 64 | 65 |", "Missing offline coverage"),
+                                ("Output: campaign-baseline", "Output: wrong", "Report index mismatch")):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, error):
+                report.write_text(original.replace(old, new), encoding="utf-8")
+                check_promptset.check(self.plan, self.reports)
+        report.unlink()
+        with self.assertRaises(FileNotFoundError):
+            check_promptset.check(self.plan, self.reports)
 
     def test_only_the_campaign_is_runnable_after_rehearsal(self):
         self.campaign({88: "PARTIAL"})
         for target in (None, 65, 85, 89):
             self.assertEqual(check_promptset.check(self.plan, self.reports, target),
-                             ("88_campaign-rehearsal.md", 66, 68))
+                             ("88_campaign-rehearsal.md", 1, 3))
         self.campaign({88: "PARTIAL", 89: "PARTIAL"})
         with self.assertRaisesRegex(ValueError, "Finish software"):
             check_promptset.check(self.plan, self.reports)
         self.campaign({89: "PARTIAL", 65: "BLOCKED"})
         for target in (None, 65, 85, 89):
             self.assertEqual(check_promptset.check(self.plan, self.reports, target),
-                             ("89_hil-campaign.md", 67, 68))
+                             ("89_hil-campaign.md", 2, 3))
 
     def test_require_the_individual_case_evidence(self):
         self.campaign({65: "COMPLETE"})
@@ -257,7 +294,7 @@ class PromptSetTests(unittest.TestCase):
             check_promptset.check(self.plan, self.reports)
         states[85] = "COMPLETE"
         self.campaign(states)
-        self.assertEqual(check_promptset.check(self.plan, self.reports), (None, 68, 68))
+        self.assertEqual(check_promptset.check(self.plan, self.reports), (None, 3, 3))
 
     def test_suspend_measurements_during_a_software_repair(self):
         states = {88: "PARTIAL", 89: "BLOCKED", 65: "BLOCKED"}

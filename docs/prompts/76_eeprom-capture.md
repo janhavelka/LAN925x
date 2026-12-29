@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [43](43_eeprom-maintenance.md), [72](72_services-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [43](../reports/prompt_43.md), [72](72_services-capture.md)
 
 ## Source audit
 

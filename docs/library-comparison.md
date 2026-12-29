@@ -1,34 +1,10 @@
-# LAN925x foundation audit
+# LAN925x library comparison
 
-Reviewed on 2026-12-21 against [93017de](https://github.com/janhavelka/LAN925x/commit/93017de3432392ece2a28a5e3c7a5518fae1096c).
-The baseline had two portable source files, a public umbrella header,
-seven [decisions](decisions.md) and a [nine-step plan](https://github.com/janhavelka/LAN925x/tree/93017de3432392ece2a28a5e3c7a5518fae1096c/docs/prompts).
-The useful boundary is a chip library that a measurement service can select
-without inheriting a task, bus, stack or product data model.
-
-## Findings and disposition
-
-| Priority | Finding at the reviewed revision | Resolution and remaining proof |
-| --- | --- | --- |
-| High | The startup sequence mixed read-only discovery with indirect reads that require writing the host command register. | [Separate the probe from core validation](spi.md#cold-start-and-register-spaces). Require a trace with zero writes in stage 2, then only approved validation commands in [compatibility validation](prompts/11_verify-compatibility.md) before opening normal access. |
-| High | A process image, a FIFO credit window and an adapter call have different limits. A 64-byte call cannot hold a 64-byte payload plus its SPI header. | [Specify all three limits](architecture.md#driver-contract). The local copy example exercises short reads and generation changes. The [FIFO](prompts/18_pram-engine.md) and [handoff](prompts/21_buffer-handoff.md) stages need real command vectors and failure injection. |
-| High | An application can repeat an old measurement while exchange continues. A successful transfer alone gives no sample age or output authority. | Preserve source identity and expiry at the application boundary. [Test stalled acquisition and recovery](verification.md#optional-external-interoperability) even when the link stays up. |
-| Medium | A general board recommendation favored direct access. A first compatibility-mode sensor should be independently usable. | Keep LAN9252 plus external EEPROM and 0x80 first for driver verification. Leave board choice open, retain 53/54 profiles and qualify 0x82 separately. |
-| Medium | CI compiled only the checkout. Two identical lists could pass even if the IDF exclusion key disappeared. | Check the manifest structure and [real archives](../scripts/check_package.py), including deliberately unlisted files. Build an isolated consumer, with a different component directory name. |
-| Medium | Consumers lacked a supported source list, version identity and independent header checks. | Use [one source list](../cmake/LAN925xSources.cmake), [checked-in metadata](../include/LAN925x/Version.h), separate header builds and [standalone clients](../examples/README.md). |
-| Open | [LICENSE](../LICENSE) records no selected open-source license. | Keep the current terms. A peer project's license does not decide the distribution terms for this repository. |
-
-## Review of the seven original decisions
-
-| Decision | Disposition | What could change it |
-| --- | --- | --- |
-| D01 · One family library | Keep one resource lookup. Separate command framing by documented part and PDI. | Add a profile only with identity, command and fault vectors for that combination. |
-| D02 · Part preference | Separate the first software reference from the compact board recommendation. | Select hardware after checking the actual pin budget, board availability and measured workload. |
-| D03 · Four-wire SPI and external EEPROM | Keep for first bring-up. This removes MCU EEPROM service from the startup path. | Revisit emulation after reset, error and subsequent EEPROM requests have bounded service. |
-| D04 · Caller-owned C++17 core | Keep. Define limits and late completion at the adapter boundary. | A backend unable to bound or retire its calls needs separate recovery evidence before use. |
-| D05 · Stack in firmware | Keep. The stack and application jointly define the device profile and own its lifecycle. | Extract an optional adapter only after two consumers demonstrate the same integration. |
-| D06 · SYNC as timing reference | Keep. Identify sample origin, conversion delay and uncertainty independently of exchange cadence. | Require measured timing across modes, clock loss and reacquisition before scheduling dependent outputs. |
-| D07 · Separate evidence | Keep. Pin references and distinguish simulated data, compiled firmware, bench measurements and master tests. | Recheck affected evidence after a change of part, revision, board, SDK or access mode. |
+The portable chip library fits under a measurement service that owns
+its bus, scheduling, stack and application data. See the [design decisions](decisions.md)
+and [consumer contract](architecture.md#consumer-contract) for the boundaries.
+The [verification record](verification.md) separates host tests, firmware
+builds and open physical work.
 
 ## Which conventions carry over?
 
@@ -54,14 +30,13 @@ arithmetic overflow and device capacity boundaries. Retain this calculation
 contract. It cannot certify address placement, minimum SyncManager lengths,
 object mappings, throughput or latency.
 
-Introduce transport configuration and typed operation status alongside
-the first scripted transport. Distinguish invalid requests, incomplete work,
-native transfer errors, cleanup failures and possible side effects. Keep
-calculator outcomes independent of controller health. A command table,
-diagnostic CLI, board-specific backend and live fixture require actual
-operations to exercise. None is needed to size RAM.
+The [read-only SPI probe](host-probe.md) checks host identity.
+[Compatibility startup](architecture.md#compatibility-startup) then
+issues CSR commands to validate the core. Preserve the difference
+between a read-only probe and commands that can leave work in progress.
 
-The [verification record](verification.md) distinguishes host tests, target
-builds and open physical work. The later [profile review](reports/prompt_1.md) established a declaration
-policy. The [implementation plan](prompts/README.md) tracks remaining
-work, including board evidence for exact revisions and pin multiplexing.
+The [FIFO](architecture.md#compatibility-fifo-control) can grant 64 bytes
+of payload. A 64-byte SPI exchange also needs room for its header.
+[Buffer tests](../tests/test_buffer_handoff.cpp) exercise handoff across
+multiple commands. Even a complete transfer leaves sample freshness and
+output authority with the [application](architecture.md#integrating-a-measurement-node).

@@ -54,7 +54,7 @@ Each word starts with its low byte. Unassigned fields must be zero.
 | 4 | All 16 bits of station alias at 0012. | 231 / 301 / 322 |
 | 5 | ASIC 0142 bit 15 also feeds 0510 bit 2 for MI link detection. Bit 7 enables MI writes to PHY register 9. On 53/54 bit 14 enables ERRLED and bit 6 selects STATE_RUNLED. | 244, 264–265 / 313, 335–336 / 334, 357–358 |
 | 6 | Reserved 0144. | 244 / 313 / 334 |
-| 7 | CRC-8 in byte 14. The codec requires zero in byte 15 as a conservative image rule. | [Checksum evidence](prompts/42_config-area.md) |
+| 7 | CRC-8 in byte 14. The codec requires zero in byte 15 as a conservative image rule. | [Checksum evidence](reports/prompt_42.md) |
 
 Keep `unloadedClockBits` zero in new images. It preserves 0141 bits 3 and
 2 in place for exact comparisons. EEPROM cannot program the LATCH and
@@ -70,7 +70,7 @@ that these settings changed.
 `configCrc` starts at FFh, processes bytes 0–13 most significant bit
 first with polynomial 07h and returns the remainder without inversion.
 The data sheets flag an error without specifying the algorithm.
-The [pinned image review](prompts/42_config-area.md) supplies the rule.
+The [pinned image review](reports/prompt_42.md) supplies the rule.
 A correct checksum can coexist with invalid settings. The CDh vector
 sets bit 7 of the Microchip SPI configuration byte.
 

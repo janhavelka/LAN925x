@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b started on main at `31d507cd32b0775815b1163cc06d00022e84c64d`,
 equal to origin/main.
-Eligibility selected [24](../prompts/24_watchdogs.md) with 23 complete.
+Eligibility selected [24](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/24_watchdogs.md) with 23 complete.
 Checked [checked-writes](prompt_13.md), the [CSR read seam](prompt_10.md)
 and [event service](prompt_23.md) against the current implementation,
 tests and package inputs. The following focused checks cover working
@@ -183,7 +183,7 @@ Reverified the SDK pin, 19 component objects, ELF and binary for each
 of the three existing ESP32-S3 builds.
 
 Only the ledger, report and index changed for closure. Eligibility selects
-[25](../prompts/25_clock-observations.md) next. Hosted CI deferred.
+[25](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/25_clock-observations.md) next. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 Zero-count behavior, DL reload order and byte-specific acknowledgement
 remain open for [bench 70](../prompts/70_interrupt-capture.md).

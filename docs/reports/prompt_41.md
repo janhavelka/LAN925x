@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified main equal to origin/main at the phase b base
 `d8fc4e1f9dc8cdd5e8ee54ef2b812177ebaebd31`.
-Eligibility selected [41](../prompts/41_arduino-console.md) with 40
+Eligibility selected [41](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/41_arduino-console.md) with 40
 complete. Reviewed [standalone evidence](prompt_39.md), the shared
 console, cases, [S3 adapter constraints](../reference/esp-idf.md),
 examples, package inputs and the local workflow. Results below cover
@@ -118,7 +118,7 @@ Its phase b edit receipt on `d8fc4e1` passed both inventory checks,
 whitespace, strict Release configure and build, 45/45 native suites,
 eligibility, reports, repository integrity and 17 repository tests.
 
-Reviewed the entire 16-file change against [prompt 41](../prompts/41_arduino-console.md),
+Reviewed the entire 16-file change against [prompt 41](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/41_arduino-console.md),
 the standalone evidence and the shared console and port contracts.
 Two fresh parallel read-only reviews covered sources and rights and
 independent vectors. No Arduino dependency entered the portable driver,

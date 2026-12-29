@@ -10,7 +10,7 @@ Checks: PASS
 ### Phase b delivery
 
 The wrapper verified main equal to origin/main at `274d38ab36e7873eb0841d4f75b2042b27d1c1b3`
-after 45 closed. Eligibility selected [46](../prompts/46_phy-maintenance.md).
+after 45 closed. Eligibility selected [46](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/46_phy-maintenance.md).
 Checked [14](prompt_14.md), [30](prompt_30.md) and [39](prompt_39.md)
 against reset recovery, MII ownership, the chip model, registered tests
 and package consumers. Results below cover the working changes on this

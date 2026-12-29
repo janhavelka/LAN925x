@@ -267,7 +267,7 @@ integrity and all 13 repository tests.
   without another CS session.
 
 Closure changes only the ledger, report and index. Eligibility selected
-[prompt 13](../prompts/13_csr-write.md) with twelve complete.
+[prompt 13](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/13_csr-write.md) with twelve complete.
 
 ### Verification limits
 

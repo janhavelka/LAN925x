@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [28](28_eeprom-read.md), [30](30_phy-status.md), [31](31_host-timers.md), [32](32_pin-functions.md), [40](40_idf-exerciser.md), [67](67_startup-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [28](../reports/prompt_28.md), [30](../reports/prompt_30.md), [31](../reports/prompt_31.md), [32](../reports/prompt_32.md), [40](../reports/prompt_40.md), [67](67_startup-capture.md)
 
 ## Source audit
 
@@ -20,7 +20,7 @@ new load, against an external interval. Observe LED overrides and one
 permitted output on a benign load. Compare link, negotiated mode and error
 counters with an identified partner while unplugging one port at a time. Have
 the master hand the EEPROM to the host and read a few words with
-[prompt 28](28_eeprom-read.md), then compare them with the external reader.
+[prompt 28](../reports/prompt_28.md), then compare them with the external reader.
 
 ## Acceptance tests
 

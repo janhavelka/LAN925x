@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified main equal to origin/main at the phase b base
 `710a5fdc01664f91613d8bc0e0108d2f5341df56`.
-Eligibility selected [44](../prompts/44_clock-controls.md) with 43 complete.
+Eligibility selected [44](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/44_clock-controls.md) with 43 complete.
 Checked [SYNC](prompt_26.md), [LATCH](prompt_27.md) and
 [standalone verification](prompt_39.md) against their implementations,
 model, CTest registration, field assignments and package checks. The

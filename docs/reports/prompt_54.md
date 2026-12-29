@@ -10,7 +10,7 @@ Checks: PASS
 ### Phase b, long spans and offline SETCFG
 
 The first checkpoint started from `08fcaa2ebf1f5ffb96a8b3a2e0b23cd3a2b1979f`.
-Eligibility selected [54](../prompts/54_direct-rates.md) with 53 complete.
+Eligibility selected [54](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/54_direct-rates.md) with 53 complete.
 Checked [direct parity](prompt_53.md) against the current startup recipe,
 system and core framing, direct span planning, model and tests. Results
 below cover working changes on that base.
@@ -465,7 +465,7 @@ completion of the remaining frame.
   build includes them. No firmware rebuild was needed in this phase.
 
 Closure changes only the ledger, report and index. Eligibility selects
-[55](../prompts/55_lane-transport.md) with 54 complete.
+[55](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/55_lane-transport.md) with 54 complete.
 
 ### Evidence limits
 

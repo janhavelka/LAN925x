@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `be52b77011027afdd87fa8090a176648c9c04fab`.
-Eligibility selected [51](../prompts/51_direct-reads.md) with 50 complete.
+Eligibility selected [51](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/51_direct-reads.md) with 50 complete.
 Reviewed [11](prompt_11.md) against CompatibilityStartup and the ordered
 recipe, [12](prompt_12.md) against the field rules and passive vectors,
 and [50](prompt_50.md) against DirectPlan, the model and system framing.
@@ -41,7 +41,7 @@ The following local results cover the working changes on this base.
   [shared PDI row](../reference/chip-inventory.json) with `direct_reads`
   and `field_access`. The console assumes compatibility transfers.
   Enabling it for a direct fixture before buffer and operation checks
-  in [52](../prompts/52_direct-writes.md) and [53](../prompts/53_direct-parity.md)
+  in [52](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/52_direct-writes.md) and [53](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/53_direct-parity.md)
   could address the wrong registers. Keep its case and command closed.
 
 ### Source and wire audit
@@ -198,4 +198,4 @@ Closure changes only the ledger, report and index. Hosted CI remains
 deferred. No Clang, ASan, Arduino, hardware, interoperability or
 conformance result. Test actual timing and pin margins in
 [78](../prompts/78_direct-capture.md). WAIT_ACK and faster rates stay
-closed until [54](../prompts/54_direct-rates.md).
+closed until [54](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/54_direct-rates.md).

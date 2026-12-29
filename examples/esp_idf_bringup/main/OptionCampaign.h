@@ -18,22 +18,14 @@ struct Settings {
     const std::uint8_t* image;
 };
 
-inline OperationResult validate(const CompatibilityResult& r, const Settings& s) {
-    auto result = r.detail;
-    if (result.code == Code::Success &&
-        (r.validation.straps != s.straps || r.validation.deviceEmulation != false))
-        result.code = Code::ConfigurationMismatch;
-    return result;
-}
-
 inline OperationResult startup(Controller& chip, const Settings& s, std::int64_t end, bool stepped) {
-    if (!stepped) return validate(chip.startup(end,{8,8,4}),s);
+    if (!stepped) return Fixture::validate(chip.startup(end,{8,8,4}),s.straps);
     Controller::Startup work(chip);
-    return validate(finish(work,work.start(end,{8,8,4})),s);
+    return Fixture::validate(finish(work,work.start(end,{8,8,4})),s.straps);
 }
 
 inline OperationResult scratch(Controller& chip, unsigned address, unsigned size, bool restore,
-                               bool readOnly, std::int64_t end) {
+                               std::int64_t end) {
     std::uint8_t saved[128]{}, data[128]{};
     if (size > sizeof saved) return {};
     Controller::FifoRead read(chip);
@@ -48,10 +40,6 @@ inline OperationResult scratch(Controller& chip, unsigned address, unsigned size
     };
     auto r = get(saved);
     if (r.code != Code::Success) return r;
-    if (readOnly) {
-        campaign::bytes(saved,size);
-        return r;
-    }
     for (unsigned i = 0; i < size; ++i)
         data[i] = static_cast<std::uint8_t>(address + 17 * i + 31 * (address >> 12));
     r = put(data);
@@ -263,7 +251,7 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
             return OperationResult{Code::ConfigurationMismatch};
         return restored.detail;
     }
-    case 8: return scratch(chip,t.c ? t.c : 0x1100,t.b ? 128u : 16u,true,false,end);
+    case 8: return scratch(chip,t.c ? t.c : 0x1100,t.b ? 128u : 16u,true,end);
     case 9: return campaign::handoff(chip,{Action::Manager,0,0,0},end,wait);
     case 10: return chip.readIrq(end).detail;
     case 11: {
@@ -273,14 +261,14 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
     case 12:
         std::puts("cut armed");
         if (std::fflush(stdout) || std::ferror(stdout)) return {};
-        return scratch(chip,t.c ? t.c : 0x1100,16,false,false,end);
+        return scratch(chip,t.c ? t.c : 0x1100,16,false,end);
 #if LAN925X_ENABLE_MULTI_LANE
     case 13: case 14: {
         if (t.b) {
             const auto entry = chip.setSqi(true,end);
             if (entry.code != Code::Success) return entry;
         }
-        auto r = scratch(chip,0x1100,4,true,false,end);
+        auto r = scratch(chip,0x1100,4,true,end);
         if (r.code != Code::Success || !t.b) return r;
         return chip.setSqi(false,end);
     }

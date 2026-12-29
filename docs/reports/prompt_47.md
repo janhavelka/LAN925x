@@ -10,7 +10,7 @@ Checks: PASS
 ### Phase b · Chip model
 
 The wrapper verified main equal to origin/main at `1299df0988430186120ce2b78e511656d576d9bf`
-after [46](prompt_46.md) closed. Eligibility selected [47](../prompts/47_signal-quality.md).
+after [46](prompt_46.md) closed. Eligibility selected [47](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/47_signal-quality.md).
 Checked [14](prompt_14.md) against Reset.cpp and test_reset.cpp and
 [45](prompt_45.md) against Mii.cpp, PhyMmd.cpp and test_mmd.cpp.
 Selected PHY reset already has a separate scope. Keep signal quality

@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified main equal to origin/main at the phase b base
 `91ad0e7a093c926e204edba17a88350eb4b8bd28`.
-Eligibility selected [43](../prompts/43_eeprom-maintenance.md) after
+Eligibility selected [43](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/43_eeprom-maintenance.md) after
 42 completed prompts. Checked [recovery](prompt_14.md), the
 [external read](prompt_28.md) and [standalone evidence](prompt_39.md)
 against the controller, grouped CSR engine, model, inventory, tests and
@@ -125,7 +125,7 @@ The phase b edit receipt on `91ad0e7` passed both inventory checks,
 whitespace, native configure and build, 47 tests, eligibility, reports,
 repository integrity and the repository tests. Reviewed the full
 24-file change against the three producer contracts and the
-[operation result](../prompts/4_operation-result.md) requirements.
+[operation result](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/4_operation-result.md) requirements.
 Two fresh parallel read-only reviews covered sources and rights and
 independently derived test vectors. Reverified all 32 cached PDFs and
 checked the tables and notes above. All parts share the three command

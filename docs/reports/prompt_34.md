@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `bb0669fcca3a610d58527369cb9b22e944a7a599`.
-Eligibility selected [34](../prompts/34_stack-access.md) with 33 complete.
+Eligibility selected [34](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/34_stack-access.md) with 33 complete.
 Checked the producer reports for [AL/DL](prompt_15.md),
 [buffer handoff](prompt_21.md), [events](prompt_23.md),
 [watchdogs](prompt_24.md), [SYNC](prompt_26.md),
@@ -256,7 +256,7 @@ bus traffic. The adapter exceptions above still apply.
   the caller explicitly cleared the error for a new pass.
 
 Closure changes only this report, the index and the ledger. Eligibility
-selects [35](../prompts/35_portable-consumer.md) with 34 complete.
+selects [35](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/35_portable-consumer.md) with 34 complete.
 Hosted CI deferred.
 Clang and ASan unrun. No hardware, real stack, master interoperability
 or conformance evidence. Physical handoff, event and timing checks

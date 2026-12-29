@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified main equal to origin/main at the phase b base
 `5ccd0d49b31e2c1c783fd6f1b35a6a2168ffbf38`.
-Eligibility selected [40](../prompts/40_idf-exerciser.md) with 39 complete.
+Eligibility selected [40](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/40_idf-exerciser.md) with 39 complete.
 Checked the [port](prompt_7.md) and [fixture runner](prompt_38.md) contracts,
 the shared cases and console, SDK wait audit, package inputs and build list.
 Results cover the working changes on this base. No public API, library

@@ -152,7 +152,7 @@ or caller buffer to update. The descriptor and staging storage stay alive.
   without native and cleanup errors. Each failure preserved the prior
   totals, published no word, retired before release and prevented reuse.
 - Closure changes only this report, the index and the ledger. The checker
-  selected [prompt 8](../prompts/8_startup-recipe.md) after closure.
+  selected [prompt 8](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/8_startup-recipe.md) after closure.
 
 Hosted GCC, Clang,
 sanitizer, package and ESP32-S3 jobs remain deferred. No local Clang or

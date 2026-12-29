@@ -10,7 +10,7 @@ Checks: PASS
 ### Phase b delivery
 
 Phase b started at `7aea3bb320bdda4dd96df36800a086f9e9ddc4c0`.
-Eligibility selected [32](../prompts/32_pin-functions.md) with 31 complete.
+Eligibility selected [32](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/32_pin-functions.md) with 31 complete.
 Checked [prompt 13](prompt_13.md), the actual checked write path, startup
 strap checks, field ownership, tests and package inputs. Focused checks
 cover the changes on this base for four-wire Microchip SPI 0x80 with an
@@ -196,7 +196,7 @@ PHY masks agree with the pages above.
   won. After commit the network value remained 1440h.
 
 Closure changes only this report, the index and the ledger. Eligibility
-selects [prompt 33](../prompts/33_diagnostics.md) with 32 complete.
+selects [prompt 33](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/33_diagnostics.md) with 32 complete.
 Hosted CI is deferred. No Clang, ASan, physical, interoperability or
 conformance evidence. [Bench 72](../prompts/72_services-capture.md)
 must verify the listed nets, indicator response, direction, refusal

@@ -1,6 +1,6 @@
 # Compatibility campaign preparation
 
-[Cases 65–74](prompts/86_campaign-baseline.md) cover one board and one
+[Cases 65–74](reports/prompt_86.md#paths-and-independent-checks) cover one board and one
 four-wire compatibility profile per workspace. The runner operates on
 files only. This stage grants no physical permission. [Rehearsal](prompts/88_campaign-rehearsal.md)
 and [attended entry](prompts/89_hil-campaign.md) remain prerequisites.

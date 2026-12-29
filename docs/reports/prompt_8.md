@@ -88,7 +88,7 @@ The usage guide records that limitation.
 - A synthetic LAN9252 SPI configuration area with zero sub-configuration
   failed at `0150` on a LAN9253 expecting event output. Independently
   recomputed checksum `E9` over `80` followed by thirteen zero bytes,
-  cross-checking the two [reference vectors](../prompts/42_config-area.md).
+  cross-checking the two [reference vectors](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/42_config-area.md).
   The test uses loaded fields with the checksum error bit clear. Images identical
   in every observed field require independent identification.
 - A parallel independent vector review passed 2,765,440 cases under GCC
@@ -172,7 +172,7 @@ The usage guide records that limitation.
 - All 32 files in each phase c package matched the accepted checkout,
   comparing the serialized ESP-IDF manifest as YAML. Closure changes only
   this report, the index and the ledger. The prompt checker selected
-  [prompt 9](../prompts/9_access-state.md) after closure.
+  [prompt 9](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/9_access-state.md) after closure.
 
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs are deferred.
 No local Clang or ASan run, hardware access, live startup, physical timing,

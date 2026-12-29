@@ -188,7 +188,7 @@ window remains bench-unverified pending [prompt 68](../prompts/68_ram-capture.md
   burst counts.
 
 Closure changes only the ledger, index and this report. Eligibility
-selected [prompt 18](../prompts/18_pram-engine.md) with 17 complete.
+selected [prompt 18](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/18_pram-engine.md) with 17 complete.
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware, timing, interoperability or
 conformance evidence.

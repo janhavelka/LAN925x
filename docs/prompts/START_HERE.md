@@ -1,4 +1,4 @@
-# Start or resume implementation
+# Resume campaign preparation
 
 Read [AGENTS.md](../../AGENTS.md), the [plan](README.md), [common rules](COMMON.md)
 and [coverage map](COVERAGE.md). From the repository root run
@@ -15,9 +15,8 @@ selection, including physical prompts, reviews and resumed runs.
 
 | Goal | Command |
 | --- | --- |
-| First complete software target, the [standalone check](39_standalone-checks.md) | `python3 scripts/check_promptset.py --target 39 --next` |
-| Finish the software and rehearse every HIL case offline | `--target 88` |
-| Prepare for one attended HIL campaign | `--target 89` |
+| Finish the software and rehearse every HIL case offline | `python3 scripts/check_promptset.py --target 88` |
+| Prepare for one attended HIL campaign | `python3 scripts/check_promptset.py --target 89` |
 
 Targets 65–85 select the campaign and its preparation. They cannot dispatch
 an individual bench prompt. Preview the full list and software still due with

@@ -26,30 +26,34 @@ unfamiliar board by writing alternate mode selections.
 
 The parallel bus uses `0x88–0x8D` on all parts, `0x8E/0x8F` on 54, the direct
 mapped `0x90–0x95` on 53 and 54 and `0x96/0x97` on 54 (52 p. 296, 53 p. 368,
-54 p. 390). See the [planned bus transport](prompts/57_parallel-cycles.md). Select the register map by PDI
+54 p. 390). See [compatible HBI](architecture.md#compatible-parallel-controller)
+and [direct HBI](architecture.md#direct-parallel-controller). Select the register map by PDI
 and the command framing by part. In particular 53/54 still use their own
 read termination and length rules in 0x80.
 
 ## Cold start and register spaces
 
-For the initial external-EEPROM profile, verify the host interface before the
-device ID. Use a single absolute deadline across all polling and transfers.
+For Microchip SPI with external EEPROM, verify the host interface before
+the device ID. Use a single absolute deadline across all polling and transfers.
+The [Beckhoff probe](architecture.md#beckhoff-spi) reads PDI Control first.
 
 | Step | SPI 0x80 address | SPI 0x82 address | Acceptance |
 | --- | --- | --- | --- |
 | 1. BYTE_TEST | 0x0064 | 0x3064 | 32-bit value 0x87654321. SPI payload bytes 21 43 65 87 in hex. |
 | 2. HW_CFG | 0x0074 | 0x3074 | READY bit 27 is set. Other bits have independent meanings. |
 | 3. ID_REV | 0x0050 | 0x3050 | Bits 31–16 match 0x9252, 0x9253 or 0x9254. Save the low 16-bit revision. |
-| 4. ESC PDI Control | Indirect | 0x0140 | The loaded PDI must agree with the declaration. On 53/54 also compare PDI Configuration 0x0150. |
+| 4. ESC PDI and configuration | Indirect | 0x0140, 0x0141 | Check the loaded PDI and record Device Emulation. On 53/54 also compare PDI Configuration 0x0150. |
 | 5. ESC DL and EEPROM status | Indirect | 0x0110–0x0111, 0x0502–0x0503 | Require DL bit 0 and check busy, loading, errors, expected memory and emulation. |
-| 6. ESC capability bytes | Indirect | 0x0004–0x0006 | Compare FMMU count, SM count and RAM size with the expected part. |
+| 6. ESC identity and capabilities | Indirect | 0x0000–0x0006 | Compare type, revision, build, FMMU count, SM count and RAM size with the expected part. |
+| 7. Product ID | Indirect | 0x0E00, 0x0E04 | Check the silicon revision and sampled straps as separate words. |
 
 Reject missing, inconsistent or unsupported declarations before traffic.
 The [read-only host probe](host-probe.md) ends after step 3.
 Check the ID against the declared part and allowed revision. A host match
 alone cannot confirm the loaded PDI or authorize application writes.
 
-Steps 4–6 require the mode-specific access path. In 0x80 even a core *read*
+Steps 4–7 follow the [field order](reference/registers.md#offline-read-order)
+for the selected access path. In 0x80 even a core *read*
 requires a host write to ECAT_CSR_CMD. After a host match, [indirect
 validation](architecture.md#compatibility-startup) may issue only the reviewed read commands
 needed for validation. Check idle before issuing each command, poll busy

@@ -1,13 +1,13 @@
-# Which prompt covers which chip function
+# Feature coverage
 
-Use the numbered [plan](README.md) to open a prompt. The [ledger](PROGRESS.md)
-and [reports](../reports/index.md) show actual progress. A number identifies
-a task or a campaign case and never a support claim.
+The host column refers to [evidence reports](../reports/index.md) and
+the [remaining work](README.md). Check each report for the tested
+configuration, revision and limits.
 
-Bench numbers 65–85 name the [21 case specifications](README.md#hil-cases)
-inside [89](89_hil-campaign.md). [86](86_campaign-baseline.md) prepares
-65–74, including the startup app work previously in 67. [87](87_campaign-options.md)
-prepares 75–85. [88](88_campaign-rehearsal.md) rehearses all branches,
+Bench numbers 65–85 identify the [21 cases](README.md#hil-cases)
+inside [campaign 89](89_hil-campaign.md). The [baseline runner](../reports/prompt_86.md)
+covers cases 65–74 offline. [Prompt 87](87_campaign-options.md)
+prepares 75–85 and [88](88_campaign-rehearsal.md) rehearses all branches,
 reports and failure paths before a fixture is connected.
 
 ## Feature map
@@ -47,8 +47,8 @@ supply the starting inventory.
 | Direct SPI `0x82` on 53/54 | 50–53 | 78 | |
 | SETCFG, WAIT_ACK, long frames and higher direct clocks | 54 | 79 | Port that can pause a command |
 | Dual, quad and SQI transfers on `0x80` and `0x82` | 55, 56 | 80 | Four routed data lines |
-| Parallel bus, compatible modes `0x88–0x8F` | 57, 58, 60 | 81 | `bus-cycles` covers plans and `parallel-legacy` covers host parity and recovery. `parallel-port` exercises the ESP32-S3 dual-ALE GPIO adapter for `0x8A` and `0x8B`. Physical checks remain open. |
-| Parallel bus, direct mapped modes `0x90–0x97` on 53/54 | 57, 59, 60 | 81 | `parallel-direct` covers native cycles, window parity and recovery. `parallel-port` exercises the ESP32-S3 adapter for `0x92` and `0x93`, including WAIT_ACK. Other addressing families need a caller port. Physical checks remain open. |
+| Compatible HBI, `0x88–0x8D` on all parts and `0x8E–0x8F` on 54 only | 57, 58, 60 | 81 | The ESP32-S3 dual-ALE example covers `0x8A` and `0x8B`. Other addressing modes need a caller port. |
+| Direct HBI, `0x90–0x95` on 53/54 and `0x96–0x97` on 54 only | 57, 59, 60 | 81 | The ESP32-S3 example covers `0x92` and `0x93`, including WAIT_ACK. Other addressing modes need a caller port. |
 | Beckhoff SPI `0x05` on 53/54 | 61 | 82 | `beckhoff-spi` covers frames, mapped access, termination faults and recovery. The ET1100 source comparison and hardware timing remain open. |
 | EEPROM emulation on 53/54 | 62, 63 | 83 | `eeprom-emulation` and `emulation-modes` cover all six selectors, image validation and port handoff with synthetic commands. Storage and content remain caller-owned. |
 | Access for a slave stack | 34 | 69 | The stack and its adapter |
@@ -66,17 +66,12 @@ These functions stay refused, because the host has no way to use them.
 
 ## Close gaps by feature
 
-[Prompt 3](3_chip-inventory.md) creates the [chip inventory](../reference/chip-inventory.json) from the data
-sheets before looking at the code. Each later prompt fills in the rows it
-owns. [Prompt 39](39_standalone-checks.md) fails if an applicable row has no tested
-operation, tested refusal, bench procedure, exclusion or named evidence gap.
-Rows of optional functions stay open there. [Prompt 64](64_complete-checks.md)
-reconciles all-feature CTest results and requires a driver test for each
-software disposition. The inventory maps applicable functions to bench
-cases by owning prompt or row. Board and peer rows declare their case
-numbers explicitly.
-Keep the inventory as the only list. Do not start a second table of
-operations, commands or cases.
+The [chip inventory](../reference/chip-inventory.json) maps each
+operation to source pages, host tests and outstanding bench cases.
+The [standalone checks](../../CONTRIBUTING.md#standalone-acceptance)
+leave optional functions open in the default configuration. The
+all-options run requires a driver test for each software disposition.
+Board and peer rows declare their case numbers explicitly.
 
 A public operation needs a positive test against independent expected bytes
 and a refusal or failure test. For a function the network owns, test the

@@ -13,8 +13,8 @@ its distribution terms independently.
 
 ## Portable library conventions
 
-The [foundation audit](library-comparison.md) compares repository layout,
-builds, public API and transport ownership across the chip libraries.
+The [library comparison](library-comparison.md) covers repository layout,
+builds, the public API and transport ownership across the chip libraries.
 
 | Reference | What to reuse or compare |
 | --- | --- |

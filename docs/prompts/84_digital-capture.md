@@ -3,18 +3,18 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [42](42_config-area.md), [65](65_fixture-admission.md)
+Prerequisites in [sequence](SEQUENCE.json) · [42](../reports/prompt_42.md), [65](65_fixture-admission.md)
 
 ## Source audit
 
 [LAN9254 digital I/O board](../reference/boards.md#lan9254-digital-io-board),
-the pin map and image words from [prompt 42](42_config-area.md), and the
+the pin map and image words from [prompt 42](../reports/prompt_42.md), and the
 digital I/O timing on 52 p. 200, 53 p. 266 and 54 p. 287.
 
 ## Fixture and procedure
 
 Use a board configured for PDI `0x04`. Read its EEPROM with an external
-reader, decode words 0 to 7 with [prompt 42](42_config-area.md) and compare
+reader, decode words 0 to 7 with [prompt 42](../reports/prompt_42.md) and compare
 the result with the board. Drive only isolated indicators or logic inputs. A
 network master writes the outputs at `0x0F00` and reads the inputs from
 process RAM. No host driver runs in this mode.

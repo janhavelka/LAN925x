@@ -158,7 +158,7 @@ Only the private seam can supply the recipe observations in this phase.
 - All 35 files in each phase b extraction matched the accepted checkout,
   comparing the serialized component manifest as YAML. The 65,376 vectors
   passed again per extraction. Closure changes only this report, the index
-  and the ledger. The checker selected [prompt 10](../prompts/10_csr-read.md).
+  and the ledger. The checker selected [prompt 10](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/10_csr-read.md).
 
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred.
 No local Clang or ASan run, hardware access, live startup, interoperability

@@ -1,5 +1,5 @@
 /// @file Controller.h
-/// One caller-serialized SPI controller and its access state.
+/// One caller-serialized LAN925x controller and its access state.
 #pragma once
 
 #include "LAN925x/FifoPlan.h"

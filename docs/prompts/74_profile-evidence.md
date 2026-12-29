@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [39](39_standalone-checks.md), [66](66_wire-capture.md), [67](67_startup-capture.md), [68](68_ram-capture.md), [69](69_manager-capture.md), [70](70_interrupt-capture.md), [73](73_load-recovery.md)
+Prerequisites in [sequence](SEQUENCE.json) · [39](../reports/prompt_39.md), [66](66_wire-capture.md), [67](67_startup-capture.md), [68](68_ram-capture.md), [69](69_manager-capture.md), [70](70_interrupt-capture.md), [73](73_load-recovery.md)
 
 ## Source audit
 

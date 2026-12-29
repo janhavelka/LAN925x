@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `cc93ebaedd9b2a7fc0e9b6da1ebdc653d49b71f9`.
-Eligibility selected [50](../prompts/50_direct-timing.md) with 49 complete.
+Eligibility selected [50](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/50_direct-timing.md) with 49 complete.
 Checked [6](prompt_6.md) against SystemAccess.cpp, SystemTiming.h and
 system_frames, [8](prompt_8.md) against StartupRecipe.cpp and startup_recipe,
 and [39](prompt_39.md) against standalone reconciliation, the chip inventory
@@ -32,7 +32,7 @@ on four-wire LAN9253/54 SPI 0x82 with external configuration EEPROM,
 declared revision and reset dummy counts. Only FASTREAD and writes at
 10–12 MHz with 1–127 valid bytes return frames. READ can report timing
 constraints. Pauses, WAIT_ACK, changed dummies and longer payloads
-remain for [54](../prompts/54_direct-rates.md). LAN9252 is rejected.
+remain for [54](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/54_direct-rates.md). LAN9252 is rejected.
 Keep each command in the core or RAM window. System DWORDs stay on the
 existing path. No access grant, callbacks, deadlines, device effects,
 recovery flags or changes to compatibility startup. A live console command

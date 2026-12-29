@@ -11,7 +11,7 @@ Checks: PASS
 
 The wrapper verified main equal to origin/main at the phase b base
 `8e761952cb0906171887dbe14395271a21e783ea`.
-Eligibility selected [42](../prompts/42_config-area.md) after 41 completed.
+Eligibility selected [42](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/42_config-area.md) after 41 completed.
 Checked [startup](prompt_8.md) against the PDI names, validation recipe and
 its tests, and [standalone evidence](prompt_39.md) against the inventory,
 archive and package checks. Results cover the working changes on that base.

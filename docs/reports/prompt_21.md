@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main and origin/main at
 `5ce46787d33f7f0323dfcbfb324083acfb2d1b15`. Eligibility selected
-[21](../prompts/21_buffer-handoff.md) with 20 complete. Compared
+[21](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/21_buffer-handoff.md) with 20 complete. Compared
 [FIFO reads](prompt_19.md) and [writes](prompt_20.md) with the live
 window, engine, status and recovery paths. The focused checks below
 cover the working changes on this base.
@@ -196,7 +196,7 @@ four other driver mutations from phase c.
   The failed session refused a second launch without traffic.
 
 Closure changes only the ledger, report and index. Eligibility selects
-[prompt 22](../prompts/22_host-irq.md) with 21 complete.
+[prompt 22](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/22_host-irq.md) with 21 complete.
 Hosted CI deferred. No Clang, ASan, physical
 timing, hardware, interoperability or conformance run. The model
 assumes valid network frames and simulates byte boundaries independently

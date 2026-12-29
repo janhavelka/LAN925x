@@ -207,7 +207,7 @@ and 951 first-burst cutoffs. The inventory self-test passed 309 rows and
   26,424 burst cutoffs and 444 refusals.
 
 Closure changes only this report, the index and the ledger. Eligibility
-selected [prompt 20](../prompts/20_fifo-write.md) with 19 complete.
+selected [prompt 20](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/20_fifo-write.md) with 19 complete.
 Hosted CI remains deferred. No local Clang or ASan run, physical timing,
 hardware, interoperability or conformance evidence. Upper range aliasing
 and manager effects remain for [prompt 68](../prompts/68_ram-capture.md)

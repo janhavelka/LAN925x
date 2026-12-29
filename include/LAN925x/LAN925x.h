@@ -1,5 +1,5 @@
 /// @file LAN925x.h
-/// Portable C++17 API for memory planning, register lookup, SPI probing and startup checks.
+/// Portable C++17 API for LAN925x planning, controller access and process data transfers.
 #pragma once
 
 #include "LAN925x/Capabilities.h"

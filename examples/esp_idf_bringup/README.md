@@ -309,9 +309,12 @@ segmented profiles, SETCFG and long frames.
   discards that count and reports `invalidCount` unless the backend
   already supplied an error. Valid counts and cleanup errors survive.
 
-The direct example accepts 10, 20 and 40 MHz in mode 0, with actual
-divider verification. The planner also checks the selected timing
-method. No GPIO path, SCK or WAIT_ACK timing is qualified.
+The ordinary direct port accepts 10, 20 and 40 MHz in mode 0. Only
+the [optional campaign build](../../tools/campaign_firmware.py) also admits
+the 13,333,333 Hz profile with `higherDirectClock`. The 12 MHz campaign
+profile requires an external adapter. The port checks the SDK readback
+in whole kHz. The planner also checks the selected timing method.
+No GPIO path, SCK or WAIT_ACK timing is qualified.
 
 ## Port contract
 

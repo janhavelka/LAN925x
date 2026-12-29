@@ -11,7 +11,7 @@ Checks: PASS
 
 After 44 closed the wrapper verified main equal to origin/main at
 `60f3b3e1b4d2f704bd4c3a3c30f498abe8086043`.
-Eligibility selected [45](../prompts/45_phy-mmd.md). Checked
+Eligibility selected [45](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/45_phy-mmd.md). Checked
 [30](prompt_30.md) and [39](prompt_39.md) against the MII claim, recovery,
 model, inventory and package consumers. Results below cover the working
 changes on that base for four-wire Microchip SPI 0x80 with an external

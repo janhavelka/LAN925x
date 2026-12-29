@@ -364,7 +364,7 @@ documents](reference/README.md) for the actual silicon revision.
   Require a declared address, never probe for it. Verify the answer
   before [bench 75](prompts/75_phy-capture.md).
   The chapter places capture in PHY_DCQ_CFG and restarts worst values
-  on read. [Prompt 47](prompts/47_signal-quality.md) follows the register
+  on read. The [driver](architecture.md#signal-quality) follows the register
   descriptions (53 pp. 255–260, 54 pp. 276–281) and uses PHY_DCQ_CTL
   (30.21 bit 15) for both capture and the start of the next interval.
   Section 10.2.14.4 gives two peak MSE save intervals, 524,288 ns and

@@ -208,7 +208,7 @@ reports, repository integrity and all 13 repository tests.
   command, kept failed CS release separate and issued no replay.
 
 Closure changes only the ledger, index and this report. Eligibility
-selected [prompt 14](../prompts/14_reset-recovery.md) with 13 complete.
+selected [prompt 14](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/14_reset-recovery.md) with 13 complete.
 
 ### Verification limits
 

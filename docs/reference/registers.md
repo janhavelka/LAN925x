@@ -3,7 +3,7 @@
 Use this with the [SPI framing and timing guide](../spi.md). The tables
 describe silicon. The access restrictions and expected bytes below guide
 the [register catalog](register-catalog.md), [host probe](../host-probe.md)
-and planned core access. There are no measured transactions here.
+and [core access](../architecture.md#private-core-reads). There are no measured transactions here.
 
 Page numbers refer to Microchip's [LAN9252 DS00001909A](https://ww1.microchip.com/downloads/en/DeviceDoc/00001909A.pdf),
 [LAN9253 DS00003421B](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN9253-Data-Sheet-DS00003421.pdf)
@@ -38,7 +38,7 @@ use only the approved core reads needed to confirm this reset generation.
 | PDI Control | `0x0140` | Compare the byte with the declared PDI. |
 | ESC DL Status | `0x0110–0x0111` | Bit 0 must be set for process RAM access. It indicates EEPROM load and PDI operation. Bit 1 is watchdog status. |
 | FMMUs, SyncManagers, RAM size in KiB | `0x0004–0x0006` | Expect `03 04 04` for LAN9252 and `08 08 08` for LAN9253/54. These cannot distinguish 53 from 54. |
-| SPI PDI Configuration on 53/54 | `0x0150` | Compare bit 2 for event output and bits 1–0 for WAIT_ACK with the board declaration. |
+| Microchip SPI PDI Configuration on 53/54 | `0x0150` | Compare bit 2 for event output and bits 1–0 for WAIT_ACK with the board declaration. |
 
 An operational PDI does not establish a correct product image, valid
 SyncManager assignments or the Operational application state. Verify these
@@ -140,18 +140,19 @@ and the effects of manual reload under [bench 76](../prompts/76_eeprom-capture.m
 
 ### Offline read order
 
-After separate host identification, the [offline recipe](../architecture.md#offline-startup-recipe)
-accepts these ESC observations in order. Use `EscCsr` for compatibility
-and `EscDirect` for [direct startup](../architecture.md#direct-startup). All are readable
+For SPI with external EEPROM, the [offline recipe](../architecture.md#offline-startup-recipe)
+accepts these ESC observations in order after host identification.
+Use `EscCsr` for compatibility and `EscDirect` for [direct Microchip](../architecture.md#direct-startup)
+or [Beckhoff SPI](../architecture.md#beckhoff-spi). All are readable
 through the PDI. Each offset denotes a separate read. The PDI read of DL
 Status does not consume the network's DL Status event. The EEPROM command
 and acknowledgement bits are observed without a write.
 
 | ESC offsets | Bytes each | Required comparison |
 | --- | ---: | --- |
-| `0140` | 1 | PDI Control exactly `80` or `82` as declared. Keep the part-specific name on a mismatch. |
+| `0140` | 1 | PDI Control exactly `80`, `82` or `05` as declared. Keep the part-specific name on a mismatch. |
 | `0141` | 1 | Always read. Report device emulation in bit 0, which controls AL Status handling. |
-| `0150` on 53/54 only | 1 | Compare bits 2–0 against the declared event enable, WAIT_ACK active high and open drain bits. |
+| `0150` on 53/54 only | 1 | For Microchip SPI compare bits 2–0 for event enable and WAIT_ACK settings. For Beckhoff SPI compare bits 5–4 and 1–0 for sampling, CS polarity and mode. |
 | `0110`, `0502` | 2 | Take a fresh pair each poll. Once idle, require DL bit 0 and compare EEPROM mask `98A0` with `0000` or `0080` for one or two address bytes. |
 | `0000`, `0001` | 1 | Type `C0`, Revision `02` on 52 or `03` on 53/54. |
 | `0002` | 2 | Build `0000`. |
@@ -185,9 +186,11 @@ For the RST# pulse see §6.2.1.3 and the ESC Reset PDI sequence
 | PHY soft reset | PHY Basic Control bit 15 | That PHY except its NASR bits | Neither |
 
 `0x0040` is the network's copy of the system reset and read-only for the
-PDI. After the third byte the host interface itself resets, so the last CSR
-command cannot be seen to complete. Poll BYTE_TEST, then READY, then repeat
-the whole startup validation. A PHY reset ends when its bit clears, after
+PDI. The third key resets the host interface. Omit the final CSR completion
+poll and allow at least 80 ms after the final launch before recovery
+traffic. Never replay a key on a lost reply. After BYTE_TEST and READY
+recover, advance the generation and repeat startup validation.
+A PHY reset ends when its bit clears, after
 about 102 µs. The 53/54 table omits the core reset column. The text and
 RESET_CTL describe it on all parts. See [stepped resets](../architecture.md#resets)
 for the admission checks, host recovery sequence and poll limits.
@@ -196,7 +199,7 @@ Wake-on-LAN retention after a PHY reset is disputed. On pp. 179/242/263
 the PHY_WUCSR description says the settings survive until power or pin
 reset, while note 17 on LAN9252 and note 18 on LAN9253/54 say RESET_CTL
 resets NASR bits. Treat the settings as unknown and verify them before
-use. [Prompt 77](../prompts/77_wake-capture.md) covers physical verification.
+use. [Case 77](../prompts/77_wake-capture.md) covers physical verification.
 
 ## Indirect core registers
 

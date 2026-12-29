@@ -11,7 +11,7 @@ Checks: PASS
 
 The phase b dispatch receipt matched main and origin/main at
 `d39d0a11d7c6070278bdc2367318d4faa1051518`.
-Eligibility selected [25](../prompts/25_clock-observations.md) with 24
+Eligibility selected [25](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/25_clock-observations.md) with 24
 complete. Checked the [field-access producer](prompt_12.md), catalog,
 CSR group, tests, recovery rules and package lists. The focused checks
 below cover working changes on that base for LAN9252, LAN9253 and LAN9254
@@ -203,7 +203,7 @@ cases.
   reported identical DWORD relatches invalidated the pair without a sample.
 
 Closure changes only the two reference descriptions, ledger, index and
-report. Eligibility selects [26](../prompts/26_sync-pulses.md) next.
+report. Eligibility selects [26](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/26_sync-pulses.md) next.
 Hosted CI remains deferred. No local Clang or ASan, physical,
 interoperability or conformance evidence. Confirm triggers, timing,
 rollover and polarity on [bench 71](../prompts/71_clock-capture.md).

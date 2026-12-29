@@ -1,21 +1,25 @@
 # Start here
 
-For product selection see [the comparison](docs/device-support.md),
-[hardware](docs/hardware.md) and [PDFs](docs/reference/README.md).
-Read [AGENTS.md](AGENTS.md) before changing files.
+Use the [README](README.md) to build the host example, the
+[engineering guide](docs/README.md) to select a part and the
+[contributor checks](CONTRIBUTING.md) to verify changes. Read
+[AGENTS.md](AGENTS.md) before editing.
 
-The [implementation plan](docs/prompts/README.md) in `docs/prompts` builds and
-tests the library one prompt at a time. Show the next eligible prompt with
+## Resume qualification
+
+Run these read-only commands from the repository root. On Windows,
+use `python` if that is the interpreter name.
 
 ```sh
 python3 scripts/check_promptset.py --next
+python3 tools/lan925x_hil.py --campaign-plan
 ```
 
-Add `--target 39` to stay on the path to the first complete software target.
-On Windows use `python` when appropriate. The command is read-only. The
-[feature map](docs/prompts/COVERAGE.md) shows which prompt covers which chip
-function. The [current API](docs/architecture.md#current-api) and
-[evidence](docs/verification.md) describe what already works.
+The [queue](docs/prompts/README.md) contains the remaining campaign work.
+Compare the [ledger](docs/prompts/PROGRESS.md) with the actual tree and
+[reports](docs/reports/index.md). The [feature map](docs/prompts/COVERAGE.md)
+connects each host operation to its evidence and remaining measurements.
+The original software instructions are available through Git history.
 
 ## Hosted CI during development
 
@@ -39,15 +43,12 @@ time with separate review. It reads the order from
    attended session. Check any unfinished review before advancing.
 3. Let reviews advance after local verification.
 
-Prompt 64 verifies the driver. [86–88](docs/prompts/README.md#campaign-preparation-and-measurement)
-prepare all measurements and rehearse one campaign offline. Stop the
-unattended queue after 88. Preview the plan from the checkout with
-`python3 tools/lan925x_hil.py --campaign-plan`. It accesses no hardware.
-
-Run [89](docs/prompts/89_hil-campaign.md) separately with explicit permission,
-equipment and the frozen handoff from 88. The original 65–85 instructions are
-case specifications within 89. They retain individual evidence and gates.
-Neither software completion nor a pause for hardware starts a CI handoff.
+Review the [baseline runner](docs/reports/prompt_86.md) before resuming
+[optional cases](docs/prompts/87_campaign-options.md). Finish
+[rehearsal](docs/prompts/88_campaign-rehearsal.md) offline. Run
+[89](docs/prompts/89_hil-campaign.md) separately with explicit permission,
+equipment and a verified handoff. Cases 65–85 define measurements within
+89 and retain individual evidence and gates.
 
 Add these to the VS Code **user** settings first. A repository cannot set
 them. Codex needs the first two and Claude Code all three. Adjust the paths.
@@ -68,8 +69,8 @@ them. Codex needs the first two and Claude Code all three. Adjust the paths.
   build with installed packages. Use the ESP-IDF version of the
   [CI workflow](.github/workflows/ci.yml).
 - Claude Code denies every other command that would need approval.
-- `agentcore.stageTimeoutMinutes` is 60 by default. Raise it if a long prompt
-  such as 14, 21, 34 or 58 stops on time.
+- `agentcore.stageTimeoutMinutes` is 60 by default. Raise it if a long build
+  exceeds the limit.
 - `agentcore.codexNetworkAccess` is optional. It lets a session compare a
   cited web page.
 

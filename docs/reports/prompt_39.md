@@ -11,7 +11,7 @@ Checks: PASS
 
 Phase b began with main equal to origin/main at
 `c087ab019b40da9190a3b3dda8ff29264eee8c12`.
-Eligibility selected [39](../prompts/39_standalone-checks.md) with 38
+Eligibility selected [39](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/39_standalone-checks.md) with 38
 complete. Checked the [portable client](prompt_35.md) and
 [fixture runner](prompt_38.md) against their sources, model tests and
 CMake registration. Results cover the working changes on this base.

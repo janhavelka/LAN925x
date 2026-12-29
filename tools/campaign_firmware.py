@@ -44,7 +44,7 @@ def board_header(bundle):
 
 def option_flags(profile):
     from campaign_options import definition
-    case, _, pdi, selection = definition(profile)
+    case, _, pdi, _ = definition(profile)
     if not profile["adapter"].startswith("s3-"):
         return ["LAN925X_NO_DRIVER=ON"]
     features = []

@@ -3,12 +3,12 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [40](40_idf-exerciser.md), [61](61_beckhoff-transport.md), [65](65_fixture-admission.md)
+Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [61](../reports/prompt_61.md), [65](65_fixture-admission.md)
 
 ## Source audit
 
 [Interface choice](../spi.md#choose-a-host-interface-before-issuing-traffic),
-the ET1100 chapter named in [prompt 61](61_beckhoff-transport.md) and the
+the ET1100 chapter named in [prompt 61](../reports/prompt_61.md) and the
 fitted EEPROM image.
 
 ## Fixture and procedure

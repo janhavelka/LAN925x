@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [7](7_idf-port.md)
+Prerequisites in [sequence](SEQUENCE.json) · [7](../reports/prompt_7.md)
 
 ## Source audit
 
@@ -23,7 +23,7 @@ Check that JTAG, test and reserved pins are at their required levels.
 
 ## Acceptance tests
 
-Verify [86](86_campaign-baseline.md) rejected an unknown field and a
+Verify [86](../reports/prompt_86.md) rejected an unknown field and a
 conflicting pin offline. With permission measure rails, clock startup, reset width,
 sampled straps and bus idle state and compare them with declared limits. Send
 no SPI traffic. Record the instrument uncertainty.

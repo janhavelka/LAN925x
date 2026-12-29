@@ -3,7 +3,7 @@
 Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [11](11_verify-compatibility.md), [66](66_wire-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [11](../reports/prompt_11.md), [66](66_wire-capture.md)
 
 ## Source audit
 
@@ -12,8 +12,8 @@ Prerequisites in [sequence](SEQUENCE.json) · [11](11_verify-compatibility.md), 
 
 ## Fixture and procedure
 
-Use the frozen startup image prepared in [86](86_campaign-baseline.md)
-from [prompt 7](7_idf-port.md). Read the EEPROM with external
+Use the frozen startup image prepared in [86](../reports/prompt_86.md)
+from [prompt 7](../reports/prompt_7.md). Read the EEPROM with external
 equipment and compare it with the declared image. Run the startup recipe with
 stepped and blocking calls. Compare PDI, EEPROM status, ESC identity,
 resources and Product ID straps with the external evidence. Record the raw

@@ -166,7 +166,7 @@ contained tests. Phase c changes only test code and evidence.
 - All 27 shipped files still matched the three phase b extractions, with
   YAML content compared for the ESP-IDF manifest. Closure changes only
   this report, the report index and the ledger. The checker selected
-  [prompt 6](../prompts/6_host-framing.md) after closure.
+  [prompt 6](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/6_host-framing.md) after closure.
 
 Hosted GCC, Clang, sanitizer, package and ESP32-S3 jobs remain deferred.
 No local Clang or ASan run, hardware access, bench measurements,
