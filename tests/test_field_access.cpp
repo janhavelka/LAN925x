@@ -82,6 +82,7 @@ std::vector<Vector> vectors(Part p) {
         {E::DlControl,0x100,4,p.first() ? 0x010F3F03u : 0x01073F03u},
         {E::AlStatus,0x130,2,31}, {E::AlStatusCode,0x134,2,65535},
         {E::EscConfiguration,0x141,1,127},
+        {E::AsicConfiguration,0x142,2,p.first() ? 0x8080u : 0xC0C0u},
         {E::StationAddress,0x10,2,65535}, {E::WriteRegisterEnable,0x20,1,1},
         {E::WriteRegisterProtection,0x21,1,1}, {E::EscWriteEnable,0x30,1,1},
         {E::EscWriteProtection,0x31,1,1}, {E::EcatReset,0x40,1,3},
@@ -148,7 +149,8 @@ void success(Part part, Word hz, bool stepped) {
                 if (address <= 7 || address == 0x140) {
                     raw = chip.core[address];
                     if (v.width == 2) raw |= Word{chip.core[address + 1]} << 8;
-                } else raw = 0xEDCBA9FF;
+                } else if (address == 0x142) raw = 0xE2FF;
+                else raw = 0xEDCBA9FF;
                 for (unsigned i = 0; i < v.width; ++i)
                     chip.core[address + i] = Byte(raw >> (8 * i));
             }

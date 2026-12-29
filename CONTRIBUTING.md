@@ -39,6 +39,7 @@ python3 scripts/check_standalone.py host build/release
 python3 scripts/check_standalone.py host build/options --all
 python3 scripts/check_standalone.py host build/ubsan --all --sanitize
 python3 scripts/check_standalone.py packages ../standalone-packages --idf-python /path/to/idf/python
+python3 scripts/check_standalone.py packages ../standalone-options --all --idf-python /path/to/idf/python
 ```
 
 The host runs compile each public header alone and run the complete
@@ -46,9 +47,10 @@ suite, including the two-controller faults and simulated console.
 `--all` enables all library options and console maintenance for this check.
 `--sanitize` selects Debug with trapping UBSan. Each run compares
 `results.xml` with the [inventory](docs/reference/chip-inventory.json).
-Filter `coverage.csv` by part and status. Rows marked `open` belong to
-later optional software, even if a read is already tested. Within the
-baseline, a register with every bit reserved counts as excluded on that part.
+Filter `coverage.csv` by part and status. The default profile marks
+optional rows `open`. The all-feature run resolves them using the named
+tests or records a board, peer or silicon exclusion disposition. A register
+with every bit reserved counts as excluded on that part.
 Release also checks the unstripped archive for unexpected code, imports
 and writable storage. Review unfamiliar compiler helpers and weak or GNU
 unique objects before changing the allowlist.
@@ -56,10 +58,12 @@ unique objects before changing the allowlist.
 The packages command needs the packers below. Use an output directory
 outside the checkout. The IDF interpreter defaults to the current Python.
 Both extractions build the exported CMake target and the direct source
-consumer. Ninja dependencies must include the extracted library sources,
+consumer. Use `--generator "MinGW Makefiles"` on Windows if needed.
+Compiler dependencies must include the extracted library sources,
 public headers and consumer entry point and stay outside the checkout.
 A separate [client](tests/standalone_client.cpp) checks the
-default workspace sizes and startup with no port. Its disabled build
+workspace sizes and startup with no port, including Beckhoff SPI with `--all`.
+Its disabled build
 receives no library headers or objects. These are host checks only.
 
 ## Metadata and packages

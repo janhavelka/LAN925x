@@ -48,8 +48,9 @@ Assignment assign(Device device, E reg) noexcept {
     case E::PdiControl: return {O::Configuration, 0xFF};
     case E::PdiConfiguration:
     case E::ExtendedPdiConfiguration:
-    case E::SyncLatchConfiguration:
-    case E::AsicConfiguration: return {O::Configuration};
+    case E::SyncLatchConfiguration: return {O::Configuration};
+    // DS00001909A p. 244, DS00003421B p. 313, DS00003422B p. 334.
+    case E::AsicConfiguration: return {O::Configuration, device == Device::Lan9252 ? 0x8080u : 0xC0C0u};
     case E::EscConfiguration: return {O::Configuration, 0x7F};
     case E::Type:
     case E::Revision:

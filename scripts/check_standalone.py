@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 import csv
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -29,10 +30,10 @@ def passed_tests(results):
     return passed
 
 
-def reconcile(document, passed, output):
+def reconcile(document, passed, output, *, all_features=False):
     counts = {part: Counter() for part in PARTS}
     table = csv.writer(output)
-    table.writerow(("part", "space", "address", "owner", "status", "tests", "reason"))
+    table.writerow(("part", "space", "address", "owner", "status", "tests", "reason", "bench_cases"))
     for row in document["rows"]:
         key = (row["space"], row["address"])
         missing = set(row["test_names"]) - passed
@@ -43,7 +44,7 @@ def reconcile(document, passed, output):
             fields = variant.get("fields")
             # Keep the whole optional backlog visible, even where an address
             # already has metadata or a partial read on the compatibility path.
-            if 39 < owner < 65:
+            if not all_features and 39 < owner < 65:
                 status = "open"
             elif variant["pdi_read"] == variant["pdi_write"] == "no":
                 status = "excluded"
@@ -51,7 +52,8 @@ def reconcile(document, passed, output):
                 # The read-only LAN9252 byte at 030Eh has no error code.
                 status = "excluded"
             counts[part][status] += 1
-            table.writerow((part, *key, owner, status, " ".join(row["test_names"]), row["reason"]))
+            table.writerow((part, *key, owner, status, " ".join(row["test_names"]), row["reason"],
+                            " ".join(map(str, row.get("bench_cases", [])))))
     required = {"portable_independent", "portable_refusal", "portable_release", "console_wire",
                 "console_transcript", "fixture_runner", "probe_compatibility", "compatibility_startup"}
     require(required <= passed, f"Missing standalone checks: {sorted(required - passed)}")
@@ -62,12 +64,14 @@ def run(*args, cwd):
     subprocess.run(args, cwd=cwd, check=True)
 
 
-def build(source, directory, *settings, sanitize=False):
+def build(source, directory, *settings, sanitize=False, generator="Ninja", definitions=()):
     directory.parent.mkdir(parents=True, exist_ok=True)
     mode = "Debug" if sanitize else "Release"
     flags = FLAGS + (SANITIZER if sanitize else "")
-    run("cmake", "-G", "Ninja", "-S", source, "-B", directory, f"-DCMAKE_BUILD_TYPE={mode}",
+    flags = " ".join((flags, *definitions))
+    run("cmake", "-G", generator, "-S", source, "-B", directory, f"-DCMAKE_BUILD_TYPE={mode}",
         "-DCMAKE_CXX_STANDARD=17", "-DCMAKE_CXX_EXTENSIONS=OFF", f"-DCMAKE_CXX_FLAGS={flags}",
+        f"-DPython3_EXECUTABLE={sys.executable}",
         *settings, cwd=directory.parent)
     run("cmake", "--build", directory, "--parallel", "4", cwd=directory.parent)
     run("ctest", "--output-on-failure", "--no-tests=error", "--output-junit", "results.xml",
@@ -94,7 +98,12 @@ def check_symbols(symbols):
             # to the driver functions. Review any other code pulled in.
             driver = name.startswith(("_ZN7lan925x", "_ZNK7lan925x"))
             variant = name.startswith(("_ZSt", "_ZNSt")) and "9__variant" in name and "7lan925x" in name
-            require((driver or variant) and "8examples" not in name and "7fixture" not in name,
+            local = kind == "t" and name.startswith((
+                "_ZZN7lan925x10Controller10SpanAccess5checkEvENKUl",
+                "_ZZN7lan925x10Controller13bindEmulationEvENKUl",
+                "_ZZN7lan925x10ControllerC4ENS_8LanePortENS_10LaneFormatENS_10SpiProfileENS_12StartupBoardEENUl",
+            ))
+            require((driver or variant or local) and "8examples" not in name and "7fixture" not in name,
                     f"Review executable symbol: {name}")
         # GNU unique and weak object definitions do not identify their
         # section in nm output. Require review even if they might be const.
@@ -113,9 +122,15 @@ def audit_archive(archive):
     print(f"{archive}: imports {check_symbols(symbols)}, no writable objects")
 
 
-def check_isolation(directory, library):
-    dependencies = subprocess.check_output(["ninja", "-t", "deps"], cwd=directory, text=True)
-    entries = {line.strip() for line in dependencies.splitlines() if line.startswith("    ")}
+def check_isolation(directory, library, generator="Ninja"):
+    if generator == "MinGW Makefiles":
+        entries = set()
+        for depfile in directory.rglob("*.obj.d"):
+            inputs = depfile.read_text(encoding="utf-8").split(": ", 1)[1].replace("\\\n", " ")
+            entries.update(token.replace("\\ ", " ") for token in re.findall(r"(?:\\ |\S)+", inputs))
+    else:
+        dependencies = subprocess.check_output(["ninja", "-t", "deps"], cwd=directory, text=True)
+        entries = {line.strip() for line in dependencies.splitlines() if line.startswith("    ")}
     paths = {(directory / entry).resolve() for entry in entries}
     for path in paths:
         require(not path.is_relative_to(ROOT), f"{directory}: checkout dependency {path}")
@@ -134,9 +149,9 @@ def host(args):
     switch = "ON" if args.all else "OFF"
     passed = build(ROOT, args.directory, "-DLAN925X_BUILD_TESTS=ON", "-DLAN925X_BUILD_EXAMPLES=ON",
                    f"-DLAN925X_ENABLE_ALL={switch}", f"-DLAN925X_CLI_MAINTENANCE={switch}",
-                   sanitize=args.sanitize)
+                   sanitize=args.sanitize, generator=args.generator)
     with (args.directory / "coverage.csv").open("w", newline="", encoding="utf-8") as output:
-        counts = reconcile(document, passed, output)
+        counts = reconcile(document, passed, output, all_features=args.all)
     for part, count in counts.items():
         print(part, count.total(), dict(count))
     if not args.sanitize:
@@ -160,20 +175,28 @@ def packages(args):
         library = work / tool
         run(python, ROOT / "scripts/check_package.py", tool, library, cwd=work)
         include = library / "include"
+        definitions = []
+        if args.all:
+            cmake = (library / "CMakeLists.txt").read_text(encoding="utf-8")
+            features = re.findall(r"^option\((LAN925X_ENABLE_[A-Z0-9_]+) ", cmake, re.MULTILINE)
+            definitions = [f"-D{feature}=1" for feature in features if feature != "LAN925X_ENABLE_ALL"]
         for header in sorted(include.rglob("*.h")):
             unit = work / "header.cpp"
             unit.write_text(f"#include <{header.relative_to(include).as_posix()}>\n", encoding="utf-8")
-            run(*compiler, "-I", include, "-fsyntax-only", unit, cwd=work)
+            run(*compiler, *definitions, "-I", include, "-fsyntax-only", unit, cwd=work)
         for mode in ("OFF", "ON"):
             directory = work / f"{tool}-{mode}"
-            passed = build(library / "examples/consumer", directory, f"-DUSE_SOURCES={mode}")
+            settings = (f"-DUSE_SOURCES={mode}", f"-DLAN925X_ENABLE_ALL={'ON' if args.all else 'OFF'}")
+            passed = build(library / "examples/consumer", directory, *settings,
+                           generator=args.generator, definitions=definitions if mode == "ON" else ())
             require("consumer" in passed, f"{directory}: missing consumer")
-            check_isolation(directory, library)
+            check_isolation(directory, library, args.generator)
             if mode == "OFF":
                 archive = directory / "lan925x/libLAN925x.a"
                 audit_archive(archive)
                 enabled = directory / ("enabled" + suffix)
-                run(*compiler, "-DWITH_ESC", "-I", include, client, archive, "-o", enabled, cwd=work)
+                client_flags = ["-DWITH_ESC"] + (["-DWITH_OPTIONAL_ESC"] if args.all else [])
+                run(*compiler, *definitions, *client_flags, "-I", include, client, archive, "-o", enabled, cwd=work)
                 run(enabled, cwd=work)
 
 
@@ -186,9 +209,11 @@ def main():
     native.set_defaults(check=host)
     export = modes.add_parser("packages", help="Pack both formats and test external firmware builds")
     export.add_argument("--idf-python", type=Path, default=sys.executable)
+    export.add_argument("--all", action="store_true", help="Enable every library option in both consumer modes")
     export.set_defaults(check=packages)
     for command in (native, export):
         command.add_argument("directory", type=Path)
+        command.add_argument("--generator", choices=("Ninja", "MinGW Makefiles"), default="Ninja")
     args = parser.parse_args()
     args.directory = args.directory.resolve()
     args.check(args)

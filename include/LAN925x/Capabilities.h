@@ -2,6 +2,15 @@
 /// Silicon resources for offline planning.
 #pragma once
 
+#if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES && \
+    (!defined(LAN925X_ENABLE_DIRECT_SPI) || !LAN925X_ENABLE_DIRECT_SPI)
+#error LAN925X_ENABLE_DIRECT_RATES requires LAN925X_ENABLE_DIRECT_SPI
+#endif
+#if defined(LAN925X_ENABLE_PHY_EEE_WRITE) && LAN925X_ENABLE_PHY_EEE_WRITE && \
+    (!defined(LAN925X_ENABLE_PHY_MMD) || !LAN925X_ENABLE_PHY_MMD)
+#error LAN925X_ENABLE_PHY_EEE_WRITE requires LAN925X_ENABLE_PHY_MMD
+#endif
+
 #include <cstdint>
 
 /// Portable LAN925x helpers. No hardware access or global bus state.

@@ -10,7 +10,7 @@
     "Addresses are byte offsets except PHY/MMD register indices and symbolic function selectors. A repeated bank uses count and stride_bytes; numeric width is per member.",
     "Core digital input and RAM overlap by PDI mode. Functions in pin space refer to register fields, configuration or physical interfaces.",
     "PDI type and default are per field from the detailed tables. Notes and conditional types require the cited source. Dash is unspecified; undefined is not a reset value.",
-    "Empty test_names are open work assigned to the owning prompt. All hardware effects remain bench-unverified.",
+    "Board and peer rows name the required bench cases. Host tests establish software behavior; electrical behavior and peer interoperability remain bench-unverified.",
     "A row can have a source-defined reserved variant even when another device supports an operation. Selectors identify existing metadata tests, not implementation tests.",
     "case_names link to selected examples for applicable parts and directions only. no_case records a safety or equipment gap. Neither grants access or proves hardware coverage.",
     "Rights describe silicon access. Disposition governs driver behavior. Functional rows inherit the referenced register and interface preconditions. Multiple field layouts follow the order in the cited tables."
@@ -4194,6 +4194,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
       "test_names": [
+        "field_access",
         "config_area",
         "register_catalog"
       ],
@@ -4380,6 +4381,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "case_names": ["startup"],
       "test_names": [
+        "parallel-legacy",
         "config_area",
         "register_catalog",
         "fixture_cases"
@@ -4641,6 +4643,7 @@
       "reason": "Host can observe hardware state; writes are silicon/network owned.",
       "no_case": "Requires a reference EEPROM image and a reader for the board-specific configuration.",
       "test_names": [
+        "pin_functions",
         "config_area",
         "register_catalog"
       ],
@@ -13271,6 +13274,7 @@
       "disposition": "board",
       "reason": "Digital I/O mode has no MCU interface. Prompt 42 configures sampling. Ordinary process RAM belongs to prompt 17.",
       "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
+      "bench_cases": [84],
       "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
@@ -19519,6 +19523,7 @@
       "disposition": "board",
       "reason": "PDI is declared from EEPROM and chip mode.",
       "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
+      "bench_cases": [84],
       "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
@@ -21496,6 +21501,7 @@
       "disposition": "peer",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Digital I/O requires an isolated pin bank and peer, with no compatible SPI host.",
+      "bench_cases": [84],
       "test_names": ["config_area"],
       "variants": {
         "LAN9252": {
@@ -21541,6 +21547,7 @@
       "disposition": "peer",
       "reason": "Only the network configures FMMUs. PDI observations cannot establish peer handover.",
       "no_case": "Requires a peer supplying known logical and physical mapping boundaries.",
+      "bench_cases": [69],
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -21760,6 +21767,7 @@
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an isolated clock output and frequency counter.",
+      "bench_cases": [77],
       "test_names": [
         "chip_model",
         "power_states"
@@ -21838,6 +21846,7 @@
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires a dedicated test header and verified TESTMODE straps.",
+      "bench_cases": [85],
       "test_names": [],
       "variants": {
         "LAN9252": {
@@ -22000,6 +22009,7 @@
       "disposition": "board",
       "reason": "Straps select integrated fiber. Check external fiber management with MI link detection off (DS00001909A pp. 162, 205). Verify service access under bench 72 and the wiring, medium and reset logic under bench 85.",
       "no_case": "Requires a fiber-equipped board and optical link partner.",
+      "bench_cases": [72, 85],
       "test_names": [
         "mii_management"
       ],
@@ -22025,6 +22035,7 @@
       "disposition": "board",
       "reason": "Compare CHIP_MODE in Product ID. External MII wiring and PHY address remain board declarations.",
       "case_names": ["startup"],
+      "bench_cases": [66, 85],
       "test_names": [
         "startup_recipe",
         "fixture_cases"
@@ -22119,6 +22130,7 @@
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires independent supply ramp and reset monitoring.",
+      "bench_cases": [65, 73],
       "test_names": [
         "reset_recovery"
       ],
@@ -22158,6 +22170,7 @@
       "disposition": "board",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "RST# may also reset the host. Requires independent capture and recovery power.",
+      "bench_cases": [65, 73],
       "test_names": [
         "reset_recovery"
       ],
@@ -22198,6 +22211,7 @@
       "disposition": "board",
       "reason": "Compare E2PSIZE and applicable EE_EMUL straps. Report other straps. Check physical clocks on the board.",
       "case_names": ["startup"],
+      "bench_cases": [66, 85],
       "test_names": [
         "startup_recipe",
         "fixture_cases"

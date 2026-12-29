@@ -65,7 +65,8 @@ bool allowed(const SpiProfile& p, Field f) noexcept {
     if (!detail::corePath(info.path) || info.widthBytes != f.width ||
         info.address % f.width || info.address > 0x1000u - f.width) return false;
     if (f.write) return rule.writer == Owner::Pins && info.writeEffect == WriteEffect::Fields;
-    const auto owner = f.reg == E::GeneralPurposeInput || f.reg == E::GeneralPurposeOutput ?
+    const auto owner = f.reg == E::GeneralPurposeInput || f.reg == E::GeneralPurposeOutput ||
+                       f.reg == E::AsicConfiguration ?
                        Owner::Passive : f.reg == E::RunLedOverride || f.reg == E::ErrLedOverride ?
                        Owner::Pins : Owner::Configuration;
     return rule.reader == owner && info.readEffect == ReadEffect::Observe;

@@ -145,10 +145,15 @@ def check_inventory(document, prompts, sources, expected_selectors, registered):
             missing = REFUSAL_TESTS[key].difference(row["test_names"])
             require(row["disposition"] == "refusal", f"{key}: missing refusal")
             require(not missing, f"{key}: missing refusal evidence {sorted(missing)}")
-        if row["owner_prompt"] <= 39 and row["disposition"] in {"operation", "observation", "refusal"}:
+        if row["disposition"] in {"operation", "observation", "refusal"}:
             require(set(row["test_names"]) - {"register_catalog", "chip_model", "startup_recipe", "fixture_cases",
                                                "console_wire", "console_transcript", "fixture_runner"},
                     f"{key}: missing driver test")
+        if row["disposition"] in {"board", "peer"}:
+            cases = row.get("bench_cases")
+            require(isinstance(cases, list) and cases and all(
+                type(case) is int and 65 <= case <= 85 and case in prompts for case in cases
+            ) and len(cases) == len(set(cases)), f"{key}: missing or invalid bench measurement")
         require(("case_names" in row) != ("no_case" in row),
                 f"{key}: provide fixture cases or a safety/equipment reason")
         if "case_names" in row:
@@ -268,6 +273,8 @@ def mutation_checks(document, arguments):
         "missing field": lambda d: variant(d, "0x0074")["fields"].pop(),
         "invalid HBI span": lambda d: variant(d, "HBI-indexed:0x00", "pin").update(width_bytes=0),
         "missing fixture link": lambda d: row(d, "system", "0x009C").pop("case_names"),
+        "missing bench measurement": lambda d: row(d, "pin", "peer:DIO").pop("bench_cases"),
+        "missing optional driver test": lambda d: row(d, "pin", "PDI:0x05").update(test_names=[]),
         "metadata and fixture only": lambda d: row(d, "system", "0x009C")["test_names"].remove("host_timers"),
         "untested refusal": lambda d: row(d, "core", "0x0020").update(test_names=[]),
         "read without refusal": lambda d: row(d, "core", "0x0040")["test_names"].remove("stack_access"),

@@ -495,6 +495,15 @@ read before touching the upper system window. Nonblocking startup yields
 after this read without spending a BYTE_TEST poll. Startup checks the
 loaded mode, sample mode and CS polarity against the declarations.
 
+For example, on a board whose EEPROM declares SPI mode 1, early data-out
+sampling and active-high CS, set `SpiProfile::mode` to `1`, set
+`SpiPort::beckhoff` to `BeckhoffPortSettings{1, false, true, inactiveNs}`,
+and set `StartupBoard::spiConfiguration` to `0x11`. Bits 1:0 encode the
+mode, bit 4 selects active-high CS and bit 5 selects late sampling. Get the
+loaded values and pin routing from the board design and EEPROM image.
+Configure the actual peripheral first. The port owns CS polarity and
+the inactive interval, including after a failed transfer.
+
 System DWORDs use `3050h` and above, and core and process RAM operations
 share the direct-map window rules. Reads clock the `FF` wait byte and
 send `FF` only on the final data byte. A RAM command ends before the

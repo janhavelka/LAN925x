@@ -70,7 +70,10 @@ These functions stay refused, because the host has no way to use them.
 sheets before looking at the code. Each later prompt fills in the rows it
 owns. [Prompt 39](39_standalone-checks.md) fails if an applicable row has no tested
 operation, tested refusal, bench procedure, exclusion or named evidence gap.
-Rows of optional functions stay open there. [Prompt 64](64_complete-checks.md) closes them.
+Rows of optional functions stay open there. [Prompt 64](64_complete-checks.md)
+reconciles all-feature CTest results and requires a driver test for each
+software disposition. The inventory records `bench_cases` for board and
+peer dispositions.
 Keep the inventory as the only list. Do not start a second table of
 operations, commands or cases.
 

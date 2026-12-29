@@ -112,6 +112,23 @@ without issuing any transfers. On compatibility SPI, upper addresses require bot
 `FifoWindow::ExtendedUnverified` declaration on LAN9253/54.
 See the [one-page selection sheet](https://github.com/janhavelka/LAN925x/blob/main/docs/reference/LAN925x-selection.pdf).
 
+## Supported functions
+
+| Function | Host evidence | Measurement needed |
+| --- | --- | --- |
+| Four-wire `0x80`, external EEPROM and startup | All three parts. Identity, configuration readback and configuration word codec. | Wire timing, straps, loaded image and command rights on the selected revision. |
+| Process RAM, stack access, IRQ, diagnostics and pins | Checked FIFO and User RAM, SyncManager and AL handoff, event acknowledgement, watchdogs, reset recovery, GPIO and LEDs. Upper compatibility FIFO window is opt-in on LAN9253/54. | Address alias and boundary checks, peer handoff, signal timing, reset and recovery. |
+| Timers and distributed clocks | Host timers, clock snapshots, SYNC/LATCH, optional IRQ clock output, 53/54 clock controls and optional 64-bit SYNC start. | Counter and pin timing, SYNC/LATCH edge correlation and network clock behavior. |
+| External EEPROM maintenance and emulation | Optional word write/reload and LAN9253/54 emulation across six bootstrap selectors. | Write/reload rights, pre-READY access, CSR timing and loaded-interface handoff. |
+| PHY, wake and power | MI and PHY observations. Optional mode, cable, signal quality, MMD/EDPD, EEE, alternate IRQ, identifier, wake, PME and power operations. | Link and power transitions, IRQ flags, EEE, test register address and restoration. |
+| Direct and multi-lane SPI | Optional `0x82` static and configured framing, long and segmented transfers on LAN9253/54. Dual, quad and SQI on supported maps. | Wire limits, lane turnaround, WAIT_ACK and interrupted transfer behavior. |
+| Beckhoff SPI and parallel HBI | Optional `0x05` on LAN9253/54. Optional compatible and direct HBI on the documented part and wiring combinations. | ET1100 framing comparison, CS inactive time, HBI timing, turnaround and recovery. |
+| Digital I/O, port routing and media | Mode and access guards, host observations and network-only refusals. | Digital pin mapping and polarity with a peer, third-port routing, fiber and test pins. |
+
+Host evidence comes from fakes, simulations and compile checks. The
+[qualification handoff](https://github.com/janhavelka/LAN925x/blob/main/docs/reports/prompt_64.md#bench-measurements)
+identifies the case and measurement for each group.
+
 ## Size a measurement node
 
 With eight channels at 4 kS/s and a 1 ms cycle, pack four 24-bit values per
@@ -196,6 +213,16 @@ allocation and needs no SDK, stack, generator or network download.
 | Source snapshot | Use [LAN925xSources.cmake](cmake/LAN925xSources.cmake) to compile the sources into the parent target. |
 | ESP-IDF | Register the library root as a component. See the [ESP32-S3 project](examples/esp_idf/CMakeLists.txt). |
 | PlatformIO | Use the library manifest. See the [native example](examples/consumer/platformio.ini). |
+
+Optional functions default to off. For CMake and ESP-IDF, set the selected
+`LAN925X_ENABLE_*` cache option to `ON` before configuring. The CMake
+target propagates its feature definitions to consumers. For a source
+snapshot, use `target_compile_definitions(firmware PRIVATE LAN925X_ENABLE_<OPTION>=1)`.
+For PlatformIO, use `build_flags = -DLAN925X_ENABLE_<OPTION>=1`. Apply the
+same feature set to the library and every translation unit that includes
+its public headers. Use `LAN925X_ENABLE_ALL=ON` for the CMake acceptance build.
+`LAN925X_ENABLE_DIRECT_RATES` requires `LAN925X_ENABLE_DIRECT_SPI`.
+`LAN925X_ENABLE_PHY_EEE_WRITE` requires `LAN925X_ENABLE_PHY_MMD`.
 
 The [offline examples](examples/README.md) show how a sensor can prepare
 a complete measurement from bounded reads. `lan925x::VERSION` gives the

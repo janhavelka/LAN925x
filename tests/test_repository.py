@@ -84,6 +84,14 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(statuses[part, "core", "0x0139"],
                              "excluded" if part == "LAN9252" else "operation")
             self.assertEqual(statuses[part, "core", "0x0144"], "open")
+        complete = check_standalone.reconcile(self.document, tests, io.StringIO(), all_features=True)
+        for part in check_inventory.PARTS:
+            self.assertEqual(complete[part]["open"], 0)
+            self.assertGreater(complete[part]["board"], 0)
+            self.assertGreater(complete[part]["peer"], 0)
+        with self.assertRaisesRegex(ValueError, "beckhoff-spi"):
+            check_standalone.reconcile(self.document, tests - {"beckhoff-spi"}, io.StringIO(),
+                                       all_features=True)
         for name in ("diagnostic_view", "host_timers", "stack_access", "portable_release", "console_transcript"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 check_standalone.reconcile(self.document, tests - {name}, io.StringIO())
