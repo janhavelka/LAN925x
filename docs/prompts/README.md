@@ -31,6 +31,10 @@ specifications, measurement dependencies and evidence keys.
 Prompt numbers from 3 onward changed on 2026-12-22. Older commits use the
 previous numbers.
 
+Use the [standalone audit prompt](audit-corrections.md) to review and
+correct all eight engineering findings in one offline session. It runs
+outside the numbered queue. Physical measurements remain with campaign 89.
+
 ## Evidence
 
 | Prompt | Objective | Depends on |
