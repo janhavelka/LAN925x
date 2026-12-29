@@ -252,7 +252,7 @@ ProbeResult Controller::Session::finish() noexcept {
     auto& d = result_.detail;
     // A selected register means port preflight passed and the generation
     // has been sampled. Retain the first failed stage and all later faults.
-    if (d.space == RegisterPath::System) checkpoint();
+    if (d.space == RegisterPath::System || d.space == RegisterPath::EscDirect) checkpoint();
     releaseDiscovery(d);
     return result_;
 }

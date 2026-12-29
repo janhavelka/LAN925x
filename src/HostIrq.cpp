@@ -21,8 +21,12 @@ IrqResult Controller::readIrq(std::int64_t deadlineUs) noexcept {
     s.system_.sampleInterrupts((board_.spiConfiguration.value_or(0) & 4) != 0);
     const auto sts = s.readCheckedWord(Reg::IntSts);
     IrqResult r{s.finishHost(op, sts.detail, false)};
-    if (r.detail.code == Code::Success)
+    if (r.detail.code == Code::Success) {
         r.snapshot = IrqSnapshot{*cfg.value, *en.value, *sts.value, sts.addressSample, sts.dummySample};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        r.snapshot->beckhoffEvents = sts.beckhoffEvents;
+#endif
+    }
     return r;
 }
 

@@ -52,11 +52,38 @@ void identification(Device device, Map map) {
         }
         check(probe.beckhoffEvents && probe.beckhoffEvents->bytes == 3 &&
               probe.beckhoffEvents->value == 0x114C79, "three preceding event bytes");
-        const auto start = owner.startup(end, limits);
+        Controller::Startup startup(owner);
+        const auto first = startup.start(end,limits);
+        check(first.detail.code == Code::Pending && first.detail.attempts == 1 &&
+              first.detail.space == RegisterPath::EscDirect && first.detail.offset == 0x140 &&
+              first.detail.phase == OperationPhase::DirectRead && model.trace.size() == 5 &&
+              first.beckhoffEvents && first.beckhoffEvents->value == 0x4C79 && !first.hostValue,
+              "nonblocking startup yields after the safe PDI byte");
+        const auto start = finish(startup,first);
         check(start.detail.code == Code::Success && owner.state() == AccessState::Ready, "all SPI modes and loaded fields");
         const auto field = owner.readField(EscRegister::PdiControl, end, 4);
         check(field.value == 5 && field.beckhoffEvents && field.beckhoffEvents->bytes == 2 &&
               field.beckhoffEvents->value == 0x4C79 && !field.lastCommand, "two earlier event bytes on a core read");
+        const auto irq = owner.readIrq(end);
+        check(irq.snapshot && irq.snapshot->beckhoffEvents && irq.snapshot->beckhoffEvents->bytes == 3 &&
+              irq.snapshot->beckhoffEvents->value == 0x114C79 && !irq.snapshot->earlyStatus &&
+              !irq.snapshot->pending() && model.trace.back().requested == Bytes{0x82,0xC6,0x2C,0xFF,0,0,0,0xFF},
+              "earlier AL bytes on INT_STS are independent of enabled interrupt sources");
+
+#if defined(LAN925X_ENABLE_WAKE) && LAN925X_ENABLE_WAKE
+        // Table 3-7 disables WAIT_ACK on this PDI for all four SPI modes.
+        Controller::Wake wakeup(owner);
+        WakeRequest request{MiiPhy::A,wake::broadcast,
+                            {WakePin::WaitAck,device == Device::Lan9253 ? PinPackage::Qfn64 : PinPackage::Tqfp80,2}};
+        const auto prior = model.trace.size();
+        check(wakeup.startArm(request,end,2,1).detail.code == Code::InvalidRequest &&
+              model.trace.size() == prior, "occupied PME pad is refused before CS");
+        request.route.occupied = 0;
+        auto armed = wakeup.startArm(request,end,2,1);
+        for (unsigned i = 0; i < 2048 && armed.detail.code == Code::Pending; ++i) armed = wakeup.check();
+        check(armed.detail.code == Code::Success && model.chip.power == 0x4102,
+              "Beckhoff clock mode does not enable WAIT_ACK on the shared PME pad");
+#endif
 
         for (const auto bit : {1, 2, 0x10, 0x20}) {
             BeckhoffModel wrong(map,config);
@@ -73,10 +100,13 @@ void identification(Device device, Map map) {
 
 struct Effects {
     Bytes read;
-    Word ram{}, event{}, timer{};
+    Word ram{}, event{}, timer{}, pending{}, phy{}, logical{};
+    std::uint64_t time{};
+    std::array<Byte,8> eeprom{};
     unsigned writes{};
     bool operator==(const Effects& r) const {
-        return read == r.read && ram == r.ram && event == r.event && timer == r.timer && writes == r.writes;
+        return read == r.read && ram == r.ram && event == r.event && timer == r.timer && writes == r.writes &&
+               time == r.time && pending == r.pending && phy == r.phy && logical == r.logical && eeprom == r.eeprom;
     }
 };
 
@@ -90,6 +120,12 @@ Effects exercise(Controller& owner, IrqModel& chip) {
     chip.advanceTimers(0xE2B30987);
     const auto timer = owner.readFreeRun(end);
     result.timer = timer.sample ? timer.sample->ticks : 0;
+    chip.latched |= irq::timer;
+    check(owner.configureIrq(IrqPin::PushPullLow,true,0,false,end).code == Code::Success &&
+          owner.setIrqSources(irq::timer,end).code == Code::Success, "upper system writes");
+    const auto irqRead = owner.readIrq(end);
+    if (irqRead.snapshot) result.pending = irqRead.snapshot->pending();
+    check(chip.asserted() && result.pending == irq::timer, "enabled timer remains pending across IRQ reads");
     chip.core[0x220] = 1;
     Controller::EventRegisters events(owner);
     const auto event = finish(events, events.startPoll(end,4));
@@ -129,6 +165,32 @@ Effects exercise(Controller& owner, IrqModel& chip) {
         check(got.imageValid() && got.hostBytes == 180 && !got.hostWords &&
               result.read == pattern, "long read with one manager handoff");
     }
+    chip.core[0x600] = 0x11;
+    chip.core[0x603] = 0xEF;
+    const auto fmmu = owner.readFmmu(0,end,4);
+    if (fmmu.fmmu) result.logical = fmmu.fmmu->logicalStart;
+    check(result.logical == 0xEF000011, "mapping observation");
+    Controller::DcRead clock(owner);
+    chip.systemNs = 0x1234567887654321ULL;
+    const auto dc = finish(clock,clock.start(DcSource::System,end,4));
+    if (dc.sample)
+        if (const auto* t = std::get_if<SystemTime<std::uint64_t>>(&dc.sample->value)) result.time = t->ns;
+    check(result.time == chip.systemNs && chip.systemLatches == 1, "two DWORDs from one time latch");
+    Controller::Mii service(owner);
+    const auto mi = finish(service,service.startRead(MiiPhy::A,2,end,4,4));
+    result.phy = mi.data.value_or(0);
+    check(mi.detail.code == Code::Success && result.phy == 7 && chip.miReads == 1 &&
+          mi.restored && mi.release == CoreEffect::Completed && !chip.core[0x517], "MII read and release");
+    chip.core[0x500] = 1;
+    chip.eeprom.resize(128);
+    for (unsigned i = 0; i < 8; ++i) chip.eeprom[120+i] = static_cast<Byte>(0xB0+i);
+    chip.busyReads = 1;
+    Controller::EepromRead eeprom(owner);
+    const auto ee = finish(eeprom,eeprom.start(60,64,end,2,2));
+    if (ee.data) result.eeprom = *ee.data;
+    check(ee.detail.code == Code::Success && ee.detail.attempts == 24 && chip.eepromReads == 1 &&
+          result.eeprom.front() == 0xB0 && result.eeprom.back() == 0xB7 &&
+          ee.release == CoreEffect::Completed && !chip.core[0x501], "EEPROM last window and verified release");
     return result;
 }
 
@@ -158,9 +220,12 @@ void parity(Device device, Map map) {
     }
     check(ramFrames == expected && model.chip.bus.sessions == model.trace.size(),
           "five exact RAM frames with one CS each, including both boundary splits");
+    check(std::count_if(model.trace.begin(),model.trace.end(),[](const Session& s) {
+              return s.requested == Bytes{0x82,0xA6,0x30,1,1,0,0};
+          }) == 1, "one extended IRQ_CFG write without a wait byte");
     for (const auto& s : model.trace)
         check(s.released && s.clocked == s.requested.size() && s.reported.received == s.clocked &&
-              s.error == Error::None, "complete retired full-duplex frame");
+              !s.staged && !s.launched && s.error == Error::None, "complete direct full-duplex frame without CSR");
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     IrqModel normal(map);
     normal.hooks.observing = [&] { normal.bus.advance(1); };
@@ -168,6 +233,96 @@ void parity(Device device, Map map) {
     check(direct.startup(end,limits).detail.code == Code::Success && exercise(direct,normal) == got,
           "register, system, AL event and process-window effects match 82h");
 #endif
+}
+
+// Prompt 53's cyclic stack exchange, with the same 64-byte port on both maps.
+Bytes cycle(Controller& owner, IrqModel& chip, unsigned bytes) {
+    constexpr ManagerSpan rx{2,SmDirection::PdiRead,SmMode::Buffered,0x1100,16};
+    constexpr ManagerSpan tx{3,SmDirection::PdiWrite,SmMode::Buffered,0x1130,112};
+    Bytes command(16,0x9E), read(16), image(112), peer(112);
+    for (unsigned i = 0; i < image.size(); ++i) image[i] = static_cast<Byte>(80+i);
+    check(chip.configureBuffer(2,0x1100,16,false,true) && chip.configureBuffer(3,0x1130,112,false,false) &&
+          chip.networkAccess(2,true,0,command), "prepare cyclic pair");
+    const auto input = owner.bindMapping(rx), output = owner.bindMapping(tx);
+    if (!input || !output) {
+        check(false,"bind cyclic pair");
+        return {};
+    }
+    constexpr auto effects = spanEffect::bufferStart | spanEffect::bufferEnd;
+    const auto before = chip.bus.sessions;
+    const auto rd = owner.readSpan({0x1100,16,{read.data(),nullptr,16}},end,1,{effects,*input});
+    const auto wr = owner.writeSpan({0x1130,112,{nullptr,image.data(),112}},end,1,{effects,*output});
+    check(rd.detail.code == Code::Success && wr.detail.code == Code::Success &&
+          rd.completedEffects == effects && wr.completedEffects == effects &&
+          rd.detail.attempts == 1 && wr.detail.attempts == 2 && chip.bus.sessions == before + 3 &&
+          rd.detail.sent + wr.detail.sent == bytes && rd.detail.received + wr.detail.received == bytes &&
+          read == command && chip.networkAccess(3,false,0,peer) && peer == image,
+          "three full-duplex commands publish one complete stack image");
+    return peer;
+}
+
+void stackAndReset(Device device, Map map) {
+    BeckhoffModel model(map);
+    Controller owner(model.port(),spi(device),board());
+    check(owner.startup(end,limits).detail.code == Code::Success, "stack startup");
+    const auto first = model.trace.size();
+    const auto image = cycle(owner,model.chip,135);
+    Bytes read(19), head{0x89,0x84}, tail{0x8B,0x74};
+    read[0] = 0x88;
+    read[1] = 3;
+    read[2] = read.back() = 0xFF;
+    for (unsigned i = 0; i < 112; ++i) (i < 62 ? head : tail).push_back(static_cast<Byte>(80+i));
+    check(model.trace.size() == first+3 && model.trace[first].requested == read &&
+          model.trace[first+1].requested == head && model.trace[first+2].requested == tail,
+          "literal 19, 64 and 52 byte cyclic frames");
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+    IrqModel normal(map);
+    normal.hooks.observing = [&] { normal.bus.advance(1); };
+    Controller direct(normal.port(),testSpi(device,map,12'000'000),board());
+    check(direct.startup(end,limits).detail.code == Code::Success && cycle(direct,normal,139) == image,
+          "stack image matches Microchip direct SPI");
+#endif
+
+    Controller::Reset reset(owner);
+    const auto start = model.trace.size();
+    auto r = reset.start(ResetScope::Chip,200'000,4);
+    for (unsigned i = 0; i < 10 && r.detail.code == Code::Pending; ++i) {
+        if (r.checkAfterUs) {
+            check(model.chip.drivingReset() && *r.checkAfterUs >= model.chip.bus.nowUs + 80'000,
+                  "hold measured after last key");
+            model.chip.bus.nowUs = *r.checkAfterUs;
+        }
+        r = reset.check();
+    }
+    check(r.detail.code == Code::Success && !r.lastCommand && r.detail.attempts == 8 &&
+          model.trace.size() == start+8 && model.trace[start+2].requested == Bytes{2,12,0x52} &&
+          model.trace[start+3].requested == Bytes{2,12,0x45} && model.trace[start+4].requested == Bytes{2,12,0x53} &&
+          model.trace[start+4].reset && model.trace[start+5].miso == Bytes(8) &&
+          owner.state() != AccessState::Ready, "three key writes, ignored cycle, signature and READY");
+    ++model.chip.generation;
+    check(owner.startup(200'000,limits).detail.code == Code::Success, "fresh startup after simulated reset");
+}
+
+void interruptedReads(Device device, Map map) {
+    BeckhoffModel model(map);
+    Controller owner(model.port(),spi(device),board());
+    check(owner.startup(end,limits).detail.code == Code::Success,"interrupted read setup");
+    Controller::DcRead clock(owner);
+    const auto first = model.trace.size();
+    const auto low = clock.start(DcSource::System,end,4);
+    model.next.loseAfter = 0;
+    const auto high = clock.check();
+    check(low.detail.code == Code::Pending && high.detail.code == Code::LengthMismatch && !high.sample &&
+          high.snapshotRead == CoreEffect::Completed && model.chip.systemLatches == 1 &&
+          model.trace.size() == first+2 && model.trace[first].requested == Bytes{0x48,0x83,0xFF,0,0,0,0xFF} &&
+          model.trace.back().requested == Bytes{0x48,0xA3,0xFF,0,0,0,0xFF} &&
+          owner.state() == AccessState::Uncertain, "lost timestamp half withholds the sample without relatching");
+    check(owner.startup(end,limits).detail.code == Code::Success, "recover after lost time sample");
+    model.next.stopAfter = 5;
+    const auto result = owner.readField(SystemRegister::ByteTest,end,4);
+    check(result.detail.code == Code::LengthMismatch && !result.value && !result.beckhoffEvents &&
+          result.detail.attempt.received == 5 && result.detail.attempt.requested == 8 &&
+          model.chip.core[0x30E] == 0x50, "short system read loses termination and publishes no data");
 }
 
 void errors(Device device, Map map) {
@@ -245,6 +400,29 @@ void interruptedWindow(Device device, Map map) {
           "uncertain mailbox blocks another dispatch");
 }
 
+void partialRamWrite(Device device, Map map) {
+    BeckhoffModel model(map);
+    Controller owner(model.port(8),spi(device),board());
+    check(owner.startup(end,limits).detail.code == Code::Success, "minimum port startup");
+    const auto prior = model.trace.size();
+    const Bytes data{0x39,0xC5};
+    const RamBuffer buffer{nullptr,data.data(),data.size()};
+    Controller::FifoWrite write(owner);
+    const auto invalid = write.startScratch({0x2FFF,2,SmDirection::PdiWrite},{0x2FFF,2,buffer},end,1);
+    check(invalid.detail.code == Code::InvalidRequest && model.trace.size() == prior,
+          "RAM cannot cross into the upper system window");
+    model.chip.ram.back() = 0xAE;
+    model.next.stopAfter = 4;
+    const auto partial = write.startScratch({0x2FFE,2,SmDirection::PdiWrite},{0x2FFE,2,buffer},end,1);
+    check(partial.detail.code == Code::LengthMismatch && partial.detail.open.writePossiblyCommitted &&
+          !partial.detail.open.fifoEngineActive && !partial.beckhoffEvents &&
+          partial.hostBytes == 0 && partial.possibleBytes == 2 && model.trace.size() == prior+1 &&
+          model.trace.back().requested == Bytes{0x7F,0xF6,0x30,0x39,0xC5} &&
+          model.chip.ram[8190] == 0x39 && model.chip.ram.back() == 0xAE &&
+          write.check().detail.code == Code::InvalidRequest && model.trace.size() == prior+1,
+          "partial final RAM frame can change a prefix without replay");
+}
+
 void refusalsAndFailures() {
     BeckhoffModel model(direct53);
     auto p = spi(Device::Lan9252);
@@ -272,9 +450,15 @@ void refusalsAndFailures() {
     check(!probeHost(p,model.port(),end,4).matched() && model.trace.size() == 1 &&
           model.trace.back().requested == Bytes{0x0A,3,255,255}, "wrong loaded PDI stops after one safe read");
     model.chip.core[0x140] = 5;
+    model.chip.revision = 0x2345;
+    const auto wrongId = probeHost(p,model.port(),end,1);
+    check(wrongId.status == ProbeStatus::WrongRevision && !wrongId.beckhoffEvents &&
+          wrongId.attempts == 4, "failed identification withholds address samples");
+    model.chip.revision = 0x1234;
+    const auto prior = model.trace.size();
     Controller mismatched(model.port(),p,board(16));
     check(mismatched.startup(end,limits).detail.code == Code::ConfigurationMismatch &&
-          model.trace.size() == 1, "wrong CS declaration stops before GPIO traffic");
+          model.trace.size() == prior, "wrong CS declaration stops before GPIO traffic");
     for (unsigned i = 0; i < 5; ++i) {
         BeckhoffModel faulted(direct53), peer(direct53);
         Controller owner(faulted.port(),p,board()), other(peer.port(),p,board());
@@ -310,8 +494,11 @@ int main() {
         const auto device = map.part == 0x9253 ? Device::Lan9253 : Device::Lan9254;
         identification(device,map);
         parity(device,map);
+        stackAndReset(device,map);
+        interruptedReads(device,map);
         errors(device,map);
         interruptedWindow(device,map);
+        partialRamWrite(device,map);
     }
     return failures ? 1 : 0;
 }

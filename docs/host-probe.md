@@ -17,6 +17,8 @@ unverified.
 | LAN9254 | `0x80` | `0064 → 0074 → 0050` | `9254` | Indirect |
 | LAN9253 | `0x82` | `3064 → 3074 → 3050` | `9253` | [Optional static FASTREAD](architecture.md#direct-startup) |
 | LAN9254 | `0x82` | `3064 → 3074 → 3050` | `9254` | [Optional static FASTREAD](architecture.md#direct-startup) |
+| LAN9253 | `0x05` | `0140 → 3064 → 3074 → 3050` | `9253` | [Optional Beckhoff SPI](architecture.md#beckhoff-spi) |
+| LAN9254 | `0x05` | `0140 → 3064 → 3074 → 3050` | `9254` | [Optional Beckhoff SPI](architecture.md#beckhoff-spi) |
 
 **Revision policy for every row.** The product explicitly selects a single
 expected 16-bit `ID_REV` low half for its identified hardware. An omitted
@@ -29,17 +31,24 @@ and [identity fields](reference/registers.md#identify-the-silicon-and-the-loaded
 when adding a board. A profile matching the host can still describe the
 wrong EEPROM or circuitry.
 
-Require SPI mode 0 or 3, MSB first, separate MOSI and MISO, active-low
+Microchip SPI requires mode 0 or 3, MSB first, separate MOSI and MISO, active-low
 manual or continuous hardware CS, a known actual SCK frequency and a
 board-specific ceiling. The caller must establish external EEPROM startup,
 reset dummy counts and no outstanding write before declaring
-`externalEepromDefaults`. Keep SQI, `0x05`, emulation, LAN9252 direct mode
+`externalEepromDefaults`. Keep SQI, emulation, LAN9252 direct mode
 and fallback scans outside the free probe. It assumes four-wire SPI
 and reset counts. For [dual, quad or SQI](architecture.md#multi-lane-spi)
 use the lane controller's member probe. After [SETCFG startup](architecture.md#direct-rate-options), use
 only the controller's member probe. It tracks confirmed framing and
 refuses a generation with uncertain counts. Recheck
 [reset and strap conditions](hardware.md) after every invalidation.
+
+For `0x05`, enable `LAN925X_ENABLE_BECKHOFF_SPI` and supply
+`SpiPort::beckhoff`. Declare mode 0–3, the data sample setting, CS polarity
+and at least 240 ns of inactive CS. Observe the board limit and the assumed
+20 MHz ceiling. The probe reads PDI Control once before BYTE_TEST. A reply
+other than `05` stops discovery with `ConfigurationMismatch` and legacy
+status `InvalidProfile`. Use startup to check the loaded `0150` settings.
 
 ## Calling the library
 
@@ -75,7 +84,8 @@ lan925x::ProbeResult identify(lan925x::SpiPort port, std::uint16_t revision,
 - All callbacks use the same exclusive absolute deadline. The probe checks
   the minimum clocks for outstanding reads and prior attempts. The owner
   must reserve all non-wire costs. With a poll cap of three, at most seven
-  exchanges run even if time stops. A cap of one can miss an ignored first
+  exchanges run on Microchip SPI, or eight on Beckhoff SPI, even if time
+  stops. A cap of one can miss an ignored first
   transaction after wake.
 - Check `matched()` before using the final word as an identity. On failure
   inspect `status`, `phase`, `address`, `attempts` and `lastTransfer`.
@@ -94,7 +104,8 @@ lan925x::ProbeResult identify(lan925x::SpiPort port, std::uint16_t revision,
 `ProbeResult::detail` is the shared [operation result](../include/LAN925x/OperationResult.h).
 Its phase starts at `Preflight` with an invalid address space. Once a register
 is selected, `space` is `RegisterPath::System` and `offset` includes any
-direct-map relocation. Each new attempt replaces `detail.attempt`. A failure
+direct-map relocation. The preliminary Beckhoff PDI read instead reports
+`EscDirect` at `0140` and phase `DirectRead`. Each new attempt replaces `detail.attempt`. A failure
 ends the probe immediately. A valid poll that has yet to reach the expected
 pattern can advance to another attempt within the original limits.
 
@@ -161,7 +172,7 @@ ignored MISO bytes. Payload words arrive low byte first.
 | HW_CFG | `0B 00 74 00 00 00 00 00` | `-- -- -- -- 04 00 00 08` |
 | ID_REV | `0B 00 50 00 00 00 00 00` | `-- -- -- -- 34 12 52 92` |
 
-For each row in the profile matrix substitute the low address byte for
+For each Microchip SPI row in the profile matrix substitute the low address byte for
 `aa` and the high byte for `hh` below. Ignore all received bytes except
 the final four. These examples use the [reset dummy configuration](spi.md#instructions).
 With SETCFG, [configured gaps](spi.md#direct-timing) can also separate the data bytes.
@@ -170,6 +181,11 @@ With SETCFG, [configured gaps](spi.md#direct-timing) can also separate the data 
 | --- | --- | --- |
 | 52 | `03 00 aa 00 00 00 00` | `0B 00 aa 00 00 00 00 00` |
 | 53/54 | `03 hh aa 00 00 00 FF` | `0B hh aa 04 00 00 00 00 00` |
+
+On both Beckhoff SPI rows the first frame is `0A 03 FF FF` and BYTE_TEST
+is `83 26 2C FF 00 00 00 FF`. The two or three bytes received during the
+address phase are earlier AL event observations. See the [framing evidence
+and open source comparison](reports/prompt_61.md).
 
 Wait for `87654321`, then bit 27 of HW_CFG. Reject an all-ones READY
 or ID word. Poll only the current pre-ready register. Read ID once.

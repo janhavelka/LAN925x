@@ -93,7 +93,12 @@ ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& 
                            d.cleanupError, d.attempt.clocks};
     result.value = reply.value;
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
-    if (d.code == OperationCode::Success) result.beckhoffEvents = reply.beckhoffEvents;
+    if (beckhoff(profile.pdi) && d.space == RegisterPath::EscDirect) {
+        d.phase = OperationPhase::DirectRead;
+        if (d.code == OperationCode::Pending) result.beckhoffEvents = reply.beckhoffEvents;
+        else result.status = probeFailure(d);
+        return result;
+    }
 #endif
     bool indexPoll = false;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
@@ -105,6 +110,9 @@ ProbeResult detail::Discovery::advance(const SpiProfile& profile, SystemAccess& 
     }
 
     if (reply.value) d.code = checkHostSample(profile, next, *reply.value);
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    if (d.code == OperationCode::Success) result.beckhoffEvents = reply.beckhoffEvents;
+#endif
     if (d.code == OperationCode::Success && (byteTest || ready)) {
         next = byteTest ? SystemRegister::HwCfg : SystemRegister::IdRev;
         polls = 0;

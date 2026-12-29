@@ -23,7 +23,7 @@ mode 0, requested frequency in Hz, board ceiling in Hz and confirmation of
 external configuration EEPROM with reset dummy counts and no pending write.
 Then supply SCK, MOSI, MISO and active-low CS GPIO numbers in that order.
 
-The app accepts 20 MHz READ and 40 MHz FASTREAD on the five supported
+The app accepts 20 MHz READ and 40 MHz FASTREAD on the five Microchip SPI
 [host maps](../../docs/host-probe.md#profile-matrix). With direct SPI
 enabled it also accepts 10 MHz on the two 82h maps. Missing headers in
 the default configuration, invalid profiles, duplicate pins and invalid
@@ -39,7 +39,8 @@ On a separately authorized fixture, a valid image waits for the exact first
 line `probe` on standard input, terminated by CR or LF. Other input cancels
 the request. Only that request initializes SPI2 and checks the SDK frequency.
 The app calls `probeHost` once with a 2 ms absolute budget starting after
-initialization and at most three polls per phase, seven exchanges total.
+initialization and at most three polls per phase. This allows seven
+Microchip SPI exchanges or eight Beckhoff SPI exchanges.
 It prints the initialization error and reported kHz, then the numeric
 [probe status](../../include/LAN925x/HostProbe.h), attempt count and errors
 if the probe ran. A match confirms host identity only.
@@ -87,7 +88,10 @@ The [synthetic build input](../../tests/boards/beckhoff_compile_only.h)
 shows the declaration. Match the actual SPI mode and CS polarity to the
 EEPROM image and use an independently established clock limit up to 20 MHz.
 The polling example supports modes 0–3 with default data sampling and
-1 µs inactive CS. A late-sample declaration needs another qualified port.
+1 µs inactive CS. Use a whole number of kHz that divides the 80 MHz APB
+clock exactly. The SDK truncates the readback to kHz. Leave WAIT_ACK
+undeclared and bias CS to its inactive level. A late-sample declaration
+needs another qualified port.
 
 ~~~sh
 idf.py -C examples/esp_idf_bringup -B build/beckhoff -D IDF_TARGET=esp32s3 -D LAN925X_ENABLE_BECKHOFF_SPI=ON -D LAN925X_BOARD=/absolute/path/to/beckhoff.h build

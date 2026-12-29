@@ -135,7 +135,8 @@ CompatibilityResult Controller::Session::advanceStartup() noexcept {
     }
     if (!validating_) {
         result_ = discovery_.advance(owner_.profile_, system_, limits_.host);
-        if (result_.detail.space == RegisterPath::System) checkpoint();
+        if (result_.detail.space == RegisterPath::System || result_.detail.space == RegisterPath::EscDirect)
+            checkpoint();
         d = result_.detail;
         result.hostValue = result_.value;
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI

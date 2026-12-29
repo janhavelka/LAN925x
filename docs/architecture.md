@@ -161,7 +161,7 @@ and [physical placement of its four blocks](reference/process-data.md).
 ## Offline startup recipe
 
 Use [StartupRecipe.h](../include/LAN925x/StartupRecipe.h) with a four-wire
-SPI `0x80` or [static `0x82`](#direct-startup) profile and an external
+SPI `0x80`, [static `0x82`](#direct-startup) or [Beckhoff `0x05`](#beckhoff-spi) profile and an external
 configuration EEPROM. The [host probe](host-probe.md)
 checks the part and the exact design revision in `SpiProfile::revision`.
 The recipe checks the separate Product ID silicon revision. Obtain both
@@ -218,8 +218,9 @@ This guard does not synchronize threads. An ISR signals the owner.
 Call `controller.probeHost(deadlineUs, pollsPerPhase)` for the
 [read-only host check](host-probe.md) with the external EEPROM and
 four-wire SPI declaration. The member probe requires a supported startup
-profile. The free probe still supports all five
-host maps. Both allow at most twice the poll limit plus one exchanges.
+profile. The free probe supports all five Microchip SPI profiles and
+both optional Beckhoff SPI profiles. Both calls allow at most twice the
+poll limit plus one exchange on Microchip SPI or plus two on Beckhoff SPI.
 For N exchanges the member probe normally samples time and generation
 2N + 2 times, once at entry, around each exchange and before publication.
 An admission failure can add a sample before an unstarted frame.
@@ -490,7 +491,8 @@ and LAN9254. The caller declares the actual SPI mode and clock in
 inactive interval in `SpiPort::beckhoff`, and the expected 0150h bits
 in `StartupBoard::spiConfiguration`. A profile and port mismatch is
 refused before CS. Discovery reads PDI Control through one Beckhoff
-read before touching the upper system window. Startup checks the
+read before touching the upper system window. Nonblocking startup yields
+after this read without spending a BYTE_TEST poll. Startup checks the
 loaded mode, sample mode and CS polarity against the declarations.
 
 System DWORDs use `3050h` and above, and core and process RAM operations
@@ -501,14 +503,15 @@ the port's capacity. A RAM step moves one command under the original
 deadline. Partial or lost replies follow the existing [recovery rules](#recovery).
 
 The address-phase AL event bytes are earlier observations through
-`beckhoffEvents` in the probe, startup, field and RAM results. A
+`beckhoffEvents` in the probe, startup, field, IRQ snapshot and RAM results. A
 two-byte address supplies two bytes and an extended address supplies
 three. Read the diagnostics snapshot for 030Eh and the PDI error
 counter. Ordinary SPI sampling does not expose the level before SCK.
 
 The driver uses an assumed 20 MHz ceiling and requires at least
 240 ns inactive CS on all retired frames, including a failed frame.
-Declared inactive time is included in deadline admission. Both the
+Deadline admission conservatively charges the declared interval per
+wire byte, including future frames. Both the
 protocol and the timing assumptions need the ET1100 source comparison
 and the [case 82 measurements](prompts/82_beckhoff-capture.md).
 
@@ -1345,11 +1348,13 @@ Recheck pending causes within a caller-set pass count and deadline,
 including while the pin is inactive. Schedule a fallback poll for lost
 edges and work left at exhaustion.
 
-On LAN9253/54 only, startup checks the EEPROM setting at `0x0150[2]`.
+On LAN9253/54 with Microchip SPI, startup checks the EEPROM setting at `0x0150[2]`.
 When enabled the INT_STS read also returns `earlyAlEvents` from the address
 phase and, for FASTREAD, `earlyStatus` from the first dummy byte after
 length. From bit 7 down this byte samples INT_STS bits 31, 30, 27, 26,
 19, 18 (reserved), 17 and 0. Missing samples are empty optionals.
+On Beckhoff SPI, `beckhoffEvents` holds the three address-phase AL
+bytes from INT_STS and both Microchip sample fields stay empty.
 Events can change before the payload arrives. Use the complete status
 and the [source registers](reference/events-and-clocks.md) to decide
 what to service.
@@ -2094,7 +2099,7 @@ Retain the last result on abandonment. Destruction issues no I/O.
 
 Enable `LAN925X_ENABLE_WAKE` explicitly. The option works independently
 of power transitions and generic MMD access. Use a validated four-wire
-SPI 0x80 profile with external configuration EEPROM, primary PHY
+SPI profile (`0x80`, `0x82` or `0x05`) with external configuration EEPROM, primary PHY
 interrupts and exclusive management ownership across the entire call.
 Keep the board and peer quiescent during reconfiguration. Coordinate
 link changes and possible packet loss before enabling energy detection.
@@ -2116,9 +2121,11 @@ Report an observed reset through the generation and start up again.
    separately. PME on 53/54 also requires the occupied pad mask,
    including board wiring and EEPROM functions. Bits 0 to 3 mean
    ERRLED, WAIT_ACK, SYNC0/LATCH0 and SYNC1/LATCH1. Zero explicitly
-   declares all four free. Both SPI modes reject arming PME on WAIT_ACK
+   declares all four free. Both Microchip SPI modes reject arming PME on WAIT_ACK
    if either bit 1 or bit 0 of the verified `0150` is set, even with a
-   zero mask. Bit 2 enables event output independently. See DS00003421B
+   zero mask. Bit 2 enables event output independently. Beckhoff SPI
+   disables WAIT_ACK and uses bits 1:0 for clock mode. The occupied pad
+   mask still applies. See DS00003421B
    pp. 24, 52, 58, 315 and DS00003422B pp. 24, 52, 58, 336.
    Check initial drive, pull resistors and
    strap values. Disable competing functions in the EEPROM. ERRLED

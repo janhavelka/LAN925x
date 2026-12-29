@@ -59,6 +59,10 @@ option defaults to off. Startup leaves wake settings and causes intact.
 supports dual, quad and SQI commands on all three `0x80` maps and on
 LAN9253/54 `0x82` with direct SPI enabled. Supply a lane port and
 enable `LAN925X_ENABLE_MULTI_LANE`. The default remains four-wire SPI.
+[Beckhoff SPI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#beckhoff-spi)
+uses PDI `0x05` and direct mapping on LAN9253/54. Enable
+`LAN925X_ENABLE_BECKHOFF_SPI` and declare the port settings explicitly.
+Framing awaits comparison with the ET1100 original and timing needs bench verification.
 [Compatible parallel HBI](https://github.com/janhavelka/LAN925x/blob/main/docs/architecture.md#compatible-parallel-controller)
 uses the same controller operations with a caller-provided port. Enable
 `LAN925X_ENABLE_PARALLEL_BUS` for `0x88–0x8D` on all three devices or

@@ -95,11 +95,15 @@ SystemReply SpiSystem::systemBeckhoff(SystemRegister reg, const RegisterInfo& in
         // Check the declared PDI with a read-only core byte before probing
         // the upper system map. No other transport is tried on mismatch.
         if (reads == UINT16_MAX) return fail(OperationCode::InvalidRequest);
-        const auto check = exchangeBeckhoff(0x140, 1, nullptr, bytes, RegisterPath::EscDirect,
-                                            static_cast<std::uint16_t>(reads + 1), writes);
+        auto check = exchangeBeckhoff(0x140, 1, nullptr, bytes, RegisterPath::EscDirect,
+                                      static_cast<std::uint16_t>(reads + 1), writes);
         if (check.detail.code != OperationCode::Success) return check;
         if (bytes[0] != 0x05) return fail(OperationCode::ConfigurationMismatch);
         verifyBeckhoffPdi_ = false;
+        // Yield without consuming a BYTE_TEST poll. A nonblocking startup
+        // may perform only one read in this call.
+        check.detail.code = OperationCode::Pending;
+        return check;
     }
     if (data)
         for (unsigned i = 0; i < 4; ++i) bytes[i] = static_cast<std::uint8_t>(*data >> (8 * i));

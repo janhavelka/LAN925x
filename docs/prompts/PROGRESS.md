@@ -116,5 +116,7 @@ phases and WAIT faults, plus target compilation. Physical timing
 belongs to case 81 in campaign 89.
 
 Prompt 61's [`beckhoff-spi`](../reports/prompt_61.md) covers the optional
-`0x05` transport, direct-map parity and ESP32-S3 compile-only integration.
+`0x05` transport, one-read startup steps, direct-map parity and the
+ESP32-S3 probe. The independent review checked clock and pin refusals,
+cyclic transfers, interrupted reads and writes, services and reset recovery.
 The original ET1100 framing comparison and physical case 82 remain open.

@@ -72,7 +72,10 @@ WakeResult Controller::Wake::startArm(const WakeRequest& request, std::int64_t d
     // DS00003421B/3422B pp. 24, 52, 58 and 315/336. The verified
     // PDI configuration takes precedence over a contradictory pad mask.
     // Disarming leaves the shared route unchanged.
-    bool waitEnabled = (owner_.board_.spiConfiguration.value_or(0) & 3) != 0;
+    // On PDI 05h these bits select the SPI clock mode. Table 3-7
+    // disables the WAIT_ACK function independently of that mode.
+    bool waitEnabled = !detail::beckhoff(owner_.profile_.pdi) &&
+                       (owner_.board_.spiConfiguration.value_or(0) & 3) != 0;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (const auto* bus = owner_.parallelBinding())
         waitEnabled = bus->profile_.wait != ParallelWait::Fixed;

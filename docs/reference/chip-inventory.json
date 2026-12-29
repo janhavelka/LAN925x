@@ -19559,8 +19559,8 @@
       "owner_prompt": 61,
       "disposition": "operation",
       "reason": "PDI is declared from EEPROM and chip mode.",
-      "no_case": "The read-only example probe requires an independently verified PDI 0x05 fixture for case 82.",
-      "test_names": ["beckhoff-spi"],
+      "no_case": "Source-unverified ET1100 framing. Case 82 needs an independently verified 0x05 fixture and timing measurements.",
+      "test_names": ["beckhoff-spi", "idf_port", "idf_exerciser"],
       "variants": {
         "LAN9253": {
           "pdi_read": "n/a",

@@ -1,5 +1,8 @@
 #include "Port.h"
 #include "support/ChipModel.h"
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+#include "support/BeckhoffModel.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -97,6 +100,54 @@ struct Fake {
 };
 
 using Owner = bringup::Port<Fake>;
+
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+struct BeckhoffSdk : Fake {
+    BeckhoffModel model;
+    explicit BeckhoffSdk(Byte settings) : model(direct53,settings) {}
+    SpiTransfer finish() {
+        trace += 'E';
+        const auto result = model.exchange(pendingTx,pendingRx,count,1000);
+        pendingTx = nullptr;
+        pendingRx = nullptr;
+        return result;
+    }
+};
+
+void beckhoffPort() {
+    for (Byte mode = 0; mode < 4; ++mode) {
+        const bool high = mode % 2 != 0;
+        bringup::Board b{{Device::Lan9253,SpiPdi::Beckhoff,0x1234,mode,20'000'000,20'000'000,true},
+                         12,11,13,10};
+        check(!bringup::valid(b), "Beckhoff declaration required");
+        b.beckhoff = BeckhoffPortSettings{mode,false,high,240};
+        BeckhoffSdk sdk(static_cast<Byte>(mode | (high ? 16 : 0)));
+        bringup::Port<BeckhoffSdk> owner(sdk);
+        check(!owner.open(b), "Beckhoff adapter opens in declared mode");
+        auto port = owner.port();
+        const auto r = probeHost(b.profile,port,1000,1);
+        check(port.beckhoff && port.beckhoff->mode == mode && port.beckhoff->selectHigh == high &&
+              port.beckhoff->inactiveNs == 1000 && r.matched() && r.attempts == 4 &&
+              sdk.trace == "BFAL.SE.H.UAL.SE.H.UAL.SE.H.UAL.SE.H.U",
+              "polling adapter preserves settings and retires four independent reads");
+        auto invalid = b;
+        invalid.beckhoff->lateSample = true;
+        check(!bringup::valid(invalid), "unsupported sample setting");
+        invalid = b;
+        invalid.profile.clockHz = invalid.profile.boardLimitHz = 13'333'000;
+        check(!bringup::valid(invalid), "truncated divider readback cannot establish the board ceiling");
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        invalid = b;
+        invalid.waitAck = b.cs;
+        Fake untouched;
+        Owner refused(untouched);
+        check(refused.open(invalid) == Owner::refused && untouched.trace.empty(),
+              "unused WAIT_ACK must never reconfigure CS as an input");
+#endif
+    }
+}
+#endif
 
 void profiles() {
     for (auto map : {compat52, compat53, compat54, direct53, direct54}) {
@@ -414,6 +465,9 @@ void segments() {
 } // namespace
 
 int main() {
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    beckhoffPort();
+#endif
     profiles();
     refusals();
     faults();

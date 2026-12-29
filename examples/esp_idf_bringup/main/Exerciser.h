@@ -31,6 +31,9 @@ struct Fixture {
 inline bool admitted(const Fixture* f) {
     if (!f || !f->verified || !f->firmware || !valid(f->board)) return false;
     const auto& b = f->board;
+    // The existing fixture cases and raw measurement frames are for
+    // Microchip SPI. The separate read-only probe supports PDI 05h.
+    if (b.profile.pdi == lan925x::SpiPdi::Beckhoff) return false;
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     // The existing fixture procedures assume static framing and no WAIT_ACK GPIO.

@@ -674,6 +674,9 @@ struct IrqSnapshot {
     /// Earlier observations on the INT_STS exchange only. Never use as an acknowledgement mask.
     std::optional<std::uint16_t> earlyAlEvents{};
     std::optional<std::uint8_t> earlyStatus{};
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    std::optional<BeckhoffEventSample> beckhoffEvents{}; ///< Three earlier bytes on the INT_STS read.
+#endif
 
     [[nodiscard]] std::uint32_t pending() const noexcept {
         return enabled & status & (irq::sources | irq::software);
@@ -2092,7 +2095,7 @@ public:
     Startup(const Startup&) = delete;
     Startup& operator=(const Startup&) = delete;
 
-    /// One host read at most. Use one exclusive absolute deadline in microseconds.
+    /// One read at most (PDI Control first for Beckhoff SPI). Use one exclusive deadline in microseconds.
     [[nodiscard]] CompatibilityResult start(std::int64_t deadlineUs, StartupLimits limits) noexcept;
     /// One host poll or one CSR step (at most two exchanges). No automatic retry.
     [[nodiscard]] CompatibilityResult check() noexcept;

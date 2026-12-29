@@ -95,6 +95,14 @@ struct Rig {
 
 void admission() {
     check(selectMode(nullptr,"console") == Mode::Offline, "no board");
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+    auto probeOnly = declaration(parts[1],false);
+    probeOnly.board.profile.pdi = SpiPdi::Beckhoff;
+    probeOnly.board.beckhoff = BeckhoffPortSettings{0,false,false,1000};
+    check(valid(probeOnly.board), "Beckhoff probe declaration");
+    for (auto line : {"console","monitor","monitor ARM","bench CONFIRM"})
+        check(selectMode(&probeOnly,line) == Mode::Offline, "Beckhoff is probe-only on this example");
+#endif
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
     defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     auto scaled = declaration({Device::Lan9254,fixture::direct54},false);

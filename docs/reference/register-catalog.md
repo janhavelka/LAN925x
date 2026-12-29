@@ -1,7 +1,7 @@
 # Planning register access
 
 [`Registers.h`](../../include/LAN925x/Registers.h) resolves a named register
-for one declared device and Microchip SPI PDI. It covers the host registers,
+for one declared device and SPI PDI. It covers the host registers,
 selected ESC core fields and ten registers per integrated PHY. Lookup uses
 the compiled device limits and does no I/O. It cannot identify a chip,
 approve a revision, establish ownership or validate live configuration.
@@ -45,7 +45,9 @@ Only `SpiPdi` carries a PDI encoding. The three selector enums use local
 identifiers. Unsupported device, PDI, selector and index combinations
 produce `std::nullopt`. The catalog excludes reserved `0x0144–0x0145`,
 the digital input overlay at `0x1000` (process RAM in SPI mode), raw RAM
-addresses, non-Microchip SPI modes, external PHYs and MMD subregisters.
+addresses, external PHYs and MMD subregisters. With
+`LAN925X_ENABLE_BECKHOFF_SPI`, PDI `0x05` shares the direct register map
+on LAN9253/54 and uses [Beckhoff framing](../architecture.md#beckhoff-spi).
 For the integrated PHYs use the separate
 [extended register path](../architecture.md#extended-phy-registers).
 It checks the MMD device, decimal index and operation before taking a claim.
@@ -138,7 +140,7 @@ no value and leaves access uncertain. Check the hardware and repeat
 startup before further field reads. Keep reporting resets and reloads
 through the [generation](../architecture.md#controller-lifetime).
 
-| Selectors for four-wire SPI `0x80` or `0x82` and external EEPROM | Returned bits |
+| Selectors for four-wire SPI `0x80`, `0x82` or `0x05` and external EEPROM | Returned bits |
 | --- | --- |
 | System `ByteTest`, `IdRev` | Full DWORD |
 | System `HwCfg` | `08000000` on 52, `0F80001F` on 53/54 |

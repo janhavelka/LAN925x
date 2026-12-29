@@ -44,9 +44,15 @@ inline bool valid(const Board& board) {
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
     if (board.beckhoff) {
         const auto& declared = *board.beckhoff;
-        // The polling SPI adapter has only the SDK's default sampling path.
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI && \
+    defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
+        if (board.waitAck != -1) return false;
+#endif
+        // ESP32-S3 uses the 80 MHz APB clock. The SDK reports truncated
+        // kHz, so require an exact divider as well as a matching readback.
         return p.pdi == lan925x::SpiPdi::Beckhoff && declared.mode == p.mode &&
-               !declared.lateSample && declared.inactiveNs <= 1000 && p.clockHz % 1000 == 0;
+               !declared.lateSample && declared.inactiveNs <= 1000 &&
+               p.clockHz % 1000 == 0 && 80'000'000 % p.clockHz == 0;
     }
     if (p.pdi == lan925x::SpiPdi::Beckhoff) return false;
 #endif

@@ -12,7 +12,6 @@ struct BeckhoffModel {
     std::vector<Session> trace;
     Fault next{};
     unsigned extraBits{};
-    bool ignoreAfterReset{};
 
     explicit BeckhoffModel(Map map, Byte settings = 0) : chip(map), config(settings) {
         chip.core[0x140] = 5;
@@ -43,13 +42,16 @@ struct BeckhoffModel {
         s.requested.assign(tx, tx + size);
         s.miso.resize(size);
         s.clocked = (std::min)(size, f.stopAfter.value_or(size));
-        if (ignoreAfterReset) ignoreAfterReset = false;
-        else s.error = decode(s, f);
+        if (chip.asleep && s.clocked && chip.spiWake) {
+            chip.wake();
+            s.wake = true;
+        }
+        if (!chip.asleep && !chip.drivingReset() && !chip.waitingForRise) s.error = decode(s, f);
         std::copy(s.miso.begin(), s.miso.end(), rx);
         chip.bus.advance(static_cast<std::int64_t>(1 + (s.clocked + 1) / 2));
         if (f.resetAfter) ++chip.generation;
         if (f.lateAfter) chip.bus.nowUs = end;
-        if (!f.releaseAfter) chip.bus.selected = nullptr;
+        if (!f.releaseAfter) chip.release();
         s.released = !f.releaseAfter;
         s.reported = f.report.value_or(SpiTransfer{s.clocked, (std::min)(s.clocked, f.loseAfter.value_or(size)),
                                                   s.error == Error::None ? 0 : -32,
@@ -106,7 +108,6 @@ struct BeckhoffModel {
         if (s.reset) {
             chip.core[0x140] = 5;
             chip.core[0x150] = config;
-            ignoreAfterReset = true;
         }
         return Error::None;
     }
