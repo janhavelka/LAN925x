@@ -93,6 +93,64 @@ class Options(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.freeze(p)
 
+    def test_errled_pme_conflict(self):
+        for part in (9253, 9254):
+            for route in ("irq", "errled"):
+                p = c.optional_profile(f"wake-{part}-{route}")
+                image = bytearray.fromhex(p["image"])
+                image[11] |= 0x40  # ASIC configuration bit 14 occupies ERRLED.
+                image[14] = c.image_crc(image)
+                p["image"] = image.hex()
+                with self.subTest(part=part, route=route):
+                    if route == "errled":
+                        with self.assertRaises(ValueError):
+                            c.freeze(p)
+                    else:
+                        c.freeze(p)
+
+    def test_direct_wire(self):
+        for variant, (case, _, _, selection) in c.VARIANTS.items():
+            if case not in (78, 79):
+                continue
+            p = c.optional_profile(variant)
+            for t in c.freeze(p)["requests"]:
+                if t["case"] != case:
+                    continue
+                data = c.observation(p, t)
+                ram = t["name"] == "direct-process-ram" or t["name"] == f"rate-{selection}-transfer"
+                with self.subTest(variant=variant, trial=t["name"]):
+                    if ram:
+                        frame = "0b5100800100" + "00" * 128 if selection == "long" else "0b51001000" + "00" * 16
+                        self.assertEqual(data["mosi"], frame)
+                    else:
+                        self.assertEqual(data["mosi"], "033064000000ff")
+                        self.assertEqual((data["internal_wait_ns"], data["write_to_read_ns"]), (0, 0))
+                # The declared measurement uncertainty leaves no margin at the exact limits.
+                bad = [("setup_ns", 0), ("hold_ns", 0)]
+                if ram:
+                    bad.extend([("internal_wait_ns", 450), ("internal_wait_ns", 610),
+                                ("internal_wait_ns", 620), ("write_to_read_ns", 490),
+                                ("write_to_read_ns", 10**10), ("mosi", "0b41" + data["mosi"][4:])])
+                    if selection in ("pause", "waitack"):
+                        bad.extend([("internal_wait_ns", 900), ("active_ps", 16_800_000)])
+                    else:
+                        bad.append(("internal_wait_ns", 1500))
+                    if selection == "waitack":
+                        with self.assertRaisesRegex(ValueError, "before ACK"):
+                            c.compare_capture(p, t, dict(data, internal_wait_ns=1905, wait_ack_ns=1998))
+                        # A pulse still active after the GPIO guard can be observed.
+                        c.compare_capture(p, t, dict(data, internal_wait_ns=2200, wait_ack_ns=1850))
+                        with self.assertRaisesRegex(ValueError, "missed WAIT"):
+                            c.compare_capture(p, t, dict(data, internal_wait_ns=1905, wait_ack_ns=800))
+                else:
+                    bad.append(("internal_wait_ns", 650))
+                if selection == "waitack":
+                    bad.extend([("wait_assert_ns", 15), ("wait_ack_ns", p["option"]["limits"]["wait_max_ns"])])
+                for key, value in bad:
+                    with self.subTest(variant=variant, trial=t["name"], field=key, value=value):
+                        with self.assertRaises(ValueError):
+                            c.compare_capture(p, t, dict(data, **{key: value}))
+
     def test_partial_lost_and_restoration(self):
         b = c.freeze(c.optional_profile("word-9254"))
         records = list(c.model_records(b))

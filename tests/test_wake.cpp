@@ -321,6 +321,15 @@ void guards(Part p) {
           !samples && m.log.empty(),"silent limits");
     check(w.startArm(request(p,127),m.bus.nowUs+5000,2,1).detail.code == C::Deadline &&
           m.log.empty(),"full minimum reserved before CS");
+    if (p.device == Device::Lan9253) {
+        auto q = request(p,wake::broadcast);
+        q.route.occupied = 3; // Both pads 9 and 10 declared grounded.
+        for (auto pin : {WakePin::ErrLed,WakePin::WaitAck}) {
+            q.route.pin = pin;
+            check(w.startArm(q,deadline,2,1).detail.code == C::InvalidRequest && m.log.empty(),
+                  "no PME routing to a grounded pad");
+        }
+    }
     for (unsigned n = 1; n <= 4; ++n) {
         auto q = request(p,wake::broadcast);
         q.route.pin = static_cast<WakePin>(n+1);

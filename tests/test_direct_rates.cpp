@@ -303,6 +303,13 @@ Bytes command(Timing t) {
 
 void startup(Map map, Timing t) {
     auto spi = configured(map,t.hz);
+    if (t.hz == 20'000'000) {
+        for (unsigned address : {0x140u,0x1100u}) {
+            const auto plan = planDirect(spi,{DirectCommand::FastRead,address,1},40);
+            check(plan.ready() && plan.counts.initial == 2 && plan.first.clocks == 17 &&
+                  plan.first.requiredNs == 610, "SETCFG gives 850 ns before the first sample");
+        }
+    }
     ChipModel chip(map);
     chip.elapsed = 0;
     Controller small(chip.port(39),spi,board);

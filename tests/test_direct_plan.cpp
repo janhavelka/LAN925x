@@ -238,8 +238,15 @@ void hostOnly(Map map, Device device, Byte mode) {
     StartupRecipe recipe(spi, {0x5678,0,1,0}, 1);
     check(recipe.result().status == StartupStatus::InvalidDeclaration, "compatibility recipe stays closed");
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
-    refuse(spi, {C::Read, 0x140, 1}, S::InsufficientClocks);
-    refuse(spi, {C::FastRead, 0x140, 1}, S::InsufficientClocks);
+    for (unsigned address : {0x140u,0x1100u}) {
+        refuse(spi, {C::Read, address, 1}, S::InsufficientClocks);
+        refuse(spi, {C::FastRead, address, 1}, S::InsufficientClocks);
+        auto slower = spi;
+        slower.clockHz = 12'000'000;
+        const auto fast = planDirect(slower, {C::FastRead, address, 1}, 64);
+        check(fast.ready() && fast.first.clocks == 9 && fast.first.requiredNs == 610,
+              "reset FASTREAD covers the first sample at 12 MHz");
+    }
     spi.clockHz = mode ? 12'000'000 : 10'000'000;
     declarations(spi);
     timing(spi);

@@ -257,6 +257,14 @@ void faults() {
     check(s.detail.nativeError == 23 && s.detail.cleanupError == 24 &&
           s.detail.deviceEffectPossible && !s.detail.sent, "start and CS failure");
 
+    Fake lateStart;
+    lateStart.lateStart = true;
+    const auto retired = run(lateStart, "BFAL.SE.H.U");
+    check(retired.status == ProbeStatus::Deadline && retired.detail.attempt.lateReturn() &&
+          retired.detail.sent == 7 && retired.detail.received == 7 &&
+          !retired.detail.nativeError && !retired.detail.cleanupError,
+          "late successful start retires and discards the reply before unlock");
+
     Fake end;
     end.lateStart = true;
     end.chip.fault(1).resetAfter = 7;

@@ -158,9 +158,19 @@ void reject(Part p, bool write) {
     for (auto span : {RamSpan{0xFFF,1,b},RamSpan{0x1000,0,b},RamSpan{0x1FFF,2,b},
                       RamSpan{0x1000,big,b},RamSpan{big,4,b},RamSpan{0x1000,4,rig.buffer(!write)}})
         check(work.start(region,span,1).detail.code == C::InvalidRequest, "invalid span");
+    // Include the attempted span in the declaration to exercise the FIFO limit.
+    for (auto span : {RamSpan{0x1FFF,2,b},RamSpan{0x2000,1,b}})
+        check(work.start(ScratchWindow{span.address,span.length,region.direction},span,1).detail.code ==
+              C::InvalidRequest, "lower window stops before 2000");
+    for (auto span : {RamSpan{0x2FFF,2,b},RamSpan{0x3000,1,b},RamSpan{0x2000,big,b}}) {
+        const ScratchWindow upper{span.address,span.length,region.direction,FifoWindow::ExtendedUnverified};
+        check(work.start(upper,span,1).detail.code == C::InvalidRequest, "invalid extended window");
+    }
+    check(!fitsFifoWindow(p.device,FifoWindow::ExtendedUnverified,0x2000,big),
+          "overflow refused independently of buffer capacity");
     check(work.start(region,{0x1000,4,b},0).detail.code == C::InvalidRequest &&
           Abort(rig.owner).start(deadline,1).detail.code == C::InvalidRequest &&
-          chip.log.empty(), "no polls or unresolved engine, no traffic");
+          chip.log.empty() && !chip.bus.sessions, "no polls or unresolved engine, no traffic");
     // Six full-duplex seven-byte frames at 20 MHz require 16.8 us.
     Engine shortTime(rig.owner,chip.bus.nowUs + 17);
     check(shortTime.start(region,{0x1000,4,b},1).detail.code == C::Deadline &&
@@ -453,13 +463,14 @@ void faults(Part p, bool write, bool aborting) {
 }
 
 void scratch(Part p, bool write) {
-    for (bool upper : {false,true}) {
+    for (unsigned base : {0x1FFFu,0x2000u,0x2FFFu}) {
         Rig rig(p);
         auto& chip = rig.chip;
         Engine work(rig.owner,deadline);
-        const std::size_t base = upper ? 0x2FFF : 0x1FFF;
+        const bool upper = base >= 0x2000;
         const ScratchWindow region{base,1,write ? D::PdiWrite : D::PdiRead,
             upper ? FifoWindow::ExtendedUnverified : FifoWindow::Lower};
+        if (!write) chip.ram.at(base-0x1000) = 0x5C;
         auto r = work.start(region,{base,1,rig.buffer(write)},1);
 #if defined(LAN925X_ENABLE_UPPER_FIFO_WINDOW) && LAN925X_ENABLE_UPPER_FIFO_WINDOW
         const bool allowed = !p.first();
@@ -472,11 +483,11 @@ void scratch(Part p, bool write) {
         }
         check(r.detail.code == C::Pending && flags(r.detail.open,true,false,false), "scratch launch");
         r = work.check();
-        check(r.hostBytes == 1 && flags(r.detail.open,true,false,write), "scratch final lane");
+        check(r.hostBytes == 1 && flags(r.detail.open,true,false,write), "single scratch byte");
         r = work.check();
         check(r.detail.code == C::Success && chip.bus.sessions == 6 &&
               r.opened == E::None && r.closed == E::None &&
-              chip.ram[base-0x1001] == 4 && (write ? chip.ram[base-0x1000] == 160 : rig.bytes[0] == 4),
+              chip.ram[base-0x1001] == 4 && (write ? chip.ram[base-0x1000] == 160 : rig.bytes[0] == 0x5C),
               "scratch at window limit without handshake");
     }
 }

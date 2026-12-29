@@ -240,45 +240,54 @@ void processImages(Part p) {
     }
 }
 
-void lostReadLaunch(Part p, bool refused) {
+void lostReadLaunch(Part p, bool refused, unsigned lane, unsigned length) {
     Rig rig(p,p.clock());
     auto& chip = rig.chip;
-    auto data = pattern(16,5);
-    Bytes out(16,guard);
-    check(chip.configureBuffer(2,0x1100,16,false,true) && chip.networkAccess(2,true,0,data) &&
+    const ManagerSpan sm{2,read,SmMode::Buffered,0x1100+lane,length};
+    auto data = pattern(length,5);
+    Bytes out(length,guard);
+    check(chip.configureBuffer(2,sm.start,length,false,true) && chip.networkAccess(2,true,0,data) &&
           chip.core[0x221] == 4,"SM2 write interrupt pending");
-    Transfer work(rig.owner,bind(rig,outputs),outputs);
+    Transfer work(rig.owner,bind(rig,sm),sm);
     if (refused) chip.fault(3).refuse = true;
     else chip.fault(3).loseAfter = 0;
     const auto r = work.startProcessImage(destination(out),true,deadline,1);
     const auto& d = r.detail;
-    const auto effect = refused ? E::None : E::Possible;
+    // The model fills 16 DWORDs immediately. Leading lanes take up FIFO space.
+    const auto possible = refused ? 0u : (std::min)(length,64u-lane);
+    const bool released = possible == length;
     check(d.code == (refused ? C::TransferError : C::LengthMismatch) && d.phase == P::FifoLaunch &&
           d.attempts == 3 && chip.log.size() == 3 && chip.bus.sessions == (refused ? 2u : 3u) &&
           chip.log.back().requested == Bytes{p.lanes.write,3,12,0,0,0,128} && !chip.log.back().reported.received &&
           flags(d.open,!refused,!refused,!refused) && r.handshakePossiblyConsumed == !refused &&
-          r.opened == effect && r.closed == effect && !r.coreBytes && r.possibleBytes == (refused ? 0u : 16u) &&
-          !r.hostBytes && !r.hostWords && !r.next && !r.spanValid() && out == Bytes(16,guard),
+          r.opened == (refused ? E::None : E::Possible) && r.closed == (released ? E::Possible : E::None) &&
+          !r.coreBytes && r.possibleBytes == possible && !r.hostBytes && !r.hostWords &&
+          !r.next && !r.spanValid() && !r.imageValid() && out == Bytes(length,guard),
           "launch uncertainty with no host data");
-    check(chip.reader.coreBytes == (refused ? 0u : 16u) && chip.buffers[2].reads == (refused ? 0u : 1u) &&
-          chip.core[0x221] == (refused ? 4 : 0) && (chip.core[0x815] & 0x43) == (refused ? 1 : 2),
-          "only accepted launch consumes the notification and releases SM2");
+    check(chip.reader.coreBytes == possible && !chip.reader.hostWords &&
+          chip.buffers[2].reads == (released ? 1u : 0u) && chip.core[0x221] == (refused ? 4 : 0) &&
+          (chip.core[0x815] & 0x43) == (refused ? 1 : released ? 2 : 0x40),
+          "first byte acknowledges SM2, last byte releases it");
     Controller::FifoAbort abort(rig.owner);
     if (refused) {
         check(abort.start(deadline,1).detail.code == C::InvalidRequest,"no command to abort");
     } else {
-        data = pattern(16,9);
-        check(chip.networkAccess(2,true,0,data) && chip.core[0x221] == 4,"new publication before abort");
+        if (released) {
+            data = pattern(length,9);
+            check(chip.networkAccess(2,true,0,data) && chip.core[0x221] == 4,"new publication before abort");
+        }
         check(abort.start(deadline,1).detail.code == C::Pending,"abort lost launch");
         const auto end = abort.check();
         check(end.detail.code == C::Success && flags(end.detail.open,false,true,true) &&
-              chip.buffers[2].reads == 1 && chip.core[0x221] == 4 && chip.reader.words.empty(),
-              "abort discards prefetch and leaves the new interrupt pending");
+              chip.reader.words.empty() && chip.buffers[2].reads == (released ? 1u : 0u) &&
+              chip.core[0x221] == (released ? 4 : 0) && bool(chip.core[0x815] & 0x40) == !released,
+              "abort discards prefetch without closing SM2 or acknowledging a new publication");
     }
     check(work.startProcessImage(destination(out),true,deadline,1).detail.code == C::Invalidated &&
           chip.log.size() == (refused ? 3u : 5u),"no launch replay");
+    if (!refused && !released) return; // Aborting a partial read leaves SM2 open.
     check(rig.owner.startup(deadline,{1,1,1}).detail.code == C::Success,"revalidate after launch failure");
-    Transfer fresh(rig.owner,bind(rig,outputs),outputs);
+    Transfer fresh(rig.owner,bind(rig,sm),sm);
     const auto next = finish(fresh,fresh.startProcessImage(destination(out),true,deadline,1));
     check(next.imageValid() && out == data && !chip.core[0x221] &&
           chip.buffers[2].reads == (refused ? 1u : 2u),"fresh transfer sees only the pending publication");
@@ -498,7 +507,13 @@ int main() {
                 interrupted(p,sending,stop);
         }
         processImages(p);
-        if (!p.direct()) for (bool refused : {false,true}) lostReadLaunch(p,refused);
+        if (!p.direct()) for (bool refused : {false,true}) {
+            lostReadLaunch(p,refused,0,16);
+            for (unsigned lane = 0; lane < 4; ++lane) {
+                lostReadLaunch(p,refused,lane,64-lane);
+                lostReadLaunch(p,refused,lane,65-lane);
+            }
+        }
         slowReader(p,0x1101,FifoWindow::Lower);
         if (!p.direct()) for (unsigned cut : {0u,1u,111u,112u}) boundary(p,cut);
         if (p.direct()) {
