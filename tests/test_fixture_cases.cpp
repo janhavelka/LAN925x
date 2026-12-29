@@ -20,7 +20,7 @@ constexpr std::size_t caseStorageLimit = 512
     + 32 // Port settings in the wrapper and controller.
 #endif
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
-    + 16 // Board selector and validated emulation generation.
+    + 32 // Emulation declarations, selected endpoint and validated generation.
 #endif
     ;
 static_assert(sizeof(Record) <= 256 && sizeof(FixtureCases) <= caseStorageLimit);

@@ -50,10 +50,16 @@ StartupRecipe::StartupRecipe(const ParallelProfile& profile, std::uint16_t desig
           static_cast<std::uint8_t>((profile.byteEnableHigh << 2) |
                                    (profile.nonPostedWrite << 1) | profile.delayReadAck)) {
     const auto test = registerInfo(device_, pdi_, SystemRegister::ByteTest);
+    bool memory = board.addressBytes == 1 || board.addressBytes == 2;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    if (board.emulationSelector)
+        memory = !board.addressBytes && detail::emulationPdiMatches(
+            emulationBootPdi(device_, *board.emulationSelector), profile.pdi);
+#endif
     if (test && planParallel(profile, {Target::SystemPoll, ParallelDirection::Read, test->address},
                              {true}).status == ParallelStatus::Ready &&
         designRevision != 0xFFFF && limit_ && board.siliconRevision &&
-        board.chipMode == profile.chipMode && (board.addressBytes == 1 || board.addressBytes == 2) &&
+        board.chipMode == profile.chipMode && memory &&
         !board.spiConfiguration) result_.status = StartupStatus::Pending;
 }
 

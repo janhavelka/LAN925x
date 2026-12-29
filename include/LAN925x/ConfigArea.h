@@ -2,7 +2,8 @@
 /// Offline ESC configuration only. No EEPROM access or host interface selection.
 #pragma once
 
-#if defined(LAN925X_ENABLE_CONFIG_AREA) && LAN925X_ENABLE_CONFIG_AREA
+#if (defined(LAN925X_ENABLE_CONFIG_AREA) && LAN925X_ENABLE_CONFIG_AREA) || \
+    (defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION)
 
 #include "LAN925x/Registers.h"
 

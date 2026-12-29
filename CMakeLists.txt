@@ -313,6 +313,8 @@ if(LAN925X_BUILD_TESTS)
     target_link_libraries(lan925x_emulation_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME eeprom-emulation COMMAND lan925x_emulation_tests)
     set_tests_properties(eeprom-emulation PROPERTIES TIMEOUT 20)
+    add_test(NAME emulation-modes COMMAND lan925x_emulation_tests modes)
+    set_tests_properties(emulation-modes PROPERTIES TIMEOUT 20)
 
     add_executable(lan925x_direct_rate_tests tests/test_direct_rates.cpp)
     target_link_libraries(lan925x_direct_rate_tests PRIVATE LAN925x::LAN925x)

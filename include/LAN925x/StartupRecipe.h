@@ -19,9 +19,18 @@ struct StartupBoard {
     std::optional<std::uint8_t> addressBytes{}; ///< One or two external EEPROM address bytes.
     std::optional<std::uint8_t> spiConfiguration{}; ///< 53/54 0150h. Microchip bits 2:0, Beckhoff bits 5:4 and 1:0.
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
-    std::optional<std::uint8_t> emulationSelector{}; ///< Declared EE_EMUL[2:0]. Only selector 0 is supported here.
+    std::optional<std::uint8_t> emulationSelector{}; ///< Declared EE_EMUL[2:0], 0–5.
+    bool emulationAleHigh{}; ///< EE_EMUL_ALELO_POL for selector 2 only.
 #endif
 };
+
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+/// Raw bootstrap PDI from Table 13-3, independent of transport build options.
+[[nodiscard]] std::uint8_t emulationBootPdi(Device device, std::uint8_t selector) noexcept;
+namespace detail {
+[[nodiscard]] bool emulationPdiMatches(std::uint8_t boot, std::uint8_t loaded) noexcept;
+}
+#endif
 
 /// Name even an unsupported mode for diagnostics. Unknown part or encoding gives "undocumented".
 [[nodiscard]] std::string_view pdiName(Device device, std::uint8_t value) noexcept;

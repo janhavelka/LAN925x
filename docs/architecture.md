@@ -1903,13 +1903,32 @@ cleared. Recheck status and AL requests under the caller's own limit.
 ## EEPROM emulation
 
 Enable `LAN925X_ENABLE_EEPROM_EMULATION` to serve EEPROM requests on
-LAN9253 or LAN9254 with selector `000` and four-wire compatibility SPI.
+LAN9253 or LAN9254. Enable the selected optional transport as needed.
 Declare the selector in `StartupBoard::emulationSelector`, leave
 `addressBytes` unset and set `SpiProfile::externalEepromDefaults` false.
 Declare the expected silicon and design revisions, chip mode, actual clock,
-and loaded SPI configuration as usual. Other selectors belong to
-[prompt 63](prompts/63_emulation-modes.md). The external host probe retains
-its external-EEPROM contract.
+and loaded SPI configuration as usual. The external host probe retains
+its external-EEPROM contract. Use four-wire static SPI settings during
+emulation. HBI uses the existing fixed worst-case timing path at boot.
+
+| Selector | LAN9253 boot PDI | LAN9254 boot PDI | Boot settings |
+| --- | --- | --- | --- |
+| `000` | `80h` | `80h` | Compatibility SPI, configuration `00h` |
+| `001` | `95h` indexed 16-bit | `97h` demultiplexed 16-bit | Active-low CS and strobes, fixed waits |
+| `010` | `91h` single-latch 16-bit | `91h` single-latch 16-bit | Same HBI defaults, ALELO polarity from `emulationAleHigh` |
+| `011` | `93h` dual-latch 16-bit | `93h` dual-latch 16-bit | Active-low CS, ALE and strobes, fixed waits |
+| `100` | `82h` | `82h` | Direct SPI with reset timing and configuration `00h` |
+| `101` | `05h` | `05h` | Mode, CS polarity and sample setting from the declared Beckhoff boot port |
+
+Only SPI is usable in three-port mode. Declare both endpoints with
+`EmulationPorts` and keep that binding alive. Initially select the boot
+endpoint. `EmulationPortSwitch::select` changes settings with CS inactive
+and no bus cycles, leaving the monotonic clock and generation in the same
+domain. Keep both endpoint declarations stable for the binding's lifetime.
+A static SPI binding whose settings stay valid across the load can
+use the ordinary constructor with the selector declaration. A configured
+map can switch between compatible and direct access within the same
+physical interface. CS polarity stays fixed.
 
 Use `Controller::EepromEmulation` before startup. Call `poll` with an
 absolute deadline and a nonzero CSR poll limit, then step `check` while
@@ -1924,12 +1943,15 @@ from `0141h` independently. Starting a new service poll or invalidating
 the controller discards the previous idle sample.
 
 The caller supplies 1–8 bytes per call in register byte order, up to 8 per
-read or reload request. The buffer must stay valid through supply completion.
-Serve a reload as two eight-byte requests using the reported word addresses.
+ordinary read. The buffer must stay valid through supply completion.
+For initial configuration and reload, call `supplyConfiguration` with the
+same immutable 16-byte image for both requests. The codec checks layout,
+CRC, the target PDI and the declared loaded settings before any answer
+bytes are written. The reported word address selects the eight-byte half.
 Use `finish` after the full data response, a processed write request, or
 an explicit error. The service rechecks busy and command before each data
 unit and again before acknowledgement. It writes the executed command and
-the selected error bits. It does not own storage, CRC policy, or persistence.
+the selected error bits. The application owns the image and persistence.
 A new reload closes normal access until the load is complete and startup
 has run again.
 
@@ -1938,6 +1960,16 @@ original deadline. Each step makes at most three SPI exchanges. A hold
 returns `checkAfterUs` and takes no CS before that time. The service observes
 three microsecond ticks before polling a staged data write and again after
 confirming its completion, covering the 1.5 µs gap despite tick rounding.
+For an explicit handoff from `80h`, declare `csrTailUs` as the completion
+bound for the final CSR write after launch. The handoff waits that bound
+plus the quiet gap and then switches. It checks BYTE_TEST in the new
+framing before acknowledging. A same-map CSR handoff can confirm the tail
+with the CSR completion read after switching. Case 83 must verify the
+declared tail bound and the data-to-configuration transition on the chip.
+After a new reset generation the service selects boot before any exchange.
+For 16-bit HBI a step makes at most twelve bus cycles, including indexed
+addressing and three compatible CSR DWORD exchanges. Each cycle has at most
+three bus callbacks plus bounded clock observations.
 Callers should schedule the next check at or after the returned timestamp.
 For a CSR poll limit `n`, a request poll uses at most `1 + 4*(n + 3)`
 exchanges. Each supplied data unit and the acknowledgement use at most
@@ -1950,7 +1982,7 @@ response and reconcile any write with caller-owned storage.
 
 The emulation-specific procedure describes operand writes before READY
 and an eight-byte reply while busy. General READY and DATA-register rules
-conflict with those operations. Follow the [source review](reports/prompt_62.md)
+conflict with those operations. Follow the [source review](reports/prompt_63.md)
 and qualify both details in [case 83](prompts/83_emulation-capture.md).
 
 ## External EEPROM read

@@ -174,7 +174,7 @@ private:
 
 public:
     Bus& bus;
-    const Map map;
+    Map map; // A scripted EEPROM load may change the PDI map.
     Hooks hooks{};
     std::uint16_t revision{0x1234};
     Word generation{4};

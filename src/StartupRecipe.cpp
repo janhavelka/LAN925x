@@ -62,8 +62,19 @@ std::optional<StartupRead> checkFor(Device device, SpiPdi pdi, const StartupBoar
             // DS00001909A note 40, DS00003421B/3422B note 44. On 53/54
             // EESCL and EESDA must sample high. EE_EMUL0 shares E2PSIZE.
             read.address += 4;
+            unsigned emulationStraps = 4;
             read.mask = emulation ? 0xEF : first ? 0x07 : 0xEB;
-            const auto size = emulation ? 4 : first ? (large ? 4 : 0) : (large ? 0xE8 : 0xC0);
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+            if (emulation) {
+                const unsigned selector = *board.emulationSelector;
+                emulationStraps |= (selector << 5) | ((selector & 1u) << 3);
+                if (selector == 2) {
+                    read.mask |= 0x10;
+                    if (board.emulationAleHigh) emulationStraps |= 0x10;
+                }
+            }
+#endif
+            const auto size = emulation ? emulationStraps : first ? (large ? 4 : 0) : (large ? 0xE8 : 0xC0);
             read.expected = static_cast<std::uint16_t>(size | *board.chipMode);
         } else {
             read.expected = *board.siliconRevision;
@@ -120,16 +131,18 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
     const bool first = device_ == Device::Lan9252;
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
     if (board.emulationSelector) {
+        const auto boot = emulationBootPdi(device_, *board.emulationSelector);
+        if (profile.externalEepromDefaults || board.addressBytes || !boot ||
+            !detail::emulationPdiMatches(boot, static_cast<std::uint8_t>(pdi_))) return;
         auto framing = profile;
         framing.externalEepromDefaults = true;
-        if (limit_ && board.emulationSelector == 0 && !profile.externalEepromDefaults &&
-            (device_ == Device::Lan9253 || device_ == Device::Lan9254) && pdi_ == SpiPdi::Compatibility &&
-            hostReadBytes(framing) && board.siliconRevision && board.chipMode && *board.chipMode <= 3 &&
-            !board.addressBytes && board.spiConfiguration.value_or(8) <= 7
+        auto normal = board;
+        normal.emulationSelector.reset();
+        normal.addressBytes = 1;
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
-            && profile.lanes == LaneFormat::Serial
+        if (profile.lanes != LaneFormat::Serial) return;
 #endif
-        ) result_.status = S::Pending;
+        result_ = StartupRecipe(framing, normal, limit_).result();
         return;
     }
 #endif

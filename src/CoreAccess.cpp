@@ -141,19 +141,19 @@ void Controller::Session::beginGroup(WireBudget* budget) noexcept {
 }
 
 void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned hostWrites,
-                                       unsigned hostReads, bool currentWrite) noexcept {
+                                       unsigned hostReads, bool currentWrite, unsigned extraHoldUs) noexcept {
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
     if (detail::beckhoff(owner_.profile_.pdi)) {
         const auto bytes = reads * detail::beckhoffFrameBytes(0, 4, false) +
                            writes * detail::beckhoffFrameBytes(0, 4, true);
         system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites),
-                        0, static_cast<detail::WireCount>(bytes));
+                        extraHoldUs, static_cast<detail::WireCount>(bytes));
         return;
     }
 #endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (system_.parallelDirect()) {
-        system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites), 0,
+        system_.reserve(static_cast<std::uint16_t>(hostReads), static_cast<std::uint16_t>(hostWrites), extraHoldUs,
                         static_cast<detail::WireCount>((reads + writes) * system_.parallelCoreCycles(0, 4)));
         return;
     }
@@ -165,7 +165,7 @@ void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned
         const auto& profile = owner_.profile_;
         const auto read = planDirect(profile,detail::directRequest(0,4,false),40);
         const auto write = planDirect(profile,detail::directRequest(0,4,true),40);
-        auto hold = detail::directHoldUs * (writes + unsigned(currentWrite));
+        auto hold = detail::directHoldUs * (writes + unsigned(currentWrite)) + extraHoldUs;
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
         hold += read.waitUs * reads;
 #endif
@@ -181,15 +181,16 @@ void Controller::Session::reserveGroup(unsigned reads, unsigned writes, unsigned
 #endif
     // Minimum per later command includes idle, launch, one poll and DATA.
     system_.reserve(static_cast<std::uint16_t>(3 * reads + 2 * writes + hostReads),
-                    static_cast<std::uint16_t>(reads + 2 * writes + hostWrites));
+                    static_cast<std::uint16_t>(reads + 2 * writes + hostWrites), extraHoldUs);
 }
 
 CoreReply Controller::Session::advanceGroup(CoreRequest field, std::uint16_t polls,
                                            unsigned laterReads, unsigned laterWrites,
                                            std::optional<std::uint32_t> expectedIdle,
-                                           unsigned finalHostWrite, unsigned finalHostReads) noexcept {
+                                           unsigned finalHostWrite, unsigned finalHostReads,
+                                           unsigned extraHoldUs) noexcept {
     if (step_ == Step::Pending) return checkCore();
-    reserveGroup(laterReads, laterWrites, finalHostWrite, finalHostReads, field.data.has_value());
+    reserveGroup(laterReads, laterWrites, finalHostWrite, finalHostReads, field.data.has_value(), extraHoldUs);
 #if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
     (defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS) || \
     (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)

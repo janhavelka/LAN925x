@@ -136,11 +136,12 @@ private:
     friend class Controller::FifoAbort;
     void beginGroup(WireBudget* budget = nullptr) noexcept;
     void reserveGroup(unsigned reads, unsigned writes, unsigned hostWrites = 0,
-                      unsigned hostReads = 0, bool currentWrite = false) noexcept;
+                      unsigned hostReads = 0, bool currentWrite = false, unsigned extraHoldUs = 0) noexcept;
     detail::CoreReply advanceGroup(detail::CoreRequest field, std::uint16_t polls,
                                    unsigned laterReads, unsigned laterWrites,
                                    std::optional<std::uint32_t> expectedIdle = {},
-                                   unsigned finalHostWrite = 0, unsigned finalHostReads = 0) noexcept;
+                                   unsigned finalHostWrite = 0, unsigned finalHostReads = 0,
+                                   unsigned extraHoldUs = 0) noexcept;
     WireBudget* budget_{};
     bool grouped_{}; // Named operation owns release across several fields.
     enum class Key { None, Intermediate, Final };

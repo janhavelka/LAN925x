@@ -67,7 +67,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | COMPLETE [report](../reports/prompt_60.md) |
 | [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | COMPLETE [report](../reports/prompt_61.md) |
 | [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | COMPLETE [report](../reports/prompt_62.md) |
-| [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | NOT_STARTED |
+| [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | COMPLETE [report](../reports/prompt_63.md) |
 | [64](64_complete-checks.md) | Verify the complete library with every optional function | NOT_STARTED |
 | [86](86_campaign-baseline.md) | Implement the campaign runner and compatibility measurements | NOT_STARTED |
 | [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | NOT_STARTED |
@@ -125,5 +125,7 @@ Prompt 62's [`eeprom-emulation`](../reports/prompt_62.md) covers selector
 `000`, boot and runtime responses, and startup after a fresh idle sample.
 The independent review verified busy checks between data writes, expiry
 without an answer, and invalidation of FIFO recovery after reset.
-Other selectors remain in prompt 63. Case 83 owns pre-READY write, upper
-data byte and timing measurements.
+
+Prompt 63's [`emulation-modes`](../reports/prompt_63.md) covers all six
+selectors, configuration validation and port handoff. Case 83 owns
+pre-READY write, upper data byte and timing measurements.

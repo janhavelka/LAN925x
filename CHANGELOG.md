@@ -6,8 +6,10 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
-- Optional LAN9253/54 EEPROM emulation for selector `000`, with stepped
-  boot and runtime request service and caller-owned content.
+- Optional LAN9253/54 EEPROM emulation for selectors `000` through `101`,
+  with checked configuration images, stepped port handoff and caller-owned
+  content. Use `supplyConfiguration` with the complete image for boot and
+  reload replies. Use `supply` for ordinary EEPROM reads.
 
 Development version `0.1.0-dev.1`. No physical profile or end-to-end
 EtherCAT cycle has been qualified.

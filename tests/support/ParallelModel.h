@@ -16,7 +16,7 @@ struct ParallelModel {
     using Pin = lan925x::ParallelAddressPin;
 
     IrqModel chip;
-    const Byte mode, electrical;
+    Byte mode, electrical; // Active pin settings can change at an emulated load boundary.
     Byte loadedMode, loadedConfig, extended{}, order{};
     bool byteEnablesConnected{true}, pendingWrite{};
     enum class WaitFault { None, StuckActive, StuckInactive };

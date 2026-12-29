@@ -4,6 +4,7 @@
 
 #include "LAN925x/FifoPlan.h"
 #include "LAN925x/StartupRecipe.h"
+#include "LAN925x/ConfigArea.h"
 
 #include <array>
 #include <cstddef>
@@ -833,6 +834,34 @@ struct SpanResult {
     FifoResult fifo{}; ///< Full handoff and recovery detail for process RAM only.
 };
 
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+/// Switch the physical port with CS inactive. No bus cycles. A successful
+/// callback leaves the requested endpoint selected in the same time domain.
+struct EmulationPortSwitch {
+    void* context{};
+    OperationResult (*select)(void*, bool loaded, std::int64_t deadlineUs){};
+};
+struct EmulationSpiPorts {
+    SpiPort boot{}, loaded{};
+    SpiProfile bootProfile{}, loadedProfile{};
+    EmulationPortSwitch change{};
+    std::uint16_t csrTailUs{}; ///< Declared completion bound after the final 80h CSR launch.
+};
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+struct EmulationParallelPorts {
+    ParallelBinding* boot{};
+    ParallelBinding* loaded{};
+    std::uint16_t designRevision{};
+    EmulationPortSwitch change{};
+};
+#endif
+using EmulationPorts = std::variant<EmulationSpiPorts
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+                                  , EmulationParallelPorts
+#endif
+                                  >;
+#endif
+
 /// Bind one physical chip. Copies the declarations and port without calling it.
 /// The caller owns serialization and keeps the context and callbacks alive.
 /// Advance the generation on reset or loss of ownership. Never reuse a generation
@@ -848,6 +877,11 @@ public:
         if (profile.lanes != LaneFormat::Serial) profile_.lanes = LaneFormat::Invalid;
 #endif
     }
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    /// The caller initially selects boot and keeps both endpoint declarations alive.
+    Controller(const EmulationPorts& ports, StartupBoard board) noexcept;
+    Controller(const EmulationPorts&&, StartupBoard) = delete;
+#endif
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
     /// Select a dual or quad SPI format on a reset chip. No I/O.
     Controller(LanePort port, LaneFormat format, SpiProfile profile, StartupBoard board) noexcept;
@@ -1056,7 +1090,12 @@ private:
     }
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
     void bindEmulation() noexcept;
+    void selectEmulationPort(bool loaded) noexcept;
+    const EmulationPorts* emulationPorts_{};
     bool emulationBound_{};
+    bool emulationLoaded_{};
+    bool emulationPortUncertain_{};
+    std::uint32_t emulationPortGeneration_{};
     std::optional<std::uint32_t> emulationGeneration_{};
 #endif
     std::uint32_t maxPollFrames() const noexcept;
@@ -1810,13 +1849,19 @@ public:
     [[nodiscard]] EepromEmulationResult poll(std::int64_t deadlineUs, std::uint16_t csrPolls) noexcept;
     /// Append 1–8 bytes from the caller's buffer, retained until this supply ends.
     [[nodiscard]] EepromEmulationResult supply(const std::uint8_t* bytes, std::size_t count) noexcept;
+    /// Validate the complete immutable image before sending the requested half.
+    /// Keep the same image through both halves of a configuration load.
+    [[nodiscard]] EepromEmulationResult supplyConfiguration(const ConfigImage& image) noexcept;
     [[nodiscard]] EepromEmulationResult finish(EepromEmulatedError error = EepromEmulatedError::None) noexcept;
     /// Also checks expiry or reset without SPI traffic while awaiting a caller response.
     [[nodiscard]] EepromEmulationResult check() noexcept;
 private:
     enum class Step : std::uint8_t { Signature, Event, IdleStatus, Status, Address, Word, AwaitAnswer,
-                                    GuardSupply, Supply, DataGap, GuardFinish, Finish };
-    bool hold() noexcept;
+                                    GuardSupply, Supply, DataGap, SwitchGap, SwitchSignature, SwitchCsr,
+                                    GuardFinish, Finish };
+    EepromEmulationResult startSupply(const std::uint8_t* bytes, std::size_t count) noexcept;
+    bool changePort(bool loaded, std::int64_t deadlineUs, OperationResult& detail) noexcept;
+    bool hold(unsigned extraUs = 0) noexcept;
     void release() noexcept;
     EepromEmulationResult advance() noexcept;
     Controller& owner_;
@@ -1828,7 +1873,10 @@ private:
     std::uint16_t polls_{};
     std::uint16_t error_{};
     std::uint16_t holdChecks_{};
+    std::int64_t deadline_{};
+    unsigned holdUs_{};
     std::uint8_t remaining_{};
+    bool configuration_{};
     bool running_{};
     bool mayHaveWritten_{};
 };

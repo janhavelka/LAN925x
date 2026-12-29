@@ -2,6 +2,12 @@
 
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
 #include "support/ChipModel.h"
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+#include "support/ParallelModel.h"
+#endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+#include "support/BeckhoffModel.h"
+#endif
 
 #include <cstdio>
 
@@ -22,12 +28,15 @@ SpiProfile profile(Device device) {
 }
 
 struct Model {
-    ChipModel chip;
+    ChipModel local;
+    ChipModel& chip;
     Bytes captured;
     unsigned answers{};
     bool loading{true};
     Word ack{};
-    explicit Model(Map map) : chip(map) {
+    std::optional<std::int64_t> tail;
+    bool trackTail{};
+    explicit Model(Map map, ChipModel* external = nullptr) : local(map), chip(external ? *external : local) {
         chip.core[0x502] = 0x60; // Eight-byte interface, EEPROM emulated.
         chip.core[0x503] = 0x10;
         chip.core[0xE04] = 4;    // EE_EMUL 000, EEPROM emulation indication.
@@ -35,12 +44,18 @@ struct Model {
         chip.hooks.core = [&](std::uint16_t address, std::size_t size, bool write, Word& value) {
             if (!(chip.core[0x503] & 0x80)) return false;
             if (!write) {
+                if ((address == 0x504 || address == 0x506) && size == 2) {
+                    value = chip.core[address] | (Word{chip.core[address+1]} << 8);
+                    return true;
+                }
                 if (address != 0x508 || size != 2 || (chip.core[0x503] & 7) != 2) return false;
                 value = chip.core[0x508] | (Word{chip.core[0x509]} << 8);
                 return true;
             }
             if (address >= 0x508 && address + size <= 0x510) {
                 for (unsigned i = 0; i < size; ++i) chip.core[address + i] = static_cast<Byte>(value >> (8 * i));
+                if (trackTail && chip.core[0x504] == 4 && address + size == 0x510)
+                    tail = chip.bus.nowUs;
                 return true;
             }
             if (address != 0x502 || size != 2 || (value & 0xD0FF) ||
@@ -62,6 +77,11 @@ struct Model {
                     auto& model = *static_cast<Model*>(context);
                     const auto port = model.chip.port();
                     auto transfer = port.exchange(port.context,tx,rx,count,end);
+                    if (model.trackTail && !model.tail && model.chip.core[0x504] == 4 &&
+                        count == 7 && std::equal(tx,tx+7,Bytes{2,3,4,12,5,4,0x80}.begin())) {
+                        Session completed;
+                        model.chip.advanceCsr(completed);
+                    }
                     if (model.loading && count == 7 && tx[0] == 3 && tx[1] == 0 && tx[2] == 0x74) {
                         check(false,"READY read before modeled configuration load finished");
                         std::fill_n(rx + 3, 4, Byte{0});
@@ -107,8 +127,13 @@ void bootAndRuntime(Device device, Map map) {
     check(!probeHost(profile(device),m.chip.port(),deadline,2).matched() &&
           !owner.probeHost(deadline,2).matched() && owner.startup(deadline,{2,2,2}).detail.code == Code::NotReady &&
           m.chip.log.empty(),"external probe and premature startup stay silent");
-    const Bytes initial{0x80,1,0,0,0xCD,0xAB,5,6};
-    const Bytes second{7,8,9,10,11,12,13,14};
+    ConfigImage image{};
+    ConfigArea fields{};
+    fields.deviceEmulation = true;
+    fields.pdiConfig = MicrochipSpiConfig{};
+    fields.stationAlias = 0xABCD;
+    check(encodeConfigArea(device,0x80,fields,image).ok(), "valid synthetic configuration");
+    const Bytes initial(image.begin(),image.begin()+8), second(image.begin()+8,image.end());
     for (const auto* data : {&initial,&second}) {
         const Word address = data == &initial ? 0u : 4u;
         m.request(4,address);
@@ -116,7 +141,7 @@ void bootAndRuntime(Device device, Map map) {
         check(poll.detail.code == Code::Success && poll.request && poll.request->wordAddress == address &&
               poll.request->command == EepromEmulatedCommand::Reload && !poll.request->writeWord,
               "initial load exposes one four-word request at a time");
-        const auto supply = run(m, service, service.supply(data->data(),data->size()));
+        const auto supply = run(m, service, service.supplyConfiguration(image));
         check(supply.detail.code == Code::Success && supply.suppliedBytes == 8 && !m.chip.core[0x500],
               "supply all eight bytes without claiming the external EEPROM controller");
         check(run(m, service, service.finish()).detail.code == Code::Success && m.ack == 0x400 &&
@@ -167,7 +192,7 @@ void bootAndRuntime(Device device, Map map) {
     for (const auto* data : {&initial,&second}) {
         m.request(4,data == &initial ? 0u : 4u);
         check(run(m,service,service.poll(deadline,4)).request.has_value() &&
-              run(m,service,service.supply(data->data(),8)).suppliedBytes == 8 &&
+              run(m,service,service.supplyConfiguration(image)).suppliedBytes == 8 &&
               run(m,service,service.finish()).detail.code == Code::Success && m.captured == *data,
               "runtime reload uses the same service for both halves");
     }
@@ -214,6 +239,7 @@ void refusals(Device device, Map map) {
     m.chip.core[0x503] = 0x10;
     const auto tooLate = run(m,service,service.finish(ErrorBit::Checksum));
     check(tooLate.detail.code == Code::Invalidated && !m.answers,"error acknowledgement is refused when busy clears");
+    m.loaded();
     m.request(1,9);
     check(run(m,service,service.poll(deadline,4)).request.has_value(),"obtain request before generation changes");
     const Bytes data{1,2,3,4,5,6,7,8};
@@ -352,17 +378,375 @@ void interruptedAnswer(Device device, Map map) {
                   "uncertain acknowledgement inhibits same-generation reuse");
     }
 }
+
+struct LoadRig {
+    Model& device;
+    Map bootMap, loadedMap;
+    Byte bootPdi, loadedPdi, config, extended;
+    unsigned switched{};
+    bool selected{}, resetAtTail{}, failSwitch{}, shortBudget{}, backwardsSwitch{};
+    unsigned csrTailUs{};
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    ParallelModel* hbi{};
+    Byte bootConfig{};
+#endif
+
+    EmulationPortSwitch adapter() {
+        return {this, [](void* context, bool loaded, std::int64_t end) {
+            auto& r = *static_cast<LoadRig*>(context);
+            auto& m = r.device;
+            OperationResult result{};
+            check(!m.chip.bus.selected && m.chip.bus.nowUs < end, "port switch with CS inactive and time left");
+            if (loaded) {
+                check(m.tail && m.chip.bus.nowUs - *m.tail >= r.csrTailUs + 2 && m.answers == 1,
+                      "loaded port selected only after the final data byte, before acknowledgement");
+            }
+            if (r.failSwitch) {
+                result.code = Code::TransferError;
+                result.nativeError = -92;
+                return result;
+            }
+            r.selected = loaded;
+            ++r.switched;
+            m.chip.map = loaded ? r.loadedMap : r.bootMap;
+            m.chip.core[0x140] = loaded ? r.loadedPdi : r.bootPdi;
+            m.chip.core[0x150] = loaded ? r.config : 0;
+            m.chip.core[0x152] = loaded ? r.extended : 0;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+            if (r.hbi) {
+                r.hbi->mode = m.chip.core[0x140];
+                r.hbi->electrical = loaded ? r.config : r.bootConfig;
+                r.hbi->loadedMode = r.hbi->mode;
+                r.hbi->loadedConfig = r.hbi->electrical;
+                r.hbi->extended = loaded ? r.extended : 0;
+                r.hbi->pendingWrite = false; // The measured quiet gap retires the posted tail.
+                r.hbi->load();
+            }
+#endif
+            m.trackTail = false;
+            result.code = Code::Success;
+            return result;
+        }};
+    }
+
+    ConfigImage image(Device part) {
+        ConfigArea fields{};
+        if (loadedPdi == 5) fields.pdiConfig = BeckhoffSpiConfig{bool(config & 32),bool(config & 16),Byte(config & 3)};
+        else if (loadedPdi == 0x80 || loadedPdi == 0x82)
+            fields.pdiConfig = MicrochipSpiConfig{bool(config & 4),bool(config & 2),bool(config & 1)};
+        else {
+            HbiConfig p{};
+            p.writeEnableActiveHigh = bool(config & 8);
+            p.nonPostedWrite = bool(extended & 2);
+            p.delayReadAck = bool(extended & 1);
+            fields.pdiConfig = p;
+        }
+        ConfigImage bytes{};
+        check(encodeConfigArea(part, loadedPdi, fields, bytes).ok(), "encode complete image for loaded endpoint");
+        return bytes;
+    }
+
+    EepromEmulationResult step(Work& service, EepromEmulationResult r) {
+        auto& m = device;
+        for (unsigned i = 0; i < 80 && r.detail.code == Code::Pending; ++i) {
+            if (r.checkAfterUs) {
+                const auto before = m.chip.bus.sessions;
+                if (resetAtTail && m.tail) {
+                    ++m.chip.generation;
+                    return service.check();
+                }
+                const auto until = *r.checkAfterUs;
+                r = service.check();
+                check(r.detail.code == Code::Pending && m.chip.bus.sessions == before &&
+                      r.checkAfterUs == until, "early check leaves all chip selects inactive");
+                m.chip.bus.nowUs = until;
+                if (backwardsSwitch && m.tail) {
+                    auto observe = std::move(m.chip.hooks.observing);
+                    unsigned samples{};
+                    m.chip.hooks.observing = [&] { if (++samples == 2) m.chip.bus.nowUs = until - 1; };
+                    const auto stopped = service.check();
+                    m.chip.hooks.observing = std::move(observe);
+                    return stopped;
+                }
+            }
+            r = service.check();
+        }
+        check(r.detail.code != Code::Pending,"bounded multi-interface service");
+        return r;
+    }
+
+    void exercise(Controller& owner, Device part) {
+        auto& m = device;
+        Work service(owner);
+        const auto bytes = image(part);
+        for (const Word address : {0u,4u}) {
+            m.request(4,address);
+            const auto end = shortBudget && address ? m.chip.bus.nowUs + 400 : deadline;
+            const auto request = step(service,service.poll(end,4));
+            check(request.request && request.request->wordAddress == address,"get correct initial fragment address");
+            if (!request.request) {
+                std::fprintf(stderr,"PDI %02X fragment %lu code %u phase %u offset %lX attempts %lu\n",
+                             unsigned(bootPdi), static_cast<unsigned long>(address), unsigned(request.detail.code),
+                             unsigned(request.detail.phase), static_cast<unsigned long>(request.detail.offset),
+                             static_cast<unsigned long>(request.detail.attempts));
+                return;
+            }
+            if (!address) {
+                const auto count = m.chip.bus.sessions;
+                auto wrong = bytes;
+                wrong[0] = loadedPdi == 5 ? 0x80 : 5;
+                wrong[14] = configCrc(wrong);
+                check(service.supplyConfiguration(wrong).detail.code == Code::ConfigurationMismatch,
+                      "valid CRC does not authorize another interface");
+                wrong = bytes;
+                wrong[2] ^= loadedPdi == 5 ? 0x10 : 0x20;
+                wrong[14] = configCrc(wrong);
+                check(service.supplyConfiguration(wrong).detail.code == Code::ConfigurationMismatch,
+                      "changed select level or configuration is rejected");
+                wrong = bytes;
+                wrong[14] ^= 1;
+                check(service.supplyConfiguration(wrong).detail.code == Code::ConfigurationMismatch &&
+                      service.supply(bytes.data(),8).detail.code == Code::InvalidRequest &&
+                      m.chip.bus.sessions == count,"bad CRC and raw fragment both refuse before CS");
+            }
+            const auto count = m.chip.bus.sessions;
+            const auto supplied = step(service,service.supplyConfiguration(bytes));
+            if (address && shortBudget) {
+                check(supplied.detail.code == Code::Deadline && !supplied.detail.open.writePossiblyCommitted &&
+                      m.chip.bus.sessions == count && m.answers == 1,
+                      "reserve the CSR tail bound before starting the final fragment");
+                return;
+            }
+            if (address && (resetAtTail || failSwitch || backwardsSwitch)) {
+                const auto expected = resetAtTail ? Code::Invalidated : failSwitch ? Code::TransferError : Code::ClockError;
+                check(supplied.detail.code == expected &&
+                      supplied.detail.open.writePossiblyCommitted && !switched && m.answers == 1,
+                      "reset or failed switch suppresses the new-map acknowledgement");
+                if (failSwitch) {
+                    const auto before = m.chip.bus.sessions;
+                    check(service.poll(deadline,4).detail.code == Code::Invalidated &&
+                          m.chip.bus.sessions == before,"failed handoff cannot probe either framing in the same generation");
+                }
+                return;
+            }
+            check(supplied.detail.code == Code::Success && supplied.suppliedBytes == 8 &&
+                  selected == bool(address), "only the second fragment activates the loaded endpoint");
+            if (supplied.detail.code != Code::Success) {
+                std::fprintf(stderr,"PDI %02X supply %lu code %u phase %u offset %lX bytes %u\n",
+                             unsigned(bootPdi), static_cast<unsigned long>(address), unsigned(supplied.detail.code),
+                             unsigned(supplied.detail.phase), static_cast<unsigned long>(supplied.detail.offset),
+                             unsigned(supplied.suppliedBytes));
+                return;
+            }
+            check(step(service,service.finish()).detail.code == Code::Success &&
+                  m.captured == Bytes(bytes.begin()+2*address,bytes.begin()+2*address+8),
+                  "acknowledge exact image fragment through the active map");
+        }
+        m.loaded();
+        check(step(service,service.poll(deadline,4)).detail.code == Code::Success &&
+              owner.startup(deadline,{3,3,4}).detail.code == Code::Success && switched == 1,
+              "READY and loaded configuration verify after the handoff");
+        m.request(1,0x1234);
+        check(step(service,service.poll(deadline,4)).request.has_value() &&
+              step(service,service.supply(bytes.data(),8)).detail.code == Code::Success &&
+              step(service,service.finish()).detail.code == Code::Success && m.ack == 0x100,
+              "runtime read uses the common service on the loaded endpoint");
+        m.request(2,7,0xA155);
+        const auto write = step(service,service.poll(deadline,4));
+        check(write.request && write.request->writeWord == 0xA155 &&
+              step(service,service.finish()).detail.code == Code::Success && m.ack == 0x200,
+              "runtime write uses the common service on the loaded endpoint");
+        m.loading = true;
+        for (const Word address : {0u,4u}) {
+            m.request(address ? 4 : 1,address);
+            check(step(service,service.poll(deadline,4)).request.has_value() &&
+                  step(service,service.supplyConfiguration(bytes)).detail.code == Code::Success &&
+                  step(service,service.finish()).detail.code == Code::Success && switched == 1 &&
+                  owner.state() == AccessState::Closed,
+                  "configuration READ and RELOAD use the loaded endpoint and close normal access");
+        }
+        ++m.chip.generation;
+        m.loading = true;
+        m.request(4,0);
+        const auto count = m.chip.bus.sessions;
+        auto restored = service.poll(deadline,4);
+        check(restored.detail.code == Code::Pending && !selected && switched == 2 &&
+              m.chip.bus.sessions == count,"new reset generation restores boot settings before a bus access");
+        restored = step(service,restored);
+        check(restored.request && restored.request->wordAddress == 0,"boot port can see the new generation request");
+    }
+};
+
+#if (defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI) || \
+    (defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI)
+struct SerialEndpoint {
+    LoadRig& rig;
+    SpiPort port;
+    bool loaded{};
+    SpiPort binding() {
+        auto result = port;
+        result.context = this;
+        result.observe = [](void* context) {
+            const auto& endpoint = *static_cast<SerialEndpoint*>(context);
+            return endpoint.port.observe(endpoint.port.context);
+        };
+        result.exchange = [](void* context, const Byte* tx, Byte* rx, std::size_t n, std::int64_t end) {
+            const auto& endpoint = *static_cast<SerialEndpoint*>(context);
+            check(endpoint.loaded == endpoint.rig.selected,"SPI callback uses the physically selected endpoint");
+            return endpoint.port.exchange(endpoint.port.context,tx,rx,n,end);
+        };
+        return result;
+    }
+};
+#endif
+
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+void spiModes(Device part, Map compatible, Map direct) {
+    for (unsigned transition = 0; transition < 3; ++transition) {
+        const auto selector = transition == 1 ? 4u : 0u;
+        for (unsigned fault = 0; fault <= (transition == 0 ? 4u : 0u); ++fault) {
+            const auto start = selector == 0 ? compatible : direct;
+            const auto end = transition == 0 ? direct : compatible;
+            Model model(start);
+            model.trackTail = true;
+            model.chip.core[0xE04] = Byte((selector << 5) | 4);
+            model.chip.hooks.observing = [&] { model.chip.bus.advance(1); };
+            LoadRig r{model,start,end,start.pdi,end.pdi,4,0};
+            r.resetAtTail = fault == 1;
+            r.failSwitch = fault == 2;
+            r.shortBudget = fault == 3;
+            r.backwardsSwitch = fault == 4;
+            r.csrTailUs = r.shortBudget ? 1000 : selector == 0 ? 5 : 0;
+            auto boot = profile(part);
+            boot.pdi = static_cast<SpiPdi>(start.pdi);
+            boot.clockHz = 10'000'000;
+            auto loaded = boot;
+            loaded.pdi = static_cast<SpiPdi>(end.pdi);
+            if (transition == 2) loaded.clockHz = loaded.boardLimitHz = 40'000'000;
+            SerialEndpoint oldPort{r,model.port()}, newPort{r,model.port(),true};
+            const EmulationPorts ports = EmulationSpiPorts{oldPort.binding(),newPort.binding(),boot,loaded,r.adapter(),
+                                                          static_cast<std::uint16_t>(r.csrTailUs)};
+            Controller owner(ports,{0x5678,0,std::nullopt,4,static_cast<Byte>(selector)});
+            r.exercise(owner,part);
+        }
+    }
+}
+#endif
+
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+void beckhoffMode(Device part, Map map) {
+    BeckhoffModel spi(map,0x31);
+    Model model(map,&spi.chip);
+    model.trackTail = true;
+    model.chip.core[0xE04] = 0xAC;
+    LoadRig r{model,map,map,5,5,0x12,0};
+    auto boot = profile(part);
+    boot.mode = 1;
+    boot.pdi = SpiPdi::Beckhoff;
+    auto loaded = boot;
+    loaded.mode = 2;
+    auto loadedPort = spi.port();
+    loadedPort.beckhoff = BeckhoffPortSettings{2,false,true,240};
+    SerialEndpoint oldPort{r,spi.port()}, newPort{r,loadedPort,true};
+    const EmulationPorts ports = EmulationSpiPorts{oldPort.binding(),newPort.binding(),boot,loaded,r.adapter()};
+    Controller owner(ports,{0x5678,2,std::nullopt,0x12,5});
+    model.chip.core[0xE04] |= 2;
+    r.exercise(owner,part);
+    check(!spi.trace.empty() && spi.trace[0].requested == Bytes{0x83,0x26,0x2C,0xFF,0,0,0,0xFF},
+          "Beckhoff boot signature uses the extended address and wait byte");
+    auto wrong = std::get<EmulationSpiPorts>(ports);
+    wrong.loaded.beckhoff->selectHigh = false;
+    const EmulationPorts badPorts{wrong};
+    Controller bad(badPorts,{0x5678,2,std::nullopt,2,5});
+    const auto count = spi.trace.size();
+    Work service(bad);
+    check(service.poll(deadline,4).detail.code == Code::InvalidRequest && spi.trace.size() == count,
+          "Beckhoff declarations cannot switch CS polarity");
+}
+#endif
+
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+void parallelModes(Device part, Map direct) {
+    const Byte indexedOrSeparate = part == Device::Lan9253 ? 0x95 : 0x97;
+    const Byte modes[]{indexedOrSeparate,0x91,0x93};
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto pdi = modes[i];
+        const auto loadedPdi = static_cast<Byte>(i == 1 ? pdi - 8 : pdi);
+        const auto loadedMap = i == 1 ? (part == Device::Lan9253 ? compat53 : compat54) : direct;
+        const auto bootConfig = static_cast<Byte>(i == 1 ? 4 : 0);
+        ParallelModel hbi(direct,pdi,bootConfig);
+        Model model(direct,&hbi.chip);
+        model.trackTail = true;
+        model.chip.core[0xE04] = Byte(((i+1) << 5) | (((i+1) & 1u) << 3) | 4 | (i == 1 ? 16 : 0));
+        LoadRig r{model,direct,loadedMap,pdi,loadedPdi,8,Byte(i == 1 ? 0 : 2)};
+        r.hbi = &hbi;
+        r.bootConfig = bootConfig;
+        ParallelProfile initial{};
+        initial.device = part;
+        initial.pdi = pdi;
+        initial.dataBits = 16;
+        initial.addressing = i == 0 ? (part == Device::Lan9253 ? ParallelAddressing::Indexed : ParallelAddressing::Separate) :
+                             i == 1 ? ParallelAddressing::SingleLatch : ParallelAddressing::DualLatch;
+        initial.aleHigh = i == 1;
+        initial.byteEnablesConnected = initial.addressing != ParallelAddressing::Indexed;
+        auto final = initial;
+        final.pdi = loadedPdi;
+        final.aleHigh = false;
+        final.writeHigh = true;
+        final.nonPostedWrite = i != 1;
+        final.byteEnablesConnected = i != 1 && initial.byteEnablesConnected;
+        ParallelBinding boot(hbi.port(), initial), loaded(hbi.port(), final);
+        const EmulationPorts ports = EmulationParallelPorts{&boot,&loaded,0x1234,r.adapter()};
+        const StartupBoard declaration{0x5678,0,std::nullopt,std::nullopt,Byte(i+1),i==1};
+        Controller owner(ports,declaration);
+        r.exercise(owner,part);
+        check(hbi.errors == 0 && !hbi.edges.empty() &&
+              std::none_of(hbi.edges.begin(),hbi.edges.end(),[](const auto& edge) { return edge.ack; }),
+              "every HBI boot uses fixed timing and the selected pin protocol");
+        auto three = declaration;
+        three.chipMode = 2;
+        Controller invalid(ports,three);
+        Work service(invalid);
+        const auto count = hbi.edges.size();
+        check(service.poll(deadline,4).detail.code == Code::InvalidRequest && hbi.edges.size() == count,
+              "parallel selector in three-port mode is silent");
+        initial.wait = ParallelWait::OpenDrain;
+        ParallelBinding invalidBoot(hbi.port(), initial);
+        const EmulationPorts withWait = EmulationParallelPorts{&invalidBoot,&loaded,0x1234,r.adapter()};
+        Controller badWait(withWait,declaration);
+        Work refuseWait(badWait);
+        check(refuseWait.poll(deadline,4).detail.code == Code::InvalidRequest && hbi.edges.size() == count,
+              "strap boot rejects a WAIT_ACK declaration before CS");
+    }
+}
+#endif
 } // namespace
 
-int main() {
+int main(int argc, char**) {
     for (const auto map : {compat53,compat54}) {
         const auto device = map.part == 0x9253 ? Device::Lan9253 : Device::Lan9254;
-        bootAndRuntime(device,map);
-        refusals(device,map);
-        missingAnswer(device,map);
-        serviceGuards(device,map);
-        resetDiscardsFifoRecovery(device,map);
-        interruptedAnswer(device,map);
+        if (argc == 1) {
+            bootAndRuntime(device,map);
+            refusals(device,map);
+            missingAnswer(device,map);
+            serviceGuards(device,map);
+            resetDiscardsFifoRecovery(device,map);
+            interruptedAnswer(device,map);
+            continue;
+        }
+        const Byte expected[]{0x80, Byte(device == Device::Lan9253 ? 0x95 : 0x97),
+                              0x91, 0x93, 0x82, 5, 0, 0};
+        for (Byte selector = 0; selector < sizeof(expected); ++selector)
+            check(emulationBootPdi(device,selector) == expected[selector], "literal Table 13-3 bootstrap PDI");
+#if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        spiModes(device,map,map.part == 0x9253 ? direct53 : direct54);
+#endif
+#if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
+        beckhoffMode(device,map.part == 0x9253 ? direct53 : direct54);
+#endif
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        parallelModes(device,map.part == 0x9253 ? direct53 : direct54);
+#endif
     }
     return failures ? 1 : 0;
 }

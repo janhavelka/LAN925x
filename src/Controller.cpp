@@ -10,6 +10,15 @@ detail::SpiSystem::SpiSystem(Controller& owner, std::int64_t deadlineUs) noexcep
 }
 
 StartupRecipe Controller::Session::makeRecipe(const Controller& owner, std::uint16_t limit) noexcept {
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (const auto* bus = owner.parallelBinding(); bus && owner.profile_.revision) {
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+        if (owner.usesEmulation() && !owner.emulationBound_)
+            return StartupRecipe(owner.profile_, owner.board_, 0);
+#endif
+        return StartupRecipe(bus->profile_, *owner.profile_.revision, owner.board_, limit);
+    }
+#endif
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
     if (owner.usesEmulation()) {
         auto profile = owner.profile_;
@@ -17,10 +26,6 @@ StartupRecipe Controller::Session::makeRecipe(const Controller& owner, std::uint
         else profile.clockHz = 0;
         return StartupRecipe(profile, owner.board_, limit);
     }
-#endif
-#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    if (const auto* bus = owner.parallelBinding())
-        return StartupRecipe(bus->profile_, *owner.profile_.revision, owner.board_, limit);
 #endif
     return StartupRecipe(owner.profile_, owner.board_, limit);
 }

@@ -50,7 +50,7 @@ supply the starting inventory.
 | Parallel bus, compatible modes `0x88–0x8F` | 57, 58, 60 | 81 | `bus-cycles` covers plans and `parallel-legacy` covers host parity and recovery. `parallel-port` exercises the ESP32-S3 dual-ALE GPIO adapter for `0x8A` and `0x8B`. Physical checks remain open. |
 | Parallel bus, direct mapped modes `0x90–0x97` on 53/54 | 57, 59, 60 | 81 | `parallel-direct` covers native cycles, window parity and recovery. `parallel-port` exercises the ESP32-S3 adapter for `0x92` and `0x93`, including WAIT_ACK. Other addressing families need a caller port. Physical checks remain open. |
 | Beckhoff SPI `0x05` on 53/54 | 61 | 82 | `beckhoff-spi` covers frames, mapped access, termination faults and recovery. The ET1100 source comparison and hardware timing remain open. |
-| EEPROM emulation on 53/54 | 62, 63 | 83 | `eeprom-emulation` covers selector `000` with synthetic commands. Other selectors belong to 63. Storage and content remain caller-owned. |
+| EEPROM emulation on 53/54 | 62, 63 | 83 | `eeprom-emulation` and `emulation-modes` cover all six selectors, image validation and port handoff with synthetic commands. Storage and content remain caller-owned. |
 | Access for a slave stack | 34 | 69 | The stack and its adapter |
 | Portable client, cases, console, runner | 35–39, 86–88 | 65–85 | Product commands |
 | ESP32-S3 with ESP-IDF or Arduino | 7, 40, 41, 86–88 | 65–85 | Tasks and pins |
