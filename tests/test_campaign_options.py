@@ -93,20 +93,21 @@ class Options(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.freeze(p)
 
-    def test_errled_pme_conflict(self):
+    def test_pme_output_conflicts(self):
         for part in (9253, 9254):
-            for route in ("irq", "errled"):
-                p = c.optional_profile(f"wake-{part}-{route}")
-                image = bytearray.fromhex(p["image"])
-                image[11] |= 0x40  # ASIC configuration bit 14 occupies ERRLED.
-                image[14] = c.image_crc(image)
-                p["image"] = image.hex()
-                with self.subTest(part=part, route=route):
-                    if route == "errled":
-                        with self.assertRaises(ValueError):
+            for output, byte, mask in (("errled", 11, 0x40), ("sync0", 3, 0x04), ("sync1", 3, 0x40)):
+                for route in ("irq", "errled", "sync0", "sync1"):
+                    p = c.optional_profile(f"wake-{part}-{route}")
+                    image = bytearray.fromhex(p["image"])
+                    image[byte] |= mask
+                    image[14] = c.image_crc(image)
+                    p["image"] = image.hex()
+                    with self.subTest(part=part, output=output, route=route):
+                        if route == output:
+                            with self.assertRaises(ValueError):
+                                c.freeze(p)
+                        else:
                             c.freeze(p)
-                    else:
-                        c.freeze(p)
 
     def test_direct_wire(self):
         for variant, (case, _, _, selection) in c.VARIANTS.items():
@@ -122,34 +123,103 @@ class Options(unittest.TestCase):
                     if ram:
                         frame = "0b5100800100" + "00" * 128 if selection == "long" else "0b51001000" + "00" * 16
                         self.assertEqual(data["mosi"], frame)
+                    elif t["name"] == "rate-waitack-stuck":
+                        self.assertEqual(data["mosi"], "0b51001000")
+                        self.assertEqual((data["payload_hex"], data["peer_hex"], data["wait_ack_ns"]), ("", "", -1))
                     else:
                         self.assertEqual(data["mosi"], "033064000000ff")
-                        self.assertEqual((data["internal_wait_ns"], data["write_to_read_ns"]), (0, 0))
+                        self.assertEqual((data["internal_wait_ps"], data["write_to_read_ns"]), (0, 0))
+                        self.assertNotIn("wait_assert_ns", data)
                 # The declared measurement uncertainty leaves no margin at the exact limits.
-                bad = [("setup_ns", 0), ("hold_ns", 0)]
+                bad = [("setup_ns", 0), ("hold_ns", 0), ("setup_ns", 10**9), ("hold_ns", 10**9)]
                 if ram:
-                    bad.extend([("internal_wait_ns", 450), ("internal_wait_ns", 610),
-                                ("internal_wait_ns", 620), ("write_to_read_ns", 490),
+                    bad.extend([("internal_wait_ps", 450_000), ("internal_wait_ps", 610_000),
+                                ("internal_wait_ps", 620_000), ("write_to_read_ns", 490),
                                 ("write_to_read_ns", 10**10), ("mosi", "0b41" + data["mosi"][4:])])
                     if selection in ("pause", "waitack"):
-                        bad.extend([("internal_wait_ns", 900), ("active_ps", 16_800_000)])
+                        bad.extend([("internal_wait_ps", 900_000), ("active_ps", 16_800_000)])
                     else:
-                        bad.append(("internal_wait_ns", 1500))
+                        bad.append(("internal_wait_ps", 1_500_000))
                     if selection == "waitack":
                         with self.assertRaisesRegex(ValueError, "before ACK"):
-                            c.compare_capture(p, t, dict(data, internal_wait_ns=1905, wait_ack_ns=1998))
+                            c.compare_capture(p, t, dict(data, internal_wait_ps=1_905_000, wait_ack_ns=1998))
                         # A pulse still active after the GPIO guard can be observed.
-                        c.compare_capture(p, t, dict(data, internal_wait_ns=2200, wait_ack_ns=1850))
+                        c.compare_capture(p, t, dict(data, internal_wait_ps=2_200_000, wait_ack_ns=1850))
                         with self.assertRaisesRegex(ValueError, "missed WAIT"):
-                            c.compare_capture(p, t, dict(data, internal_wait_ns=1905, wait_ack_ns=800))
+                            c.compare_capture(p, t, dict(data, internal_wait_ps=1_905_000, wait_ack_ns=800))
                 else:
-                    bad.append(("internal_wait_ns", 650))
-                if selection == "waitack":
+                    bad.append(("internal_wait_ps", 650_000))
+                if t["name"] == "rate-waitack-stuck":
+                    bad.extend([("mosi", "0b5100100000"), ("payload_hex", "00"), ("wait_ack_ns", 800)])
+                if "wait_assert_ns" in data:
                     bad.extend([("wait_assert_ns", 15), ("wait_ack_ns", p["option"]["limits"]["wait_max_ns"])])
                 for key, value in bad:
                     with self.subTest(variant=variant, trial=t["name"], field=key, value=value):
                         with self.assertRaises(ValueError):
                             c.compare_capture(p, t, dict(data, **{key: value}))
+
+    def test_direct_clock_ceiling_and_port_delays(self):
+        for variant, short in (("direct-9253-10", 895), ("direct-9254-12", 745), ("rates-9254-higher", 670)):
+            p = c.optional_profile(variant)
+            p["limits"]["clock_error_ppm"] = 10000
+            t = next(t for t in c.freeze(p)["requests"] if t["name"] in ("direct-process-ram", "rate-higher-transfer"))
+            data = c.observation(p, t)
+            c.compare_capture(p, t, data)
+            with self.subTest(variant=variant), self.assertRaises(ValueError):
+                c.compare_capture(p, t, dict(data, internal_wait_ps=short * 1000))
+            if p["adapter"] == "s3-spi2":
+                with self.assertRaises(ValueError):
+                    c.compare_capture(p, t, dict(data, write_to_read_ns=500))
+                with self.assertRaises(ValueError):
+                    c.compare_capture(p, t, dict(data, active_ps=len(data["mosi"]) * 4 * 10**12 // p["hz"]))
+            else:
+                c.compare_capture(p, t, dict(data, write_to_read_ns=500))
+            if variant == "direct-9253-10":
+                # The same 895 ns is within 1% when the board admits a faster clock.
+                p["ceiling_hz"] = 12_000_000
+                c.compare_capture(p, t, dict(data, internal_wait_ps=895_000))
+
+    def test_direct_transcripts(self):
+        wait = "rates-9253-waitack"
+        for variant, name, op, address, count, code in (
+                (wait, "rate-waitack-transfer", 17, 0x1100, 21, 1),
+                (wait, "rate-waitack-stuck", 17, 0x1100, 5, 12),
+                (wait, "rate-waitack-retire-revalidate", 92, 0x0E04, 120, 1),
+                ("rates-9254-setcfg", "rate-setcfg-reset-defaults", 92, 0x0E04, 161, 1),
+                ("rates-9254-long", "rate-long-transfer", 17, 0x1100, 134, 1),
+                ("direct-9254-10", "direct-interrupt-transfer", 17, 0x1100, 21, 6)):
+            p = c.optional_profile(variant)
+            b = c.freeze(p)
+            t = next(t for t in b["requests"] if t["name"] == name)
+            tag = dict(c.identity(b, t), boot=87000, generation=0)
+            data = c.observation(p, t)
+            lines = [f"campaign {b['seal']} {p['firmware']} 87000 0", "SPI2 init=0 actual=10000 kHz",
+                     f"request {t['request']}"]
+            if code != 1:
+                lines.append("cut armed")
+            elif op == 17:
+                lines.append("data " + data["payload_hex"])
+            def check(operation=op, phase=21, status=code, offset=address, size=count, effect=1,
+                      deadline=int(code == 6), generation=0, flags="0000000000"):
+                result = (f"op={operation} phase={phase} code={status} offset={offset} tx={size} rx={size} "
+                          f"native=0 cleanup=0 late={deadline} effect={effect} generationChanged={generation} "
+                          f"invalidTime=0 deadlineReached={deadline} open={flags}")
+                transcript(p, t, tag, data, lines + [result])
+
+            check()
+            bad = [dict(offset=4096), dict(operation=18), dict(size=6), dict(effect=0), dict(status=16, size=0)]
+            if op == 92:
+                # Extra BYTE_TEST/HW_CFG reads and DL/EEPROM pairs are bounded.
+                for extra in (7, 16, 210):
+                    check(size=count + extra)
+                bad.extend([dict(size=count + 1), dict(size=count + 217)])
+            if code == 6:
+                write = dict(operation=18, phase=22, size=19)
+                check(**write, flags="0000010000")
+                bad.extend([write, dict(status=9), dict(status=7, generation=1, deadline=0), dict(deadline=0)])
+            for changes in bad:
+                with self.subTest(trial=name, changes=changes), self.assertRaises(ValueError):
+                    check(**changes)
 
     def test_partial_lost_and_restoration(self):
         b = c.freeze(c.optional_profile("word-9254"))

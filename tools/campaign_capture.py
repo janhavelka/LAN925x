@@ -241,17 +241,41 @@ def option_transcript(p, t, tag, data, lines):
     require(0 <= operation <= 101 and 0 <= phase <= 34 and 0 <= offset <= 65535
             and 0 <= rx <= tx <= 500000 and not (cleanup or clock), "invalid optional result")
     status = data["terminal"]
+    clean = not (native or late or generation or deadline or "1" in flags)
     if status == "completed":
-        require(code == 1 and not (native or late or generation or deadline or "1" in flags),
-                "failed or unretired optional result")
+        require(code == 1 and clean, "failed or unretired optional result")
         require(tx > 0, "missing optional operation traffic")
     elif status == "refused":
-        require(code in (0, 12, 16, 17) and not (native or late or generation or deadline or "1" in flags)
+        require(code in (0, 12, 16, 17) and clean
                 and (not silent and op != 15 or not (operation or phase or tx or effect)),
                 "optional refusal performed unsafe traffic")
     else:
         require(status == "interrupted" and code in (5, 6, 7, 8, 9, 12, 16, 17)
                 and not (flags[0] == "1" or flags[1] == "1"), "interruption without retirement")
+    if t["case"] in (78, 79) and op in (1, 8, 12):
+        require(effect and tx == rx > 0, "missing direct frame")
+        if op == 1:
+            # DirectStartup ends with the Product ID strap pair. The host
+            # probe and 13 core reads take at least 113 bytes. WAIT adds
+            # PMT_CTRL and SETCFG adds the command and its confirmation.
+            minimum = 113 + {"waitack": 7, "setcfg": 48}.get(data.get("option"), 0)
+            # OptionCampaign allows seven retries each for BYTE_TEST and
+            # HW_CFG, and seven more DL/EEPROM status pairs (7 + 9 bytes).
+            require((operation, phase, offset) == (92, 21, 0x0E04) and
+                    any(tx == minimum + 7 * host + 16 * pairs for host in range(15) for pairs in range(8)),
+                    "missing direct startup")
+        elif op == 8 or data["stage"] == "stuck":
+            # The restored read matches the readback length. Stuck WAIT
+            # stops the first scratch save after one dummy byte (NotReady).
+            require((operation, phase, offset) == (17, 21, 0x1100) and tx == len(data["mosi"]) // 2
+                    and code == (1 if op == 8 else 12) and clean, "wrong direct scratch result")
+        else:
+            # Each fits one S3 transaction. A late polling_end reports
+            # the full count. optionalTrial never advances the generation.
+            require(offset == 0x1100 and (operation, phase, tx, flags) in (
+                (17, 21, 21, "0000000000"), (18, 22, 19, "0000010000")),
+                "missing interrupted scratch traffic or possible write")
+            require(code == 6 and deadline and not (native or generation), "inconsistent direct interruption")
     body = lines[len(prefix):-1]
     expected = []
     if op == 2 and status == "completed":

@@ -1,6 +1,7 @@
 """Case 75–85 declarations and offline instrument comparisons."""
 from copy import deepcopy
 from itertools import product
+from math import ceil
 
 from campaign_trials import pattern, require, shape, trial, startup_vector
 
@@ -196,9 +197,12 @@ def check_profile(p, reference, crc):
             and image[2] == image_config(case, selection) and image[14] == crc(image)
             and not image[15] and not any(image[12:14])
             and (case != 84 or int.from_bytes(image[6:8], "little") == 2), "invalid optional image")
-    # DS00003421B p. 313 and DS00003422B p. 334. ASIC bit 14 occupies ERRLED.
-    if case == 77 and selection == "errled":
-        require(not image[11] & 0x40, "ERRLED enabled on the selected PME pad")
+    if case == 77:
+        # Before PME takes the pad its EEPROM function can drive it (both p. 52).
+        # DS00003421B pp. 269, 313, 317 and DS00003422B pp. 290, 334, 338.
+        # image_config already requires WAIT_ACK disabled for these profiles.
+        outputs = {"errled": image[11] & 0x40, "sync0": image[3] & 4, "sync1": image[3] & 0x40}
+        require(not outputs.get(selection), "EEPROM enables an output on the selected PME pad")
     require((case == 83 and address_bytes == 0 and p["straps"] == reference["straps"]) or
             (case != 83 and address_bytes in (1, 2) and
              (128 <= len(image) <= 2048 if address_bytes == 1 else 4096 <= len(image) <= 524288)
@@ -252,11 +256,16 @@ def option_trials(p):
         if case in (78, 79):
             if operation == 8:
                 step += (" Decode the FASTREAD readback at 1100. Measure CS duration including stops, "
-                         "the preceding write-to-read idle gap and the last length edge to first data sample.")
+                         "the preceding write-to-read idle gap and the last length edge to first data sample in ps.")
                 if selection == "waitack":
                     step += " Time WAIT assertion and ACK from that same length edge."
+            elif expected["stage"] == "stuck":
+                step += (" After 'cut armed', hold WAIT low from the last length edge of the first "
+                         "FASTREAD at 1100 through CS release. Expect one dummy byte and no data clocks. "
+                         "Time assertion from that edge. Enter -1 for ACK, zero for both core waits "
+                         "and measure release after CS rises.")
             else:
-                step += " Decode the first BYTE_TEST before any SETCFG. Enter zero for both core waits."
+                step += " Decode the first successful BYTE_TEST before any SETCFG. Enter zero for both core waits."
         action = "Option" if operation and adapter.startswith("s3-") else "External"
         item = trial(case, name, action, step, expected, args=(operation, a, b),
                      equipment=["reader", *equipment], permissions=permissions,
@@ -492,21 +501,25 @@ def vectors(p, t):
                     entry_us=100, stimulus_us=1000, first_access_us=1500 if wakes else -1,
                     recovery_us=1600, old_token_uses=0, startup=observed_startup(p))
     if case in (78, 79):
-        # Decode the scratch readback for operation 8. For other trials use
-        # the initial system BYTE_TEST, before any SETCFG or interrupted transfer.
+        # A system BYTE_TEST cannot trigger WAIT (section 9.3.1). The stuck
+        # control stops the initial scratch save before the first data clock.
         ram = t["args"][0] == 8
-        address = 0x1100 if ram else 0x3064
-        size = ram_bytes(t) if ram else 4
-        mosi = direct_frame(address, size) if ram else "033064000000ff"
-        payload = pattern(address, size).hex() if ram else "21436587"
+        address = 0x1100 if ram or stage == "stuck" else 0x3064
+        if ram:
+            size = ram_bytes(t)
+            mosi, payload = direct_frame(address, size), pattern(address, size).hex()
+        elif stage == "stuck":
+            mosi, payload = "0b51001000", ""
+        else:
+            mosi, payload = "033064000000ff", "21436587"
         if case == 79 and selection == "setcfg" and stage == "transfer":
             cfg = bytes([1, 1, 0, 0, 1] + [0, 0, 1, 0, 0, 2, 0, 0, 1, 0, 0, 4] +
                         [0] * 17 + [3] + [0] * 5).hex()
         else:
             cfg = ""
         checks = dict(mosi=mosi, payload_hex=payload, peer_hex=payload, setcfg_hex=cfg,
-                      internal_wait_ns=round(9 * 10**9 / p["hz"]) if ram else 0,
-                      write_to_read_ns=2000 if ram else 0,
+                      internal_wait_ps=ceil(9 * 10**12 / p["hz"]) + 2 * p["limits"]["uncertainty_ps"] if ram else 0,
+                      write_to_read_ns=2500 if ram else 0,
                       extra_clock_edges=0, fallback_frames=0)
         if case == 78:
             checks.update(startup=observed_startup(p), region=address,
@@ -514,7 +527,7 @@ def vectors(p, t):
                           peer_sm0=[0x1000, 16, 0] if stage == "manager" else [],
                           irq_causes=[1, 0] if stage == "interrupt" else [],
                           clock_pairs_ns=[[100000, 100000], [200000, 200000]] if stage == "clock" else [])
-        if case == 79 and selection == "waitack":
+        if selection == "waitack" and (ram or stage == "stuck"):
             checks.update(active_low=True, drive="open-drain", pull_ohms=4700, wait_at_reset_mv=3300,
                           wait_asserted_mv=30, wait_released_mv=3300,
                           wait_assert_ns=10, wait_ack_ns=800 if stage != "stuck" else -1)
@@ -608,10 +621,15 @@ def option_sample(p, t):
     terminal = expected_terminal(t)
     case = t["case"]
     active_ps = max(2000000, len(values.get("mosi", "")) * 4 * 10**12 // max(1, p["hz"]))
+    if case in (78, 79):
+        # Include CS setup and hold plus slack for the two timestamp errors.
+        active_ps += 2_100_000 if p["adapter"] == "s3-spi2" else 100_000
+        if t["expected"]["stage"] == "stuck":
+            active_ps += 1_000_000  # GPIO guard after the dummy byte.
     if case == 79 and t["args"][0] == 8 and t["expected"]["option"] in ("pause", "waitack"):
         # Model two ticks per DWORD and the GPIO guard when the pulse was missed.
         stop_ns = 3000 if t["expected"]["option"] == "waitack" else 2000
-        values["internal_wait_ns"] += stop_ns
+        values["internal_wait_ps"] += stop_ns * 1000
         active_ps += ram_bytes(t) // 4 * stop_ns * 1000
     data = dict(t["expected"], terminal=terminal, elapsed_us=200000, fault_us=1000 if terminal == "interrupted" else 0,
                 retired_us=1100 if terminal == "interrupted" else 0,
@@ -635,7 +653,7 @@ def option_sample(p, t):
 MEASUREMENTS = {
     "setup_ns", "hold_ns", "active_ps", "elapsed_us", "current_peak_ua", "retired_us", "last_edge_us",
     "fault_us", "gate_us", "currents_ua", "clock_counts", "entry_us", "stimulus_us", "first_access_us",
-    "recovery_us", "cable_cm", "decoded_cm", "internal_wait_ns", "write_to_read_ns", "turnaround_ns",
+    "recovery_us", "cable_cm", "decoded_cm", "internal_wait_ps", "write_to_read_ns", "turnaround_ns",
     "strobe_ns", "release_ns", "recovery_ns", "posted_gap_ns", "wait_ack_ns", "wait_assert_ns",
     "pull_ohms", "wait_at_reset_mv", "wait_asserted_mv", "wait_released_mv", "validation_begins_us",
     "ready_to_sample_ns", "interaccess_ns", "payload_end_us", "next_access_us", "update_us",
@@ -644,35 +662,54 @@ MEASUREMENTS = {
 }
 
 
-def check_direct_readback(p, t, data, selection, ns):
-    # Section 9.3.2.3. One dummy byte gives nine clocks from the final
-    # length bit to the first sample. The preceding write ends on a full DWORD.
-    sample = data["internal_wait_ns"]
+def check_direct_frame(p, t, data, selection, ns):
+    # Use ps for the measured nine-clock interval. At 12 MHz the entire
+    # allowed range above 750 ns at 1000 ppm is less than one ns wide.
+    sample = data["internal_wait_ps"] / 1000
     idle = data["write_to_read_ns"]
     active = data["active_ps"] / 1000
-    require(sample - ns >= 610 and idle - ns >= 490, "FASTREAD or posted DWORD write margin")
-    require(idle + active <= data["elapsed_us"] * 1000, "readback exceeds trial duration")
-
     tolerance = p["limits"]["clock_error_ppm"] / 10**6
-    period = 10**9 / p["hz"]
-    shortest = period / (1 + tolerance)
+    shortest = 10**9 / min(p["ceiling_hz"], p["hz"] * (1 + tolerance))
+    clocks = len(data["mosi"]) * 4
+    s3 = p["adapter"] == "s3-spi2"
+    # Port::beginFrame and endFrame each add one us with CS active.
+    # From the first rising edge to the last there are clocks - 1 periods.
+    guard = 1000 if s3 else 0
+    setup = max(guard, p["limits"]["cs_setup_ps"] / 1000)
+    hold = max(guard, p["limits"]["cs_hold_ps"] / 1000)
+    minimum = setup + (clocks - 1) * shortest + 5.5 + hold
+    require(data["setup_ns"] + data["hold_ns"] <= active and
+            idle + active <= data["elapsed_us"] * 1000, "direct timing exceeds capture")
+    if t["args"][0] != 8:
+        require(sample == idle == 0, "no readback interval on this frame")
+        if data["stage"] == "stuck":
+            minimum += 1000  # WAIT sampling guard after the dummy byte.
+        require(active - ns >= minimum, "direct wire schedule")
+        return
+
+    # Section 9.3.2.3. The preceding write ends on a full DWORD. On S3,
+    # endFrame also waits one us with CS high, then waitDirect waits two
+    # observed ticks (at least one full us) after retirement.
+    gap = max(2000 if s3 else 490, p["limits"]["cs_idle_ps"] / 1000)
+    require(sample - ns >= 610 and idle - ns >= gap, "FASTREAD or posted DWORD write margin")
+    minimum += sample - 9 * shortest
     if selection in ("pause", "waitack"):
         # Two observed microsecond ticks guarantee at least one full tick.
         # The WAIT_ACK adapter also waits one microsecond before sampling GPIO.
         require(sample - ns >= 9 * shortest + 1000, "missing first clock stop")
-        later_stops = ram_bytes(t) // 4 - 1
-        other_clocks = len(data["mosi"]) * 4 - 9
-        require(active >= sample + other_clocks * shortest + later_stops * 1000, "missing held-CS time")
+        minimum += (ram_bytes(t) // 4 - 1) * 1000
         if selection == "waitack":
             latest_ack = data["wait_ack_ns"] + ns
             require(latest_ack < sample, "read sampled before ACK")
             # Port::transfer guards the GPIO after the eight dummy clocks.
             # If WAIT already ended, exchangeSegments must also wait two ticks.
-            if latest_ack < 8 * shortest + 1000:
+            if data["wait_ack_ns"] - ns < 8 * shortest + 1000:
                 require(sample - ns >= 9 * shortest + 2000, "missing timed guard after missed WAIT")
     else:
-        require(sample - ns >= 9 * shortest and sample + ns <= 9 * period / (1 - tolerance),
+        longest = 10**9 / (p["hz"] * (1 - tolerance))
+        require(sample - ns >= 9 * shortest and sample + ns <= 9 * longest,
                 "first sample inconsistent with continuous SCK")
+    require(active - ns >= minimum, "missing direct frame or held-CS time")
 
 
 def compare_option(p, t, data):
@@ -721,12 +758,7 @@ def compare_option(p, t, data):
             require(data["stimulus_us"] < access <= data["recovery_us"] and
                     access - data["stimulus_us"] <= limits["wake_max_us"], "late wake")
     if case in (78, 79):
-        frame = bytes.fromhex(data["mosi"])
-        require(data["active_ps"] >= len(frame) * 8 * 10**12 // p["hz"], "direct wire schedule")
-        if t["args"][0] == 8:
-            check_direct_readback(p, t, data, selection, ns)
-        else:
-            require(data["internal_wait_ns"] == data["write_to_read_ns"] == 0, "system READ has no core waits")
+        check_direct_frame(p, t, data, selection, ns)
         if "pull_ohms" in data:
             # Table 9-4 limits SCK to WAIT assertion (tSCK_WAIT) to 15 ns.
             pin_min, pin_max = p["limits"]["high_min_mv"], p["limits"]["low_max_mv"]

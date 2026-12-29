@@ -261,7 +261,13 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    and deadline misses. Record maxima and means as sample statistics.
    Inject one fault per trial. For command resets log the decoded
    `reset_keys` bytes at ESC 0041 or the `reset_ctl` DWORD at host 01F8.
-   Leave the unused list empty. Record host reset, shared reset and
+   Leave the unused list empty. For chip reset, verify three consecutive
+   byte writes of `52 45 53` (hex). Set the first entry in `transitions_us`
+   to CS rising on the final CSR command. Record the next CS assertion in
+   `first_recovery_cs_us`, including the first ignored BYTE_TEST. The gap
+   must cover 80,000 µs after allowing for timestamp uncertainty. Record
+   the end of fresh startup separately in the last entry.
+   Record host reset, shared reset and
    owner halt at the fault separately from recovery. For a host-only
    reset keep the ESC running until isolation. For the retirement test
    halt the owner without either reset. For the FIFO cut, host-only, shared and

@@ -92,6 +92,7 @@ class Baseline(unittest.TestCase):
             ("lower-write-1000-1", ("final_command",), 0),
             ("lower-write-1000-64", ("bursts", 0, "credit_word"), 0x80000f01),
             ("lower-read-1000-1", ("bursts", 0, "credit_word"), 0x80000201),
+            ("upper-alias", ("master",), [34, 17, 34]),
             ("upper-write-2001-63", ("after_hex",), "55aa"), ("lane-control", ("bursts", 0, "words", 0), 0),
             ("mailbox-out-partial", ("releases",), 2), ("launch-only", ("pops",), 1),
             ("overrun", ("sm_status",), 17), ("overrun", ("released_index",), 2),
@@ -402,6 +403,19 @@ class Baseline(unittest.TestCase):
         data["host_hex"] = data["peer_hex"] = wrong.hex()
         with self.assertRaises(ValueError):
             c.compare(self.profile, trial, data)
+
+    def test_chip_reset_hold_precedes_recovery(self):
+        trial = self.trials["fault-chip"]
+        data = c.synthetic(self.profile, trial)
+        final_key, validated = data["transitions_us"]
+        del data["first_recovery_cs_us"]
+        with self.subTest("missing first CS"), self.assertRaises(ValueError):
+            c.compare(self.profile, trial, data)
+        # A long startup cannot hide an early CS. Allow for both timestamp errors.
+        for first in (final_key + 79999, final_key + 80000, validated - 1):
+            with self.subTest(first=first), self.assertRaises(ValueError):
+                c.compare(self.profile, trial, dict(data, first_recovery_cs_us=first))
+        c.compare(self.profile, trial, dict(data, first_recovery_cs_us=final_key + 80001))
 
     def test_cut_requires_linked_validation(self):
         with patch.object(c, "plan", return_value=c.plan()):

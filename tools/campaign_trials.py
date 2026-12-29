@@ -321,7 +321,8 @@ def load_trials(p):
                              event_before=1, event_after=1, bytes_hex=pattern(4352, size).hex()),
                         args=(size, int(write)), equipment=["peer", "load"], permissions=["scratch", "load"])
     for idx, cause in enumerate(("chip", "digital", "core", "phy-a", "phy-b", "host", "shared", "retirement")):
-        stimulus = ("Capture the PDI reset keys 52 45 53." if not idx else
+        stimulus = ("Capture consecutive PDI byte writes 52 45 53 to 0041. Mark reset at the final "
+                    "CMD CS rise and first_recovery_cs_us at the next CS assertion." if not idx else
                     f"Capture RESET_CTL write { (1, 64, 2, 4)[idx-1]:08X}." if idx < 5 else
                     ("Reset only the MCU. Keep the ESC running.",
                      "Assert the shared MCU and ESC reset line.",
@@ -654,6 +655,8 @@ def synthetic(p, t):
                         peer_prefix_hex=pattern(4352, 4).hex())
         else:
             data.update(startup_us=100010)
+            if name == "fault-chip":
+                data.update(first_recovery_cs_us=80042)
         if t["case"] == 73:
             data.update(cpu_us=limits["period_us"] * limits["cpu_load_pct"] // 100,
                         competing_bus_us=limits["period_us"] * limits["bus_load_pct"] // 100)
@@ -944,10 +947,15 @@ def compare(p, trial, data):
         require(0 < duration <= limits["recovery_us"] and data["generation_before"] == 0
                 and data["generation_after"] == 1, "stale recovery")
         if action == "Reset":
-            minimum = {"fault-chip": 80000, "fault-phy-a": 102, "fault-phy-b": 102}.get(name, 0)
+            minimum = 102 if name in ("fault-phy-a", "fault-phy-b") else 0
             read = fifo_header(p, False) + 4
-            startup = wire_us(p, 3 * read + len(startup_vector(p)) * (3 * read + 7))
-            require(events[-1] == data["startup_us"] and events[-1] - events[0] >= minimum + startup,
+            startup_bytes = 3 * read + len(startup_vector(p)) * (3 * read + 7)
+            if name == "fault-chip":
+                # The ignored BYTE_TEST, signature and READY reads precede fresh startup.
+                minimum = data["first_recovery_cs_us"] - events[0]
+                require(minimum - uncertainty / 1000 >= 80000, "early CS after final reset key")
+                startup_bytes += 3 * read
+            require(events[-1] == data["startup_us"] and events[-1] - events[0] >= minimum + wire_us(p, startup_bytes),
                     "reset hold or validation time")
         else:
             require(data["burst_start_us"] == data["writes_us"][0] < data["fault_us"]
