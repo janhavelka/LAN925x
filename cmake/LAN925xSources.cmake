@@ -31,6 +31,7 @@ set(LAN925X_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/DirectRates.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DirectRead.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/DirectWrite.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/EepromEmulation.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/EepromRead.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/EepromReload.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/EepromWrite.cpp"

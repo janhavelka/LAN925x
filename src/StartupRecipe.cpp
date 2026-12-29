@@ -30,7 +30,12 @@ std::optional<StartupRead> checkFor(Device device, SpiPdi pdi, const StartupBoar
         return std::nullopt;
     const auto* part = capabilities(device);
     const bool first = device == Device::Lan9252;
-    const bool large = *board.addressBytes == 2;
+    const bool large = board.addressBytes == 2;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    const bool emulation = board.emulationSelector.has_value();
+#else
+    constexpr bool emulation = false;
+#endif
     StartupRead read{info->path, info->address, info->widthBytes,
                      static_cast<std::uint16_t>(info->widthBytes == 1 ? 0xFF : 0xFFFF), 0};
     switch (reg) {
@@ -42,8 +47,8 @@ std::optional<StartupRead> checkFor(Device device, SpiPdi pdi, const StartupBoar
         break;
     case E::DlStatus: read.mask = read.expected = 1; break;
     case E::EepromControlStatus:
-        read.mask = 0x98A0; // Busy, loading, checksum, address size, emulation.
-        read.expected = large ? 0x80 : 0;
+        read.mask = emulation ? 0xB820 : 0x98A0;
+        read.expected = emulation ? 0x20 : large ? 0x80 : 0;
         break;
     case E::Type: read.expected = 0xC0; break;
     case E::Revision: read.expected = first ? 2 : 3; break;
@@ -57,8 +62,8 @@ std::optional<StartupRead> checkFor(Device device, SpiPdi pdi, const StartupBoar
             // DS00001909A note 40, DS00003421B/3422B note 44. On 53/54
             // EESCL and EESDA must sample high. EE_EMUL0 shares E2PSIZE.
             read.address += 4;
-            read.mask = first ? 0x07 : 0xEB;
-            const auto size = first ? (large ? 4 : 0) : (large ? 0xE8 : 0xC0);
+            read.mask = emulation ? 0xEF : first ? 0x07 : 0xEB;
+            const auto size = emulation ? 4 : first ? (large ? 4 : 0) : (large ? 0xE8 : 0xC0);
             read.expected = static_cast<std::uint16_t>(size | *board.chipMode);
         } else {
             read.expected = *board.siliconRevision;
@@ -113,6 +118,21 @@ StartupRecipe::StartupRecipe(const SpiProfile& profile, StartupBoard board,
                              std::uint16_t pollLimit) noexcept
     : device_(profile.device), pdi_(profile.pdi), board_(board), limit_(pollLimit) {
     const bool first = device_ == Device::Lan9252;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    if (board.emulationSelector) {
+        auto framing = profile;
+        framing.externalEepromDefaults = true;
+        if (limit_ && board.emulationSelector == 0 && !profile.externalEepromDefaults &&
+            (device_ == Device::Lan9253 || device_ == Device::Lan9254) && pdi_ == SpiPdi::Compatibility &&
+            hostReadBytes(framing) && board.siliconRevision && board.chipMode && *board.chipMode <= 3 &&
+            !board.addressBytes && board.spiConfiguration.value_or(8) <= 7
+#if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
+            && profile.lanes == LaneFormat::Serial
+#endif
+        ) result_.status = S::Pending;
+        return;
+    }
+#endif
     if (detail::beckhoff(pdi_)) {
         const auto config = board.spiConfiguration.value_or(0xFF);
         if (limit_ && hostReadBytes(profile) && board.siliconRevision && board.chipMode &&

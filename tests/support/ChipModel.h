@@ -1383,6 +1383,10 @@ private:
     unsigned busySamples{};
     Word eepromOffset{};
     bool accessEeprom(unsigned a, std::size_t n, bool write, Word& value, Session& s) {
+        if ((core[0x502] & 32) && hooks.core && hooks.core(static_cast<std::uint16_t>(a), n, write, value)) {
+            s.recordCore(write, n);
+            return true;
+        }
         const unsigned window = map.part == 0x9252 ? 4u : 8u;
         if (write) {
             if (a == 0x501 && n == 1 && (core[0x500] & 3) == 1 && value <= 1) {

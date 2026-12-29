@@ -6,6 +6,9 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+- Optional LAN9253/54 EEPROM emulation for selector `000`, with stepped
+  boot and runtime request service and caller-owned content.
+
 Development version `0.1.0-dev.1`. No physical profile or end-to-end
 EtherCAT cycle has been qualified.
 

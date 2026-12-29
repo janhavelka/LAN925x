@@ -51,6 +51,7 @@ files:
     - "src/DirectRead.cpp"
     - "src/DirectWrite.cpp"
     - "src/EepromAccess.h"
+    - "src/EepromEmulation.cpp"
     - "src/EepromRead.cpp"
     - "src/EepromReload.cpp"
     - "src/EepromWrite.cpp"

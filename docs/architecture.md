@@ -1900,6 +1900,53 @@ for rising or 2 for falling in the selected channel's status byte.
 Continuous reads carry zero mask. Never infer that all AL causes have
 cleared. Recheck status and AL requests under the caller's own limit.
 
+## EEPROM emulation
+
+Enable `LAN925X_ENABLE_EEPROM_EMULATION` to serve EEPROM requests on
+LAN9253 or LAN9254 with selector `000` and four-wire compatibility SPI.
+Declare the selector in `StartupBoard::emulationSelector`, leave
+`addressBytes` unset and set `SpiProfile::externalEepromDefaults` false.
+Declare the expected silicon and design revisions, chip mode, actual clock,
+and loaded SPI configuration as usual. Other selectors belong to
+[prompt 63](prompts/63_emulation-modes.md). The external host probe retains
+its external-EEPROM contract.
+
+Use `Controller::EepromEmulation` before startup. Call `poll` with an
+absolute deadline and a nonzero CSR poll limit, then step `check` while
+pending. A closed controller reads BYTE_TEST before any EEPROM access.
+The service polls AL event bit 5 regardless of the host interrupt mask.
+When set, the service reads the busy emulation status and 32-bit word
+address. A write request also returns the low 16-bit word from `0508h`.
+An empty successful poll verifies that emulation is loaded and idle,
+then ordinary startup can check READY, identity and loaded configuration
+in the same reset generation. Startup reports ESC Device Emulation
+from `0141h` independently.
+
+The caller supplies 1–8 bytes per call in register byte order, up to 8 per
+read or reload request. The buffer must stay valid through supply completion.
+Serve a reload as two eight-byte requests using the reported word addresses.
+Use `finish` after the full data response, a processed write request, or
+an explicit error. The service rechecks busy and command before staging
+data and again before acknowledgement. It writes the executed command and
+the selected error bits. It does not own storage, CRC policy, or persistence.
+A new reload closes normal access until the load is complete and startup
+has run again.
+
+One session owns the controller across the three operations under the
+original deadline. Each step makes at most three SPI exchanges. A hold
+returns `checkAfterUs` and takes no CS before that time. The service observes
+three microsecond ticks before polling a staged data write and again after
+confirming its completion, covering the 1.5 µs gap despite tick rounding.
+Callers should schedule the next check at or after the returned timestamp.
+When a write or CSR launch is uncertain, restore bus ownership and use a
+new reset generation before serving another request. Discard a failed
+response and reconcile any write with caller-owned storage.
+
+The emulation-specific procedure describes operand writes before READY
+and an eight-byte reply while busy. General READY and DATA-register rules
+conflict with those operations. Follow the [source review](reports/prompt_62.md)
+and qualify both details in [case 83](prompts/83_emulation-capture.md).
+
 ## External EEPROM read
 
 After startup on the declared SPI map, have the master assign the external EEPROM

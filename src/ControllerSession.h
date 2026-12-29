@@ -120,6 +120,9 @@ private:
     friend class Controller::PinFunctions;
     friend class Controller::LatchCapture;
     friend class Controller::EepromRead;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    friend class Controller::EepromEmulation;
+#endif
 #if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
     friend class Controller::EepromMaintenance;
 #endif

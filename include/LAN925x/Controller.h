@@ -841,6 +841,9 @@ class Controller final {
 public:
     Controller(SpiPort port, SpiProfile profile, StartupBoard board) noexcept
         : port_(port), profile_(spiBindingProfile(profile)), board_(board) {
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+        if (board.emulationSelector) bindEmulation();
+#endif
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
         if (profile.lanes != LaneFormat::Serial) profile_.lanes = LaneFormat::Invalid;
 #endif
@@ -901,6 +904,9 @@ public:
     class PinFunctions;
     class LatchCapture;
     class EepromRead;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    class EepromEmulation;
+#endif
 #if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
     class EepromMaintenance;
 #endif
@@ -1041,6 +1047,18 @@ private:
         return profile;
     }
     StartupBoard board_;
+    bool usesEmulation() const noexcept {
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+        return board_.emulationSelector.has_value();
+#else
+        return false;
+#endif
+    }
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    void bindEmulation() noexcept;
+    bool emulationBound_{};
+    std::optional<std::uint32_t> emulationGeneration_{};
+#endif
     std::uint32_t maxPollFrames() const noexcept;
     // Validate a group with byte fields before any preceding word or host access.
     bool supportsCoreBytes() const noexcept {
@@ -1768,6 +1786,57 @@ private:
 /// access stable. Both address and capacity count 16-bit words. Allow at
 /// least two EEPROM polls to witness READ busy and then idle. At most
 /// three exchanges per call. Command and claim rights are bench-unverified.
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+enum class EepromEmulatedCommand : std::uint8_t { Read = 1, Write = 2, Reload = 4 };
+enum class EepromEmulatedError : std::uint16_t {
+    None = 0, Checksum = 0x0800, TemporaryFailure = 0x2000, Both = 0x2800
+};
+struct EepromEmulatedRequest {
+    EepromEmulatedCommand command{};
+    std::uint32_t wordAddress{};
+    std::optional<std::uint16_t> writeWord{};
+};
+struct EepromEmulationResult {
+    OperationResult detail{};
+    std::optional<EepromEmulatedRequest> request{};
+    std::optional<std::int64_t> checkAfterUs{};
+    std::uint8_t suppliedBytes{}; ///< Confirmed data bytes for this request.
+};
+
+/// Exclusive, stepped service of one pending command. The caller owns EEPROM content.
+/// An empty successful poll leaves the binding idle. Release or finish a reported request.
+class Controller::EepromEmulation final {
+public:
+    explicit EepromEmulation(Controller& owner) noexcept : owner_(owner) {}
+    ~EepromEmulation();
+    EepromEmulation(const EepromEmulation&) = delete;
+    EepromEmulation& operator=(const EepromEmulation&) = delete;
+    [[nodiscard]] EepromEmulationResult poll(std::int64_t deadlineUs, std::uint16_t csrPolls) noexcept;
+    /// Append 1–8 bytes from the caller's buffer, retained until this supply ends.
+    [[nodiscard]] EepromEmulationResult supply(const std::uint8_t* bytes, std::size_t count) noexcept;
+    [[nodiscard]] EepromEmulationResult finish(EepromEmulatedError error = EepromEmulatedError::None) noexcept;
+    [[nodiscard]] EepromEmulationResult check() noexcept;
+private:
+    enum class Step : std::uint8_t { Signature, Event, IdleStatus, Status, Address, Word, AwaitAnswer,
+                                    GuardSupply, Supply, DataGap, GuardFinish, Finish };
+    bool hold() noexcept;
+    void release() noexcept;
+    EepromEmulationResult advance() noexcept;
+    Controller& owner_;
+    Session* session_{};
+    alignas(std::max_align_t) std::byte storage_[512];
+    EepromEmulationResult result_{};
+    const std::uint8_t* data_{};
+    Step step_{};
+    std::uint16_t polls_{};
+    std::uint16_t error_{};
+    std::uint16_t holdChecks_{};
+    std::uint8_t remaining_{};
+    bool running_{};
+    bool mayHaveWritten_{};
+};
+#endif
+
 class Controller::EepromRead final {
 public:
     explicit EepromRead(Controller& owner) noexcept : owner_(owner) {}

@@ -66,7 +66,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [59](59_parallel-direct.md) | Use direct mapped access on the parallel bus | COMPLETE [report](../reports/prompt_59.md) |
 | [60](60_parallel-port.md) | Drive the parallel bus from ESP32-S3 | COMPLETE [report](../reports/prompt_60.md) |
 | [61](61_beckhoff-transport.md) | Add the Beckhoff SPI transport for PDI 0x05 | COMPLETE [report](../reports/prompt_61.md) |
-| [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | NOT_STARTED |
+| [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | COMPLETE [report](../reports/prompt_62.md) |
 | [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | NOT_STARTED |
 | [64](64_complete-checks.md) | Verify the complete library with every optional function | NOT_STARTED |
 | [86](86_campaign-baseline.md) | Implement the campaign runner and compatibility measurements | NOT_STARTED |
@@ -120,3 +120,8 @@ Prompt 61's [`beckhoff-spi`](../reports/prompt_61.md) covers the optional
 ESP32-S3 probe. The independent review checked clock and pin refusals,
 cyclic transfers, interrupted reads and writes, services and reset recovery.
 The original ET1100 framing comparison and physical case 82 remain open.
+
+Prompt 62's [`eeprom-emulation`](../reports/prompt_62.md) covers selector
+`000`, boot and runtime responses, and startup after an idle emulation
+sample. Other selectors remain in prompt 63. Case 83 owns pre-READY
+write, upper data byte and timing measurements.

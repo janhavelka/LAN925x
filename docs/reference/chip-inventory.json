@@ -18834,7 +18834,7 @@
       "disposition": "operation",
       "reason": "Documented chip function; ownership and pin constraints apply.",
       "no_case": "Requires an emulation boot fixture and independent image server instead of the fitted EEPROM.",
-      "test_names": [],
+      "test_names": ["eeprom-emulation"],
       "variants": {
         "LAN9253": {
           "pdi_read": "conditional",

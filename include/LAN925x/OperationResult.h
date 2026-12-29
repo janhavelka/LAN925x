@@ -57,6 +57,9 @@ enum class Operation : std::uint8_t { None, HostProbe, CoreRead, CompatibilitySt
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
                                       LaneMode,
 #endif
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+                                      EmulationPoll, EmulationSupply, EmulationFinish,
+#endif
 };
 enum class OperationPhase : std::uint8_t {
     Preflight, ByteTest, HwCfg, IdRev, CsrIdle, CsrLaunch, CsrWait, CsrData, SystemRead, CsrStage,

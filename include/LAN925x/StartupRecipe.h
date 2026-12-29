@@ -18,6 +18,9 @@ struct StartupBoard {
     std::optional<std::uint8_t> chipMode{}; ///< Sampled CHIP_MODE[1:0].
     std::optional<std::uint8_t> addressBytes{}; ///< One or two external EEPROM address bytes.
     std::optional<std::uint8_t> spiConfiguration{}; ///< 53/54 0150h. Microchip bits 2:0, Beckhoff bits 5:4 and 1:0.
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    std::optional<std::uint8_t> emulationSelector{}; ///< Declared EE_EMUL[2:0]. Only selector 0 is supported here.
+#endif
 };
 
 /// Name even an unsupported mode for diagnostics. Unknown part or encoding gives "undocumented".

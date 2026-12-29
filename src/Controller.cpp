@@ -10,6 +10,14 @@ detail::SpiSystem::SpiSystem(Controller& owner, std::int64_t deadlineUs) noexcep
 }
 
 StartupRecipe Controller::Session::makeRecipe(const Controller& owner, std::uint16_t limit) noexcept {
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    if (owner.usesEmulation()) {
+        auto profile = owner.profile_;
+        if (owner.emulationBound_) profile.externalEepromDefaults = false;
+        else profile.clockHz = 0;
+        return StartupRecipe(profile, owner.board_, limit);
+    }
+#endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (const auto* bus = owner.parallelBinding())
         return StartupRecipe(bus->profile_, *owner.profile_.revision, owner.board_, limit);
@@ -56,6 +64,7 @@ bool Controller::notify(OwnerEvent event) noexcept {
 }
 
 ProbeResult Controller::probeHost(std::int64_t deadlineUs, std::uint16_t pollsPerPhase) noexcept {
+    if (usesEmulation()) return {};
     return Session(*this, deadlineUs, pollsPerPhase).finish();
 }
 
@@ -81,6 +90,16 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     }
 #endif
     if (!limits.host || !limits.csr || recipe_.result().status != StartupStatus::Pending) return;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    if (owner.usesEmulation()) {
+        if (!owner.emulationGeneration_ || owner.revokedGeneration_ == owner.emulationGeneration_) {
+            result_.detail.code = OperationCode::NotReady;
+            return;
+        }
+        // Anchor before BYTE_TEST and READY to the generation that served the load.
+        system_.resume({owner.last_.nowUs, *owner.emulationGeneration_});
+    }
+#endif
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
     if (!detail::beckhoffPortMatches(owner.profile_, owner.port_)) {
         result_.status = ProbeStatus::InvalidPort;

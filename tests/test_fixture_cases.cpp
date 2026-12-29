@@ -15,12 +15,14 @@ using Frames = std::vector<Bytes>;
 using E = Effect;
 using O = Outcome;
 
+constexpr std::size_t caseStorageLimit = 512
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
-// The wrapper and its controller each hold the optional port settings.
-constexpr std::size_t caseStorageLimit = 544;
-#else
-constexpr std::size_t caseStorageLimit = 512;
+    + 32 // Port settings in the wrapper and controller.
 #endif
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    + 16 // Board selector and validated emulation generation.
+#endif
+    ;
 static_assert(sizeof(Record) <= 256 && sizeof(FixtureCases) <= caseStorageLimit);
 
 unsigned failures{};
