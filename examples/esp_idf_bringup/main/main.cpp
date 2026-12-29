@@ -164,6 +164,7 @@ static_assert(CONFIG_ESP_MAIN_TASK_STACK_SIZE >= 24576, "Use the exerciser stack
 
 using namespace bringup;
 using namespace lan925x::examples;
+using bringup::report;
 
 std::uint8_t inputByte() {
     // The minimal SDK stdin converts CR into LF. Preserve raw bytes for
@@ -244,24 +245,6 @@ bool asserted(Input input) {
     return bool(gpio_get_level(static_cast<gpio_num_t>(input.pin))) == input.activeHigh;
 }
 
-void report(const lan925x::OperationResult& r) {
-    const auto& o = r.open;
-    std::printf("op=%u phase=%u code=%u offset=%lu tx=%lu rx=%lu native=%ld cleanup=%ld late=%u effect=%u "
-                "generationChanged=%u invalidTime=%u deadlineReached=%u "
-                "open=%u%u%u%u%u%u%u%u%u%u\n",
-                unsigned(r.operation), unsigned(r.phase), unsigned(r.code),
-                static_cast<unsigned long>(r.offset), static_cast<unsigned long>(r.sent),
-                static_cast<unsigned long>(r.received),
-                static_cast<long>(r.nativeError), static_cast<long>(r.cleanupError),
-                unsigned(r.attempt.lateReturn()), unsigned(r.deviceEffectPossible),
-                unsigned(r.attempt.generationChanged), unsigned(r.attempt.invalidTime),
-                unsigned(r.attempt.deadlineReached),
-                unsigned(o.transferNotRetired), unsigned(o.busNotReleased), unsigned(o.csrCommandOutstanding),
-                unsigned(o.fifoEngineActive), unsigned(o.bufferPossiblyOpened), unsigned(o.writePossiblyCommitted),
-                unsigned(o.eepromClaimUnresolved), unsigned(o.eepromCommandOutstanding),
-                unsigned(o.miiClaimUnresolved), unsigned(o.miiCommandOutstanding));
-}
-
 [[maybe_unused]] void report(const Observation& sample) {
     std::printf("generationChanged=%u invalidTime=%u deadlineReached=%u\n",
                 unsigned(sample.generationChanged), unsigned(sample.invalidTime),
@@ -326,6 +309,10 @@ void irqTrial(Port<S3>& owner, Trial t) {
     Monitor<S3> monitor(owner,fixtureConfig);
     auto result = monitor.startup();
     if (result.code != OperationCode::Success) return report(result);
+    if (t.a & irq::etherCat) {
+        result = monitor.armControl(t.c == 3 ? +[] { esp_rom_delay_us(100); } : nullptr);
+        if (result.code != OperationCode::Success) return report(result);
+    }
     const auto armed = monitor.arm(t.a);
     if (armed.sources.code != OperationCode::Success) return report(armed.sources);
     if (armed.gate.code != OperationCode::Success) return report(armed.gate);
@@ -337,16 +324,17 @@ void irqTrial(Port<S3>& owner, Trial t) {
         result = monitor.stimulus(true);
         if (result.code != OperationCode::Success) return report(result);
     }
-    if (t.c) {
+    if (t.c == 1 || t.c == 2) {
         esp_rom_delay_us(1100);
         if (t.c == 1 && listen(fixtureConfig.irq,false)) return;
     }
-    if (!t.c) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50) + 1);
+    if (!t.c || t.c == 3) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50) + 1);
     portENTER_CRITICAL(&signals.lock);
     const auto now = esp_timer_get_time();
     const auto batch = signals.pending.take();
     portEXIT_CRITICAL(&signals.lock);
     const auto d = monitor.service(batch,now,[](bool& irq, bool&) { irq = asserted(fixtureConfig.irq); });
+    const auto rechecked = esp_timer_get_time();
     portENTER_CRITICAL(&signals.lock);
     const auto later = signals.pending.take();
     portEXIT_CRITICAL(&signals.lock);
@@ -354,6 +342,11 @@ void irqTrial(Port<S3>& owner, Trial t) {
                 static_cast<long long>(batch.irqUs), static_cast<long long>(now),
                 static_cast<long long>(d.firstCsUs), static_cast<long long>(later.irqUs),
                 static_cast<unsigned long>(batch.count + later.count), unsigned(d.complete()), d.passes);
+    std::printf("sources %lu %lu %lu %lu %u %u %lld\n",
+                static_cast<unsigned long>(d.initialIrq), static_cast<unsigned long>(d.initialAl),
+                static_cast<unsigned long>(d.residualIrq), static_cast<unsigned long>(d.residualAl),
+                unsigned(d.timerCleared), unsigned(d.exhausted), static_cast<long long>(rechecked));
+    if (d.control) std::printf("control %u\n", unsigned(*d.control));
     if (!d.complete()) return report(d.last);
     report(t.b ? monitor.stimulus(false) : d.last);
 }
@@ -410,7 +403,7 @@ void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
     }
     const auto outcome = campaign::execute(owner.port(),fixtureConfig,campaignSettings,trial,
         [](unsigned us) {
-            if (us >= 100000) vTaskDelay(pdMS_TO_TICKS(us / 1000));
+            if (us >= 100000) vTaskDelay(pdMS_TO_TICKS(us / 1000) + 1);
             else esp_rom_delay_us(us);
         }, [&](unsigned busUs, unsigned cpuUs) {
             // Reserve a competing slot without selecting any peripheral.
@@ -435,6 +428,7 @@ void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
                                         outcome.deviceEffectPossible)) {
         ++sdk.generation;
         if (outcome.code != lan925x::OperationCode::Success || !owner.afterReset(sdk.generation)) return;
+        std::printf("generation %lu\n", static_cast<unsigned long>(sdk.generation));
         Monitor<S3> monitor(owner,fixtureConfig);
         report(monitor.startup());
     }

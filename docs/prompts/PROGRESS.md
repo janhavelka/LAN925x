@@ -138,5 +138,6 @@ maps each applicable variant to the bench case that owns its remaining
 measurement.
 
 Prompt 86's [`campaign-baseline`](../reports/prompt_86.md) prepares
-65–74 offline with a frozen compatibility profile, synthetic captures,
-fault replays and compile-only firmware. Physical rows stay open under 89.
+65–74 offline with a frozen compatibility profile, per-trial admission
+and restoration, synthetic captures, dispatcher replays and compile-only
+firmware. Physical rows stay open under 89.

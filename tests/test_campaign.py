@@ -1,13 +1,17 @@
 """Independent captures and negative controls for the offline compatibility runner."""
 from copy import deepcopy
 from pathlib import Path
+import subprocess
 import tempfile
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import campaign as c
 from campaign_firmware import board_header
+
+EXERCISER = sys.argv.pop() if len(sys.argv) > 1 and Path(sys.argv[-1]).is_file() else None
 
 
 class Baseline(unittest.TestCase):
@@ -47,6 +51,9 @@ class Baseline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c.admit(bad)
         for changes in (dict(extra=1), dict(package="Qfn64"), dict(marking="unknown"),
+                        dict(build_word=1), dict(straps=196), dict(adapter="unidentified"),
+                        dict(service_pads=dict(self.profile["service_pads"], gpio1=True)),
+                        dict(limits=dict(c.LIMITS, reset_min_us=100)),
                         dict(part=9251), dict(ceiling_hz=30000000), dict(silicon=-1),
                         dict(pdi=130), dict(straps=0), dict(external=False),
                         dict(image="81" + self.profile["image"][2:]),
@@ -69,13 +76,21 @@ class Baseline(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     c.compare(self.profile, trial, capture)
         for name, path, wrong in (
-            ("admit", ("rail_mv",), 3500), ("probe-loaded", ("frames", 0, "valid_ps", 8), 99999999),
+            ("admit", ("rail_mv",), 3500), ("admit", ("strap_hold_ns",), 10),
+            ("admit", ("rails_to_release_us",), 24999), ("admit", ("analog_mv",), 2800),
+            ("probe-loaded", ("frames", 0, "valid_ps", 8), 99999999),
             ("probe-reset", ("frames", 1, "mosi"), "0b007400"), ("probe-no-edge", ("edges",), 1),
             ("blocking-mismatch", ("fields", -1, 0), 3588), ("stepped-warm", ("call_us", 3), 5000),
             ("lower-read-1003-257", ("bursts", 1, "credit_word"), 1),
+            ("lower-write-1000-1", ("final_command",), 0),
+            ("lower-write-1000-64", ("bursts", 0, "credit_word"), 0x80000f01),
+            ("lower-read-1000-1", ("bursts", 0, "credit_word"), 0x80000201),
             ("upper-write-2001-63", ("after_hex",), "55aa"), ("lane-control", ("bursts", 0, "words", 0), 0),
             ("mailbox-out-partial", ("releases",), 2), ("launch-only", ("pops",), 1),
             ("combined", ("consuming_rereads",), 1), ("lost-edge", ("isr_us",), 101),
+            ("al-source", ("control_reads",), [2,2]), ("repeated", ("repeated_us",), 155),
+            ("masked", ("timer_clears",), 1), ("combined", ("al_after",), 1),
+            ("ch0-pulse", ("falling_ns", 1), 0), ("ch0-ack", ("ack_ns",), 0),
             ("pdi-expiry", ("stopped_us",), [0, 1000]), ("process-expiry", ("expiry_us",), 0),
             ("irq-crystal", ("cycles",), 24), ("rollover", ("system_ns", 1), 16),
             ("ch0-pulse", ("edges_ns", 2), 0), ("ch1-pending", ("captured_ns",), 1120),
@@ -142,17 +157,75 @@ class Baseline(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 c.campaign("issue", path)
 
+    def test_group_stops(self):
+        # Keep the checked inventory fixed across cuts. Each replay still
+        # regenerates the frozen trials and validates the whole preceding log.
+        first = {}
+        for i, record in enumerate(self.records):
+            first.setdefault(record["tag"]["case"], i)
+        self.assertEqual(list(first), list(range(65, 74)))
+        with patch.object(c, "plan", return_value=c.plan()):
+            for case, i in first.items():
+                prefix = self.records[:i]
+                admit, request, result, restore = self.records[i:i+4]
+                stale = dict(result, tag=dict(result["tag"], boot=1))
+                reset = dict(result, tag=dict(result["tag"], generation=1))
+                bad = dict(admit, setup=dict(admit["setup"], unknown=True))
+                for fault, tail in (
+                    ("unadmitted", [bad]), ("lost", [admit, request]),
+                    ("boot", [admit, request, stale]), ("generation", [admit, request, reset]),
+                    ("duplicate", [admit, request, result, result]),
+                    ("cleanup", [admit, request, result, dict(restore, owner_released=False)]),
+                ):
+                    with self.subTest(case=case, fault=fault):
+                        report = c.evaluate(self.bundle, prefix + tail)
+                        self.assertEqual(report["first_failure"], admit["tag"]["request"])
+                        self.assertEqual(report["proof"]["74"]["results"], ["stopped"])
+                        self.assertFalse(report["physical_credit"])
+
+    def test_serial_issue_chain(self):
+        p = dict(self.profile, source="serial", order="LAN9254-TEST", errata="review-A", partner="test-A")
+        for key in ("board", "assembly", "schematic", "build", "profile", "run",
+                    "marking", "calibration", "recovery"):
+            p[key] = "test-" + key
+        bundle = c.freeze(p)
+        rows = deepcopy(self.records[:5])
+        for row in rows:
+            trial = bundle["requests"][row["tag"]["request"]-1]
+            row["tag"].update(c.identity(bundle,trial))
+        rows[0]["setup"] = rows[2]["observation"] = rows[4]["setup"] = c.synthetic(p,bundle["requests"][0])
+        rows[2]["transcript"] = []
+        rows[4]["greeting"] = f"campaign {bundle['seal']} 86 10002 0"
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work)
+            c.write(path/"profile.json",p)
+            c.campaign("prepare",path)
+            raw = path/"private.jsonl"
+            raw.write_text("".join(c.encode(r) + "\n" for r in rows))
+            with self.assertRaises(FileNotFoundError):
+                c.campaign("issue",path)
+            self.assertFalse((path/"request-2.json").exists())
+            c.write(path/"request-1.json",rows[1])
+            c.campaign("issue",path)
+            self.assertEqual(c.read(path/"request-2.json")["commands"], ["campaign", "86 10002 2 CONFIRM"])
+
     def test_target_import(self):
         # Emulated target text exercises parsing only, including the independent
         # analyzer's write list. The source and seal cannot be changed in place.
-        p = dict(self.profile, source="serial")
+        p = dict(self.profile, source="serial", order="LAN9254-TEST", errata="review-A", partner="test-A")
         for k in ("board", "assembly", "schematic", "build", "profile", "run",
                   "marking", "calibration", "recovery"):
             p[k] = "test-" + k
         b = c.freeze(p)
-        def result(code):
-            return (f"op=1 phase=1 code={code} offset=0 tx=7 rx=7 native=0 cleanup=0 late=0 effect=0 "
+        def result(op, phase, address, count, code=1):
+            return (f"op={op} phase={phase} code={code} offset={address} tx={count} rx={count} "
+                    "native=0 cleanup=0 late=0 effect=1 "
                     "generationChanged=0 invalidTime=0 deadlineReached=0 open=0000000000")
+        terminals = {"probe-reset": result(1,3,80,27), "blocking-mismatch": result(3,7,768,435,17),
+                     "stepped-warm": result(3,7,768,469), "launch-only": result(3,7,768,469),
+                     "lost-edge": result(55,20,140,7), "fault-digital": result(3,7,768,469),
+                     "lower-read-1001-64": result(17,18,780,128), "eeprom-2": result(41,7,768,808),
+                     "mailbox-out-partial": result(18,18,788,48)}
         for name in ("probe-reset", "blocking-mismatch", "stepped-warm", "launch-only", "lost-edge",
                      "fault-digital", "lower-read-1001-64", "eeprom-2", "mailbox-out-partial"):
             t = self.trials[name]
@@ -165,23 +238,83 @@ class Baseline(unittest.TestCase):
             elif name == "launch-only":
                 lines.append("bench 1 0 0")
             elif name == "lost-edge":
-                lines.append("irq -1 120 125 -1 0 1 1")
+                lines.extend(["irq -1 120 125 -1 0 1 1", "sources 524288 0 0 0 1 0 250"])
             elif name == "fault-digital":
-                lines.append(result(1))
+                lines.extend([result(8,2,116,52), "generation 1"])
             elif name == "eeprom-2":
                 lines.append("data " + data["window_hex"])
             elif name == "mailbox-out-partial":
                 lines.extend(["map 8192 4096 16 4096 16 0 1", "data " + data["receiver"]])
             elif name == "lower-read-1001-64":
                 lines.append("data " + data["host_hex"])
-            lines.append(result(17 if name.endswith("mismatch") else 1))
+            lines.append(terminals[name])
             c.transcript(p,t,tag,data,lines)
             for broken in (lines[1:], lines[:-1], lines + lines[-1:],
+                           lines[:-1] + [lines[-1].replace("op=", "op=99")],
                            lines[:-1] + [lines[-1].replace("cleanup=0", "cleanup=-1")],
                            lines[:3] + ["field 0 0 0"] + lines[3:]):
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     c.transcript(p,t,tag,data,broken)
         self.assertEqual(c.evaluate(b,self.records)["first_failure"], 1)
+
+    @unittest.skipUnless(EXERCISER, "CTest supplies the host exerciser")
+    def test_dispatcher_transcripts(self):
+        run = subprocess.run([EXERCISER, "--campaign-replay"], capture_output=True, timeout=10,
+                             text=True, check=True)
+        captures = {}
+        for line in run.stdout.splitlines():
+            if line.startswith("trial "):
+                name = line[6:]
+                self.assertNotIn(name, captures)
+                captures[name] = []
+            else:
+                captures[name].append(line)
+        self.assertEqual(len(captures), 21)
+        for name, body in captures.items():
+            with self.subTest(name=name):
+                trial = self.trials[name]
+                p = self.profile
+                data = c.synthetic(p,trial)
+                if trial["action"] == "Startup":
+                    data["fields"] = [list(map(int, s.split()[1:])) for s in body if s.startswith("field ")]
+                    data["call_us"] = [int(s[5:]) for s in body if s.startswith("call ")]
+                if name == "free-run":
+                    data["ticks"] = [0,250000]
+                if name == "load-write-64":
+                    times = [list(map(int, s.split()[1:])) for s in body if s.startswith("sample ")]
+                    data.update(samples_us=times, sessions_us=[[[s+1,e-1]] for _,s,e in times])
+                c.compare(p,trial,data)
+                tag = dict(c.identity(self.bundle,trial), boot=21, generation=0)
+                lines = [f"campaign {tag['seal']} 86 21 0", "SPI2 init=0 actual=40000 kHz",
+                         f"request {trial['request']}", *body]
+                c.transcript(p,trial,tag,data,lines)
+                with self.assertRaises(ValueError):
+                    c.transcript(p,trial,tag,data,lines[:-1])
+
+    def test_saved_channels_and_acknowledgement(self):
+        i = next(i for i, r in enumerate(self.records) if r["tag"]["name"] == "irq-crystal")
+        disconnected = deepcopy(self.records[i])
+        disconnected["preflight"]["irq_disconnected"] = False
+        with self.assertRaises(ValueError):
+            c.evaluate(self.bundle, self.records[:i] + [disconnected], issue=True)
+        records = deepcopy(self.records[:5])
+        del records[-1]["saved"]["idle_levels"]
+        with self.assertRaises(ValueError):
+            c.evaluate(self.bundle, records, issue=True)
+        with self.assertRaises(ValueError):
+            c.evaluate(self.bundle, self.records + [None])
+        p = c.sample_profile()
+        image = bytearray.fromhex(p["image"])
+        image[4] = 0
+        image[14] = c.image_crc(image)
+        p["image"] = image.hex()
+        b = c.freeze(p)
+        rows = {r["trial"]:r for r in c.evaluate(b,c.model_records(b))["rows"]}
+        self.assertEqual(rows["ch0-pulse"]["status"], "pulse-mode")
+        self.assertEqual(rows["ch0-ack"]["status"], "simulated")
+        p["service_pads"]["run_active_high"] = False
+        led = next(t for t in c.trials(p) if t["name"] == "led")
+        self.assertEqual(led["expected"]["levels"], [1,0,1])
 
     def test_statistics_and_deadline(self):
         t = self.trials["load-read-64"]
@@ -198,15 +331,18 @@ class Baseline(unittest.TestCase):
         self.assertEqual(c.evaluate(self.bundle,records)["first_failure"], t["request"])
 
     def test_equipment_is_local(self):
-        for missing in ("pins", "peer"):
+        for missing, unavailable in (("pins","led"), ("peer","reference"), ("counter","gpt"),
+                                     ("partner","link-0")):
             profile = c.sample_profile()
             profile["equipment"].remove(missing)
             profile["approvals"].remove("clock_write")
             b = c.freeze(profile)
             rows = {r["trial"]: r["status"] for r in c.evaluate(b, c.model_records(b))["rows"]}
-            self.assertEqual(rows["led" if missing == "pins" else "reference"], "unavailable")
-            self.assertEqual(rows["gpt"], "simulated")
-            self.assertEqual(rows["link-0"], "simulated")
+            self.assertEqual(rows[unavailable], "unavailable")
+            if missing != "counter":
+                self.assertEqual(rows["gpt"], "simulated")
+            if missing != "partner":
+                self.assertEqual(rows["link-0"], "simulated")
             self.assertEqual(rows["extension-3"], "denied")
             for t in b["requests"]:
                 if t.get("blocked"):

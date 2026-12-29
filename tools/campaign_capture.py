@@ -6,14 +6,54 @@ from campaign_trials import require
 
 # Numeric codes on the existing exerciser's OperationResult line.
 RESULT = re.compile(
-    r"op=\d+ phase=\d+ code=(\d+) offset=\d+ tx=(\d+) rx=(\d+) native=0 cleanup=0 "
-    r"late=0 effect=[01] generationChanged=0 invalidTime=0 deadlineReached=0 open=0000000000"
+    r"op=(\d+) phase=(\d+) code=(\d+) offset=(\d+) tx=(\d+) rx=(\d+) native=0 cleanup=0 "
+    r"late=0 effect=([01]) generationChanged=0 invalidTime=0 deadlineReached=0 open=0000000000"
 )
 
 
-def terminal(line, code):
+def terminal(line, code, operation, p, data):
     match = RESULT.fullmatch(line)
-    require(match and int(match[1]) == code and match[2] == match[3], "firmware completion")
+    require(match, "firmware completion")
+    op, phase, actual, address, sent, received, effect = map(int, match.groups())
+    require(op == operation and actual == code and sent == received and
+            0 <= address <= 65535 and 0 <= phase <= 20, "wrong operation")
+    if not code:
+        require(not (sent or effect or phase or address), "refusal after traffic")
+        return
+    require(effect and 7 <= sent <= 2**32 - 1 and phase, "missing transfer")
+    read = 7 if p["hz"] == 20000000 else 8 if p["part"] == 9252 else 9
+    if op == 1:
+        require((phase, address, sent) == (3, 80, 3 * read), "probe terminal")
+    elif op == 3:
+        count = (12 if p["part"] == 9252 else 13) - int(code == 17)
+        discovery = sent - count * (3 * read + 7)
+        require((phase, address) == (7, 768) and discovery in (3*read, 4*read, 5*read),
+                "startup terminal")
+        if data.get("stepped"):
+            require(len(data["call_us"]) == 2 * count + discovery // read, "missing startup call")
+    elif op in (17, 18):
+        require((phase, address) == (18, 780 if op == 17 else 788), "wrong FIFO terminal")
+    elif op == 51:
+        require((phase, address, sent) == (8, 156, read), "counter terminal")
+
+
+def operation(trial):
+    # Stable Operation values in OperationResult.h, independent of the captured line.
+    action, args = trial["action"], trial["args"]
+    if action in ("Fifo", "Manager", "Load"):
+        return 17 + args[2 if action == "Fifo" else 1]
+    if action == "Pin":
+        return 57 if args[0] else 59
+    if action == "Monitor":
+        return 55 if args[1] else 20
+    if action == "ClockWrite":
+        return 67 if args[0] < 6 else 37 if args[0] == 8 else 36
+    if action == "Pulse":
+        return 35 if args[2] else 33
+    return dict(Probe=1, Reject=1, Startup=3, UserRam=7, Alias=51, Range=17, Al=12,
+                Remap=17, Repeat=15, Launch=3, Refresh=4, IrqClock=26, Rollover=32,
+                Difference=32, Latch=40, Start=68, Extension=3, FreeRun=51, Timer=21,
+                Link=45, WrongPort=42, Eeprom=41, Reset=8)[action]
 
 
 def transcript(p, trial, tag, data, lines):
@@ -65,6 +105,8 @@ def transcript(p, trial, tag, data, lines):
         expect("map", 8192, 4096, 16, 4096, 16, 1 - write, mailbox)
         if action == "Manager":
             expect("data", data["bytes_hex"] if name == "overrun" else data["receiver"])
+        else:
+            expect("remapped", data["new_address"])
     elif action in ("Launch", "Extension"):
         expect("bench", 1, 0, 0)
     elif action == "Monitor":
@@ -72,6 +114,10 @@ def transcript(p, trial, tag, data, lines):
         require(len(parts) == 8 and parts[0] == "irq" and parts[-1] in ("1", "2"), "IRQ dispatch")
         require(list(map(int, parts[1:-1])) == [data["isr_us"], data["owner_us"], data["first_cs_us"],
                                                data["repeated_us"], data["edges"], 1], "IRQ correlation")
+        expect("sources", data["irq_before"], data["al_before"], data["irq_after"], data["al_after"],
+               data["timer_clears"], 0, data["recheck_us"])
+        if data["al"]:
+            expect("control", 2)
     elif action == "FreeRun":
         expect("ticks", *data["ticks"])
     elif action == "Link":
@@ -84,15 +130,21 @@ def transcript(p, trial, tag, data, lines):
     elif action == "Difference":
         expect("difference", data["raw"])
     elif action == "Latch":
-        expect("latch", data["captured_ns"])
+        expect("latch", data["captured_ns"], 1, 0)
+    elif action == "Pulse":
+        expect("sync", 1, int.from_bytes(bytes.fromhex(p["image"])[4:6], "little"), 1000000)
+        if data["acknowledgements"]:
+            expect("ack", 1)
     elif action == "Eeprom" and data["accepted"]:
         expect("data", data["window_hex"])
     elif action == "Load":
         for scheduled, start, finish in data["samples_us"]:
             expect("sample", scheduled, start, finish)
-    terminal(take(), code)
+        expect("verified", data["samples"])
+    terminal(take(), code, operation(trial), p, data)
     if action == "Reset":
-        terminal(take(), 1)  # Fresh startup after the generation change.
+        expect("generation", data["generation_after"])
+        terminal(take(), 1, 3, p, data)  # Fresh startup after the generation change.
     require(next(body, None) is None, "duplicate result or unexpected traffic")
 
 

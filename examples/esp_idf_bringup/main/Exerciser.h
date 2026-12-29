@@ -2,8 +2,27 @@
 
 #include "Lan925xCli.h"
 #include "Port.h"
+#include <cstdio>
 
 namespace bringup {
+
+inline void report(const lan925x::OperationResult& r) {
+    const auto& o = r.open;
+    std::printf("op=%u phase=%u code=%u offset=%lu tx=%lu rx=%lu native=%ld cleanup=%ld late=%u effect=%u "
+                "generationChanged=%u invalidTime=%u deadlineReached=%u "
+                "open=%u%u%u%u%u%u%u%u%u%u\n",
+                unsigned(r.operation), unsigned(r.phase), unsigned(r.code),
+                static_cast<unsigned long>(r.offset), static_cast<unsigned long>(r.sent),
+                static_cast<unsigned long>(r.received),
+                static_cast<long>(r.nativeError), static_cast<long>(r.cleanupError),
+                unsigned(r.attempt.lateReturn()), unsigned(r.deviceEffectPossible),
+                unsigned(r.attempt.generationChanged), unsigned(r.attempt.invalidTime),
+                unsigned(r.attempt.deadlineReached),
+                unsigned(o.transferNotRetired), unsigned(o.busNotReleased), unsigned(o.csrCommandOutstanding),
+                unsigned(o.fifoEngineActive), unsigned(o.bufferPossiblyOpened), unsigned(o.writePossiblyCommitted),
+                unsigned(o.eepromClaimUnresolved), unsigned(o.eepromCommandOutstanding),
+                unsigned(o.miiClaimUnresolved), unsigned(o.miiCommandOutstanding));
+}
 
 struct Input {
     int pin;
@@ -136,6 +155,9 @@ struct Dispatch {
     bool irqLevel{}, syncLevel{}, exhausted{}, timerCleared{};
     lan925x::OperationResult last{};
     Observation inputs{};
+#if LAN925X_CAMPAIGN
+    std::optional<std::uint16_t> control{};
+#endif
 
     bool complete() const {
         return last.code == lan925x::OperationCode::Success && inputs.valid();
@@ -173,6 +195,19 @@ public:
     }
 
 #if LAN925X_CAMPAIGN
+    // Only the isolated campaign owner may request this one AL Control
+    // acknowledgement. Spend it before the first potentially consuming CS.
+    lan925x::OperationResult armControl(void (*afterTimer)() = nullptr) {
+        using namespace lan925x;
+        const auto spi = owner.port();
+        Controller::EventRegisters regs(chip);
+        auto r = regs.startMask(1, deadline(spi.observe(spi.context).nowUs, 2000), 1);
+        while (r.detail.code == OperationCode::Pending) r = regs.check();
+        consume = r.detail.code == OperationCode::Success;
+        afterClear = afterTimer;
+        return r.detail;
+    }
+
     lan925x::OperationResult stimulus(bool start) {
         const auto spi = owner.port();
         const auto until = deadline(spi.observe(spi.context).nowUs, 2000);
@@ -200,7 +235,8 @@ public:
             return result.code == OperationCode::Success;
         };
         // One absolute budget, two passes, at most 23 exchanges each.
-        // Leave AL causes to their owners. Poll even if neither input rose.
+        // A campaign AL owner may add four exchanges once in this dispatch.
+        // Poll even if neither input rose.
         for (unsigned i = 0; i < 2; ++i) {
             ++d.passes;
             const auto before = chip.readIrq(until);
@@ -209,12 +245,24 @@ public:
             if (clearTimer && (before.snapshot->pending() & irq::timer)) {
                 if (!record(chip.clearIrq(irq::timer, until))) return d;
                 d.timerCleared = true;
+#if LAN925X_CAMPAIGN
+                if (afterClear) afterClear();
+#endif
             }
             Controller::EventPass pass(chip);
             auto step = pass.poll(until, 1);
             while (step.code == OperationCode::Pending) step = pass.check();
             if (!record(step)) return d;
             if (!i) d.initialAl = pass.initial()->request;
+#if LAN925X_CAMPAIGN
+            if (consume && (pass.initial()->causes & 1u)) {
+                consume = false;
+                step = pass.consumeControl();
+                while (step.code == OperationCode::Pending) step = pass.check();
+                if (!record(step)) return d;
+                d.control = pass.control().control;
+            }
+#endif
             step = pass.recheck();
             while (step.code == OperationCode::Pending) step = pass.check();
             if (!record(step)) return d;
@@ -276,10 +324,13 @@ private:
             return m;
         }
         m.attempted = true;
+        auto prior = start;
         for (auto frame : {tx, launch}) {
             if (!frame) break;
             m.wire = spi.exchange(spi.context, frame, m.rx, bytes, until);
-            m.timing.check(start, spi.observe(spi.context), until);
+            const auto end = spi.observe(spi.context);
+            m.timing.check(prior, end, until);
+            prior = end;
             const auto& w = m.wire;
             if (w.clocks == lan925x::ClockActivity::NotStarted || w.nativeError || w.cleanupError ||
                 w.sent != bytes || w.received != bytes || !m.timing.valid()) return m;
@@ -296,6 +347,10 @@ private:
     bool clearTimer;
     lan925x::IrqPin drive;
     std::uint8_t interval;
+#if LAN925X_CAMPAIGN
+    bool consume{};
+    void (*afterClear)(){};
+#endif
 #if LAN925X_BENCH_FRAME
     bool spent{};
 #endif

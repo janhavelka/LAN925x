@@ -65,7 +65,7 @@ EQUIPMENT = ("scope", "reader", "peer", "load", "counter", "pulse", "pins", "par
 APPROVALS = ("observe", "scratch", "upper", "handoff", "irq", "irq_clock", "clock",
              "clock_write", "bench", "timer", "pins", "link", "eeprom", "load", "reset")
 LIMITS = dict(rail_min_mv=3150, rail_max_mv=3450, rail_error_mv=5, startup_us=100000,
-              reset_min_us=100, uncertainty_ps=100, margin_ps=1000, clock_error_ppm=1000,
+              reset_min_us=200, uncertainty_ps=100, margin_ps=1000, clock_error_ppm=1000,
               probe_pf=10, call_us=2000, irq_us=1000, jitter_ns=200, cable_ns=20,
               probe_ns=5, timer_error_us=120, period_us=2000, deadline_us=1500,
               recovery_us=200000, samples=8, bus_load_pct=20, cpu_load_pct=50,
@@ -73,7 +73,8 @@ LIMITS = dict(rail_min_mv=3150, rail_max_mv=3450, rail_error_mv=5, startup_us=10
               cs_setup_ps=5000, cs_hold_ps=5000, cs_idle_ps=50000)
 SAFETY = ("permission", "isolated_supply", "loads_inhibited", "ground_verified",
           "independent_recovery", "jumpers_verified", "exclusive_host", "strap_bias",
-          "mux_reviewed", "test_levels", "reserved_levels", "jtag_levels", "calibrated")
+          "mux_reviewed", "test_levels", "reserved_levels", "jtag_levels", "calibrated",
+          "stable_clock", "voltage_compatible", "supervisor_armed")
 
 
 def image_crc(image):
@@ -89,6 +90,7 @@ def sample_profile(part=9254, hz=40000000):
     image = bytearray(128)
     image[0] = 128
     image[3] = 4
+    image[4] = 100  # 1 us timed pulse. Zero selects the separate acknowledgement trial.
     image[6] = 1
     image[14] = image_crc(image)
     return dict(source="model", run="rehearsal", profile="example", board="synthetic-A",
@@ -96,6 +98,8 @@ def sample_profile(part=9254, hz=40000000):
                 recovery="isolated supervisor", calibration="synthetic-01", partner="test-peer",
                 assembly="synthetic assembly", schematic="synthetic drawing", build_word=0,
                 idle_levels=dict(cs=1, sck=0, jtag=0, reserved=0, test=0),
+                service_pads=dict(run=True, run_active_high=True, gpio0=True, gpio1=False,
+                                  isolated_sync_input=True),
                 build="synthetic-build", firmware=86, part=part, design=4660, silicon=22136,
                 package="Tqfp80" if part == 9254 else "Qfn64", pdi=128, mode=0, hz=hz,
                 ceiling_hz=41000000, external=True, address_bytes=1, chip_mode=0,
@@ -126,10 +130,16 @@ def admit(p):
     if p["source"] == "serial":
         require(all(p[k] != reference[k] for k in ("board", "assembly", "schematic", "build",
                     "profile", "run", "marking", "calibration", "recovery")), "synthetic declaration")
+        require(p["order"] != f"LAN{p['part']}" and p["errata"] != reference["errata"]
+                and ("partner" not in p["equipment"] or p["partner"] != reference["partner"]),
+                "incomplete part, errata or partner identity")
     keys(p["idle_levels"], reference["idle_levels"], "idle levels")
     require(all(type(v) is int and v in (0, 1) for v in p["idle_levels"].values())
             and p["idle_levels"]["cs"] == 1 and p["idle_levels"]["sck"] == 0
-            and 0 <= p["build_word"] <= 65535, "invalid idle levels or ESC build")
+            and p["build_word"] == 0 and p["adapter"] == "s3-spi2", "invalid idle levels, adapter or ESC build")
+    keys(p["service_pads"], reference["service_pads"], "service routing")
+    require(all(type(v) is bool for v in p["service_pads"].values())
+            and not p["service_pads"]["gpio1"], "GPIO1 must be excluded for the refusal")
     first = p["part"] == 9252
     packages = {9252: ("Qfn64", "Tqfp64"), 9253: ("Qfn64",), 9254: ("Tqfp80",)}
     require(p["package"] in packages[p["part"]] and 0 <= p["design"] < 65535
@@ -142,14 +152,14 @@ def admit(p):
     large = p["address_bytes"] == 2
     require((large and 4096 <= len(image) <= 524288 or
              p["address_bytes"] == 1 and 128 <= len(image) <= 2048)
-            and image[0] == 128 and not image[1] & 128 and not image[2] & (255 if first else 248)
+            and image[0] == 128 and not image[1] & 129 and not image[2] & (255 if first else 248)
             and not (image[10] | image[11]) & (127 if first else 63)
             and not any(image[12:14]) and not image[15] and image[14] == image_crc(image),
             "external EEPROM layout or CRC")
     require(0 <= p["chip_mode"] <= 3 and not (first and p["chip_mode"] == 1), "CHIP_MODE")
     size = (4 if large else 0) if first else (232 if large else 192)
     require(0 <= p["straps"] <= (63 if first else 32767) and
-            p["straps"] & (7 if first else 235) == size | p["chip_mode"], "strap conflict")
+            p["straps"] & (7 if first else 239) == size | p["chip_mode"], "strap conflict")
     keys(p["pins"], PINS, "pin map")
     pins = list(p["pins"].values())
     require(all(type(i) is int and 0 <= i <= 48 and i not in range(22, 26)
@@ -170,6 +180,9 @@ def admit(p):
     require(limits["rail_min_mv"] + limits["rail_error_mv"] <= p["rail_mv"]
             <= limits["rail_max_mv"] - limits["rail_error_mv"]
             and p["rail_mv"] in (1800, 3300) and limits["probe_pf"] <= 30
+            and 1620 <= limits["rail_min_mv"] < limits["rail_max_mv"] <= 3600
+            and limits["reset_min_us"] >= 200
+            and limits["call_us"] <= 2000 and limits["recovery_us"] <= limits["wait_ms"] * 1000
             and limits["low_max_mv"] < limits["high_min_mv"] < limits["rail_min_mv"]
             and all(limits[k] >= LIMITS[k] for k in ("cs_setup_ps", "cs_hold_ps", "cs_idle_ps"))
             and limits["deadline_us"] <= limits["period_us"] <= 100000
@@ -205,12 +218,81 @@ def freeze(p):
         if trial.get("blocked") and not trial["optional"]:
             unavailable.add(case)
         trial["request"] = number
+        trial["restore_bytes"] = restore_channels(trial)
+        trial["preflight"] = preflight(trial)
         if not trial.get("blocked"):
             trial["send"] = commands(p, trial)
     body = dict(profile=p, cases=groups, requests=requests,
                 vectors=dict(probe_mosi=probe_vector(p), startup=startup_vector(p)),
                 outside=[c["id"] for c in cases if c["prepare"] != 86])
     return dict(**body, seal=digest(body))
+
+
+def preflight(trial):
+    """Independent conditions that must be recorded before issuing the selector."""
+    action = trial["action"]
+    checks = ["limits_approved", "inputs_calibrated", "capture_armed", "owner_exclusive"]
+    if "peer" in trial["equipment"]:
+        checks.append("peer_script_ready")
+    if "scratch" in trial["permissions"]:
+        checks += ["managers_disabled", "scratch_reserved"]
+    if "reset" in trial["permissions"]:
+        checks.append("reset_scope_isolated")
+    if action in ("Launch", "Extension"):
+        checks += ["frames_reviewed", "engine_idle", "controller_closed"]
+    if action in ("Monitor", "Timer"):
+        checks += ["irq_gate_safe", "timer_stopped", "no_pending_causes"]
+    if action == "IrqClock":
+        checks.append("irq_disconnected")
+    if action == "Pin":
+        checks += ["benign_load", "automatic_led", "gpo_low"]
+    if action in ("Latch", "Pulse"):
+        checks.append("route_verified")
+    if action in ("ClockWrite", "Start", "Extension"):
+        checks.append("clock_outputs_isolated")
+    if action == "Link":
+        checks.append("mi_assigned")
+    if action == "Eeprom":
+        checks.append("ownership_verified")
+    return dict.fromkeys(checks, True)
+
+
+def restore_channels(t):
+    """Lengths of the operator/peer's saved, non-consuming state, in bytes."""
+    action, name = t["action"], t["name"]
+    fields = dict(idle_levels=5)
+    if action == "Fifo":
+        address, size, _ = t["args"]
+        fields.update(scratch=size + int(address % 4096 != 0) + int((address + size) % 4096 != 0))
+    elif action in ("Load", "Fault", "Reset"):
+        fields.update(scratch=t["args"][0] if action == "Load" else 64, peer_map=8)
+    elif name in ("reference", "user-ram", "upper-alias"):
+        fields.update(scratch={"reference": 1, "user-ram": 4, "upper-alias": 3}[name])
+    elif t["case"] == 69:
+        fields.update(sm0_settings=7, fmmu0=16, peer_ownership=1, al_status_code=4)
+    elif name.endswith("-expiry"):
+        fields.update(divider_and_counts=6, refresh_manager=7)
+    elif action in ("Monitor", "Timer", "IrqClock"):
+        fields.update(irq_cfg_and_enable=8, gpt_cfg=4, irq_connection=1)
+        if action == "Monitor":
+            fields.update(al_mask=4)
+    elif t["case"] == 71:
+        fields.update(clock_owner_activation=2, cycle_times=8, latch_controls=2, routes=1)
+        if action in ("ClockWrite", "Start", "Extension"):
+            fields.update(peer_clock_settings=24)
+    elif action == "Pin":
+        fields.update(led_override=1, gpio_outputs=2, direction_and_drains=2)
+    elif action in ("Link", "WrongPort"):
+        fields.update(mi_owner=1, links=2)
+    elif action == "Eeprom":
+        fields.update(eeprom_assignment=2)
+    return fields
+
+
+def saved_state(p, trial):
+    state = {k: "00" * n for k, n in trial["restore_bytes"].items()}
+    state["idle_levels"] = bytes(p["idle_levels"][k] for k in sorted(p["idle_levels"])).hex()
+    return state
 
 
 def commands(p, trial):
@@ -239,10 +321,12 @@ def model_records(bundle):
             continue
         tag = dict(**identity(bundle, trial), boot=10000 + trial["request"], generation=0)
         greeting = f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0" if trial["send"] else ""
-        yield dict(event="admit", tag=tag, setup=synthetic(p, bundle["requests"][0]), greeting=greeting)
+        saved = saved_state(p, trial)
+        yield dict(event="admit", tag=tag, setup=synthetic(p, bundle["requests"][0]),
+                   saved=saved, preflight=trial["preflight"].copy(), greeting=greeting)
         yield request_for(trial, tag)
-        yield dict(event="result", tag=tag, elapsed_ms=100, observation=synthetic(p, trial))
-        yield dict(event="restore", tag=tag, isolated=True, before="aa55", after="aa55",
+        yield dict(event="result", tag=tag, elapsed_ms=7000, observation=synthetic(p, trial))
+        yield dict(event="restore", tag=tag, isolated=True, before=saved.copy(), after=saved.copy(),
                    retired=True, owner_released=True)
 
 
@@ -252,17 +336,19 @@ def forms(bundle):
             continue
         tag = dict(**identity(bundle, t), boot=None, generation=0)
         p = bundle["profile"]
-        yield dict(event="admit", tag=tag, setup=blank(synthetic(p, bundle["requests"][0])), greeting=None)
+        saved = blank(saved_state(p, t))
+        yield dict(event="admit", tag=tag, setup=blank(synthetic(p, bundle["requests"][0])),
+                   saved=saved, preflight=blank(t["preflight"]), greeting=None)
         yield dict(event="request", tag=tag, commands=t["send"])
         result = dict(event="result", tag=tag, elapsed_ms=None, observation=blank(synthetic(p, t)))
         if p["source"] == "serial":
             result["transcript"] = []
         yield result
-        yield dict(event="restore", tag=tag, isolated=None, before=None, after=None,
+        yield dict(event="restore", tag=tag, isolated=None, before=saved, after=saved,
                    retired=None, owner_released=None)
 
 
-def evaluate(bundle, records, *, issue=False):
+def evaluate(bundle, records, *, issue=False, issued=None):
     p = bundle["profile"]
     require(encode(freeze(p)) == encode(bundle), "changed profile, trial or limit")
     records = iter(records)
@@ -293,7 +379,7 @@ def evaluate(bundle, records, *, issue=False):
                 require(record["event"] == event, f"out of order {event}")
                 return record
 
-            admission = take("admit", "setup", "greeting")
+            admission = take("admit", "setup", "preflight", "saved", "greeting")
             tag = admission["tag"]
             require(type(tag) is dict and type(tag.get("boot")) is int
                     and 0 < tag["boot"] < 2**64 and tag["boot"] not in boots, "stale boot")
@@ -301,6 +387,13 @@ def evaluate(bundle, records, *, issue=False):
                     "wrong admission identity")
             boots.add(tag["boot"])
             compare(p, bundle["requests"][0], admission["setup"])
+            require(encode(admission["preflight"]) == encode(trial["preflight"]), "unconfirmed trial setup")
+            saved = admission["saved"]
+            keys(saved, trial["restore_bytes"], "missing restoration channel")
+            require(saved["idle_levels"] == saved_state(p, trial)["idle_levels"] and
+                    all(type(saved[k]) is str and len(saved[k]) == 2 * size and
+                        re.fullmatch("[0-9a-f]+", saved[k]) for k, size in trial["restore_bytes"].items()),
+                    "invalid saved setup")
             greeting = f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0" if trial["send"] else ""
             require(admission["greeting"] == greeting, "wrong target greeting")
             expected = request_for(trial, tag)
@@ -316,11 +409,15 @@ def evaluate(bundle, records, *, issue=False):
             else:
                 request = take("request", "commands")
             require(encode(request) == encode(expected), "wrong command")
+            if issued:
+                require(encode(issued(trial["request"])) == encode(request), "unissued or changed request")
             fields = ["transcript"] if p["source"] == "serial" else []
             result = take("result", "elapsed_ms", "observation", *fields)
             require(encode(result["tag"]) == encode(tag) and type(result["elapsed_ms"]) is int
-                    and 0 <= result["elapsed_ms"] <= p["limits"]["wait_ms"], "lost or late result")
+                    and 0 < result["elapsed_ms"] <= p["limits"]["wait_ms"], "lost or late result")
             row["metrics"] = compare(p, trial, result["observation"])
+            require(row["metrics"].get("duration_us", 0) <= result["elapsed_ms"] * 1000,
+                    "result precedes measurement")
             if p["source"] == "serial":
                 transcript(p, trial, tag, result["observation"], result["transcript"])
             if trial["action"] == "Load":
@@ -329,8 +426,7 @@ def evaluate(bundle, records, *, issue=False):
             restored = take("restore", "isolated", "before", "after", "retired", "owner_released")
             require(encode(restored["tag"]) == encode(tag) and restored["isolated"] is True
                     and restored["retired"] is True and restored["owner_released"] is True
-                    and isinstance(restored["before"], str) and restored["before"] == restored["after"]
-                    and re.fullmatch("(?:[0-9a-f]{2})+", restored["before"]), "restoration failed")
+                    and saved == restored["before"] == restored["after"], "restoration failed")
             row["status"] = "simulated" if p["source"] == "model" else "compared"
         except (ValueError, KeyError, TypeError, IndexError, ArithmeticError):
             failed = trial["request"]
@@ -340,15 +436,25 @@ def evaluate(bundle, records, *, issue=False):
         row["end_line"] = line
     require(not issue, "no fresh admission or prior trial incomplete")
     if failed is None:
-        require(next(records, None) is None, "duplicate or unexpected result")
+        sentinel = object()
+        require(next(records, sentinel) is sentinel, "duplicate or unexpected result")
     groups = {int(i): v for i, v in bundle["cases"].items()}
     baseline = "blocked" if blocked.intersection(groups[74]["dependencies"]) else "compared"
     if failed:
         baseline = "stopped"
     if p["source"] == "model" and baseline == "compared":
         baseline = "simulated"
+    proof = {}
+    for i, group in groups.items():
+        scope = [r for r in rows if r["case"] == i]
+        statuses = sorted({r["status"] for r in scope})
+        proof[str(i)] = dict(output=group["output"], results=statuses if i != 74 else [baseline],
+                             exclusions=[r["request"] for r in scope if "start_line" not in r],
+                             inventory_entries=len(group["inventory"]))
     return dict(source=p["source"], physical_credit=False, profile_ref=digest(p), seal=bundle["seal"],
-                part=p["part"], hz=p["hz"], limits=p["limits"], first_failure=failed,
+                part=p["part"], design=p["design"], silicon=p["silicon"], pdi=p["pdi"],
+                build_ref=digest(p["build"]), image_ref=digest(p["image"]), proof=proof,
+                hz=p["hz"], limits=p["limits"], first_failure=failed,
                 baseline=baseline, cases={str(i): c["output"] for i, c in bundle["cases"].items()},
                 outside_scope=bundle["outside"], consumer_qualification="none",
                 open_conflicts=["upper-alias", "launch-only", "extension-3", "extension-4", "eeprom-0"],
@@ -386,7 +492,12 @@ def campaign(mode, directory):
     require(encode(read(frozen)) == encode(bundle), "changed campaign inputs")
     if mode == "issue":
         require(not (directory / "summary.json").exists(), "campaign closed")
-        request = evaluate(bundle, import_records(raw), issue=True)
+        # A retained result cannot authorize the next serial effect unless its
+        # request was already persisted here, under that exact boot and seal.
+        def issued(number):
+            return read(directory / f"request-{number}.json")
+        request = evaluate(bundle, import_records(raw), issue=True,
+                           issued=issued if bundle["profile"]["source"] == "serial" else None)
         path = directory / f"request-{request['tag']['request']}.json"
         write(path, request)
         print(encode(request))

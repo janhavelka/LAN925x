@@ -61,8 +61,8 @@ inline OperationResult fifo(Controller& chip, unsigned address, unsigned length,
                             std::int64_t until, bool exportData = true) {
     Byte data[257]{};
     if (!length || length > sizeof data) return {};
-    for (unsigned i = 0; i < length; ++i)
-        data[i] = Byte(address + i * 17 + 31 * (address >> 12));
+    const auto pattern = [&](unsigned i) { return Byte(address + i * 17 + 31 * (address >> 12)); };
+    if (write) for (unsigned i = 0; i < length; ++i) data[i] = pattern(i);
     const auto direction = write ? SmDirection::PdiWrite : SmDirection::PdiRead;
     const auto range = address >= 8192 ? FifoWindow::ExtendedUnverified : FifoWindow::Lower;
     ScratchWindow window{address, length, direction, range};
@@ -71,11 +71,22 @@ inline OperationResult fifo(Controller& chip, unsigned address, unsigned length,
     Controller::FifoWrite writer(chip);
     auto result = write ? finish(writer, writer.startScratch(window, span, until, 16))
                         : finish(reader, reader.startScratch(window, span, until, 16));
-    if (exportData && result.detail.code == Code::Success) bytes(data, length);
+    if (result.detail.code == Code::Success) {
+        if (exportData) bytes(data, length);
+        else if (!write) {
+            for (unsigned i = 0; i < length; ++i) {
+                if (data[i] != pattern(i)) {
+                    result.detail.code = Code::ConfigurationMismatch;
+                    break;
+                }
+            }
+        }
+    }
     return result.detail;
 }
 
-inline OperationResult handoff(Controller& chip, Trial trial, std::int64_t until) {
+template<class Delay>
+OperationResult handoff(Controller& chip, Trial trial, std::int64_t until, Delay wait) {
     const auto sm = chip.readManager(0, until, 4);
     if (!sm.manager) return sm.detail;
     const auto map = chip.readFmmu(0, until, 4);
@@ -95,9 +106,17 @@ inline OperationResult handoff(Controller& chip, Trial trial, std::int64_t until
     const auto token = chip.bindMapping(span);
     if (!token) return {};
     Controller::BufferTransfer transfer(chip, *token, span);
-    if (trial.action == Action::Remap) chip.revokeMappings();
+    if (trial.action == Action::Remap) {
+        if (std::fflush(stdout) || std::ferror(stdout)) return {};
+        wait(500000);
+        const auto changed = chip.readManager(0, until, 4);
+        if (!changed.manager) return changed.detail;
+        if (changed.manager->span.start != 0x1100) return {};
+        std::puts("remapped 4352");
+        chip.revokeMappings();
+    }
     Byte data[16]{};
-    for (unsigned i = 0; i < 16; ++i) data[i] = Byte(31 + 17 * i);
+    if (sending) for (unsigned i = 0; i < 16; ++i) data[i] = Byte(31 + 17 * i);
     const auto storage = [&](unsigned offset, unsigned n) {
         return RamBuffer{sending ? nullptr : data + offset, sending ? data + offset : nullptr, n};
     };
@@ -175,8 +194,9 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         return chip.writeUserRam(124,4,*initial.value,until,4).detail;
     }
     case Action::Manager:
+        return handoff(chip,t,until,wait);
     case Action::Remap:
-        return handoff(chip,t,until);
+        return handoff(chip,t,deadline(now(),600000),wait);
     case Action::Repeat: {
         auto activation = chip.consumeActivation(0,until,4);
         if (!activation.activation) return activation.detail;
@@ -201,10 +221,14 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
     case Action::Refresh: {
         const auto end = deadline(now(),150000);
         OperationResult r;
-        for (unsigned i = 0; i <= 10; ++i) {
+        // PDI expiry starts at this final read. Do not refresh it with diagnostics.
+        const unsigned last = t.a ? 0u : 11u;
+        const auto origin = now();
+        for (unsigned i = 0; i <= last; ++i) {
+            const auto delay = origin + i * 10000 - now();
+            if (delay > 0) wait(static_cast<unsigned>(delay));
             r = chip.readField(EscRegister::DlStatus,end,4).detail;
             if (r.code != Code::Success) return r;
-            if (i < 10) wait(10000);
         }
         return r;
     }
@@ -248,15 +272,28 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         Controller::SyncPulses pulse(chip);
         const auto channel = t.a ? SyncChannel::Sync1 : SyncChannel::Sync0;
         const auto snapshot = finish(pulse,pulse.startSnapshot(until,4));
-        if (snapshot.detail.code != Code::Success || !t.c) return snapshot.detail;
-        return finish(pulse,pulse.startAcknowledge(channel,until,4)).detail;
+        if (!snapshot.snapshot) return snapshot.detail;
+        const auto& s = *snapshot.snapshot;
+        const auto& route = t.a ? s.sync1 : s.sync0;
+        std::printf("sync %u %u %lu\n", unsigned(route.outputRouted()), unsigned(s.pulseLength10Ns),
+                    static_cast<unsigned long>(s.interval0Ns));
+        if (!route.outputRouted() || s.acknowledgeMode() != bool(t.c) || s.interval0Ns != 1000000)
+            return {};
+        if (!t.c) return snapshot.detail;
+        const auto ack = finish(pulse,pulse.startAcknowledge(channel,until,4));
+        if (ack.wasAsserted) std::printf("ack %u\n",unsigned(*ack.wasAsserted));
+        return ack.detail;
     }
     case Action::Latch: {
         Controller::LatchCapture latch(chip);
         const LatchInput input{t.a ? LatchChannel::Latch1 : LatchChannel::Latch0, LatchRoute::SharedPad, true};
         const auto result = finish(latch,latch.startConsume(input,t.b ? LatchEdge::Falling :
                                                            LatchEdge::Rising,until,4));
-        if (result.time) std::printf("latch %llu\n", static_cast<unsigned long long>(result.time->ns));
+        if (result.time && result.status) {
+            const bool pending = t.b ? result.status->fallingPending : result.status->risingPending;
+            std::printf("latch %llu %u %u\n", static_cast<unsigned long long>(result.time->ns),
+                        unsigned(pending), unsigned(result.overwriteRisk()));
+        }
         return result.detail;
     }
     case Action::ClockWrite: {
@@ -297,10 +334,11 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         if (r.code != Code::Success) return r;
         r = chip.enableTimer(end);
         if (r.code != Code::Success) return r;
-        for (unsigned delay : {11000u,6553600u}) {
+        for (unsigned delay : {11000u,6570000u}) {
             wait(delay);
             const auto sample = chip.readTimer(end);
             if (!sample.snapshot) return sample.detail;
+            if (!sample.snapshot->pending || !sample.snapshot->enabled) return {};
             r = chip.clearIrq(irq::timer,end);
             if (r.code != Code::Success) return r;
         }
@@ -313,7 +351,7 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         const LedRouting led{settings.package,8};
         const GpioRouting gpio{settings.package,1,settings.outputs,settings.drains};
         const auto change = [&](bool on) {
-            if (!t.a) return pins.startOverride(led,Indicator::Run,on ? std::optional<unsigned>{13} :
+            if (!t.a) return pins.startOverride(led,Indicator::Run,on ? std::optional<unsigned>{15} :
                                                 std::nullopt,until,4);
             return pins.startGpo(gpio,t.a == 1 ? 1u : 2u,on ? 1u : 0u,until,4);
         };
@@ -357,17 +395,18 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         Sample samples[256]{};
         const auto count = t.action == Action::Load ? settings.samples : 1u;
         if (!count || count > 256) return {};
+        OperationResult last{};
         const auto origin = now();
         for (unsigned i = 0; i < count; ++i) {
             const auto scheduled = origin + static_cast<std::int64_t>(i) * settings.periodUs;
             const auto remaining = scheduled - now();
             if (remaining > 0) wait(static_cast<unsigned>(remaining));
-            if (t.action == Action::Load && !compete(settings.busUs,settings.cpuUs)) return {};
+            if (!compete(settings.busUs,settings.cpuUs)) return {};
             const auto begin = now();
             const auto end = deadline(scheduled,static_cast<int>(settings.deadlineUs));
-            const auto r = fifo(chip,4352,t.action == Action::Load ? t.a : 64,
+            last = fifo(chip,4352,t.action == Action::Load ? t.a : 64,
                                 t.action == Action::Fault || t.b, end, false);
-            if (r.code != Code::Success) return r;
+            if (last.code != Code::Success) return last;
             samples[i] = {scheduled,begin,now()};
             if (i == count / 2) {
                 Controller::Diagnostics diag(chip);
@@ -378,9 +417,11 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         for (unsigned i = 0; i < count; ++i)
             std::printf("sample %lld %lld %lld\n", static_cast<long long>(samples[i].scheduled),
                         static_cast<long long>(samples[i].begin),static_cast<long long>(samples[i].end));
-        return startup.detail;
+        std::printf("verified %u\n",count);
+        return last;
     }
     case Action::Reset: {
+        if (!compete(settings.busUs,settings.cpuUs)) return {};
         const auto written = fifo(chip,4352,64,true,until,false);
         if (written.code != Code::Success) return written;
         Controller::Reset reset(chip);

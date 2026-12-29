@@ -34,7 +34,7 @@ def board_header(bundle):
     lines.append("};")
     for action, flag in (("Launch", "BENCH_FRAME"), ("Extension", "BENCH_FRAME"),
                          ("IrqClock", "ENABLE_IRQ_CLOCK_TEST"), ("Start", "ENABLE_SYNC_START"),
-                         ("clock-0910", "ENABLE_CLOCK_CONTROLS"), ("Alias", "ENABLE_UPPER_FIFO_WINDOW")):
+                         ("clock-0920", "ENABLE_CLOCK_CONTROLS"), ("Alias", "ENABLE_UPPER_FIFO_WINDOW")):
         if any(not t.get("blocked") and action in (t["action"], t["name"]) for t in bundle["requests"]):
             lines.extend([f"#if !LAN925X_{flag}", f'#error "{action} needs LAN925X_{flag}"', "#endif"])
     lines.append("")

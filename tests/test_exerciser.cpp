@@ -71,8 +71,9 @@ struct Rig {
     Port<Backend> owner{sdk};
     Monitor<Backend> monitor;
     fixture::IrqModel& m{sdk.model};
-    Rig(Part part, bool fast, bool start = true)
+    Rig(Part part, bool fast, bool start = true, bool fresh = false)
         : config(declaration(part,fast)), sdk(part), monitor(owner,config) {
+        if (fresh) m.generation = 0;
         check(admitted(&config) && !owner.open(config.board), "declared");
         if (start) {
             check(monitor.startup().code == OperationCode::Success, "startup");
@@ -369,6 +370,80 @@ void bench() {
     }
 }
 
+// Run the actual campaign dispatcher and terminal formatter over the chip
+// model. The replay test imports these lines without opening a device.
+void campaignReplay() {
+    const Settings settings{PinPackage::Tqfp80,1,0,8,2000,1500,400,1000};
+    const auto run = [&](const char* name, Trial t, Rig& r) {
+        std::printf("trial %s\n",name);
+        r.sdk.until = 10000000;
+        const auto result = campaign::execute(r.owner.port(),r.config,settings,t,
+            [&](unsigned us) {
+                r.m.bus.advance(us);
+                r.m.advanceTimers(25ull * us);
+                if (t.action == Action::Remap) r.m.core[0x801] = 17;
+                if (t.action == Action::Repeat) r.m.core[0x806] = 1;
+            }, [&](unsigned, unsigned us) { r.m.bus.advance(us); return true; });
+        bringup::report(result);
+        return result;
+    };
+    for (bool sending : {false,true}) for (bool mailbox : {false,true}) {
+        Rig r(parts[2],true,false,true);
+        auto& m = r.m;
+        check(m.configureBuffer(0,4096,16,mailbox,!sending),"setup manager");
+        m.core[0x601] = 32;
+        m.core[0x604] = 16;
+        m.core[0x607] = 7;
+        m.core[0x609] = 16;
+        m.core[0x60b] = Byte(sending ? 1 : 2);
+        m.core[0x60c] = 1;
+        Bytes expected(16);
+        for (unsigned i = 0; i < 16; ++i) expected[i] = Byte(31 + 17 * i);
+        if (!sending) check(m.networkAccess(0,true,0,expected),"master publish");
+        auto name = mailbox ? (sending ? "mailbox-out-partial" : "mailbox-in-partial")
+                            : (sending ? "buffer-out" : "buffer-in");
+        const auto d = run(name,{Action::Manager,mailbox,sending,mailbox},r);
+        check(d.code == OperationCode::Success && !d.open.bufferPossiblyOpened, "handoff closed");
+        if (sending) {
+            Bytes received(16);
+            check(m.networkAccess(0,false,0,received) && expected == received,"master receives complete image");
+        }
+        if (!sending && !mailbox)
+            check(run("remap",{Action::Remap},r).code == OperationCode::InvalidRequest,"revoke after map change");
+    }
+    struct Example { const char* name; Trial trial; };
+    constexpr Example examples[]{
+        {"probe-cold",{Action::Probe}}, {"probe-no-edge",{Action::Reject}},
+        {"blocking-mismatch",{Action::Startup,0,1}}, {"stepped-warm",{Action::Startup,1}},
+        {"lower-range",{Action::Range,8191}}, {"lower-write-1001-64",{Action::Fifo,4097,64,1}},
+        {"pdi-expiry",{Action::Refresh,1}}, {"process-expiry",{Action::Refresh,0}},
+        {"free-run",{Action::FreeRun}}, {"gpt",{Action::Timer}}, {"wrong-port",{Action::WrongPort}},
+        {"forbidden-pin",{Action::Pin,2}}, {"owner-conflict",{Action::Eeprom}},
+        {"repeat",{Action::Repeat}}, {"load-write-64",{Action::Load,64,1}},
+        {"fault-digital",{Action::Reset,1}},
+    };
+    for (const auto& e : examples) {
+        Rig r(parts[2],true,false,true);
+        r.m.core[0x806] = 3;
+        const auto outcome = run(e.name,e.trial,r);
+        if (e.trial.action == Action::Refresh) {
+            unsigned reads{};
+            for (const auto& frame : r.m.log) {
+                const auto& tx = frame.requested;
+                if (tx == Bytes{2,3,4,16,1,2,192}) ++reads;
+            }
+            check(reads == (e.trial.a ? 2u : 13u), "only startup and declared watchdog accesses");
+        }
+        if (e.trial.action == Action::Reset) {
+            ++r.m.generation;
+            check(outcome.code == OperationCode::Success && r.owner.afterReset(r.m.generation),
+                  "advance after reset");
+            std::printf("generation %lu\n",static_cast<unsigned long>(r.m.generation));
+            bringup::report(r.monitor.startup());
+        }
+    }
+}
+
 void campaignPaths() {
     constexpr Trial table[]{{}, {Action::Probe}, {Action::Startup,1}};
     check(selectTrial("17 52 2 CONFIRM",17,52,table) == 2 && !selectTrial("17 52 1 CONFIRM",17,52,table) &&
@@ -398,6 +473,15 @@ void campaignPaths() {
         check(run({Action::Fifo,4097,257,0}).code == OperationCode::Success, "campaign read");
         check(run({Action::WrongPort}).code == OperationCode::InvalidRequest, "wrong PHY refused");
         check(run({Action::Pin,2}).code == OperationCode::InvalidRequest, "absent pin refused");
+        Rig led(part,fast,false);
+        auto pads = settings;
+        if (part.device == Device::Lan9254) pads.package = PinPackage::Tqfp80;
+        bool steady{};
+        const auto indication = campaign::execute(led.owner.port(),led.config,pads,{Action::Pin,0},
+            [&](unsigned us) { steady = us == 10000 && led.m.core[0x138] == 31; },
+            [](unsigned, unsigned) { return false; });
+        check(steady && indication.code == OperationCode::Success && !(led.m.core[0x138] & 16),
+              "steady RUN during the measurement, then return to automatic");
         check(run({Action::Eeprom}).code == OperationCode::ConfigurationMismatch, "no master handoff");
         check(run({Action::Load,64,1}).code == OperationCode::Success && slots == settings.samples,
               "periodic write, competing slots and snapshot");
@@ -421,6 +505,24 @@ void campaignPaths() {
                 check(tx.size() == 7 && tx[1] == 3 && tx[2] == 4 && tx[4] == 2 &&
                       (tx[3] == 4 || tx[3] == 32) && tx[5] == 4 && tx[6] == 192,
                       "monitor issues only mask and event reads, never a consuming recovery read");
+        }
+        for (bool lost : {false,true}) {
+            Rig al(part,fast);
+            check(al.monitor.armControl().code == OperationCode::Success &&
+                  al.monitor.arm(irq::etherCat).gate.code == OperationCode::Success &&
+                  al.m.requestAl(2) && al.m.asserted(), "campaign AL source armed");
+            al.m.log.clear();
+            // Three host reads, eight mask/event exchanges and one CSR
+            // control read. Lose DATA after acknowledgement on the chip.
+            if (lost) al.m.fault(15).loseAfter = 0;
+            const auto response = al.poll();
+            unsigned commands{};
+            for (const auto& frame : al.m.log)
+                commands += unsigned(frame.requested == Bytes{2,3,4,0x20,1,2,192});
+            check(commands == 1 && !al.m.core[0x220] && !al.m.asserted() &&
+                  (lost ? (!response.complete() && !response.control && al.m.log.size() == 15)
+                        : (response.complete() && response.control == 2 && !response.residualAl)),
+                  "campaign consumes AL Control once and never replays lost DATA");
         }
     }
     for (bool fifo : {false,true}) {
@@ -465,7 +567,11 @@ void console(Part part, bool fast) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--campaign-replay") {
+        campaignReplay();
+        return failures ? 1 : 0;
+    }
     campaignPaths();
     admission();
     continuous();
