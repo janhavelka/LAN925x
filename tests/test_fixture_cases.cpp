@@ -1,4 +1,5 @@
 #include "FixtureCases.h"
+#include "StartupCapture.h"
 #include "support/IrqModel.h"
 #include "support/SpiVectors.h"
 
@@ -103,6 +104,34 @@ bool clear(const OpenConditions& o) {
 Range initializeScratch(IrqModel& m) {
     m.core[0xFFC] = 0xA5; m.core[0xFFD] = 0x12; m.core[0xFFE] = 0x34; m.core[0xFFF] = 0x56;
     return {0xFFC,4};
+}
+
+void campaignStartup(Part p, unsigned hz) {
+    const Wire wire{p.first(), hz == 40'000'000};
+    for (bool stepped : {false,true}) for (bool mismatch : {false,true}) {
+        IrqModel chip(p.map);
+        chip.reset();
+        auto setup = p.setup(hz);
+        if (mismatch) setup.board.siliconRevision = 0x5679;
+        StartupCapture trace;
+        trace.run(chip.port(),setup.profile,setup.board,stepped,2000);
+        auto frames = wire.startup();
+        if (mismatch) frames.resize(frames.size()-4);
+        check(!trace.invalid && trace.calls && (stepped == (trace.calls > 1)) &&
+              trace.count == (p.first() ? 12u : 13u) - unsigned(mismatch) &&
+              trace.result.validation.status == (mismatch ? StartupStatus::Mismatch : StartupStatus::Matched),
+              "campaign startup result and per-call trace");
+        check(chip.log.size() == frames.size(), "capture never rereads a field");
+        for (unsigned i = 0; i < frames.size() && i < chip.log.size(); ++i)
+            check(chip.log[i].requested == frames[i], "startup command or early mismatch boundary");
+        for (unsigned i = 0; i < trace.count; ++i) {
+            const auto& f = trace.fields[i];
+            const auto& command = frames[5 + 4*i];
+            check(f.address == (command[3] | command[4] << 8) && f.width == command[5] &&
+                  f.raw == (unsigned(chip.core[f.address]) |
+                    (f.width == 2 ? unsigned(chip.core[f.address+1]) << 8 : 0u)), "raw little-endian field");
+        }
+    }
 }
 
 void baseline(Part p, unsigned hz, bool third = false) {
@@ -466,6 +495,8 @@ void interruptions(Part p) {
 
 int main() {
     for (auto part : parts) {
+        campaignStartup(part,20'000'000);
+        campaignStartup(part,40'000'000);
         baseline(part,20'000'000);
         baseline(part,40'000'000);
         baseline(part,40'000'000,true);

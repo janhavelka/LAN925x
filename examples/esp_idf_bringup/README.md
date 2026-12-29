@@ -13,6 +13,24 @@ idf.py -C examples/esp_idf_bringup -B build/declared -D IDF_TARGET=esp32s3 -D LA
 On Windows use a short absolute build path. To link an extracted component
 add `-D LAN925X_ROOT=/absolute/path/to/component` before `build`.
 
+## Compatibility capture build
+
+The [offline campaign procedure](../../docs/campaign-baseline.md) generates
+one private `BoardConfig.h` with an immutable selection table. For this
+build set `LAN925X_BOARD` to that file and enable both `LAN925X_EXERCISER`
+and `LAN925X_CAMPAIGN`. The header checks the required feature switches.
+The [SDK builder](../../scripts/build_idf_examples.py) includes the 20 MHz
+and 40 MHz synthetic variants. Synthetic declarations are compile-only.
+
+The campaign image accepts only the campaign selector and one matching
+firmware, boot and trial confirmation. Both blocking and stepped startup
+use [the original exchanges](../common/StartupCapture.h). Each call time
+is in microseconds. The raw `field` lines carry decimal ESC byte offset,
+width and little-endian value. An injected mismatch stops at Product ID.
+No console command can supply a raw frame, change a capability or select
+an omitted trial. The two fixed launch sequences require the additional
+bench build switch. Ordinary exerciser and undeclared builds remain separate.
+
 ## Board declaration
 
 Use a private header defining one `constexpr bringup::Board board`. See the

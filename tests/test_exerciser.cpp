@@ -1,4 +1,5 @@
 #include "Exerciser.h"
+#include "Campaign.h"
 #include "IrqModel.h"
 #include "SpiVectors.h"
 
@@ -368,6 +369,78 @@ void bench() {
     }
 }
 
+void campaignPaths() {
+    constexpr Trial table[]{{}, {Action::Probe}, {Action::Startup,1}};
+    check(selectTrial("17 52 2 CONFIRM",17,52,table) == 2 && !selectTrial("17 52 1 CONFIRM",17,52,table) &&
+          !selectTrial("17 52 2",17,52,table) && !selectTrial("18 52 2 CONFIRM",17,52,table) &&
+          !selectTrial("17 51 2 CONFIRM",17,52,table), "frozen trial request and boot");
+    for (auto part : parts) for (bool fast : {false,true}) {
+        Rig r(part,fast,false);
+        const Settings settings{PinPackage::Qfn64,1,0,3,2000,1500,400,1000};
+        unsigned slots{};
+        const auto run = [&](Trial t) {
+            return campaign::execute(r.owner.port(),r.config,settings,t,
+                [&](unsigned us) { r.m.bus.advance(us); },
+                [&](unsigned bus, unsigned cpu) {
+                    ++slots;
+                    r.m.bus.advance(cpu);
+                    return bus == 400 && cpu == 1000;
+                });
+        };
+        check(run({Action::Reject}).code == OperationCode::InvalidRequest && r.m.log.empty(),
+              "over-ceiling probe has no edges");
+        check(run(table[1]).code == OperationCode::Success && r.m.log.size() == 3, "campaign probe");
+        check(run(table[2]).code == OperationCode::Success, "campaign startup");
+        check(run({Action::Startup,0,1}).code == OperationCode::ConfigurationMismatch,
+              "startup terminal mismatch code");
+        check(run({Action::Range,8191}).code == OperationCode::InvalidRequest, "guarded boundary");
+        check(run({Action::Fifo,4097,257,1}).code == OperationCode::Success, "campaign refills");
+        check(run({Action::Fifo,4097,257,0}).code == OperationCode::Success, "campaign read");
+        check(run({Action::WrongPort}).code == OperationCode::InvalidRequest, "wrong PHY refused");
+        check(run({Action::Pin,2}).code == OperationCode::InvalidRequest, "absent pin refused");
+        check(run({Action::Eeprom}).code == OperationCode::ConfigurationMismatch, "no master handoff");
+        check(run({Action::Load,64,1}).code == OperationCode::Success && slots == settings.samples,
+              "periodic write, competing slots and snapshot");
+        check(run({Action::FreeRun}).code == OperationCode::Success, "passive counter pair");
+        Rig irqRig(part,fast);
+        check(irqRig.monitor.arm(irq::timer).gate.code == OperationCode::Success &&
+              irqRig.monitor.stimulus(true).code == OperationCode::Success, "timer stimulus");
+        irqRig.m.advanceTimers(25000);
+        check(irqRig.poll().timerCleared && !irqRig.poll().timerCleared &&
+              irqRig.monitor.stimulus(false).code == OperationCode::Success,
+              "one timer clear and stop without reloading");
+        Rig events(part,fast);
+        events.m.core[0x220] = 1;
+        events.m.core[0x204] = 1;
+        const auto observed = events.poll();
+        check(observed.exhausted && observed.residualAl == 1 && events.m.core[0x220] == 1,
+              "monitor leaves AL control to owner through final recheck");
+        for (const auto& frame : events.m.log) {
+            const auto& tx = frame.requested;
+            if (tx[0] == 2)
+                check(tx.size() == 7 && tx[1] == 3 && tx[2] == 4 && tx[4] == 2 &&
+                      (tx[3] == 4 || tx[3] == 32) && tx[5] == 4 && tx[6] == 192,
+                      "monitor issues only mask and event reads, never a consuming recovery read");
+        }
+    }
+    for (bool fifo : {false,true}) {
+        Rig r(parts[0],false,false);
+        const auto m = r.monitor.benchLaunch(fifo);
+        const Bytes stage = fifo ? Bytes{2,3,8,0,16,4,0} : Bytes{2,3,0,232,3,0,0};
+        const Bytes launch = fifo ? Bytes{2,3,12,0,0,0,128} : Bytes{2,3,4,144,9,4,128};
+        check(m.complete && r.m.log.size() > 2 && r.m.log[0].requested == stage &&
+              r.m.log[1].requested == launch && r.m.log[2].requested == Bytes{3,0,100,0,0,0,0}
+              && !r.monitor.benchLaunch(fifo).attempted, "single closed launch then fresh probe");
+    }
+    for (unsigned failure : {1u,2u}) {
+        Rig r(parts[0],false,false);
+        r.m.fault(failure).loseAfter = 0;
+        const auto result = r.monitor.benchLaunch(true);
+        check(!result.complete && r.m.log.size() == failure && !r.monitor.benchLaunch(true).attempted,
+              "lost stage or launch stops before startup and cannot repeat");
+    }
+}
+
 void console(Part part, bool fast) {
     Rig r(part,fast,false);
     std::string text;
@@ -393,6 +466,7 @@ void console(Part part, bool fast) {
 } // namespace
 
 int main() {
+    campaignPaths();
     admission();
     continuous();
     bench();

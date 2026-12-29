@@ -159,8 +159,10 @@ Host builds, SDK builds and measurements have separate evidence.
 ## Physical run
 
 Preview [the campaign](prompts/89_hil-campaign.md) with
-`python3 tools/lan925x_hil.py --campaign-plan`. The plan reads metadata
-only. Its software list comes from the ledger. Also check outstanding
+`python3 tools/lan925x_hil.py --campaign-plan`. The plan joins the ledger,
+case registry and checked chip inventory. Use the [offline compatibility
+procedure](campaign-baseline.md) for admission, trial preparation,
+synthetic runs and capture replay. Also check outstanding
 AgentCore reviews. The command certifies no hardware readiness.
 [86–88](prompts/README.md#campaign-preparation-and-measurement) must
 deliver the tested execution and evidence bundle before the bench session.

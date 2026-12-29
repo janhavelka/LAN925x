@@ -44,6 +44,30 @@ class Replay:
 
 
 class Campaign(unittest.TestCase):
+    def test_workspace_replay(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(hil, "run", side_effect=AssertionError), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            def invoke(mode, *args):
+                return hil.main(["--campaign", mode, "--workspace", work, *args])
+            with self.assertRaises(SystemExit):
+                invoke("prepare", "--port", "unused")
+            for mode in ("sample", "prepare", "simulate"):
+                self.assertEqual(invoke(mode), 0)
+            path = Path(work)
+            summary = path / "summary.json"
+            original = summary.read_bytes()
+            self.assertEqual(json.loads(original)["baseline"], "simulated")
+            summary.rename(path / "model.json")
+            self.assertEqual(invoke("replay"), 0)
+            self.assertEqual(summary.read_bytes(), original)
+            self.assertEqual(invoke("simulate"), 1)
+            summary.rename(path / "replay.json")
+            raw = path / "private.jsonl"
+            records = raw.read_text().splitlines(keepends=True)
+            raw.write_text("".join(records[:3] + records[2:]))
+            self.assertEqual(invoke("replay"), 1)
+            self.assertEqual(json.loads(summary.read_bytes())["first_failure"], 1)
+
     def test_plan_never_runs_a_fixture(self):
         output = io.StringIO()
         with patch.object(hil, "run", side_effect=AssertionError), redirect_stdout(output):

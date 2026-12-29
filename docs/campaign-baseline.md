@@ -1,0 +1,209 @@
+# Compatibility campaign preparation
+
+[Cases 65–74](prompts/86_campaign-baseline.md) cover one board and one
+four-wire compatibility profile per workspace. The runner operates on
+files only. This stage grants no physical permission. [Rehearsal](prompts/88_campaign-rehearsal.md)
+and [attended entry](prompts/89_hil-campaign.md) remain prerequisites.
+Keep workspaces, build headers, peer exports and raw instrument files
+outside source control. Use a new directory for every profile.
+
+## Offline rehearsal
+
+From the checkout run the following with a console Python interpreter.
+Here `bench-local/example86` must be fresh.
+
+```sh
+python tools/lan925x_hil.py --campaign-plan
+python tools/lan925x_hil.py --campaign sample --workspace bench-local/example86
+python tools/lan925x_hil.py --campaign prepare --workspace bench-local/example86
+python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example86
+```
+
+1. The plan reads `hil_cases` and joins each case to its non-excluded
+   inventory variants. The sample writes `profile.json`. Its values are
+   fictional. For another synthetic profile use a fresh sample, change the
+   rate to 20000000 or 40000000 before preparation and keep source `model`.
+   [The tests](../tests/test_campaign.py) exercise each part and reciprocal
+   SYNC and LATCH routes.
+2. Preparation validates declarations and writes `frozen.json`, the private
+   [SDK table](../examples/esp_idf_bringup/README.md#compatibility-capture-build)
+   and a blank `worksheet.jsonl`. Read each request's three instructions in
+   order. Blocked requests have no send list or callable table entry.
+   The seal is SHA-256 over compact sorted JSON without the seal field.
+   Freeze the workspace with the reviewed binaries and instrument settings.
+   A seal detects input drift. It cannot authenticate equipment.
+3. Simulation fills `private.jsonl` and evaluates it once. To check a retained
+   run copy only the profile, frozen file and unmodified private log to a
+   fresh directory. Use `--campaign replay --workspace DIRECTORY`. Both
+   routes write a new `summary.json` and refuse to overwrite evidence.
+   A missing result, wrong tag, timeout, unaccounted operation, failed
+   cleanup or restore stops the sequence. A blocked equipment group can be
+   skipped only as declared before preparation.
+
+## Admission and recording contract
+
+1. A separate serial profile requires exact order, markings, design,
+   silicon and ESC build word, assembly and schematic revisions, errata
+   review, adapter, firmware ID, build identity, source, run and profile IDs.
+   Record the external reader dump as lowercase hex in byte order starting
+   at zero. Supply the physical address width and sampled strap word.
+   Match the first 14 configuration bytes to their checksum at byte 14.
+   Do not derive the expected image from a PDI read. The fixture owner
+   verifies isolation, supply and host selection, jumpers, ground, strap
+   bias, recovery and every safety declaration. List all occupied pins
+   including debug pins. Repeat on a separately frozen debugger profile if
+   needed. A changed image, board, route, build or rate starts a new profile.
+2. List only present equipment and separately granted approvals. Record
+   the instrument calibration ID, permitted probe loading in pF and
+   calibrated worst-case uncertainties. Freeze rail and logic thresholds
+   in mV, receiver and timing limits in ps, delays and jitter in ns,
+   clock error in ppm, load percentages and byte rate in bytes/s.
+   Other duration suffixes are literal. The sample limits convey no
+   recommendation. The independent supervisor bounds every trial including
+   SDK acquisition and retirement by `wait_ms`. SDK polling can stall.
+   Stop on loss of supervision or an unexpected level at any time.
+3. Each enabled trial uses four JSON lines in the worksheet order. Fill
+   the nulls with fresh observations. Keep exact keys and JSON types,
+   integer readings and lowercase hex without prefixes. Lists of calls,
+   sessions, FIFO words and bursts take the actual observed lengths.
+   Keep the underlying acquisition and instrument settings with each
+   request. Never paste an expected vector as a measurement.
+4. For `admit`, repeat case 65 before any bus access. Match the complete
+   setup, including reset width, oscillator startup, rail uncertainty,
+   loading, JTAG, reserved, test and idle voltages. All pad limits include
+   the measurement error. Keep CS idle high and SCK low. For a firmware
+   trial the first frozen line selects the campaign parser only. Its
+   greeting supplies the seal, firmware number, fresh nonzero boot nonce
+   and generation zero. Copy the full line to `greeting` and its boot to
+   all four tags. For a peer-only trial use a unique acquisition number
+   and an empty greeting. No host command belongs to that trial.
+5. The offline `--campaign issue --workspace DIRECTORY` checks the existing
+   private log through the new admission. It writes one exclusive
+   `request-N.json` and prints its compact JSON. This is the second line of
+   the record. Persist it before any effect. Only the second command in the
+   issued pair is the confirmation, bound to this boot. The selector was
+   already used for the greeting. Firmware accepts the confirmation for
+   ten seconds. An expired or lost confirmation ends the attempt. Never
+   repeat either command to diagnose a missing answer.
+6. For `result`, retain total elapsed ms, the independent observation
+   and, for serial sources, the complete ordered array of firmware
+   `transcript` lines from greeting through terminal report without line
+   endings. Peer-only transcripts are empty. Preserve errors unchanged.
+   Planned supervisor cuts have a separate boundary described below.
+   `restore` needs isolation, verified retirement and owner release.
+   Compare pre-run and independently restored state as equal nonempty hex
+   strings in the same channel order. Include original bytes, ownership,
+   masks, enable state and wiring as applicable. Never restore through an
+   owner whose completion is in doubt. Follow the [recovery table](architecture.md#recovery)
+   and require an independent decision before any further admission.
+
+## Capture sequence and independent references
+
+1. **65 and 66.** With the fixture admitted, use a separate run for
+   each cold, reset and loaded capture and the deliberately over-ceiling
+   request. Start with LAN9252 READ at 20 MHz. Treat FASTREAD at 40 MHz
+   and each other part independently. During the loaded probe a finite
+   second task consumes CPU. Supply a calibrated edge train to the isolated
+   sync input over the capture and compare the edge count. Measure at the
+   receiver. Log power, reset exit, every CS transition, SCK transitions
+   beginning with rising, MOSI including filler and dummy bytes, last four
+   MISO bytes in wire order and the 32 valid and sample instants. Use one
+   ps timebase. Record minimum MOSI setup and hold. Check the [pin limits](spi.md#pin-and-register-timing)
+   with two timestamp errors, measured frequency, duty, CS gaps, worst
+   receiver margin and latency. Reject extra frames or writes. The negative
+   vector must produce zero edges.
+2. **67.** Exercise blocking and stepped cold, warm and mismatch rows.
+   Scope reset and READY. Log all call durations and raw field triples
+   in decimal. Check loaded bytes 0, 1 and on 53/54 byte 2 against ESC
+   0140, 0141 and 0150. Exclude unloaded clock bits 3 and 2 at 0141.
+   Check the external address-width status, resources, ESC identity,
+   Product ID and sampled straps separately. Compare the analyzer's
+   chronological CSR command writes to the frozen byte offsets and
+   widths. The inverted silicon expectation ends at 0E00 before straps
+   or image access. The reader alone verifies the whole EEPROM.
+3. **68.** Use an independent network master for both directions.
+   Prove its path with the two reference bytes first. Disable managers.
+   Save User RAM, selected bank and in-bank neighbors. The frozen vectors
+   give byte starts, exact lengths, pattern and direction. Apply A5 to
+   each available immediate neighbor in address order. Capture packed
+   address/length, start word, each credit and its DWORDs in bus order,
+   final command and first/last CS times. The evaluator strips head and
+   tail lanes, checks write filler, credit, busy, guards and both copies.
+   Require exactly the injected byte-2 discrepancy in the lane control.
+   Keep the 1000, 1FFF and 2000 alias control and all upper results
+   separate. Never infer a resolution of [D12](decisions.md) from a model.
+4. **69.** Have the peer install the frozen SM0 and FMMU0 only. Addresses
+   in these instructions are hex. Use complete bytes, logical 2000,
+   physical 1000, length 16 decimal and matching direction. For inbound
+   use ECAT write and for outbound ECAT read. Capture initial ownership,
+   first byte, penultimate byte and final release. Record mailbox full
+   transitions and whole or 6/9/1 spans. Compare both endpoints. Toggle
+   repeat high then low within the 10 ms acknowledgement window. For
+   overrun send the three distinct frozen images. For remap revoke the
+   old map after observation and confirm no old payload access. Have the
+   peer issue AL Control 2 and verify status, code and alias. For launch
+   only, use four bytes and observe release externally before any FIFO
+   pop. Independently reset and restore the map after the fresh startup.
+5. **70.** Isolate IRQ. For AL stimuli have the master post and clear
+   its own selected cause. For a repeated cause assert it during the
+   timer service. Correlate ISR, owner and first CS with the physical
+   assertion, acknowledgement, inactive interval and recheck in us.
+   Absent edges use -1 for the missing timestamp. Distinguish a masked
+   timer, registration after assertion and deliberate ISR suppression.
+   The owner reads masks and events again without consuming AL causes.
+   For watchdogs configure 0400, 0410 and 0420 with the frozen divider
+   and counts. Use a dedicated refresh manager with Control bit 6.
+   Log every qualifying access and the peer's counter changes. Stop just
+   one source, maintain the other at 10 ms intervals and compute expiry
+   from the final refresh. No diagnostic poll or zero-count inference.
+   The isolated crystal test requires a disconnected receiver and an
+   independent cycle counter. Restore IRQ_CFG and wiring.
+6. **71.** Trigger port receive captures with two peer writes to 0900.
+   Bracket the low-word wrap. Compare local elapsed ns to trigger
+   spacing and system elapsed ns to its own timebase. Apply both signs
+   of the 092C stimulus. Use only the routed channel per image and
+   repeat with the reciprocal image. Set the latch to PDI-owned single
+   event, stimulate the selected edge and for pending add a second
+   rising edge 100 ns later. Record the original time without another
+   consume. For SYNC use five 1 ms references, missing index 2 or loss
+   after index 1 where directed. Use the pulse length from image bytes
+   4–5 and a single status acknowledgement for the zero-length trial.
+   Compare edge order, count and delay-corrected errors. Inhibit outputs
+   for all clock writes. Give PDI assignment only to the specified
+   writes and isolate the two disputed 0990 launches. Keep both observed
+   high words as findings. Disable and restore through the peer.
+7. **72.** Run each available group independently. Count FREE_RUN ticks
+   modulo 2³² against 10 ms. For GPT measure two IRQ assertions without
+   reloading and two separate acknowledgements. Restore the stopped
+   timer and IRQ configuration. On benign loads compare RUN and GPO0
+   low/high/low in mV and the GPIO1 refusal. Restore automatic LED mode
+   and output levels. Unplug and replug A then B in separate five-second
+   windows. Capture three link samples, both partner and companion state,
+   PHY status 31 and receive counters before and after. Use the actual
+   CHIP_MODE mapping for PHY A. Return MI ownership. For EEPROM, the
+   peer either retains ownership or hands off before the command.
+   Compare word indices 0, 2, 4 at twice the byte offset per word against
+   4-byte (52) or 8-byte (53/54) reader windows. Preserve any command
+   rejection in the private result and stop on it. Never program EEPROM.
+8. **73.** Reserve 1100 and inject CPU occupation including a competing
+   bus reservation with CS inactive before each operation. Record each
+   scheduled, start and finish timestamp, every CS pair and independently
+   measured CPU and competing slot durations in us. Verify the master's
+   bytes and an unchanged pending AL cause across the passive snapshot.
+   The evaluator calculates jitter, latency, total busy time, throughput
+   and deadline misses. Record maxima and means as sample statistics.
+   Inject one reset per trial. For the FIFO cut, host-only, shared and
+   retirement trials cut at the first write burst. Retain the transcript
+   through request only, and independently capture write times, open
+   flags and each ordered recovery transition. Only an observed cut
+   with supervisor release and a fresh validation is expected. A lost
+   reply by itself never proves a cut. Re-admit on a new boot for the
+   separate read-only revalidation. Keep all old commands retired.
+9. **74.** Inspect the redacted summary for case keys, profile digest,
+   limits, metrics, excluded routes, unresolved conflicts and each
+   trial's line range and digest. Trace digests over compact sorted JSON
+   arrays of the private records. Keep failed and unavailable rows with
+   their own status. The comparison grants no consumer qualification,
+   physical credit, interoperability or conformance. Only reviewed
+   evidence under 89 can change physical rows.
+

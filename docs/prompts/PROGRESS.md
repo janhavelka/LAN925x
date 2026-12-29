@@ -69,7 +69,7 @@ Record feature evidence in prompt 3's [chip-inventory](../reference/chip-invento
 | [62](62_eeprom-emulation.md) | Serve emulated EEPROM requests through the PDI | COMPLETE [report](../reports/prompt_62.md) |
 | [63](63_emulation-modes.md) | Boot an emulated EEPROM over the other host interfaces | COMPLETE [report](../reports/prompt_63.md) |
 | [64](64_complete-checks.md) | Verify the complete library with every optional function | COMPLETE [report](../reports/prompt_64.md) |
-| [86](86_campaign-baseline.md) | Implement the campaign runner and compatibility measurements | NOT_STARTED |
+| [86](86_campaign-baseline.md) | Implement the campaign runner and compatibility measurements | COMPLETE [report](../reports/prompt_86.md) |
 | [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | NOT_STARTED |
 | [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | NOT_STARTED |
 | [89](89_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | NOT_STARTED |
@@ -136,3 +136,7 @@ Prompt 64's [`complete-evidence`](../reports/prompt_64.md) covers the host
 option matrix, package consumers and source-omission checks. The inventory
 maps each applicable variant to the bench case that owns its remaining
 measurement.
+
+Prompt 86's [`campaign-baseline`](../reports/prompt_86.md) prepares
+65–74 offline with a frozen compatibility profile, synthetic captures,
+fault replays and compile-only firmware. Physical rows stay open under 89.

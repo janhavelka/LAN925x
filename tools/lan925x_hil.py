@@ -427,6 +427,9 @@ async def run(config, record):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--campaign", choices=("sample", "prepare", "simulate", "issue", "replay"),
+                      help="prepare or replay private campaign records offline")
+    parser.add_argument("--workspace", type=Path, help="private campaign directory")
     mode.add_argument("--campaign-plan", action="store_true",
                       help="validate and list all HIL cases offline, without opening a device")
     mode.add_argument("--list", action="store_true")
@@ -443,17 +446,26 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="fresh JSONL path (default under bench-local/)")
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
+    if args.campaign:
+        if not args.workspace or len(argv) != 4 or "--campaign" not in argv or "--workspace" not in argv:
+            parser.error("use --campaign MODE --workspace DIRECTORY alone")
+        try:
+            from campaign import campaign
+            campaign(args.campaign, args.workspace)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+            print(f"Campaign refused: {error}", file=sys.stderr)
+            return 1
+        return 0
+    if args.workspace:
+        parser.error("--workspace requires --campaign")
     if args.campaign_plan:
         if len(argv) != 1:
             parser.error("--campaign-plan takes no other options")
-        sys.path.insert(0, str(ROOT / "scripts"))
         try:
-            from check_promptset import check
-            print(json.dumps(check(campaign=True), indent=2))
+            from campaign import plan as campaign_plan
+            print(json.dumps(campaign_plan(), indent=2))
         except (OSError, KeyError, TypeError, ValueError) as error:
             parser.error(f"Cannot plan the campaign: {error}")
-        finally:
-            sys.path.pop(0)
         return 0
     if args.list:
         print("\n".join(names()))

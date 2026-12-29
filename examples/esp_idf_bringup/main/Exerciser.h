@@ -58,6 +58,9 @@ inline bool canArm(const Fixture& f) {
 
 enum class Mode {
     Offline, Console, Monitor, Arm,
+#if LAN925X_CAMPAIGN
+    Campaign,
+#endif
 #if LAN925X_BENCH_FRAME
     Bench,
 #endif
@@ -65,6 +68,10 @@ enum class Mode {
 
 inline Mode selectMode(const Fixture* f, std::string_view line) {
     if (!admitted(f)) return Mode::Offline;
+#if LAN925X_CAMPAIGN
+    if (line == "campaign" && f->board.profile.pdi == lan925x::SpiPdi::Compatibility)
+        return Mode::Campaign;
+#endif
     if (line == "console") return Mode::Console;
     if (line == "monitor") return Mode::Monitor;
     if (line == "monitor ARM" && canArm(*f)) return Mode::Arm;
@@ -155,15 +162,26 @@ public:
         lan925x::OperationResult sources{}, gate{};
     };
 
-    Arming arm() {
+    Arming arm(std::uint32_t mask = lan925x::irq::etherCat | lan925x::irq::timer) {
         using namespace lan925x;
         if (drive == IrqPin::Disabled) return {};
         const auto spi = owner.port();
         const auto until = deadline(spi.observe(spi.context).nowUs, 2000);
-        const auto sources = chip.setIrqSources(irq::etherCat | irq::timer, until);
+        const auto sources = chip.setIrqSources(mask, until);
         if (sources.code != OperationCode::Success) return {sources};
         return {sources, chip.configureIrq(drive, true, interval, false, until)};
     }
+
+#if LAN925X_CAMPAIGN
+    lan925x::OperationResult stimulus(bool start) {
+        const auto spi = owner.port();
+        const auto until = deadline(spi.observe(spi.context).nowUs, 2000);
+        if (!start) return chip.stopTimer(until);
+        const auto load = chip.loadTimer(9, until);
+        if (load.code != lan925x::OperationCode::Success) return load;
+        return chip.enableTimer(until);
+    }
+#endif
 
     template<class Levels>
     Dispatch service(Edges batch, std::int64_t now, Levels levels) {
@@ -231,6 +249,22 @@ public:
     template<std::size_t N>
     Measurement benchFrame(const std::uint8_t (&tx)[N]) {
         static_assert(N > 0 && N <= capacity);
+        return benchFrame(tx, N, nullptr);
+    }
+
+#if LAN925X_CAMPAIGN
+    // The staging write and launch must retire in order, before startup.
+    Measurement benchLaunch(bool fifo) {
+        constexpr std::uint8_t span[]{2,3,8,0,16,4,0};
+        constexpr std::uint8_t read[]{2,3,12,0,0,0,128};
+        constexpr std::uint8_t low[]{2,3,0,232,3,0,0};
+        constexpr std::uint8_t write[]{2,3,4,144,9,4,128};
+        return fifo ? benchFrame(span, 7, read) : benchFrame(low, 7, write);
+    }
+#endif
+
+private:
+    Measurement benchFrame(const std::uint8_t* tx, std::size_t bytes, const std::uint8_t* launch) {
         Measurement m;
         if (spent || chip.state() != lan925x::AccessState::Closed) return m;
         spent = true;
@@ -242,14 +276,16 @@ public:
             return m;
         }
         m.attempted = true;
-        m.wire = spi.exchange(spi.context, tx, m.rx, N, until);
-        const auto end = spi.observe(spi.context);
-        m.timing.check(start, end, until);
-        const auto& w = m.wire;
-        m.complete = w.clocks != lan925x::ClockActivity::NotStarted &&
-                     !w.nativeError && !w.cleanupError && w.sent == N && w.received == N &&
-                     m.timing.valid();
-        if (m.complete) m.validation = startup();
+        for (auto frame : {tx, launch}) {
+            if (!frame) break;
+            m.wire = spi.exchange(spi.context, frame, m.rx, bytes, until);
+            m.timing.check(start, spi.observe(spi.context), until);
+            const auto& w = m.wire;
+            if (w.clocks == lan925x::ClockActivity::NotStarted || w.nativeError || w.cleanupError ||
+                w.sent != bytes || w.received != bytes || !m.timing.valid()) return m;
+        }
+        m.complete = true;
+        m.validation = startup();
         return m;
     }
 #endif

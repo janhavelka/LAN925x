@@ -7,6 +7,9 @@
 #endif
 #ifdef LAN925X_EXERCISER
 #include "Exerciser.h"
+#if LAN925X_CAMPAIGN
+#include "Campaign.h"
+#endif
 #include "esp_random.h"
 #include "esp_rom_serial_output.h"
 #elif defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
@@ -177,14 +180,18 @@ Mode request() {
         const auto c = inputByte();
         if (c == '\n') {
             if (n && text[n-1] == '\r') --n;
+#if LAN925X_CAMPAIGN
+            return std::string_view{text,n} == "campaign" ? Mode::Campaign : Mode::Offline;
+#else
             return selectMode(&fixtureConfig, {text,n});
+#endif
         }
         if (n == sizeof text) return Mode::Offline;
         text[n++] = static_cast<char>(c);
     }
 }
 
-void console(S3& sdk, Port<S3>& owner) {
+[[maybe_unused]] void console(S3& sdk, Port<S3>& owner) {
     std::uint64_t boot{};
     esp_fill_random(&boot, sizeof boot);
     if (!boot) return;
@@ -255,13 +262,13 @@ void report(const lan925x::OperationResult& r) {
                 unsigned(o.miiClaimUnresolved), unsigned(o.miiCommandOutstanding));
 }
 
-void report(const Observation& sample) {
+[[maybe_unused]] void report(const Observation& sample) {
     std::printf("generationChanged=%u invalidTime=%u deadlineReached=%u\n",
                 unsigned(sample.generationChanged), unsigned(sample.invalidTime),
                 unsigned(sample.deadlineReached));
 }
 
-void watch(Monitor<S3>& monitor, bool arm) {
+[[maybe_unused]] void watch(Monitor<S3>& monitor, bool arm) {
     signals.task = xTaskGetCurrentTaskHandle();
     int error = gpio_install_isr_service(0);
     if (!error) error = listen(fixtureConfig.irq, false);
@@ -311,15 +318,150 @@ void watch(Monitor<S3>& monitor, bool arm) {
     }
 }
 
+#if LAN925X_CAMPAIGN
+// One bounded notification experiment. Keep the task alive after registration
+// even on failure. The supervisor owns isolation and the next boot.
+void irqTrial(Port<S3>& owner, Trial t) {
+    using namespace lan925x;
+    Monitor<S3> monitor(owner,fixtureConfig);
+    auto result = monitor.startup();
+    if (result.code != OperationCode::Success) return report(result);
+    const auto armed = monitor.arm(t.a);
+    if (armed.sources.code != OperationCode::Success) return report(armed.sources);
+    if (armed.gate.code != OperationCode::Success) return report(armed.gate);
+    signals.task = xTaskGetCurrentTaskHandle();
+    if (gpio_install_isr_service(0)) return;
+    if (t.c != 1 && listen(fixtureConfig.irq,false)) return;
+    if (t.c == 2 && gpio_intr_disable(static_cast<gpio_num_t>(fixtureConfig.irq.pin))) return;
+    if (t.b) {
+        result = monitor.stimulus(true);
+        if (result.code != OperationCode::Success) return report(result);
+    }
+    if (t.c) {
+        esp_rom_delay_us(1100);
+        if (t.c == 1 && listen(fixtureConfig.irq,false)) return;
+    }
+    if (!t.c) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50) + 1);
+    portENTER_CRITICAL(&signals.lock);
+    const auto now = esp_timer_get_time();
+    const auto batch = signals.pending.take();
+    portEXIT_CRITICAL(&signals.lock);
+    const auto d = monitor.service(batch,now,[](bool& irq, bool&) { irq = asserted(fixtureConfig.irq); });
+    portENTER_CRITICAL(&signals.lock);
+    const auto later = signals.pending.take();
+    portEXIT_CRITICAL(&signals.lock);
+    std::printf("irq %lld %lld %lld %lld %lu %u %u\n",
+                static_cast<long long>(batch.irqUs), static_cast<long long>(now),
+                static_cast<long long>(d.firstCsUs), static_cast<long long>(later.irqUs),
+                static_cast<unsigned long>(batch.count + later.count), unsigned(d.complete()), d.passes);
+    if (!d.complete()) return report(d.last);
+    report(t.b ? monitor.stimulus(false) : d.last);
+}
+
+unsigned campaignRequest(std::uint64_t boot) {
+    std::printf("campaign %s %lu %llu 0\n", campaignSeal,
+                static_cast<unsigned long>(fixtureConfig.firmware), static_cast<unsigned long long>(boot));
+    if (std::fflush(stdout) || std::ferror(stdout)) return 0;
+    char text[64];
+    std::size_t n{};
+    const auto until = deadline(esp_timer_get_time(), 10000000);
+    while (n < sizeof text && esp_timer_get_time() < until) {
+        std::uint8_t c{};
+        if (esp_rom_output_rx_one_char(&c)) {
+            vTaskDelay(1);
+        } else if (c == '\n') {
+            return selectTrial({text,n}, fixtureConfig.firmware, boot, campaignTrials);
+        } else {
+            text[n++] = static_cast<char>(c);
+        }
+    }
+    return 0;
+}
+
+void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
+    const auto trial = campaignTrials[number-1];
+    std::printf("request %u\n", number);
+    if (std::fflush(stdout) || std::ferror(stdout)) return;
+    if (trial.action == Action::Monitor) {
+        irqTrial(owner,trial);
+        std::fflush(stdout);
+        for (;;) vTaskDelay(portMAX_DELAY);
+    }
+#if LAN925X_BENCH_FRAME
+    if (trial.action == Action::Launch || trial.action == Action::Extension) {
+        Monitor<S3> monitor(owner, fixtureConfig);
+        const auto m = monitor.benchLaunch(trial.action == Action::Launch);
+        std::printf("bench %u %d %d\n", unsigned(m.complete), int(m.wire.nativeError), int(m.wire.cleanupError));
+        report(m.validation);
+        return;
+    }
+#endif
+    const bool loaded = trial.action == Action::Probe && trial.a;
+    if (loaded) {
+        signals.task = xTaskGetCurrentTaskHandle();
+        if (gpio_install_isr_service(0) || listen(fixtureConfig.sync,true)) return;
+        // A finite CPU worker on the other core. Only the owner uses SPI2.
+        if (xTaskCreatePinnedToCore([](void*) {
+                esp_rom_delay_us(5000);
+                vTaskDelete(nullptr);
+            }, "capture", 2048, nullptr, 2, nullptr, 1) != pdPASS) {
+            for (;;) vTaskDelay(portMAX_DELAY);
+        }
+    }
+    const auto outcome = campaign::execute(owner.port(),fixtureConfig,campaignSettings,trial,
+        [](unsigned us) {
+            if (us >= 100000) vTaskDelay(pdMS_TO_TICKS(us / 1000));
+            else esp_rom_delay_us(us);
+        }, [&](unsigned busUs, unsigned cpuUs) {
+            // Reserve a competing slot without selecting any peripheral.
+            if (cpuUs < busUs || sdk.acquire()) return false;
+            esp_rom_delay_us(busUs);
+            if (sdk.release()) return false;
+            esp_rom_delay_us(cpuUs - busUs);
+            return true;
+        });
+    if (loaded) {
+        const auto pin = static_cast<gpio_num_t>(fixtureConfig.sync.pin);
+        if (gpio_intr_disable(pin) || gpio_isr_handler_remove(pin)) {
+            for (;;) vTaskDelay(portMAX_DELAY);
+        }
+        portENTER_CRITICAL(&signals.lock);
+        const auto batch = signals.pending.take();
+        portEXIT_CRITICAL(&signals.lock);
+        std::printf("load-edges %lu\n",static_cast<unsigned long>(batch.count));
+    }
+    report(outcome);
+    if (trial.action == Action::Reset && (outcome.code == lan925x::OperationCode::Success ||
+                                        outcome.deviceEffectPossible)) {
+        ++sdk.generation;
+        if (outcome.code != lan925x::OperationCode::Success || !owner.afterReset(sdk.generation)) return;
+        Monitor<S3> monitor(owner,fixtureConfig);
+        report(monitor.startup());
+    }
+}
+#endif
+
 void exercise() {
     if (!admitted(&fixtureConfig)) return;
     const auto mode = request();
     if (mode == Mode::Offline) return;
+#if LAN925X_CAMPAIGN
+    std::uint64_t boot{};
+    esp_fill_random(&boot, sizeof boot);
+    if (!boot) return;
+    if (mode != Mode::Campaign) return;
+    const auto number = campaignRequest(boot);
+    if (!number) return;
+#endif
     static S3 sdk;
     static Port<S3> owner(sdk);
     const int error = owner.open(fixtureConfig.board);
     std::printf("SPI2 init=%d actual=%d kHz\n", error, owner.actualKHz());
     if (error) return;
+#if LAN925X_CAMPAIGN
+    campaignTrial(sdk,owner,number);
+    std::fflush(stdout);
+#else
     if (mode == Mode::Console) return console(sdk, owner);
 
     Monitor<S3> monitor(owner, fixtureConfig);
@@ -346,6 +488,7 @@ void exercise() {
     // A handler may still refer to the owner, including after partial
     // registration. Park this task until independent recovery.
     for (;;) vTaskDelay(portMAX_DELAY);
+#endif
 }
 #else
 [[maybe_unused]] lan925x::ProbeResult probe(S3Port& owner, const bringup::Board& pins) {
