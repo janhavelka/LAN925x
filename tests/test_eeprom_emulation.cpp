@@ -385,10 +385,12 @@ struct LoadRig {
     Byte bootPdi, loadedPdi, config, extended;
     unsigned switched{};
     bool selected{}, resetAtTail{}, failSwitch{}, shortBudget{}, backwardsSwitch{};
+    unsigned finalBudgetUs{};
     unsigned csrTailUs{};
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     ParallelModel* hbi{};
     Byte bootConfig{};
+    bool recoverHbi{};
 #endif
 
     EmulationPortSwitch adapter() {
@@ -481,7 +483,7 @@ struct LoadRig {
         const auto bytes = image(part);
         for (const Word address : {0u,4u}) {
             m.request(4,address);
-            const auto end = shortBudget && address ? m.chip.bus.nowUs + 400 : deadline;
+            const auto end = address && finalBudgetUs ? m.chip.bus.nowUs + finalBudgetUs : deadline;
             const auto request = step(service,service.poll(end,4));
             check(request.request && request.request->wordAddress == address,"get correct initial fragment address");
             if (!request.request) {
@@ -565,6 +567,24 @@ struct LoadRig {
                   owner.state() == AccessState::Closed,
                   "configuration READ and RELOAD use the loaded endpoint and close normal access");
         }
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (recoverHbi) {
+            hbi->releaseFault = true;
+            const auto failed = step(service,service.poll(deadline,4));
+            check(failed.detail.open.parallelResetRequired, "loaded HBI release fault requires an external reset");
+            ++m.chip.generation;
+            const auto edges = hbi->edges.size();
+            const auto blocked = service.poll(deadline,4);
+            check(blocked.detail.code == Code::Invalidated && blocked.detail.open.parallelResetRequired &&
+                  hbi->edges.size() == edges && selected && switched == 1,
+                  "generation alone cannot clear a loaded HBI fault or select boot");
+            if (blocked.detail.code != Code::Invalidated) return;
+            hbi->isolate();
+            check(owner.notify(OwnerEvent::ExternalReset), "record the simulated external reset");
+            m.answers = 0;
+            m.tail.reset();
+        }
+#endif
         ++m.chip.generation;
         m.loading = true;
         m.request(4,0);
@@ -574,6 +594,19 @@ struct LoadRig {
               m.chip.bus.sessions == count,"new reset generation restores boot settings before a bus access");
         restored = step(service,restored);
         check(restored.request && restored.request->wordAddress == 0,"boot port can see the new generation request");
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        if (recoverHbi && restored.request) {
+            m.trackTail = true;
+            check(step(service,service.supplyConfiguration(bytes)).detail.code == Code::Success &&
+                  step(service,service.finish()).detail.code == Code::Success,
+                  "boot endpoint serves the first fragment after the external reset");
+            m.request(4,4);
+            check(step(service,service.poll(deadline,4)).request.has_value() &&
+                  step(service,service.supplyConfiguration(bytes)).detail.code == Code::Success &&
+                  step(service,service.finish()).detail.code == Code::Success && selected && switched == 3,
+                  "external reset clears the old loaded endpoint fault before handoff");
+        }
+#endif
     }
 };
 
@@ -604,7 +637,7 @@ struct SerialEndpoint {
 void spiModes(Device part, Map compatible, Map direct) {
     for (unsigned transition = 0; transition < 3; ++transition) {
         const auto selector = transition == 1 ? 4u : 0u;
-        for (unsigned fault = 0; fault <= (transition == 0 ? 4u : 0u); ++fault) {
+        for (unsigned fault = 0; fault <= (transition == 0 ? 5u : 0u); ++fault) {
             const auto start = selector == 0 ? compatible : direct;
             const auto end = transition == 0 ? direct : compatible;
             Model model(start);
@@ -616,7 +649,8 @@ void spiModes(Device part, Map compatible, Map direct) {
             r.failSwitch = fault == 2;
             r.shortBudget = fault == 3;
             r.backwardsSwitch = fault == 4;
-            r.csrTailUs = r.shortBudget ? 1000 : selector == 0 ? 5 : 0;
+            r.finalBudgetUs = fault == 3 ? 400 : fault == 5 ? 1650 : 0;
+            r.csrTailUs = r.finalBudgetUs ? 1000 : selector == 0 ? 5 : 0;
             auto boot = profile(part);
             boot.pdi = static_cast<SpiPdi>(start.pdi);
             boot.clockHz = 10'000'000;
@@ -681,6 +715,7 @@ void parallelModes(Device part, Map direct) {
         LoadRig r{model,direct,loadedMap,pdi,loadedPdi,8,Byte(i == 1 ? 0 : 2)};
         r.hbi = &hbi;
         r.bootConfig = bootConfig;
+        r.recoverHbi = i == 0;
         ParallelProfile initial{};
         initial.device = part;
         initial.pdi = pdi;

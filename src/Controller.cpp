@@ -55,8 +55,20 @@ bool Controller::notify(OwnerEvent event) noexcept {
     if (busy_ || (event != OwnerEvent::PowerLoss && event != OwnerEvent::ExternalReset &&
                   event != OwnerEvent::BusLoss)) return false;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    auto* bus = parallelBinding();
-    if (bus && bus->faultGeneration_ && event == OwnerEvent::ExternalReset) bus->externalReset_ = true;
+    if (event == OwnerEvent::ExternalReset) {
+        const auto recordReset = [](ParallelBinding* bus) {
+            if (bus && bus->faultGeneration_) bus->externalReset_ = true;
+        };
+        recordReset(parallelBinding());
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+        if (emulationBound_) {
+            if (const auto* pair = std::get_if<EmulationParallelPorts>(emulationPorts_)) {
+                recordReset(pair->boot);
+                recordReset(pair->loaded);
+            }
+        }
+#endif
+    }
 #endif
     if (state_ == AccessState::Ready) revokedGeneration_ = last_.generation;
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER

@@ -1,16 +1,17 @@
 # Prompt 63 — Boot an emulated EEPROM over the other host interfaces
 
 Status: COMPLETE
-Revision: 4719cf2dfb7d247926b03866bd99e82765b36307
+Revision: 244961c3ffdbb6cf8bdcb230e1fbcbb3112afd78
 Output: emulation-modes
 Checks: PASS
 
 ## Evidence
 
-The base includes the independent [prompt 62 review](prompt_62.md).
-Reviewed the diff since `e0c1dcb54e78a33d0e5a2a4831c2acb4170281bb`
-and preserved the awaiting-answer expiry, busy guards per data unit,
-idle-proof invalidation, and generation-sensitive recovery. The
+The independent review checked the implementation at the revision above
+against the full diff from `4719cf2dfb7d247926b03866bd99e82765b36307`.
+The base includes the independent [prompt 62 review](prompt_62.md) and its
+awaiting-answer expiry, per-write busy guards, idle-proof invalidation and
+generation-sensitive recovery. The
 [configuration codec](prompt_42.md), [parallel direct map](prompt_59.md)
 and [Beckhoff transport](prompt_61.md) are the other producer scopes.
 
@@ -33,8 +34,8 @@ tables. Both parts sample the same values except selector `001`.
 The HBI defaults give separate read and write strobes, active-low CS,
 RD and WR, no ALE qualification, and active-low ALE except selector
 `010`. WAIT_ACK is initially disabled. The extended default gives
-active-low byte enables where available, posted writes and delayed
-ACK removal disabled. Fixed waits cover the existing worst-case
+active-low byte enables where available, posted writes and immediate
+ACK removal. Fixed waits cover the existing worst-case
 inter-cycle, data-release and posted-write bounds. Three-port mode has
 shared pins and admits SPI only. Note 44 on pp. 363 and 385 defines
 the sampled selector and ALE strap checks after startup.
@@ -51,7 +52,8 @@ the sampled selector and ALE strap checks after startup.
   three microsecond ticks, then calls the bounded, no-bus port switch.
   An `80h` CSR launch can complete later than SPI retirement. An explicit
   `80h` boot endpoint supplies `csrTailUs`, an upper bound on this tail. The
-  service adds it to the quiet interval and avoids an old-map poll that
+  service reserves the tail before admitting the second fragment and adds
+  it only after the final CSR launch. This avoids an old-map poll that
   might already address the new interface. The synthetic timing value is
   a fixture input, with no silicon measurement behind it. The new-map
   BYTE_TEST read is the first access after switch. For a compatible-to-
@@ -66,13 +68,24 @@ the sampled selector and ALE strap checks after startup.
 - An early check takes no CS. Expiry, reset, short or lost data, a failed
   port switch and unsafe bus release suppress replay. Restore ownership
   and advance generation for uncertain writes. The next generation
-  selects boot before any bus access. The module retains possible copy
+  selects boot before any bus access. An HBI release or partial-transfer
+  fault blocks port switching until the owner reports an external reset
+  and advances the generation. The shared recovery check covers both HBI
+  endpoints, including the inactive one. The module retains possible copy
   and acknowledgement effects, outstanding CSR or EEPROM state and
   failed cleanup separately. It acquires no EEPROM or MI claim, starts
   no FIFO or MI engine, opens no process buffer, and retains no async
   transfer. See the [recovery table](../architecture.md#recovery).
 
 ### Host vectors
+
+The independent review reproduced two failures on both parts. The
+handoff charged the final CSR tail against both writes of the last
+fragment, exhausting a valid deadline. A loaded HBI release fault let a
+generation change select the boot port while the HBI binding still
+required an external reset. The added vectors cover the tight valid
+deadline and successful reloading after simulated bus isolation and
+external reset.
 
 - The model runs every selector on both parts, including the independent
   indexed and demultiplexed `001` cases, both Microchip SPI map directions,
@@ -94,8 +107,7 @@ the sampled selector and ALE strap checks after startup.
 
 - Strict GCC C++17 Release passed 66/66 default, 66/66 emulation-only and
   67/67 all-feature suites. All-feature Debug passed 67/67 with trapping
-  UBSan and libstdc++ assertions. The final handoff refinements passed
-  focused reruns in the affected builds. Inventory reconciliation uses a
+  UBSan and libstdc++ assertions. Inventory reconciliation uses a
   registered test in every build. The emulation-only build verifies the
   literal selector table and the all-feature build exercises every port.
   The fixture size assertion includes
@@ -104,10 +116,12 @@ the sampled selector and ALE strap checks after startup.
   behavior remains unverified.
 - PlatformIO Core and the pinned IDF Component Manager each packed and
   verified 93 files. Both exported-target and source-list consumers and
-  the final selector vectors passed from the extracted inputs. Default
-  consumers, isolated headers and the standalone and omitted clients also
-  passed. The archive review found no writable storage or unexpected
-  imports. The default archive omits the emulation executor. The separate
+  the final selector vectors passed from the extracted inputs. The earlier
+  default consumer, isolated header and standalone evidence covers the
+  unchanged default library inputs. The CMake change since that evidence
+  registers the host vector and leaves consumer configuration intact.
+  The archive review found no writable storage or unexpected imports.
+  The default archive omits the emulation executor. The separate
   PlatformIO native runner retains its earlier evidence from prompt 61.
 - The pinned ESP-IDF v6.1.1 toolchain compiled all 56 extracted component
   units and linked the feature-off ESP32-S3 bring-up and the feature-on
@@ -117,9 +131,11 @@ the sampled selector and ALE strap checks after startup.
   the installed wrapper lacks `esp-clangd`, as recorded in prompt 62.
 - Repository metadata, 21 repository tests, inventory rejection tests,
   prompt validation, whitespace and 32 cached reference hashes passed.
-  Logs, JUnit XML, package extractions and target images are under
-  `C:/esp/build/p63`. Source and vector reviews were performed in this
-  session. AgentCore owns Git writes and publication.
+  The reproduced failures, replay logs, JUnit XML, package extractions
+  and target images are under `C:/esp/build/p63/audit`.
+  The earlier default consumer and isolation evidence is under
+  `C:/esp/build/p63`. Source and vector reviews were performed
+  independently in this session. AgentCore owns Git writes and publication.
 
 ### Scope
 

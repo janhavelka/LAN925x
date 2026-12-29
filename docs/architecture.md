@@ -1961,19 +1961,23 @@ returns `checkAfterUs` and takes no CS before that time. The service observes
 three microsecond ticks before polling a staged data write and again after
 confirming its completion, covering the 1.5 µs gap despite tick rounding.
 For an explicit handoff from `80h`, declare `csrTailUs` as the completion
-bound for the final CSR write after launch. The handoff waits that bound
-plus the quiet gap and then switches. It checks BYTE_TEST in the new
-framing before acknowledging. A same-map CSR handoff can confirm the tail
+bound for the final CSR write after launch. The service reserves the bound
+before starting the final fragment. The handoff waits that bound plus the
+quiet gap after the final launch and then switches. It checks BYTE_TEST in
+the new framing before acknowledging. A same-map CSR handoff can confirm the tail
 with the CSR completion read after switching. Case 83 must verify the
 declared tail bound and the data-to-configuration transition on the chip.
 After a new reset generation the service selects boot before any exchange.
+An HBI fault that requires external reset blocks switching and bus cycles
+until the owner reports that reset and advances the generation.
 For 16-bit HBI a step makes at most twelve bus cycles, including indexed
 addressing and three compatible CSR DWORD exchanges. Each cycle has at most
 three bus callbacks plus bounded clock observations.
 Callers should schedule the next check at or after the returned timestamp.
 For a CSR poll limit `n`, a request poll uses at most `1 + 4*(n + 3)`
 exchanges. Each supplied data unit and the acknowledgement use at most
-`2*(n + 3)` exchanges, including the busy guard. The caller can call
+`2*(n + 3)` exchanges, including the busy guard. An explicit handoff also
+reads BYTE_TEST once on the selected endpoint. The caller can call
 `check` while preparing a response to detect expiry or reset without SPI
 traffic. Expiry releases the session and reports the outstanding request.
 When a write or CSR launch is uncertain, restore bus ownership and use a

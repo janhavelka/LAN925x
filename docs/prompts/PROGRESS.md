@@ -127,5 +127,7 @@ The independent review verified busy checks between data writes, expiry
 without an answer, and invalidation of FIFO recovery after reset.
 
 Prompt 63's [`emulation-modes`](../reports/prompt_63.md) covers all six
-selectors, configuration validation and port handoff. Case 83 owns
-pre-READY write, upper data byte and timing measurements.
+selectors, configuration validation and port handoff. The independent
+review verified the final CSR tail budget and the external reset gate
+across both HBI endpoints. Case 83 owns pre-READY write, upper data byte
+and timing measurements.

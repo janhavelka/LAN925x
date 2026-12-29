@@ -264,6 +264,22 @@ EepromEmulationResult Controller::EepromEmulation::poll(std::int64_t deadlineUs,
     owner_.busy_ = true;
     auto now = owner_.port_.observe(owner_.port_.context);
     owner_.busy_ = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    // Both endpoints share the physical bus and transfer counter. Check
+    // quarantine before reconfiguring pins or admitting any bus cycles.
+    if (const auto* pair = std::get_if<EmulationParallelPorts>(owner_.emulationPorts_)) {
+        for (auto* bus : {pair->boot, pair->loaded}) {
+            if (!bus->faultGeneration_) continue;
+            if (!bus->externalReset_ || bus->faultGeneration_ == now.generation) {
+                auto result = outcome(op, Code::Invalidated);
+                result.detail.open.parallelResetRequired = true;
+                return result;
+            }
+            bus->faultGeneration_.reset();
+            bus->externalReset_ = false;
+        }
+    }
+#endif
     if (owner_.revokedGeneration_ == now.generation) return outcome(op, Code::Invalidated);
     if (now.nowUs < 0 || now.nowUs < owner_.last_.nowUs) {
         owner_.state_ = AccessState::Closed;
@@ -292,13 +308,6 @@ EepromEmulationResult Controller::EepromEmulation::poll(std::int64_t deadlineUs,
         }
         now = owner_.last_;
     }
-#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-    if (auto* bus = owner_.parallelBinding(); bus && bus->faultGeneration_) {
-        if (bus->faultGeneration_ == now.generation) return outcome(op, Code::Invalidated);
-        bus->faultGeneration_.reset();
-        bus->externalReset_ = false;
-    }
-#endif
     if (owner_.revokedGeneration_ || now.generation != owner_.last_.generation) {
         owner_.abortable_.reset();
         owner_.fifoOpen_ = {};
@@ -547,7 +556,7 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
         if (step_ == Step::Supply && d.phase == OperationPhase::CsrLaunch) {
             mayHaveWritten_ = true;
             if (switchingTail) step_ = Step::SwitchGap;
-            (void)hold(tailUs);
+            (void)hold(switchingTail ? tailUs : 0);
         }
         return result_;
     }
