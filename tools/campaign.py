@@ -123,6 +123,11 @@ def admit(p):
         require(type(p["option"]) is dict and type(p["option"].get("variant")) is str,
                 "optional variant")
     reference = optional_profile(p["option"]["variant"]) if optional else sample_profile()
+    declared = type(p) is dict and "fixture_declaration_sha256" in p
+    if declared:
+        require(p.get("source") == "serial" and type(p["fixture_declaration_sha256"]) is str
+                and re.fullmatch("[0-9a-f]{64}", p["fixture_declaration_sha256"]), "fixture declaration digest")
+        reference["fixture_declaration_sha256"] = ""
     keys(p, reference, "unknown or missing admission field")
     for key, example in reference.items():
         value = p[key]
@@ -188,7 +193,8 @@ def admit(p):
                 and p["directions"] == reference["directions"] and p["irq_drive"] == "open-drain-low",
                 "conflicting or unsupported pins")
     keys(p["safety"], SAFETY, "safety declaration")
-    require(all(v is True for v in p["safety"].values()), "admission refused")
+    require(all(v is (not declared or k != "permission") for k, v in p["safety"].items()),
+            "admission refused")
     for key, choices in (("equipment", EQUIPMENT + (OPTIONS_EQUIPMENT if optional else ())),
                          ("approvals", APPROVALS + (OPTIONS_APPROVALS if optional else ()))):
         values = p[key]
@@ -412,6 +418,11 @@ def compare_capture(p, trial, data):
     if trial["case"] == 65 and "option" in p:
         data = data.copy()
         check_admission(p, data.pop("option_setup", None))
+    if trial["case"] == 65 and "fixture_declaration_sha256" in p:
+        # Declared interlocks describe the setup. The observation records
+        # permission obtained separately through the attended gate.
+        expected = trial["expected"]
+        trial = dict(trial, expected=dict(expected, safety=dict(expected["safety"], permission=True)))
     if trial["case"] >= 75:
         return compare_option(p, trial, data)
     return compare(p, trial, data)
@@ -630,6 +641,31 @@ def import_records(path):
             yield decode(line)
 
 
+def authorization_template(bundle):
+    from campaign_bundle import fixture_ref
+    return dict(operator=None, bundle=None, profile_seal=bundle["seal"], fixture_ref=fixture_ref(bundle["profile"]),
+                firmware_sha256=None, prerequisites={})
+
+
+def write_preparation(directory, bundle):
+    from campaign_firmware import board_header, option_flags
+    from campaign_bundle import baseline_flags
+    require(not (directory / "private.jsonl").exists() and not (directory / "frozen.json").exists(),
+            "use a fresh workspace")
+    write(directory / "frozen.json", bundle)
+    with (directory / "BoardConfig.h").open("x", encoding="utf-8") as output:
+        output.write(board_header(bundle))
+    p = bundle["profile"]
+    flags = option_flags(p) if "option" in p else baseline_flags(bundle)
+    with (directory / "build-flags.txt").open("x", encoding="utf-8") as output:
+        output.writelines(flag + "\n" for flag in flags)
+    if p["source"] == "serial":
+        write(directory / "authorization-template.json", authorization_template(bundle))
+    with (directory / "worksheet.jsonl").open("x", encoding="utf-8") as out:
+        for record in forms(bundle):
+            out.write(encode(record) + "\n")
+
+
 def campaign(mode, directory, variant=None, *, cases=None):
     require(directory is not None, "campaign needs --workspace")
     directory = directory.resolve()
@@ -642,23 +678,8 @@ def campaign(mode, directory, variant=None, *, cases=None):
         return
     bundle = freeze(read(profile), cases)
     if mode == "prepare":
-        from campaign_firmware import board_header, option_flags
-        from campaign_bundle import baseline_flags, fixture_ref
-        require(not raw.exists() and not frozen.exists(), "use a fresh workspace")
-        write(frozen, bundle)
-        with (directory / "BoardConfig.h").open("x", encoding="utf-8") as output:
-            output.write(board_header(bundle))
-        p = bundle["profile"]
-        flags = option_flags(p) if "option" in p else baseline_flags(bundle)
-        with (directory / "build-flags.txt").open("x", encoding="utf-8") as output:
-            output.writelines(flag + "\n" for flag in flags)
-        if p["source"] == "serial":
-            write(directory / "authorization-template.json",
-                  dict(operator=None, bundle=None, profile_seal=bundle["seal"], fixture_ref=fixture_ref(p),
-                       firmware_sha256=None, prerequisites={}))
-        with (directory / "worksheet.jsonl").open("x", encoding="utf-8") as out:
-            for record in forms(bundle):
-                out.write(encode(record) + "\n")
+        require("fixture_declaration_sha256" not in bundle["profile"], "prepare with campaign_fixture.py")
+        write_preparation(directory, bundle)
         return
     require(encode(read(frozen)) == encode(bundle), "changed campaign inputs")
     # Check the final request as well. A replay has no following issue

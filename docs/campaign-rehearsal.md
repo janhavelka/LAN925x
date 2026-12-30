@@ -50,6 +50,8 @@ pointing to the prepared session and an `image` entry in the same format as
 an image row. Paths may be absolute or relative to the catalogue. Use an
 empty list for a rehearsal-only freeze. The resulting manifest binds each
 reviewed profile seal to the binary and ELF hashes without recording paths.
+Use the [private fixture preparation workflow](../examples/esp_idf_bringup/README.md#private-fixture-preparation)
+to generate and verify the fixture catalogue entry from a blank declaration.
 
 The toolchain record names `source_revision`, `esp_idf`, `compiler`,
 `linker`, `python`, `cmake`, `ninja`, `platformio`, `sdk_python` and
@@ -80,14 +82,9 @@ the synthetic and attended files in separate directories.
 This procedure belongs to [94](prompts/94_hil-campaign.md). Before any
 connection, agree on the fixture, exact scope and timed recovery plan.
 Use one authoritative bundle directory for all issued requests. Create
-`sessions/RUN` under that directory, with a unique run name. Complete
-`profile.json` using the matching rehearsal worksheet as the schema.
-Set its source to `serial` and its run to `RUN`, then prepare the workspace
-offline.
-
-```powershell
-python tools/lan925x_hil.py --campaign prepare --workspace C:/esp/build/campaign-run/sessions/RUN
-```
+`sessions/RUN` under that directory, with a unique run name. Start with
+the [blank private declaration](../examples/esp_idf_bringup/README.md#private-fixture-preparation)
+for the selected profile, then check, prepare and compile it offline.
 
 Keep the generated blank `worksheet.jsonl`, header and switches unchanged.
 Fill a working copy and append completed records to `private.jsonl`.

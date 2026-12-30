@@ -14,7 +14,9 @@ BASELINES = {f"compat-{part}-{mhz}": (part, mhz * 1_000_000, 4, 100)
 BASELINES.update({"compat-9254-40-sync0-ack": (9254, 40_000_000, 4, 0),
                   "compat-9254-20-sync1-timed": (9254, 20_000_000, 64, 100),
                   "compat-9254-40-sync1-ack": (9254, 40_000_000, 64, 0)})
-CONTROLS = ("default", "driver-absent", "diagnostic")
+CONTROL_FLAGS = {"default": [], "driver-absent": ["LAN925X_NO_DRIVER=ON"],
+                 "diagnostic": ["LAN925X_EXERCISER=ON"]}
+CONTROLS = tuple(CONTROL_FLAGS)
 MAX_FILE = 64_000_000
 MAX_RECORDS = 4096
 REPORTS = {"campaign-summary.json", "trial-inventory.json", "rehearsal.json",
@@ -300,6 +302,20 @@ def check_tools(tools):
                                                     "component_sha256")), "unverified toolchain")
 
 
+def image_pair(base, flags, expected=None):
+    image, elf = base.with_suffix(".bin"), base.with_suffix(".elf")
+    record = dict(sha256=file_hash(image, 1_048_576), elf_sha256=file_hash(elf), flags=flags)
+    if expected is not None:
+        c.require(record == expected, "changed firmware artifact")
+    data = image.read_bytes()
+    with elf.open("rb") as stream:
+        c.require(data[0] == 0xe9 and stream.read(4) == b"\x7fELF", "firmware format")
+    # The pinned S3 builder embeds the ELF hash in the application descriptor.
+    c.require(data[32:36] == bytes.fromhex("3254cdab") and data[176:208].hex() == record["elf_sha256"],
+              "application and ELF do not match")
+    return data, record
+
+
 def firmware_inputs(catalog_path, bundles, cases):
     catalog = c.read(catalog_path)
     c.keys(catalog, ("toolchains", "images", "fixtures"), "firmware catalogue")
@@ -309,19 +325,8 @@ def firmware_inputs(catalog_path, bundles, cases):
 
     def checked_image(row):
         c.keys(row, ("path", "sha256", "elf_sha256", "flags"), "firmware entry")
-        base = catalog_path.parent / row["path"]
-        image, elf = base.with_suffix(".bin"), base.with_suffix(".elf")
-        c.require(file_hash(image, 1_048_576) == row["sha256"] and file_hash(elf) == row["elf_sha256"],
-                  "changed firmware artifact")
-        data = image.read_bytes()
-        with elf.open("rb") as stream:
-            c.require(data[0] == 0xe9 and stream.read(4) == b"\x7fELF", "firmware format")
-        # The pinned S3 image builder writes the ELF hash at offset 0xb0
-        # in the application descriptor. Independently hashed files can
-        # still be from two different builds.
-        c.require(data[32:36] == bytes.fromhex("3254cdab") and data[176:208].hex() == row["elf_sha256"],
-                  "application and ELF do not match")
-        return data, {k: row[k] for k in ("sha256", "elf_sha256", "flags")}
+        return image_pair(catalog_path.parent / row["path"], row["flags"],
+                          {k: row[k] for k in ("sha256", "elf_sha256", "flags")})
 
     result = {}
     for name, row in catalog["images"].items():
@@ -335,8 +340,7 @@ def firmware_inputs(catalog_path, bundles, cases):
             c.require((bundle["seal"].encode() in data) == s3, "firmware selection seal")
         else:
             s3 = False
-            c.require(row["flags"] == {"default": [], "driver-absent": ["LAN925X_NO_DRIVER=ON"],
-                                       "diagnostic": ["LAN925X_EXERCISER=ON"]}[name], "control build flags")
+            c.require(row["flags"] == CONTROL_FLAGS[name], "control build flags")
         c.require((b"campaign %s %lu" in data) == s3, "unexpected campaign selector")
         if name == "diagnostic":
             c.require(b"CONFIRM" in data and b"selftest" in data, "missing diagnostic console")
@@ -352,6 +356,9 @@ def firmware_inputs(catalog_path, bundles, cases):
         p = bundle["profile"]
         c.require(p["source"] == "serial" and bundle["seal"] not in fixtures, "invalid fixture declaration")
         binary, image = checked_image(row["image"])
+        if "fixture_declaration_sha256" in p:
+            from campaign_fixture import verified_fixture
+            c.require(verified_fixture(workspace.resolve(), bundle) == image, "unverified fixture catalogue entry")
         c.require(file_hash(workspace / "firmware.bin", 1_048_576) == image["sha256"],
                   "changed staged fixture firmware")
         if p["adapter"].startswith("s3-"):
@@ -453,8 +460,15 @@ def fixture_ref(p):
 
 def prepared(directory, cases):
     p = c.read(directory / "profile.json")
+    declared = "fixture_declaration_sha256" in p
+    if declared:
+        from campaign_fixture import declared_profile
+        c.require(p == declared_profile(directory), "changed fixture declaration")
     bundle = c.freeze(p, cases)
     c.require(c.encode(c.read(directory / "frozen.json")) == c.encode(bundle), "changed attended profile")
+    if declared:
+        c.require(c.read(directory / "authorization-template.json") == c.authorization_template(bundle),
+                  "changed blank authorization template")
     c.require((directory / "BoardConfig.h").read_text(encoding="utf-8") == board_header(bundle),
               "changed private build declaration")
     flags = option_flags(p) if "option" in p else baseline_flags(bundle)
@@ -478,6 +492,9 @@ def binding(directory, manifest, cases):
               (manifest["seal"], bundle["seal"], fixture_ref(p)), "authorization identity mismatch")
     image = manifest["fixtures"].get(bundle["seal"])
     c.require(image is not None, "fixture image is outside the reviewed bundle")
+    if "fixture_declaration_sha256" in p:
+        from campaign_fixture import verified_fixture
+        c.require(verified_fixture(directory, bundle) == image, "unverified fixture image")
     flags = option_flags(p) if "option" in p else baseline_flags(bundle)
     if p["adapter"].startswith("s3-"):
         c.require(image["flags"] == flags, "fixture feature mismatch")

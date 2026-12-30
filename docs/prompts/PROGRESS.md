@@ -9,7 +9,7 @@ and [chip inventory](../reference/chip-inventory.json).
 | --- | --- | --- |
 | [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | COMPLETE [report](../reports/prompt_87.md) |
 | [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | COMPLETE [report](../reports/prompt_88.md) |
-| [89](89_fixture-configuration.md) | Prepare private fixture declarations and verify the firmware build | NOT_STARTED |
+| [89](89_fixture-configuration.md) | Prepare private fixture declarations and verify the firmware build | COMPLETE [report](../reports/prompt_89.md) |
 | [90](90_campaign-transport.md) | Connect the campaign runner to a bounded serial transport | NOT_STARTED |
 | [91](91_equipment-adapters.md) | Collect independent equipment and peer observations | NOT_STARTED |
 | [92](92_operator-workflow.md) | Guide the operator through approvals, execution and recovery | NOT_STARTED |

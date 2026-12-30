@@ -13,6 +13,73 @@ idf.py -C examples/esp_idf_bringup -B build/declared -D IDF_TARGET=esp32s3 -D LA
 On Windows use a short absolute build path. To link an extracted component
 add `-D LAN925X_ROOT=/absolute/path/to/component` before `build`.
 
+## Private fixture preparation
+
+Use the [declaration tool](../../tools/campaign_fixture.py) with a new,
+private workspace outside the checkout. Use the same leaf name for
+`board.run` and the workspace. Select a compatibility profile such as
+`compat-9254-40`, or one of the
+[optional profiles](../../docs/reports/prompt_87.md#case-coverage).
+
+```powershell
+$workspace = 'C:/esp/build/private-sessions/RUN'
+python tools/campaign_fixture.py template --workspace $workspace --profile compat-9254-40
+# Fill fixture-declaration.json and place the EEPROM image in the workspace.
+python tools/campaign_fixture.py check --workspace $workspace
+python tools/campaign_fixture.py prepare --workspace $workspace
+```
+
+Declare the fitted order code, package, marking, design and silicon revision
+from independent records. Give the schematic, silicon and clock references,
+fitted options, straps, idle levels, rail design values, clock and timing
+limits, isolation interlocks and recovery equipment. For each signal,
+record its ESC package pad, connector reference and contact, and MCU GPIO
+or external adapter channel in their own fields. Use the signal direction
+for the selected profile, which uses host direction for host interfaces.
+Review the mux and continuity against the schematic and the relevant
+package tables. Use an explicit empty list for an intentionally empty list.
+
+Enter an EEPROM path relative to the workspace, its SHA-256 and the image
+origin. The tool checks the file and the selected profile's PDI, EEPROM
+layout, CRC, straps, clock and pin rules. Enter planned actions to choose
+which firmware trials to compile. They grant no authority. The declaration
+specifies the setup and limits. Leave observed values for the worksheet.
+The preparation writes `BoardConfig.h`, `build-flags.txt`, a blank
+`worksheet.jsonl` and an unsigned `authorization-template.json`.
+Keep these originals together. Use a fresh workspace for a changed setup.
+
+In the pinned ESP-IDF **6.1.1** environment, use its console Python
+with the installed CMake 4.0.3, Ninja 1.12.1 and Xtensa GCC 15.2.0 on
+`PATH`. The builder verifies the SDK revision and its submodules,
+uses an isolated SDK configuration, disables component downloads and
+checks the generated board, feature definitions, image, ELF and selector.
+
+```powershell
+python tools/campaign_fixture.py build --workspace $workspace
+python tools/campaign_fixture.py verify --workspace $workspace
+```
+
+Build an equipment-only fixture with the same driver-absent control used
+by the private image catalogue. Keep this control workspace for subsequent
+verification. The default and diagnostic controls are available through
+the same `control` command with their respective profile names.
+
+```powershell
+$control = 'C:/esp/build/private-sessions/driver-absent'
+python tools/campaign_fixture.py control --profile driver-absent --workspace $control
+python tools/campaign_fixture.py build --workspace $workspace --driver-absent $control
+python tools/campaign_fixture.py verify --workspace $workspace
+```
+
+Add the private `catalogue-entry.json` to the catalogue's `fixtures`
+list. Its paths are relative to the parent of the fixture workspace.
+Adjust the paths if the catalogue lives elsewhere. Stage the generated
+`firmware.bin` and `firmware.elf` together with the private receipts
+and build directory. Keep the declaration, images, worksheet, logs
+and catalogue out of Git. The preparation tool only builds and verifies
+files. Separate operator authorization must bind the reviewed bundle
+and firmware before any attended work.
+
 ## Compatibility capture build
 
 The [offline campaign procedure](../../docs/campaign-baseline.md) generates
