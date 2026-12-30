@@ -154,6 +154,10 @@ the normalized log. The attended command accepts at most 4,096 records
 and 64 MB per log, with 5 MB per record. Keep a separate workspace for
 each changed configuration and archive completed logs.
 
+Use the [equipment export import](campaign-baseline.md#import-independent-equipment-exports)
+to assemble and check the result and restore records against original
+scope, supervisor, peer and external-host records.
+
 ### Serial firmware capture
 
 The file workflow handles admission and equipment-only requests. After

@@ -104,7 +104,7 @@ class Transport(unittest.TestCase):
     def setUpClass(cls):
         cls.cases = cb.recipe_plan()
 
-    def fixture(self, root, faults=frozenset(), permit=True, profile="compat-9254-40"):
+    def fixture(self, root, faults=frozenset(), permit=True, profile="compat-9254-40", equipment=False):
         directory = root / "session"
         data = declaration(directory, profile)
         data["board"]["firmware"] = 86
@@ -189,7 +189,7 @@ class Transport(unittest.TestCase):
 
         def run():
             wire.serial_trial(directory, bundle, auth, self.cases, claim, owner, "fake-endpoint",
-                              factory=lambda _: peer, clock=clock, sleep=clock.sleep,
+                              factory=lambda _: peer, clock=clock, sleep=clock.sleep, equipment=equipment,
                               stopped=None if faults.intersection({"cancel-pending", "stop"}) else
                               lambda: "cancel" in faults and len(peer.tx) == 2)
 
@@ -250,6 +250,25 @@ class Transport(unittest.TestCase):
                     self.assertEqual(report["first_failure"], 2)
                     journal.write_bytes(original)
             (directory / "serial-transcript-2.json").write_text("[]", encoding="utf-8")
+            report, _ = cb.attended_result(directory, bundle, auth, self.cases)
+            self.assertEqual(report["first_failure"], 2)
+
+    def test_equipment_requirement_survives_serial_capture(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory, bundle, auth, peer, invoke = self.fixture(Path(work), equipment=True)
+            invoke()
+            request = c.read(directory / "request-2.json")
+            self.assertEqual(request["acquisition"], "equipment")
+            self.assertEqual(c.read(directory / "permit-2.json")["request"], c.digest(request))
+            self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION])
+            trial = bundle["requests"][1]
+            tag = request["tag"]
+            lines = c.read(directory / "serial-transcript-2.json")
+            saved = c.saved_state(bundle["profile"], trial)
+            wire.append_private(directory, dict(event="result", tag=tag, elapsed_ms=10, transcript=lines,
+                                                observation=c.observation(bundle["profile"], trial)))
+            wire.append_private(directory, dict(event="restore", tag=tag, isolated=True,
+                                                before=saved, after=saved, retired=True, owner_released=True))
             report, _ = cb.attended_result(directory, bundle, auth, self.cases)
             self.assertEqual(report["first_failure"], 2)
 

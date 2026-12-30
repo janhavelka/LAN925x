@@ -494,12 +494,13 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
             row["start_line"] = line + 1
             evidence = []
 
-            def take(event, *fields):
+            def take(event, *fields, optional=()):
                 nonlocal line
                 record = next(records, None)
                 line += 1
                 evidence.append(record)
-                keys(record, ("event", "tag", *fields), f"missing or malformed {event}")
+                extra = tuple(k for k in optional if isinstance(record, dict) and k in record)
+                keys(record, ("event", "tag", *fields, *extra), f"missing or malformed {event}")
                 require(record["event"] == event, f"out of order {event}")
                 return record
 
@@ -548,12 +549,14 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
                     and request.get("transport") == "serial"):
                 require(capture_directory is not None, "missing serial capture directory")
                 expected["transport"] = "serial"
+            if isinstance(request, dict) and request.get("acquisition") == "equipment":
+                expected["acquisition"] = "equipment"
             require(encode(request) == encode(expected), "wrong command")
             if p["source"] == "serial":
                 require(issued is not None, "missing request ledger")
                 require(encode(issued(trial["request"])) == encode(request), "unissued or changed request")
             fields = ["transcript"] if p["source"] == "serial" else []
-            result = take("result", "elapsed_ms", "observation", *fields)
+            result = take("result", "elapsed_ms", "observation", *fields, optional=("equipment",))
             require(encode(result["tag"]) == encode(tag) and type(result["elapsed_ms"]) is int
                     and 0 < result["elapsed_ms"] <= p["limits"]["wait_ms"], "lost or late result")
             row["metrics"] = compare_capture(p, trial, result["observation"])
@@ -597,6 +600,15 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
                 require(not row["metrics"]["misses"] and
                         row["metrics"]["bytes_s"] >= p["limits"]["min_bytes_s"], "load limit")
             restored = take("restore", "isolated", "before", "after", "retired", "owner_released")
+            equipment = capture_directory is not None and (capture_directory / f"equipment-{trial['request']}").exists()
+            if request.get("acquisition") == "equipment" or equipment or "equipment" in result:
+                require(equipment, "missing private equipment exports")
+                from campaign_equipment import evidence as equipment_evidence
+                try:
+                    captured = equipment_evidence(capture_directory, bundle, trial, admission, request)
+                except OSError as error:
+                    raise ValueError("unavailable equipment input") from error
+                require(encode(captured) == encode((result, restored)), "changed equipment observation or restoration")
             require(encode(restored["tag"]) == encode(tag) and restored["isolated"] is True
                     and restored["retired"] is True and restored["owner_released"] is True
                     and saved == restored["before"] == restored["after"], "restoration failed")
@@ -676,7 +688,7 @@ def write_preparation(directory, bundle):
             out.write(encode(record) + "\n")
 
 
-def campaign(mode, directory, variant=None, *, cases=None):
+def campaign(mode, directory, variant=None, *, cases=None, equipment=False):
     require(directory is not None, "campaign needs --workspace")
     directory = directory.resolve()
     profile = directory / "profile.json"
@@ -700,7 +712,10 @@ def campaign(mode, directory, variant=None, *, cases=None):
     if mode == "issue":
         require(bundle["profile"]["source"] == "model", "serial issuance requires the attended bundle gate")
         require(not (directory / "summary.json").exists(), "campaign closed")
-        request = evaluate(bundle, import_records(raw), issue=True, issued=issued, cases=cases)
+        request = evaluate(bundle, import_records(raw), issue=True, issued=issued, cases=cases,
+                           capture_directory=directory)
+        if equipment:
+            request["acquisition"] = "equipment"
         path = directory / f"request-{request['tag']['request']}.json"
         write(path, request)
         print(encode(request))

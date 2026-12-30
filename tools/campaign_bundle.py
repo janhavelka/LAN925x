@@ -611,7 +611,7 @@ def issue_request(directory, bundle, auth, claim, owner, request, prefix):
     c.write(path, request, durable=True)
 
 
-def attend(directory, manifest_path, expected, finish=False, inspect=False, *, endpoint=None):
+def attend(directory, manifest_path, expected, finish=False, inspect=False, *, endpoint=None, equipment=False):
     cases = recipe_plan()
     manifest_path = manifest_path.resolve()
     manifest = verify_manifest(manifest_path, expected, cases)
@@ -629,7 +629,7 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False, *, e
     if endpoint is not None:
         from campaign_transport import serial_trial
         c.require("fixture_declaration_sha256" in bundle["profile"], "serial requires a verified fixture declaration")
-        serial_trial(directory, bundle, auth, cases, claim, owner, endpoint)
+        serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, equipment=equipment)
         print("Serial capture retained for independent comparison")
         return
     if finish:
@@ -646,6 +646,8 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False, *, e
         print("Profile compared; physical review required")
         return
     expected_request, prefix = attended_result(directory, bundle, auth, cases, issue=True)
+    if equipment:
+        expected_request["acquisition"] = "equipment"
     n = expected_request["tag"]["request"]
     path = directory / f"request-{n}.json"
     c.require(not path.exists(), "issued request is still unresolved; never repeat it")

@@ -122,6 +122,74 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    owner whose completion is in doubt. Follow the [recovery table](architecture.md#recovery)
    and require an independent decision before any further admission.
 
+## Import independent equipment exports
+
+Use the [campaign CLI](../tools/lan925x_hil.py) with the private session
+workspace and the ordinal from its frozen request table. The plan lists
+each required source, its worksheet fields and units, the time budgets,
+the restore channels and the actions requiring separate authority.
+The scope or logic analyzer owns the remaining trace fields after the
+dedicated supervisor, peer, reader, programmer and external-host
+fields are assigned. Auxiliary equipment listed in a trial also
+supplies its own trigger record. The peer-only paths and case 65 have
+empty target command lists. Case 74 derives its evidence from completed
+comparisons. A frozen exclusion is displayed with its existing reason.
+
+```powershell
+python tools/lan925x_hil.py --campaign equipment-plan --workspace $session --request 2
+python tools/lan925x_hil.py --campaign equipment-import --workspace $session --request 2
+```
+
+Add `--equipment` when inspecting and issuing the file request, or
+when selecting the serial workflow. A model uses the same flag with
+`--campaign issue`. This binds the acquisition requirement to the
+issued request and, for attended work, its permit.
+Place the exports in `equipment-N/` within the private session. Import
+uses the current admission and issued request at the end of
+`private.jsonl`. It validates the measurements and restoration with the
+ordinary replay comparators, then writes `equipment-records-N.json`
+with the result and restore records. Keep the original exports. Append
+the two records in order for the next replay. Missing evidence stops the
+current request and its dependents.
+
+The version 1 export is UTF-8 JSON with duplicate keys refused. Use this
+format directly for a recorded worksheet or translate a vendor export
+into it and keep the original alongside it. The importer reads bounded
+files and performs no equipment I/O.
+
+| File | Required contents |
+| --- | --- |
+| `setup.json` | `format: 1`, the complete issued `tag`, `fixture` (the canonical profile digest described in the [optional build guide](../examples/esp_idf_bringup/README.md#optional-campaign-builds)), a shared `origin` for the verified time reference, `mode` (`recorded` for a declared fixture or `simulated` for a model), the profile's `calibration_set`, and `instruments` keyed by the plan's roles. Each instrument declares its identifier, calibration reference, signed `offset_ps`, `uncertainty_ps` and two-element `valid_ps` interval in the common time reference. |
+| `ROLE.json` | The same format, tag, fixture, origin and mode. Include `role`, its planned `adapter`, the declared `instrument`, `calibration` and `uncertainty_ps`, and `markers_ps` with local `armed`, `start` and `end` timestamps. Supply exactly one `samples` entry for each planned field with 1-based `seq`, local `at_ps`, `field`, `unit` and `value`. A `worksheet` unit preserves the existing field format, including the individual units in a compound trace. Add the SHA-256 of `ROLE.raw` as `original_sha256` when retaining a native export. Use null when the JSON itself is the original. |
+| `supervisor.json` | The role export adds `lifecycle` with `setup_ps`, `abort_ps` (null for ordinary completion) and `restored_ps` in the common time reference. Record independent `stop_available`, `isolated`, `retired` and `owner_released` booleans. Include the `before` and `after` bytes for every restore channel, and a `stimuli` list of approved `action` and common `at_ps` pairs. An observation without stimulus uses an empty list. |
+| `authority.json` | For a plan with active permissions, record the separate operator decision with `operator`, the plan's ordered `actions`, canonical `request` and `admission` digests, the same `origin` and common `approved_ps` timestamp. The decision must precede stimulus. |
+| `console.json` | For a file-issued fixture request with target commands, the existing ordered array of firmware lines. A marked serial request uses its existing verified transport transcript. Equipment-only requests carry an empty transcript. |
+
+Use the same observed synchronization events across sources. Add each
+declared offset to its local timestamps. All sources must intersect at
+each marker within their calibrated uncertainty, and each reading must
+fall inside its capture window. Verify clock alignment independently
+before declaring the offsets. The importer checks setup, operation,
+abort and restoration budgets against the supervisor timeline.
+For a planned abort, round the worksheet's `fault_us` down from the
+common trigger. Preserve the precise timestamp in `abort_ps`.
+Keep an independent stop and restoration means for active equipment.
+The import commands only check the recorded lifecycle and authority.
+The limits are 8 MB per export and 32 MB per request.
+
+Generate and run executable sample files outside the checkout.
+The samples cover scope traces, power and supervisor observations,
+a peer-only path, external-host exports and a planned abort.
+
+```powershell
+$samples = 'C:/esp/build/equipment-samples'
+python tests/test_campaign_equipment.py --samples $samples
+python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/admission" --request 1
+python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/peer" --request 2
+python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/external-host" --request 2
+python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/external-abort" --request 10
+```
+
 ## Capture sequence and independent references
 
 1. **65 and 66.** With the fixture admitted, use a separate run for

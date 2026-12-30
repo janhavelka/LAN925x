@@ -297,7 +297,7 @@ class Exchange:
 
 
 def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
-                 factory=None, clock=time.monotonic, sleep=time.sleep, stopped=None):
+                 factory=None, clock=time.monotonic, sleep=time.sleep, stopped=None, equipment=False):
     settings = c.read(directory / "serial-endpoint.json")
     c.require(type(endpoint) is str and endpoint.strip() and endpoint == endpoint.strip()
               and settings == dict(endpoint=endpoint, fixture_ref=auth["fixture_ref"], reset_lines_isolated=True)
@@ -374,6 +374,8 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             # Bind serial capture to both the approved digest and the durable
             # request. Missing sidecars must never turn it into file issuance.
             request = dict(c.request_for(trial, admission["tag"]), transport="serial")
+            if equipment:
+                request["acquisition"] = "equipment"
             prefix = history.hexdigest()
             c.require(len(request["commands"]) == 2 and request["commands"][0] == "campaign",
                       "wrong serial request framing")
@@ -388,6 +390,8 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             exchange.check(handshake)
             # A separately produced permit must still cover the current journal.
             current, current_prefix = cb.attended_result(directory, bundle, auth, cases, issue=True)
+            if equipment:
+                current["acquisition"] = "equipment"
             c.require(dict(current, transport="serial") == request and current_prefix == prefix,
                       "changed serial admission")
             c.require(not exchange.read(handshake), "unexpected bytes before confirmation")
