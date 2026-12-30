@@ -148,6 +148,9 @@ class OperatorTests(unittest.TestCase):
             request = c.read(root / "request-2.json")
             self.assertEqual(permit["request"], c.digest(request))
             self.assertEqual(permit["through_admission"], op.history_digest(work.records()[:-1]))
+            self.assertEqual(choice.shown[0]["permit"], c.digest(permit))
+            self.assertEqual(choice.shown[0]["commands"], ["campaign", "86 53 2 CONFIRM"])
+            self.assertEqual(choice.shown[0]["fixture"], work.auth["fixture_ref"])
             timing = c.read(root / "operator-decision-2.json")
             journal = list(c.import_records(root / "transport-2.jsonl"))
             writes = [r["monotonic_ns"] for r in journal if r["event"] == "write"]
@@ -165,6 +168,150 @@ class OperatorTests(unittest.TestCase):
                 self.assertNotIn(label, c.encode(report))
             self.assertTrue((root / "operator-review-1.json").is_file())
             self.assertTrue((root / "operator-resume-2.json").is_file())
+            public = cb.reports_for([report], work.cases, "compared")
+            self.assertEqual(public["case-65.json"]["profiles"][0]["trials"], report["rows"][:1])
+            self.assertEqual(public["case-66.json"]["profiles"][0]["trials"][0], report["rows"][1])
+            for label in ("private-operator", "private-reviewer", "fake-endpoint", "private-source", "displayed_ns"):
+                self.assertNotIn(label, c.encode(public))
+
+    def test_file_approval_cannot_outlive_its_draft_or_window(self):
+        for fault in ("draft", "expired", "replay"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve() / "session"
+                work, clock = self.initial(root)
+                work.run("admit")
+
+                def edit():
+                    path = root / "operator-admission.json"
+                    changed = c.read(path)
+                    changed["setup"]["rail_mv"] += 1
+                    path.write_text(c.encode(changed), encoding="utf-8")
+
+                if fault == "replay":
+                    work.run("run", terminal=Decision(clock))
+                    self.collect(work, "admission")
+                    path = root / "operator-decision-1.json"
+                    row = c.read(path)
+                    row.update(decision_ns=500_000_000_000, deadline_ns=501_000_000_000)
+                    path.write_text(c.encode(row), encoding="utf-8")
+                    self.assertEqual(work.status()["completed"], [])
+                else:
+                    choice = Decision(clock, delay=60 if fault == "expired" else 1,
+                                      on_answer=edit if fault == "draft" else None)
+                    with self.assertRaises(ValueError):
+                        work.run("run", terminal=choice)
+                    self.assertFalse((root / "request-1.json").exists())
+                self.assertEqual(work.status()["first_failure"], 1)
+
+    def test_review_cannot_be_skipped_by_switching_to_manual_issuance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work, clock = self.initial(root)
+            work.run("admit")
+            work.run("run", terminal=Decision(clock))
+            self.collect(work, "admission")
+            self.assertEqual(work.status()["review_request"], 1)
+            peer = self.attach(work, clock)
+            claim, owner = cb.fixture_claim(root, work.bundle, work.auth)
+            with self.assertRaisesRegex(ValueError, "guided"):
+                op.serial_trial(root, work.bundle, work.auth, work.cases, claim, owner, "fake-endpoint",
+                                factory=lambda _: peer, clock=clock, sleep=clock.sleep)
+            self.assertEqual(peer.opened, 0)
+            admission = self.admission(work.bundle, 2, 53, peer.greeting.decode("ascii").strip())
+            op.append_private(root, admission)
+            req, prefix = cb.attended_result(root, work.bundle, work.auth, work.cases, issue=True)
+            c.write(root / "permit-2.json", cb.permit_for(work.auth, work.bundle, req, prefix))
+            with self.assertRaisesRegex(ValueError, "guided"):
+                cb.issue_request(root, work.bundle, work.auth, claim, owner, req, prefix)
+            self.assertFalse((root / "request-2.json").exists())
+
+    def test_change_during_durable_issuance_never_confirms(self):
+        for change in ("decision", "history", "pause"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temp:
+                work, clock, peer = self.after_admission(Path(temp).resolve())
+                work.run("admit")
+                issue = cb.issue_request
+
+                def alter(*args):
+                    issue(*args)
+                    if change == "history":
+                        records = work.records()
+                        records[-1]["setup"]["rail_mv"] += 1
+                        work.raw.write_text("".join(c.encode(r)+"\n" for r in records), encoding="utf-8")
+                    elif change == "decision":
+                        path = work.directory / "operator-decision-2.json"
+                        row = dict(c.read(path), displayed_ns=0, decision_ns=1)
+                        path.write_text(c.encode(row), encoding="utf-8")
+                    else:
+                        c.write(work.directory / "operator-pause-2.json", {})
+
+                with patch.object(cb, "issue_request", side_effect=alter), self.assertRaises(ValueError):
+                    self.serial(work, peer, Decision(clock))
+                self.assertEqual(peer.tx, [b"campaign\n"])
+                self.assertEqual(work.status()["first_failure"], 2)
+                self.assertEqual(peer.closed, 1)
+
+    def test_restart_rechecks_claim_pause_draft_and_stop(self):
+        for fault in ("missing-claim", "resume", "draft", "cancel", "truncated"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
+                work, clock, peer = self.after_admission(Path(temp).resolve())
+                root = work.directory
+                work.run("pause")
+                work.run("resume")
+                work.run("admit")
+                self.assertEqual(work.status()["state"], "action-approval")
+                if fault == "missing-claim":
+                    claim, _ = cb.fixture_claim(root, work.bundle, work.auth)
+                    claim.rename(root / "lost-claim.json")
+                elif fault == "draft":
+                    path = root / "serial-admission.json"
+                    row = c.read(path)
+                    row["setup"]["rail_mv"] += 1
+                    path.write_text(c.encode(row), encoding="utf-8")
+                elif fault == "resume":
+                    for step in ("pause", "resume"):
+                        path = root / f"operator-{step}-2.json"
+                        path.write_text(c.encode(dict(c.read(path), evidence="0"*64)), encoding="utf-8")
+                elif fault == "cancel":
+                    (root / "serial-stop").touch()
+                else:
+                    with work.raw.open("a", encoding="utf-8") as out:
+                        out.write('{"event":')
+                restart = op.Workflow(root, work.bundle, work.auth, self.cases, clock=clock, sleep=clock.sleep)
+                status = restart.status()
+                self.assertEqual(status["state"], "stopped")
+                self.assertFalse(status["permission_granted"])
+                self.assertEqual(status["first_failure"], 2)
+                self.assertTrue(status["recovery"]["independent_checks"])
+                with self.assertRaises(ValueError):
+                    self.serial(restart, peer, Decision(clock))
+                self.assertEqual(peer.opened, 0)
+
+    def test_measurement_preserves_original_and_rejects_known_failure(self):
+        for fault in ("failed", "changed", "malformed"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
+                work, clock, peer = self.after_admission(Path(temp).resolve())
+                work.run("admit")
+                self.serial(work, peer, Decision(clock))
+                folder = export_samples(work.directory, "scope-probe", work.bundle,
+                                        *work.records()[-2:], mode="recorded")
+                path = folder / "supervisor.json"
+                original = c.read(path)
+                if fault == "failed":
+                    original["lifecycle"]["retired"] = False
+                if fault == "malformed":
+                    original["lifecycle"] = None
+                path.write_text(c.encode(original), encoding="utf-8")
+                raw = path.read_bytes()
+                if fault == "changed":
+                    work.run("measure")
+                    original["lifecycle"]["restored_ps"] += 1
+                    path.write_text(c.encode(original), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "recovery"):
+                    work.run("collect" if fault == "changed" else "measure")
+                self.assertEqual((work.directory / "operator-supervisor-2.json").read_bytes(), raw)
+                self.assertEqual(work.status()["first_failure"], 2)
+                self.assertEqual(len(work.records()), 6)
 
     def test_fresh_decisions_on_both_sides_of_expiry(self):
         for late in (False, True):

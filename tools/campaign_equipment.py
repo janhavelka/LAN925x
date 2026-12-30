@@ -260,9 +260,14 @@ def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observ
     c.require(stamp(setup) and 0 <= start - setup <= limits["setup"] and setup <= armed
               and 0 < end - start <= limits["capture"] and timing["stop_available"] is True
               and valid[0] <= setup, "equipment setup, capture or stop budget")
-    if not measurement:
+    if not measurement or restored is not None:
         c.require(stamp(restored) and 0 <= restored - end <= limits["restore"] and restored <= valid[1],
                   "equipment restoration budget")
+    if measurement:
+        c.require(timing["before"] == admission["saved"]
+                  and (timing["after"] is None or timing["after"] == admission["saved"])
+                  and all(timing[key] is None or timing[key] is True for key in ("isolated", "retired", "owner_released")),
+                  "failed restoration at measurement")
     stopped = trial["action"] in ("Cut", "Fault") or (trial["case"] >= 75 and expects_stop(trial))
     if stopped:
         # Worksheet microseconds are rounded down from the common trigger.
@@ -337,7 +342,6 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0, mea
     clocks = []
     instruments = set()
     supervisor = None
-    measured_supervisor = None
     common = ("tag", "fixture", "origin", "mode")
     for role, schema in plan["roles"].items():
         row = read(role + ".json")
@@ -361,10 +365,21 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0, mea
         clocks.append((markers, row["uncertainty_ps"]))
         checked_samples(row["samples"], schema["fields"], row["markers_ps"], observation)
         if role == "supervisor":
-            timing = {k: v for k, v in row["lifecycle"].items()
-                      if k not in ("restored_ps", "isolated", "retired", "owner_released", "after")}
-            measured_supervisor = c.digest(dict(row, lifecycle=timing))
             supervisor = (row["origin"], row["lifecycle"], markers, declared["valid_ps"])
+            if request.get("workflow") == "operator":
+                # Only previously unknown restoration fields can be filled
+                # after measurement. Never replace a recorded failure.
+                snapshot = f"operator-supervisor-{number}.json"
+                original_read, original_hashes = export_reader(directory)
+                original = original_read(snapshot)
+                measured_supervisor = original_hashes[snapshot]
+                if measurement:
+                    c.require(measured_supervisor == hashes["supervisor.json"], "changed supervisor export")
+                else:
+                    for field in ("restored_ps", "isolated", "retired", "owner_released", "after"):
+                        if original["lifecycle"][field] is None:
+                            original["lifecycle"][field] = row["lifecycle"][field]
+                    c.require(c.encode(original) == c.encode(row), "changed original supervisor observation")
     previous = -1
     for key in ("armed", "start", "end"):
         # A common instant must exist and adjacent markers must be distinguishable.
@@ -408,6 +423,7 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0, mea
     if request.get("workflow") == "operator":
         sources = dict(hashes)
         sources["supervisor.json"] = measured_supervisor
+        sources["decision"] = c.digest(c.read(directory / f"operator-decision-{number}.json"))
         result["measurement"] = c.digest(dict(result=result.copy(), sources=sources))
     result["equipment"] = c.digest(hashes)
     return result, dict(event="restore", tag=tag, **restore)
@@ -440,3 +456,4 @@ def import_trial(directory, bundle, number, cases):
     c.require(row["status"] in ("compared", "simulated") and row["end_line"] == count + 2,
               "equipment comparison or restoration failed")
     c.write(directory / f"equipment-records-{number}.json", [result, restored], durable=True)
+    return result, restored

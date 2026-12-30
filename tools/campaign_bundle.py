@@ -512,9 +512,14 @@ def binding(directory, manifest, cases):
 
 
 def permit_for(auth, bundle, request, prefix):
+    n = request["tag"]["request"]
+    actions = bundle["requests"][n-1]["permissions"]
+    if request.get("workflow") == "operator":
+        from campaign_equipment import contract
+        # Include separate equipment drives such as an external host frame.
+        actions = list(dict.fromkeys([*actions, *contract(bundle, n)["actions"]]))
     return dict(bundle=auth["bundle"], operator=auth["operator"], request=c.digest(request),
-                through_admission=prefix,
-                actions=bundle["requests"][request["tag"]["request"]-1]["permissions"])
+                through_admission=prefix, actions=actions)
 
 
 def check_permit(directory, auth, bundle, n, request, prefix):
@@ -523,7 +528,8 @@ def check_permit(directory, auth, bundle, n, request, prefix):
               "missing separate authorization for this admission, action and boot")
     if request.get("workflow") == "operator":
         from campaign_operator import check_decision
-        check_decision(directory, auth, request, expected)
+        return check_decision(directory, auth, request, expected)
+    c.require(not (directory / f"operator-decision-{n}.json").exists(), "missing operator binding")
 
 
 def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), offline=False):
@@ -532,6 +538,7 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), 
     c.require(not (offline and issue), "offline comparison cannot issue")
     prefix = sha256()
     admission = None
+    guided = False
 
     def records():
         nonlocal admission
@@ -542,7 +549,11 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), 
             yield row
 
     def issued(n):
+        nonlocal guided
         request = c.read(directory / f"request-{n}.json")
+        if request.get("workflow") == "operator":
+            guided = True
+        c.require(not guided or request.get("workflow") == "operator", "missing operator approval")
         if not offline:
             check_permit(directory, auth, bundle, n, request, admission)
         elif ("workflow" in request or request.get("acquisition") == "equipment"
@@ -561,6 +572,13 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), 
         return request
 
     report = c.evaluate(bundle, records(), issue=issue, issued=issued, cases=cases, capture_directory=directory)
+    if guided and not issue and report["first_failure"] is None:
+        # Earlier reviews are pinned by the following approval. Bind the
+        # final review to the session report that prerequisite checks replay.
+        last = next(r["request"] for r in reversed(report["rows"]) if r["status"] == "compared")
+        review = directory / f"operator-review-{last}.json"
+        if review.is_file():
+            report["boundary_review"] = c.digest(c.read(review))
     return report, admission
 
 
@@ -617,18 +635,25 @@ def publish_attended(directory, summary, manifest, cases):
     publish(review, reports, cases, "compared")
 
 
-def check_paused(directory, number):
+def guided_session(directory):
+    return any(directory.glob("operator-*-*.json"))
+
+
+def check_paused(directory, number, boundary=None):
     pause = directory / f"operator-pause-{number}.json"
-    if pause.exists():
-        resume = directory / f"operator-resume-{number}.json"
-        c.require(resume.is_file() and c.read(resume) == c.read(pause), "operator workflow is paused")
+    resume = directory / f"operator-resume-{number}.json"
+    if pause.exists() or resume.exists():
+        c.require(pause.is_file() and resume.is_file() and c.encode(c.read(resume)) == c.encode(c.read(pause)),
+                  "operator workflow is paused")
+        if boundary is not None:
+            c.require(c.encode(c.read(resume)) == c.encode(boundary), "stale resumed boundary")
 
 
 def issue_request(directory, bundle, auth, claim, owner, request, prefix):
     n = request["tag"]["request"]
     check_paused(directory, n)
-    if (directory / f"operator-admission-{n}.json").exists():
-        c.require(request.get("workflow") == "operator", "request belongs to the guided workflow")
+    c.require(request.get("workflow") == "operator" or not guided_session(directory),
+              "request belongs to the guided workflow")
     path = directory / f"request-{n}.json"
     c.require(not path.exists(), "issued request is still unresolved; never repeat it")
     c.require((n == 1) != claim.exists(), "inconsistent fixture claim or missing request history")
@@ -668,6 +693,10 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False, *, e
     dependencies = check_prerequisites(directory, bundle, auth, manifest, cases)
     c.require(not (directory / "review.json").exists(), "attended profile closed")
     claim, owner = fixture_claim(directory, bundle, auth)
+    if guided_session(directory):
+        c.require(finish, "continue through the guided operator workflow")
+        from campaign_operator import Workflow
+        Workflow(directory, bundle, auth, cases).run("finish")
     if endpoint is not None:
         from campaign_transport import serial_trial
         c.require("fixture_declaration_sha256" in bundle["profile"], "serial requires a verified fixture declaration")

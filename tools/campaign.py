@@ -552,6 +552,9 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
             if isinstance(request, dict) and request.get("acquisition") == "equipment":
                 expected["acquisition"] = "equipment"
             if isinstance(request, dict) and request.get("workflow") == "operator":
+                require(p["source"] == "serial" and request.get("acquisition") == "equipment"
+                        and bool(trial["send"]) == (request.get("transport") == "serial"),
+                        "missing guided acquisition or transport")
                 expected["workflow"] = "operator"
             require(encode(request) == encode(expected), "wrong command")
             if p["source"] == "serial":

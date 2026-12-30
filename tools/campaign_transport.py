@@ -204,9 +204,12 @@ def check_capture(directory, request, lines, wait_ms):
     c.require(last - selector < GREETING * 1_000_000_000, "late serial greeting")
     take("awaiting-permit")
     awaiting = last
-    take("issued", request=n, digest=c.digest(request))
+    issued = dict(request=n, digest=c.digest(request))
     if request.get("workflow") == "operator":
         decision = c.read(directory / f"operator-decision-{n}.json")
+        issued["decision"] = c.digest(decision)
+    take("issued", **issued)
+    if "decision" in issued:
         c.require(awaiting <= decision["displayed_ns"] <= decision["decision_ns"] <= last
                   and decision["decision_ns"] < decision["deadline_ns"] <= selector + CONFIRM * 1_000_000_000 + 2,
                   "operator decision falls outside the serial exchange")
@@ -317,8 +320,7 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
     trial = bundle["requests"][number - 1]
     c.require(trial["action"] != "External" and p["adapter"].startswith("s3-"), "equipment trial uses file issuance")
     cb.check_paused(directory, number)
-    if (directory / f"operator-admission-{number}.json").exists():
-        c.require(approve is not None, "request belongs to the guided workflow")
+    c.require(approve is not None or not cb.guided_session(directory), "request belongs to the guided workflow")
 
     def check_authority():
         c.require(claim.is_file() and c.read(claim) == owner, "complete file admission before serial")
@@ -400,8 +402,9 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
                 c.require(not exchange.read(handshake), "unexpected bytes before confirmation")
                 exchange.pause(handshake)
 
+            decision = {}
             if approve is not None:
-                approve(request, authorization, handshake, poll)
+                decision["decision"] = approve(request, authorization, handshake, poll)
             while not permit.exists():
                 poll()
             exchange.check(handshake)
@@ -415,15 +418,27 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
                       "changed serial admission")
             c.require(not exchange.read(handshake), "unexpected bytes before confirmation")
             check_authority()
+            if decision:
+                c.require(cb.check_permit(directory, auth, bundle, number, request, prefix) == decision["decision"],
+                          "operator decision changed before issuance")
             exchange.check(handshake)
             cb.issue_request(directory, bundle, auth, claim, owner, request, prefix)
             append_private(directory, request)
-            log("issued", request=number, digest=c.digest(request))
+            log("issued", request=number, digest=c.digest(request), **decision)
             c.require(not exchange.read(handshake), "unexpected bytes during issuance")
             check_authority()
             c.require(journal.is_file() and c.encode(c.read(issued)) == c.encode(request),
                       "missing or changed serial issuance")
-            cb.check_permit(directory, auth, bundle, number, request, prefix)
+            approval = cb.check_permit(directory, auth, bundle, number, request, prefix)
+            if decision:
+                # The durable write and its journal append are separate. A
+                # changed admission or decision here must still prevent TX.
+                history.update((c.encode(request) + "\n").encode())
+                current_history = cb.sha256()
+                for row in cb.checked_records(directory / "private.jsonl"):
+                    current_history.update((c.encode(row) + "\n").encode())
+                c.require(approval == decision["decision"] and current_history.digest() == history.digest(),
+                          "operator decision or private journal changed during issuance")
             response_deadline = clock() + p["limits"]["wait_ms"] / 1000
             exchange.send(line, min(handshake, response_deadline), confirmation=True)
             lines = [greeting, *exchange.response(response_deadline, trial)]
