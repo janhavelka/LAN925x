@@ -219,9 +219,9 @@ def admit(p):
             "inconsistent limits")
 
 
-def freeze(p):
+def freeze(p, cases=None):
     admit(p)
-    cases = plan()["cases"]
+    cases = plan()["cases"] if cases is None else cases
     optional = "option" in p
     admitted_case = definition(p)[0] if optional else None
     selected = [c for c in cases if c["id"] in (65, admitted_case)] if optional else [
@@ -455,9 +455,9 @@ def forms(bundle):
                    retired=None, owner_released=None)
 
 
-def evaluate(bundle, records, *, issue=False, issued=None):
+def evaluate(bundle, records, *, issue=False, issued=None, cases=None):
     p = bundle["profile"]
-    require(encode(freeze(p)) == encode(bundle), "changed profile, trial or limit")
+    require(encode(freeze(p, cases)) == encode(bundle), "changed profile, trial or limit")
     records = iter(records)
     boots = set()
     rows = []
@@ -630,7 +630,7 @@ def import_records(path):
             yield decode(line)
 
 
-def campaign(mode, directory, variant=None):
+def campaign(mode, directory, variant=None, *, cases=None):
     require(directory is not None, "campaign needs --workspace")
     directory = directory.resolve()
     profile = directory / "profile.json"
@@ -640,16 +640,22 @@ def campaign(mode, directory, variant=None):
         directory.mkdir(parents=True, exist_ok=True)
         write(profile, optional_profile(variant) if variant else sample_profile())
         return
-    bundle = freeze(read(profile))
+    bundle = freeze(read(profile), cases)
     if mode == "prepare":
         from campaign_firmware import board_header, option_flags
+        from campaign_bundle import baseline_flags, fixture_ref
         require(not raw.exists() and not frozen.exists(), "use a fresh workspace")
         write(frozen, bundle)
         with (directory / "BoardConfig.h").open("x", encoding="utf-8") as output:
             output.write(board_header(bundle))
-        if "option" in bundle["profile"]:
-            with (directory / "build-flags.txt").open("x", encoding="utf-8") as output:
-                output.writelines(flag + "\n" for flag in option_flags(bundle["profile"]))
+        p = bundle["profile"]
+        flags = option_flags(p) if "option" in p else baseline_flags(bundle)
+        with (directory / "build-flags.txt").open("x", encoding="utf-8") as output:
+            output.writelines(flag + "\n" for flag in flags)
+        if p["source"] == "serial":
+            write(directory / "authorization-template.json",
+                  dict(operator=None, bundle=None, profile_seal=bundle["seal"], fixture_ref=fixture_ref(p),
+                       firmware_sha256=None, prerequisites={}))
         with (directory / "worksheet.jsonl").open("x", encoding="utf-8") as out:
             for record in forms(bundle):
                 out.write(encode(record) + "\n")
@@ -661,8 +667,9 @@ def campaign(mode, directory, variant=None):
         return read(directory / f"request-{number}.json")
 
     if mode == "issue":
+        require(bundle["profile"]["source"] == "model", "serial issuance requires the attended bundle gate")
         require(not (directory / "summary.json").exists(), "campaign closed")
-        request = evaluate(bundle, import_records(raw), issue=True, issued=issued)
+        request = evaluate(bundle, import_records(raw), issue=True, issued=issued, cases=cases)
         path = directory / f"request-{request['tag']['request']}.json"
         write(path, request)
         print(encode(request))
@@ -672,7 +679,7 @@ def campaign(mode, directory, variant=None):
         with raw.open("x", encoding="utf-8") as out:
             for record in model_records(bundle):
                 out.write(encode(record) + "\n")
-    summary = evaluate(bundle, import_records(raw), issued=issued)
+    summary = evaluate(bundle, import_records(raw), issued=issued, cases=cases)
     write(directory / "summary.json", summary)
     require(summary["first_failure"] is None, "campaign stopped, inspect private evidence")
     print(summary.get("variant", "compatibility"), summary["baseline"], len(summary["rows"]),

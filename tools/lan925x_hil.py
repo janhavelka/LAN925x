@@ -427,10 +427,18 @@ async def run(config, record):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--campaign", choices=("sample", "prepare", "simulate", "issue", "replay"),
-                      help="prepare or replay private campaign records offline")
+    mode.add_argument("--campaign", choices=("sample", "prepare", "simulate", "issue", "replay",
+                                            "rehearse", "freeze", "attend"),
+                      help="prepare, rehearse, freeze or review campaign records")
     parser.add_argument("--workspace", type=Path, help="private campaign directory")
-    parser.add_argument("--variant", help="optional profile for campaign sample")
+    parser.add_argument("--variant", help="profile for campaign sample or single-profile rehearsal")
+    parser.add_argument("--artifacts", type=Path, help="verified firmware catalogue for campaign freeze")
+    parser.add_argument("--bundle", type=Path, help="reviewed manifest for attended campaign")
+    parser.add_argument("--bundle-digest", help="reviewed manifest seal from the handoff")
+    parser.add_argument("--live", action="store_true", help="explicit attended request issuance, file-only")
+    attended = parser.add_mutually_exclusive_group()
+    attended.add_argument("--finish", action="store_true", help="close and review the attended profile")
+    attended.add_argument("--inspect", action="store_true", help="show the next authorization without issuing")
     mode.add_argument("--campaign-plan", action="store_true",
                       help="validate and list all HIL cases offline, without opening a device")
     mode.add_argument("--list", action="store_true")
@@ -448,19 +456,39 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     if args.campaign:
-        sample_option = args.campaign == "sample" and args.variant and "--variant" in argv
-        if (not args.workspace or len(argv) != (6 if sample_option else 4) or
-                "--campaign" not in argv or "--workspace" not in argv or (args.variant and not sample_option)):
-            parser.error("use --campaign MODE --workspace DIRECTORY, with --variant only for sample")
+        flags = {"--campaign": args.campaign, "--workspace": args.workspace}
+        if args.campaign in ("sample", "rehearse") and args.variant:
+            flags["--variant"] = args.variant
+        if args.campaign == "freeze":
+            flags["--artifacts"] = args.artifacts
+        if args.campaign == "attend":
+            flags.update({"--bundle": args.bundle, "--bundle-digest": args.bundle_digest, "--live": args.live})
+            if args.finish:
+                flags["--finish"] = True
+            if args.inspect:
+                flags["--inspect"] = True
+        if (not all(flags.values()) or len(argv) != sum(1 if v is True else 2 for v in flags.values())
+                or any(argv.count(key) != 1 for key in flags)):
+            parser.error("invalid campaign arguments; attend requires --live, --bundle and --bundle-digest")
         try:
-            from campaign import campaign
-            campaign(args.campaign, args.workspace, args.variant)
-        except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+            if args.campaign in ("rehearse", "freeze", "attend"):
+                from campaign_bundle import rehearse, freeze_campaign, attend
+                if args.campaign == "rehearse":
+                    rehearse(args.workspace, args.variant)
+                elif args.campaign == "freeze":
+                    freeze_campaign(args.workspace, args.artifacts)
+                else:
+                    attend(args.workspace, args.bundle, args.bundle_digest, args.finish, args.inspect)
+            else:
+                from campaign import campaign
+                campaign(args.campaign, args.workspace, args.variant)
+        except (OSError, ValueError, KeyError, IndexError, TypeError, RecursionError) as error:
             print(f"Campaign refused: {error}", file=sys.stderr)
             return 1
         return 0
-    if args.workspace or args.variant:
-        parser.error("--workspace and --variant require --campaign")
+    if any((args.workspace, args.variant, args.artifacts, args.bundle, args.bundle_digest, args.live,
+            args.finish, args.inspect)):
+        parser.error("campaign options require --campaign")
     if args.campaign_plan:
         if len(argv) != 1:
             parser.error("--campaign-plan takes no other options")

@@ -178,7 +178,10 @@ if(LAN925X_BUILD_TESTS)
     add_test(NAME campaign_options COMMAND "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_options.py"
              $<TARGET_FILE:lan925x_exerciser_tests> $<BOOL:${LAN925X_ENABLE_DIRECT_SPI}>)
+    add_test(NAME campaign_rehearsal COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_bundle.py")
     set_tests_properties(campaign_baseline campaign_options PROPERTIES TIMEOUT 90)
+    set_tests_properties(campaign_rehearsal PROPERTIES TIMEOUT 120)
     add_executable(lan925x_dc_tests tests/test_dc.cpp)
     target_link_libraries(lan925x_dc_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME dc_snapshots COMMAND lan925x_dc_tests)

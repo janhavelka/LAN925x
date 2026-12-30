@@ -224,12 +224,14 @@ class Baseline(unittest.TestCase):
             c.campaign("prepare",path)
             raw = path/"private.jsonl"
             raw.write_text("".join(c.encode(r) + "\n" for r in rows))
-            with self.assertRaises(FileNotFoundError):
+            with self.assertRaises(ValueError):
                 c.campaign("issue",path)
             self.assertFalse((path/"request-2.json").exists())
             c.write(path/"request-1.json",rows[1])
-            c.campaign("issue",path)
-            self.assertEqual(c.read(path/"request-2.json")["commands"], ["campaign", "86 10002 2 CONFIRM"])
+            with self.assertRaisesRegex(ValueError, "attended bundle"):
+                c.campaign("issue",path)
+            request = c.evaluate(bundle, rows, issue=True, issued=lambda n: c.read(path/f"request-{n}.json"))
+            self.assertEqual(request["commands"], ["campaign", "86 10002 2 CONFIRM"])
             # Replay must also verify the ledger, even with no later issue.
             raw.write_text("".join(c.encode(r) + "\n" for r in rows[:4]))
             (path/"request-1.json").write_text(c.encode(dict(rows[1], commands=["other"])))

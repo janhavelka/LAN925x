@@ -91,7 +91,7 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    and generation zero. Copy the full line to `greeting` and its boot to
    all four tags. For a peer-only trial use a unique acquisition number
    and an empty greeting. No host command belongs to that trial.
-5. The offline `--campaign issue --workspace DIRECTORY` checks the existing
+5. The offline model command `--campaign issue --workspace DIRECTORY` checks the existing
    private log through the new admission. It writes one exclusive
    `request-N.json` and prints its compact JSON. This is the second line of
    the record. Persist it before any effect. Only the second command in the

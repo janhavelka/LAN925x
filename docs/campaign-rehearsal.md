@@ -1,0 +1,129 @@
+# Campaign rehearsal and attended handoff
+
+The [case specifications](prompts/README.md#hil-cases) own the procedures.
+The [baseline worksheets](campaign-baseline.md) describe capture channels
+and the [optional profiles](reports/prompt_87.md#case-coverage) identify
+their adapters, limits and negative controls. The runner works on files.
+The independent supervisor, peer, instruments and named operator own
+equipment, isolation and transport.
+
+## Rehearse and freeze
+
+```powershell
+python tools/lan925x_hil.py --campaign rehearse --workspace C:/esp/build/campaign-run
+```
+
+Use a fresh private workspace. This command prepares and imports synthetic
+records for the six compatibility configurations and the entire optional
+matrix. It writes one `case-N.json` per case, `campaign-summary.json`, and
+the per-profile worksheets and summaries. A successful full rehearsal
+has 21 simulated cases and zero physical credit. Add `--variant NAME`
+for a single profile. The single-profile report intentionally leaves
+uncovered cases incomplete. Find names with `--campaign-plan`.
+
+Compile the headers and settings for the reviewed profiles using the
+[pinned SDK build](../examples/esp_idf_bringup/README.md#optional-campaign-builds).
+The freeze catalogue is a private JSON file with `toolchains` and `images`.
+Use an image row for every rehearsal profile plus `default`,
+`driver-absent` and `diagnostic`. Each row supplies the local artifact
+stem `path`, application binary and ELF hashes `sha256` and
+`elf_sha256`, and the ordered CMake `flags` list. Equipment-only
+profiles use the driver-absent artifact. The diagnostic image uses the
+ordinary declared exerciser and its single-case console. Existing
+diagnostic commands remain available through `--list` and `--case`.
+
+The toolchain record names `source_revision`, `esp_idf`, `compiler`,
+`linker`, `python`, `cmake`, `ninja`, `platformio`, `sdk_python` and
+the SHA-256 values `sdk_config_sha256`, `sdk_dependencies_sha256` and
+`component_sha256`. Keep the underlying version and dependency reports
+beside the catalogue. Once the source review and local checks pass, freeze
+the verified artifacts and replay the recorded rehearsal.
+
+```powershell
+python tools/lan925x_hil.py --campaign freeze --workspace C:/esp/build/campaign-run --artifacts C:/esp/build/artifacts.json
+```
+
+Record the printed seal independently of `campaign-bundle.json`.
+Reviewers should retain the manifest and immutable source snapshot.
+Changes in covered source, case definitions or the manifest require a
+new freeze. A new board declaration also requires an independently checked
+firmware build before attendance. Repeat affected tests when source,
+timing, adapter or limits change. Keep the synthetic and attended files in
+separate directories.
+
+## Attended use
+
+This procedure belongs to [89](prompts/89_hil-campaign.md). Before any
+connection, agree on the fixture, exact scope and timed recovery plan.
+Use one authoritative bundle directory for all issued requests. Create
+`sessions/RUN` under that directory, with a unique run name. Complete
+`profile.json` using the matching rehearsal worksheet as the schema.
+Set its source to `serial` and its run to `RUN`. Use the existing
+`--campaign prepare` command to create the private declaration and
+worksheet. Keep the instrument map, complete image and operator identity
+there. The `requests` entries in `frozen.json` give the required gear,
+permissions, preflight conditions, ordered steps and restore channels for
+each profile and trial.
+
+Before the first admission record, review the independent image, part,
+pin directions, idle and interlock levels, fitted options, calibration,
+bench limits and isolation. Build the resulting private header and verify
+its image and seal offline. Place the inspected application at
+`firmware.bin`. External adapter profiles bind the frozen driver-absent
+image. Firmware linking and hash checks do not authorize a connection.
+
+Complete the generated `authorization-template.json` and save it as
+`authorization.json` with the named `operator`, reviewed
+`bundle` seal, `profile_seal` from the generated declaration,
+`fixture_ref` and reviewed `firmware_sha256`. The fixture reference is
+SHA-256 of compact, sorted UTF-8 JSON with the board, assembly, schematic,
+order, marking, design, silicon and package keys from the profile.
+The `prerequisites` object maps each external case dependency to its
+completed session directory name. Prior cases must have reviewed serial
+records for this fixture. A rehearsal cannot satisfy this requirement.
+
+The one attended command is the following. Substitute the retained seal
+and repeat the command once per fresh admission.
+
+```powershell
+python tools/lan925x_hil.py --campaign attend --live --workspace C:/esp/build/campaign-run/sessions/RUN --bundle C:/esp/build/campaign-run/campaign-bundle.json --bundle-digest REVIEWED_SEAL
+```
+
+Append an independently completed admission to `private.jsonl`. Use the
+same command with `--inspect` to obtain the pending permit fields without
+emitting a selector. The operator separately approves the listed actions
+for this boot and saves the authorization object as the named
+`permit-N.json`. Check the distinct approvals in the worksheet before
+signing, including word write, reload, intrusive frames, power, reset,
+scan, or fault injection. Remove `--inspect` to issue the file record.
+Only after that succeeds may the operator transfer its exact command list
+to the matching console. An empty list selects the independent equipment
+step. This command never opens a serial port.
+
+Copy the issued request into the private log, then append the bounded
+result with the original target lines and the independently verified
+restore record. Leave all new outputs inhibited until the case procedure
+and permissions allow otherwise. Use the actual time origin and field
+units from the worksheet. Keep raw instruments and peer records alongside
+the normalized log. The attended command accepts at most 4,096 records
+and 64 MB per log, with 5 MB per record. Keep a separate workspace for
+each changed configuration and archive completed logs.
+
+Pause after verified retirement, release and restoration. Re-admit with a
+fresh boot before the next request. If the owner restarts after a command
+could have taken effect, preserve the saved request and every available
+trace. An unresolved issued request cannot be issued again, including
+after a restart. Isolate the fixture and let the independent operator
+decide how to establish a safe state. Use only a prescribed recovery row
+with complete independent cut, retirement, restore and fresh-admission
+evidence. For a lost reply without that evidence, close the affected
+profile, retain it as stopped, and return to offline preparation before
+another operation on that fixture. Do not retry the disputed command.
+
+Use the attended command with `--finish` to close the run and generate
+the redacted per-case comparison reports. The `campaign-review` directory
+replays the lab's closed sessions and records the overall comparison at
+that point. Those outputs retain status,
+provenance digests, limits, metrics and exclusions. They remain comparison
+records until the independent physical review under 89. The operator
+checks the archived evidence before updating the campaign ledger.
