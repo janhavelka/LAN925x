@@ -16,8 +16,10 @@ covers 234 profiles for cases 75–85. The offline checks exercised 2,537
 optional trials and kept 120 exclusions explicit. All bench results remain open.
 
 The [`campaign-bundle` evidence](../reports/prompt_88.md) covers the 21-case
-offline rehearsal and frozen inputs. The attended measurements remain in
-89 and require fixture-specific authorization.
+offline rehearsal and format 3 freeze. All 243 profiles were checked,
+with 4,987 simulated comparisons and 397 exclusions. The rehearsal
+manifest has no authorized fixtures. All physical measurements remain
+open under 89.
 
 ## HIL cases under 89
 

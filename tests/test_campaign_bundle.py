@@ -3,6 +3,7 @@ from contextlib import redirect_stdout, redirect_stderr
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,57 @@ import campaign_bundle as cb
 from lan925x_hil import main
 
 
+def stub_image(data):
+    header = bytearray(208)
+    header[0] = 0xe9
+    header[32:36] = bytes.fromhex("3254cdab")
+    header[176:208] = cb.sha256(b"\x7fELFtest").digest()
+    return bytes(header) + data
+
+
+INERT = b"Offline. No host probe."
+
+
 class BundleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(work.cleanup)
+        path = Path(work.name) / "rehearsal"
+        cls.full = path
+        with redirect_stdout(StringIO()):
+            if main(["--campaign", "rehearse", "--workspace", str(path)]):
+                raise ValueError("full rehearsal failed")
+
+        # File-format stubs only. The independent clean-copy run uses the
+        # actual pinned SDK binaries and link maps.
+        tools = dict.fromkeys(("compiler", "linker", "python", "cmake", "ninja", "platformio",
+                               "sdk_python"), "test only")
+        tools.update(source_revision="0"*40, esp_idf="051e4c4eb20346e043cdd47bc388fde75ff8af63",
+                     sdk_config_sha256="1"*64, sdk_dependencies_sha256="2"*64, component_sha256="3"*64)
+        images = {}
+        for name in [*cb.BASELINES, *c.VARIANTS, *cb.CONTROLS]:
+            if name in cb.CONTROLS:
+                data, flags = {"default": (INERT, []),
+                               "driver-absent": (INERT, ["LAN925X_NO_DRIVER=ON"]),
+                               "diagnostic": (b"CONFIRM selftest", ["LAN925X_EXERCISER=ON"])}[name]
+            else:
+                b = c.read(path / name / "frozen.json")
+                flags = (path / name / "build-flags.txt").read_text().splitlines()
+                data = (b"campaign %s %lu" + b["seal"].encode() if b["profile"]["adapter"].startswith("s3-")
+                        else INERT)
+            binary, elf = stub_image(data), b"\x7fELFtest"
+            (path / (name + ".bin")).write_bytes(binary)
+            (path / (name + ".elf")).write_bytes(elf)
+            images[name] = dict(path=name, flags=flags, sha256=cb.sha256(binary).hexdigest(),
+                                elf_sha256=cb.sha256(elf).hexdigest())
+        catalogue = path / "test-catalogue.json"
+        c.write(catalogue, dict(images=images, toolchains=tools, fixtures=[]))
+        with redirect_stdout(StringIO()):
+            if main(["--campaign", "freeze", "--workspace", str(path), "--artifacts", str(catalogue)]):
+                raise ValueError("test freeze failed")
+        cls.frozen = c.read(path / "campaign-bundle.json")
+
     def invoke(self, args, status):
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err):
@@ -50,10 +101,16 @@ class BundleTests(unittest.TestCase):
                 "--bundle-digest", seal]
 
     def manifest(self, path, cases, fixtures):
-        body = dict(format=2, sources=cb.source_inputs(), plan=c.digest(cases),
-                    recipes={}, toolchains={}, images={},
-                    fixtures={seal: dict(sha256=cb.sha256(image).hexdigest())
-                              for seal, image in fixtures.items()})
+        body = deepcopy(self.frozen)
+        del body["seal"]
+        for name in cb.REPORTS:
+            shutil.copyfile(self.full / name, path / name)
+        for session in (path / "sessions").iterdir():
+            bundle = cb.prepared(session, cases)
+            key = bundle["seal"]
+            flags = (session / "build-flags.txt").read_text().splitlines()
+            body["fixtures"][key] = dict(sha256=cb.sha256(fixtures[key]).hexdigest(), flags=flags,
+                                         elf_sha256=cb.sha256(b"\x7fELFtest").hexdigest())
         seal = c.digest(body)
         manifest = path / "campaign-bundle.json"
         c.write(manifest, dict(body, seal=seal))
@@ -61,10 +118,8 @@ class BundleTests(unittest.TestCase):
 
     def test_rehearsal_and_redaction(self):
         with tempfile.TemporaryDirectory() as work:
-            path = Path(work) / "rehearsal"
+            path = self.full
             args = ["--campaign", "rehearse", "--workspace", str(path)]
-            with redirect_stdout(StringIO()):
-                self.assertEqual(main(args), 0)
             summary = c.read(path / "campaign-summary.json")
             self.assertTrue(summary["complete"])
             self.assertFalse(summary["physical_credit"])
@@ -75,6 +130,11 @@ class BundleTests(unittest.TestCase):
                 self.assertFalse(report["physical_credit"])
                 self.assertNotIn("synthetic-A", c.encode(report))
                 self.assertNotIn("reader_hex", c.encode(report))
+                if n == 74:
+                    for row in report["profiles"]:
+                        self.assertTrue(row["passed"] and row["measured_hz"])
+                        self.assertEqual(row["consumer_qualification"], "none")
+                        self.assertEqual(set(map(int, row["evidence_by_case"])), set(report["dependencies"]))
             setup = c.read(path / "rehearsal.json")
             self.assertEqual(setup["profiles"], len(cb.BASELINES) + len(c.VARIANTS))
             self.assertIn("restart after possible effect", setup["negatives"])
@@ -89,6 +149,50 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(main(single), 0)
             self.assertFalse(c.read(Path(work) / "single/campaign-summary.json")["complete"])
 
+    def test_incomplete_or_stopped_evidence(self):
+        cases = cb.recipe_plan()
+        cb.verify_manifest(self.full / "campaign-bundle.json", self.frozen["seal"], cases)
+        for key in ("images", "reports", "recipes", "toolchains"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as work:
+                body = dict(self.frozen, **{key: {}})
+                del body["seal"]
+                path = Path(work) / "manifest.json"
+                seal = c.digest(body)
+                c.write(path, dict(body, seal=seal))
+                with self.assertRaises(ValueError):
+                    cb.verify_manifest(path, seal, cases)
+        report = c.read(self.full / "phy-9253/summary.json")
+        self.assertTrue(cb.case_passed(report, 75, "simulated"))
+        row = next(r for r in report["rows"] if r["optional"])
+        row["status"] = "stopped"
+        self.assertFalse(cb.case_passed(report, 75, "simulated"))
+        self.assertFalse(cb.case_passed(report, 75, "compared"))
+        self.assertFalse(cb.publish(None, [report], cases, "simulated")["complete"])
+
+    def test_freeze_inputs(self):
+        outputs = {key: c.read(self.full / key) for key in sorted(cb.REPORTS)}
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work)
+            for name in outputs:
+                shutil.copyfile(self.full / name, path / name)
+            for name in ("case-85.json", "campaign-summary.json", "trial-inventory.json", "rehearsal.json"):
+                with self.subTest(name=name):
+                    (path / name).write_bytes(b"{}")
+                    with self.assertRaisesRegex(ValueError, "changed rehearsal report"):
+                        cb.check_reports(path, outputs)
+                    shutil.copyfile(self.full / name, path / name)
+            # A different ELF can have a valid catalogue digest of its own.
+            catalog = c.read(self.full / "test-catalogue.json")
+            catalog["images"] = {name: catalog["images"][name] for name in cb.CONTROLS}
+            for name in cb.CONTROLS:
+                for suffix in (".elf", ".bin"):
+                    shutil.copyfile(self.full / (name + suffix), path / (name + suffix))
+            (path / "default.elf").write_bytes(b"\x7fELFanother build")
+            catalog["images"]["default"]["elf_sha256"] = cb.file_hash(path / "default.elf")
+            c.write(path / "test.json", catalog)
+            with self.assertRaisesRegex(ValueError, "ELF do not match"):
+                cb.firmware_inputs(path / "test.json", {}, [])
+
     def test_attended_gate_and_restart(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work)
@@ -96,8 +200,8 @@ class BundleTests(unittest.TestCase):
             session, b = self.fixture(path, "synthetic-gate", cases)
             other, b2 = self.fixture(path, "new-session", cases)
             p = b["profile"]
-            image = b"\xe9campaign %s %lu" + b["seal"].encode()
-            other_image = b"\xe9campaign %s %lu" + b2["seal"].encode()
+            image = stub_image(b"campaign %s %lu" + b["seal"].encode())
+            other_image = stub_image(b"campaign %s %lu" + b2["seal"].encode())
             manifest, seal, body = self.manifest(path, cases, {b["seal"]: image, b2["seal"]: other_image})
             cmd = self.authorize(manifest, seal, session, image)
             t = b["requests"][0]
@@ -117,6 +221,12 @@ class BundleTests(unittest.TestCase):
             manifest.write_text(c.encode(dict(changed, seal=c.digest(changed))), encoding="utf-8")
             invoke(cmd + ["--live", "--inspect"], 1)
             manifest.write_text(c.encode(dict(body, seal=seal)), encoding="utf-8")
+            for file in (session / "worksheet.jsonl", session / "build-flags.txt",
+                         path / "case-85.json", path / "trial-inventory.json"):
+                old = file.read_bytes()
+                file.write_bytes(b"{}\n")
+                invoke(cmd + ["--live", "--inspect"], 1)
+                file.write_bytes(old)
             wrong_image = image + b"changed"
             auth = c.read(session / "authorization.json")
             (session / "firmware.bin").write_bytes(wrong_image)
@@ -129,6 +239,14 @@ class BundleTests(unittest.TestCase):
             self.assertNotIn("commands", inspected)
             self.assertFalse((session / "request-1.json").exists())
             c.write(session / inspected["file"], inspected["authorization"])
+            # A different valid rail reading cannot use the old permission.
+            changed = deepcopy(setup)
+            changed["setup"]["rail_mv"] += 1
+            c.compare_capture(p, t, changed["setup"])
+            raw.write_text(c.encode(changed) + "\n", encoding="utf-8")
+            invoke(cmd + ["--live"], 1)
+            self.assertFalse((session / "request-1.json").exists())
+            raw.write_text(c.encode(setup) + "\n", encoding="utf-8")
             self.assertEqual(c.decode(invoke(cmd + ["--live"], 0)), request)
             invoke(cmd + ["--live"], 1)
             saved = setup["saved"]
@@ -172,8 +290,8 @@ class BundleTests(unittest.TestCase):
             prior, b = self.fixture(path, "prior", cases, "direct-9254-12")
             dependent, next_bundle = self.fixture(path, "dependent", cases, "rates-9254-setcfg")
             p = b["profile"]
-            equipment = b"\xe9equipment test"
-            image = b"\xe9campaign %s %lu" + next_bundle["seal"].encode()
+            equipment = stub_image(INERT)
+            image = stub_image(b"campaign %s %lu" + next_bundle["seal"].encode())
             manifest, seal, _ = self.manifest(path, cases, {b["seal"]: equipment, next_bundle["seal"]: image})
             cmd = self.authorize(manifest, seal, prior, equipment) + ["--live"]
             next_cmd = self.authorize(manifest, seal, dependent, image, {"78": prior.name}) + ["--live"]
@@ -192,7 +310,8 @@ class BundleTests(unittest.TestCase):
                     admit.update(previous_boot=tag["boot"] - 1, reset_us=1200)
                 rows.append(admit)
                 request = c.request_for(t, tag)
-                c.write(prior / f"permit-{number}.json", cb.permit_for(auth, b, request))
+                prefix = cb.sha256("".join(c.encode(r) + "\n" for r in rows).encode()).hexdigest()
+                c.write(prior / f"permit-{number}.json", cb.permit_for(auth, b, request, prefix))
                 if number == 1:
                     cb.records_to(raw, rows)
                     self.assertEqual(c.decode(self.invoke(cmd, 0)), request)
@@ -207,6 +326,7 @@ class BundleTests(unittest.TestCase):
             raw.write_text("".join(c.encode(row) + "\n" for row in rows), encoding="utf-8")
             self.invoke(cmd + ["--finish"], 0)
             self.assertEqual(c.read(prior / "case-78.json")["status"], "compared")
+            self.assertFalse(c.read(prior / "campaign-summary.json")["complete"])
             self.assertFalse(c.read(prior / "case-78.json")["physical_credit"])
             new_trial = next_bundle["requests"][0]
             new_profile = next_bundle["profile"]

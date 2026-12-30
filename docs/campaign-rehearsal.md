@@ -21,6 +21,11 @@ the per-profile worksheets and summaries. A successful full rehearsal
 has 21 simulated cases and zero physical credit. Add `--variant NAME`
 for a single profile. The single-profile report intentionally leaves
 uncovered cases incomplete. Find names with `--campaign-plan`.
+The inventory ties each comparison to its compiled selector or external
+step. Rehearsal checks the slot and rejects an incomplete observation
+for every enabled trial. Case 74 derives its clock measurements and
+prerequisite evidence from a single compatibility profile. A stopped
+trial cannot count as a documented exclusion.
 
 Compile the headers and settings for the reviewed profiles using the
 [pinned SDK build](../examples/esp_idf_bringup/README.md#optional-campaign-builds).
@@ -32,6 +37,8 @@ stem `path`, application binary and ELF hashes `sha256` and
 profiles use the driver-absent artifact. The diagnostic image uses the
 ordinary declared exerciser and its single-case console. Existing
 diagnostic commands remain available through `--list` and `--case`.
+Use an application image and ELF from the same pinned SDK link. Freeze
+checks the application's embedded ELF digest against the supplied ELF.
 For each attended session, add a `fixtures` list entry with `workspace`
 pointing to the prepared session and an `image` entry in the same format as
 an image row. Paths may be absolute or relative to the catalogue. Use an
@@ -49,7 +56,12 @@ the verified artifacts and replay the recorded rehearsal.
 python tools/lan925x_hil.py --campaign freeze --workspace C:/esp/build/campaign-run --artifacts C:/esp/build/artifacts.json
 ```
 
-Record the printed seal independently of `campaign-bundle.json`.
+Record the printed format 3 seal independently of `campaign-bundle.json`.
+Keep the 21 case reports, campaign summary, trial inventory and
+`rehearsal.json` next to it. Freeze rederives these files from the
+profile records and reruns the negative controls. The attended command
+checks their exact file hashes. An older handoff needs a new rehearsal
+and freeze before use.
 Reviewers should retain the manifest and immutable source snapshot.
 Changes in covered source, case definitions, fixture declarations or the
 manifest require a new freeze. Confirm each new board image offline and
@@ -70,6 +82,10 @@ offline.
 ```powershell
 python tools/lan925x_hil.py --campaign prepare --workspace C:/esp/build/campaign-run/sessions/RUN
 ```
+
+Keep the generated blank `worksheet.jsonl`, header and switches unchanged.
+Fill a working copy and append completed records to `private.jsonl`.
+Leave room for the original instrument exports in separate private storage.
 
 Keep the instrument map, full image and operator identity in the session.
 Use the `requests` entries in `frozen.json` as the profile checklist. For
@@ -112,7 +128,9 @@ the parser. Capture the greeting and append the fresh admission to
 `private.jsonl`. Use the same command with `--inspect` to
 obtain the pending permit fields. The operator separately approves the listed actions
 for this boot and saves the authorization object as the named
-`permit-N.json`. Check the distinct approvals in the worksheet before
+`permit-N.json`. The `through_admission` digest covers the complete
+ordered log through that admission, including saved values and prior
+restoration. An edited admission invalidates the permit. Check the distinct approvals in the worksheet before
 signing, including word write, reload, intrusive frames, power, reset,
 scan, or fault injection. Remove `--inspect` to issue the file record.
 Only after that succeeds may the operator transfer the exact confirmation

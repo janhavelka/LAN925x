@@ -1,20 +1,21 @@
 # Prompt 88 — Rehearse all cases offline and freeze the HIL bundle
 
 Status: COMPLETE
-Revision: 347195c3c0cf4fae7e6ed9a0056712df3843b665
+Revision: 04e36d8078bb4cabbf9f1b3af9b47a7065781375
 Output: campaign-bundle
 Checks: PASS
 
 ## Evidence
 
-Reviewed the interrupted checkpoint and its diff from
-`b32cf3135186332db7dbc6225a68f228dc81c1dc`. The tested worktree adds exact
+Reviewed `347195c` and the clean checkpoint `04e36d8` against
+`b32cf3135186332db7dbc6225a68f228dc81c1dc`. The checkpoint adds exact
 fixture image binding, independent prerequisite signoff and a per-fixture
 claim that survives a lost reply. The original boot-bound request journal
 remains the source of issued commands. The [operator handoff](../campaign-rehearsal.md)
 gives the commands, setup checklist, timing, recovery and storage limits.
 
-The local evidence root is `C:/esp/build/p88`. In a clean source copy,
+The independent review used `C:/esp/build/p88v` and preserved the
+checkpoint evidence under `C:/esp/build/p88`. In a clean source copy,
 the runner compared the plan against all 21 case specifications,
 dependency lists and applicable inventory entries. The execution review
 used the scopes, measurements and exclusions in
@@ -29,7 +30,7 @@ and [87](prompt_87.md#case-coverage).
 | 75–83 | Optional firmware dispatcher, host direct-SPI and EEPROM-write transcript replays, and instrument replay for PHY, EEPROM, wake, SPI rates, lanes, parallel bus, Beckhoff SPI and EEPROM emulation. |
 | 84–85 | Equipment and peer acquisition paths for digital I/O, port routing, media and test pins. Applicable acquisitions use empty host-command lists. |
 
-`qualified-final/trial-inventory.json` identifies each trial's profile, action,
+`rehearsal/trial-inventory.json` identifies each trial's profile, action,
 attended path, disposition and evidence digest. The full run executed 4,987
 trial comparisons across 243 profiles, with 397 explicit exclusions.
 `callable-coverage.json` matched the generated selector slots or instrument
@@ -58,7 +59,74 @@ clean-copy inspect and issuance pair
 took 1.41 s for the exercised firmware trial. All preparation used files,
 fakes, models and compile-only builds.
 
-## Frozen inputs and local checks
+## Independent audit and current freeze
+
+The checkpoint accepted a freeze after all the aggregate reports and
+the trial inventory were omitted. It also accepted a manifest with empty
+recipe and image tables, and treated a stopped optional trial as an
+exclusion. See `before.log`. The repaired runner rebuilds all 24 reports
+from the per-profile evidence and negative controls, checks them before
+freezing and verifies their digests on attended entry. Profile-only
+reports cannot close the campaign. Case 74 records the measured clock,
+open conflicts and per-case evidence digests for a single profile.
+
+The [registered rehearsal checks](../../tests/test_campaign_bundle.py)
+cover the complete format, omissions, mixed firmware and ELF, changed
+worksheets and switches, and restart and authorization failures. Each
+permit binds the log through the current admission. A changed reading
+within limits invalidates a prior approval. An interrupted or uncertain
+session retains its claim. A failed session cannot supply prerequisite
+signoff. The runner checks each generated selector or equipment slot
+against the trial and exercises its missing-channel rejection.
+
+The following paths are relative to `C:/esp/build/p88v`.
+
+- `clean_audit.log` records the independent plan, inventory, dependency,
+  redaction, vector, workload and bounded execution review. The clean
+  tracked-file copy ran the public rehearsal and freeze commands.
+  `callable-coverage.json` covers 3,691 target selections and 1,296
+  equipment comparisons. The 397 exclusions comprise 314 unsupported
+  rows, 68 pin routes, 13 pulse modes and two unknown signal-quality
+  rows. The single compatibility profile covered 10 cases and remained
+  incomplete.
+- The rehearsal-only manifest is `rehearsal/campaign-bundle.json`,
+  format 3, with no fixture entries. Its seal is
+  `6c1b3a7611ba41e842f819cc8f28499749941efc99cef1c9919a12987be20f3b`.
+  The plan digest is
+  `04fabbfb9a5e52ba40405de6c506820e0e3df6176bca6b1fe21978c124a0ce53`.
+  The source revision identifies the audit base. The manifest's 265
+  file hashes capture the reviewed worktree including the runner, tests
+  and handoff. Their canonical map digest is
+  `bbd8bb652148ed5dcd77aac1a195269a3189d191ec2fc820c80bb718d6488f08`.
+- `gate_audit.log` records a separate synthetic fixture replay with the
+  compiled test image. It refused implicit live mode, missing approvals,
+  direct serial issuance, changed manifest, source, reports, worksheet,
+  switches and firmware. Inspection and issuance took 1.109 s for the
+  exercised selector. Losing the reply stopped the profile and blocked
+  dependents. No transport or physical equipment was involved.
+- `inputs.log` records the retained build comparison. The 28 SDK
+  dependency revisions, configurations, component inputs, 247 application
+  and ELF pairs, selectors and link maps matched. The Arduino staging
+  sources including `LanePlan.h`, twelve output hashes and the three
+  console selections matched. The retained Arduino image catalogue has
+  SHA-256 `d6eb61eee9d56da30c7781b1bfdc7e1e035d1bc45c65b159e69b03cf9aa61d11`.
+  The SDK Python package list has SHA-256
+  `0f1fac5665028fca6ac4610801614ab2cea691c0ec0aaa90f014131025ad2966`.
+  Both pinned packers ran again in `new-pkg` and verified 93 files
+  each. All eight extracted consumer and isolation checks passed.
+- `default.xml`, `all.xml` and `ubsan.xml` record 69 default Release,
+  70 all-feature Release and 70 all-feature Debug UBSan passes. The
+  first isolated Python test could not create its temporary files in
+  the sandbox. The full suites used the console interpreter and a
+  dedicated temporary directory. `coverage.log` reconciles all 867
+  inventory variants, both Release archives, budget examples, the
+  byte-identical fresh exports and the final seal. The review changed
+  no firmware or package input.
+
+## Retained checkpoint evidence
+
+The following paths refer to the earlier `C:/esp/build/p88` runs.
+The format 3 freeze above supersedes the earlier seal.
 
 - The rehearsal-only manifest is `qualified-final/campaign-bundle.json`.
   Its seal is `17427b7dc7a078c5ce0205ae1e97b65d8dd822ab8c867c910d1ec064f325c088`.

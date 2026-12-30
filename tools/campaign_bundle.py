@@ -17,6 +17,8 @@ BASELINES.update({"compat-9254-40-sync0-ack": (9254, 40_000_000, 4, 0),
 CONTROLS = ("default", "driver-absent", "diagnostic")
 MAX_FILE = 64_000_000
 MAX_RECORDS = 4096
+REPORTS = {"campaign-summary.json", "trial-inventory.json", "rehearsal.json",
+           *(f"case-{n}.json" for n in CASES)}
 
 
 def file_hash(path, maximum=MAX_FILE):
@@ -56,7 +58,8 @@ def source_inputs():
     explicit = ("CMakeLists.txt", "library.json", "idf_component.yml", "AGENTS.md", "README.md",
                 "CHANGELOG.md", "LICENSE", "CONTRIBUTING.md", "docs/architecture.md",
                 "docs/decisions.md", "docs/campaign-baseline.md", "docs/campaign-rehearsal.md",
-                "docs/hardware.md", "docs/spi.md", "docs/prompts/README.md",
+                "docs/hardware.md", "docs/spi.md", "docs/prompts/README.md", "docs/verification.md",
+                "docs/reference/boards.md", "docs/reference/README.md", ".github/workflows/ci.yml",
                 "docs/prompts/COMMON.md", "docs/prompts/COVERAGE.md", "docs/prompts/SEQUENCE.json",
                 "docs/reference/chip-inventory.json", "docs/reference/sources.json",
                 "docs/reports/prompt_64.md", "docs/reports/prompt_86.md", "docs/reports/prompt_87.md")
@@ -83,21 +86,23 @@ def records_to(path, rows):
             stream.write(c.encode(row) + "\n")
 
 
-def result(directory, bundle, cases, issued=None):
-    return c.evaluate(bundle, checked_records(directory / "private.jsonl"),
-                      issued=issued, cases=cases)
-
-
 def case_passed(summary, number, outcome):
     source = {"simulated": "model", "compared": "serial"}[outcome]
     proof = summary["proof"].get(str(number))
     rows = [r for r in summary["rows"] if r["case"] == number]
-    return bool(summary["source"] == source and proof and (number == 74 or rows) and outcome in proof["results"]
-                and all(r["status"] == outcome or r["optional"] for r in rows)
-                and not any(r["status"] == "failed" for r in rows))
+    if not (summary["source"] == source and proof and outcome in proof["results"]):
+        return False
+    if number == 74:
+        return summary["baseline"] == outcome
+    return any(r["status"] == outcome for r in rows) and all(
+        (r["status"] == outcome and r.get("evidence")) or
+        (r["optional"] and r["request"] in proof["exclusions"] and
+         r["status"] in ("unsupported", "unknown", "pulse-mode", "pin-route",
+                         "not-fitted", "not-authorized", "unavailable", "denied"))
+        for r in rows)
 
 
-def publish(directory, summaries, cases, outcome, reviewed_dependencies=()):
+def reports_for(summaries, cases, outcome, reviewed_dependencies=()):
     """Derive public rows from evaluator results. Private workspace paths stay local."""
     events = {}
     for case in cases:
@@ -106,11 +111,23 @@ def publish(directory, summaries, cases, outcome, reviewed_dependencies=()):
         for report in summaries:
             if str(n) not in report["proof"]:
                 continue
-            rows.append(dict(profile_ref=report["profile_ref"], build_ref=report["build_ref"],
-                             image_ref=report["image_ref"], seal=report["seal"], source=report["source"],
-                             passed=case_passed(report, n, outcome),
-                             limits=report["limits"],
-                             trials=[r for r in report["rows"] if r["case"] == n]))
+            row = {k: report[k] for k in ("profile_ref", "build_ref", "image_ref", "seal", "source",
+                                           "limits", "part", "pdi", "hz")}
+            row.update(passed=case_passed(report, n, outcome), proof=report["proof"][str(n)],
+                       trials=[r for r in report["rows"] if r["case"] == n])
+            if n == 74:
+                # This is a derived profile record. Never assemble its prerequisites
+                # from separate boards, builds or capture sessions.
+                prior = [d for d in case["depends_on"] if d in CASES]
+                row["passed"] &= all(case_passed(report, d, outcome) for d in prior)
+                row.update(consumer_qualification=report["consumer_qualification"],
+                           open_conflicts=report["open_conflicts"],
+                           evidence_by_case={str(d): c.digest([r for r in report["rows"] if r["case"] == d])
+                                             for d in prior},
+                           measured_hz=[r["metrics"]["measured_hz"] for r in report["rows"]
+                                        if r["case"] == 66 and r["status"] == outcome and
+                                        "measured_hz" in r.get("metrics", {})])
+            rows.append(row)
         dependencies = [d for d in case["depends_on"] if d in CASES]
         status = ("dependency" if any(d not in reviewed_dependencies and
                                      events.get(str(d), {}).get("status") != outcome for d in dependencies)
@@ -118,16 +135,20 @@ def publish(directory, summaries, cases, outcome, reviewed_dependencies=()):
                   else "blocked" if rows else "missing")
         events[str(n)] = dict(case=n, output=case["output"], dependencies=dependencies,
                               status=status, physical_credit=False, profiles=rows)
-    if directory is not None:
-        for n, value in events.items():
-            c.write(directory / f"case-{n}.json", value)
     summary = dict(source="model" if outcome == "simulated" else "serial-review",
                    physical_credit=False,
-                   complete=all(row["status"] == outcome for row in events.values()),
+                   complete=set(events) == set(map(str, CASES)) and
+                   all(row["status"] == outcome for row in events.values()),
                    cases={n: row["status"] for n, row in events.items()})
+    return {**{f"case-{n}.json": value for n, value in events.items()}, "campaign-summary.json": summary}
+
+
+def publish(directory, summaries, cases, outcome, reviewed_dependencies=()):
+    reports = reports_for(summaries, cases, outcome, reviewed_dependencies)
     if directory is not None:
-        c.write(directory / "campaign-summary.json", summary)
-    return summary
+        for name, value in reports.items():
+            c.write(directory / name, value)
+    return reports["campaign-summary.json"]
 
 
 def independent_load(bundle, rows, summary):
@@ -199,6 +220,43 @@ def negatives(cases):
     return checked
 
 
+def trial_inventory(name, bundle, rows, report):
+    p = bundle["profile"]
+    header = board_header(bundle)
+    slots = []
+    if "campaignTrials[]{" in header:
+        slots = header.split("campaignTrials[]{", 1)[1].split("};", 1)[0].strip().splitlines()
+        c.require(len(slots) == len(bundle["requests"]), "missing selector slot")
+    results = iter(r["observation"] for r in rows if r["event"] == "result")
+    for trial, row in zip(bundle["requests"], report["rows"], strict=True):
+        c.require(row["status"] == trial.get("blocked", "simulated"), "unexercised trial")
+        path = "excluded" if trial.get("blocked") else "target" if trial["send"] else "equipment"
+        selector = "{},"
+        if path == "target":
+            args = "".join(f", {value}" for value in trial["args"])
+            selector = f'{{bringup::Action::{trial["action"]}{args}}},'
+            c.require(slots, "target trial without firmware")
+        if slots:
+            c.require(slots[trial["request"]-1].strip() == selector, "wrong selector or equipment path")
+        if path != "excluded":
+            # Prove this specific comparator requires independent evidence.
+            incomplete = next(results).copy()
+            del incomplete[next(iter(incomplete))]
+            try:
+                c.compare_capture(p, trial, incomplete)
+            except ValueError:
+                pass
+            else:
+                raise ValueError(f"{name} {trial['name']} accepted a missing observation")
+        yield dict(profile=name, case=trial["case"], request=trial["request"],
+                   trial=trial["name"], action=trial["action"], status=row["status"],
+                   attended_path=path, evidence=row.get("evidence"))
+
+
+def rehearsal_record(cases, count):
+    return dict(source="model", profiles=count, physical_credit=False, negatives=negatives(cases))
+
+
 def rehearse(directory, variant):
     cases = recipe_plan()
     directory.mkdir(parents=True)
@@ -215,33 +273,23 @@ def rehearse(directory, variant):
         bundle = c.read(work / "frozen.json")
         rows = list(c.model_records(bundle))
         records_to(work / "private.jsonl", rows)
-        report = result(work, bundle, cases)
+        report = c.evaluate(bundle, checked_records(work / "private.jsonl"), cases=cases)
         c.require(report["baseline"] == "simulated" and not report["physical_credit"], "profile stopped")
         independent_load(bundle, rows, report)
-        for trial, row in zip(bundle["requests"], report["rows"], strict=True):
-            c.require(row["status"] == trial.get("blocked", "simulated"), "unexercised trial")
-            path = "excluded" if trial.get("blocked") else "target" if trial["send"] else "equipment"
-            inventory.append(dict(profile=name, case=trial["case"], request=trial["request"],
-                                  trial=trial["name"], action=trial["action"], status=row["status"],
-                                  attended_path=path, evidence=row.get("evidence")))
+        inventory.extend(trial_inventory(name, bundle, rows, report))
         c.write(work / "summary.json", report)
         reports.append(report)
-    negative = negatives(cases)
     summary = publish(directory, reports, cases, "simulated")
     c.require(summary["complete"] == (variant is None), "rehearsal did not cover all cases")
     if variant is None:
         absent = [r for r in reports if "85" not in r["proof"]]
         c.require(not publish(None, absent, cases, "simulated")["complete"], "missing case credited")
-    c.write(directory / "rehearsal.json", dict(source="model", profiles=len(reports),
-                                               physical_credit=False, negatives=negative))
+    c.write(directory / "rehearsal.json", rehearsal_record(cases, len(reports)))
     c.write(directory / "trial-inventory.json", inventory)
     print(f"{len(reports)} profiles, {sum(x == 'simulated' for x in summary['cases'].values())} of 21 cases rehearsed")
 
 
-def firmware_inputs(catalog_path, bundles, cases):
-    catalog = c.read(catalog_path)
-    c.keys(catalog, ("toolchains", "images", "fixtures"), "firmware catalogue")
-    tools = catalog["toolchains"]
+def check_tools(tools):
     c.keys(tools, ("source_revision", "esp_idf", "sdk_config_sha256", "compiler",
                    "linker", "python", "cmake", "ninja", "platformio", "sdk_python",
                    "sdk_dependencies_sha256", "component_sha256"), "toolchain catalogue")
@@ -250,6 +298,13 @@ def firmware_inputs(catalog_path, bundles, cases):
               re.fullmatch(r"[0-9a-f]{40}", tools["source_revision"]) and
               all(HEX.fullmatch(tools[k]) for k in ("sdk_config_sha256", "sdk_dependencies_sha256",
                                                     "component_sha256")), "unverified toolchain")
+
+
+def firmware_inputs(catalog_path, bundles, cases):
+    catalog = c.read(catalog_path)
+    c.keys(catalog, ("toolchains", "images", "fixtures"), "firmware catalogue")
+    tools = catalog["toolchains"]
+    check_tools(tools)
     c.keys(catalog["images"], set(bundles) | set(CONTROLS), "missing or unknown firmware configuration")
 
     def checked_image(row):
@@ -261,6 +316,11 @@ def firmware_inputs(catalog_path, bundles, cases):
         data = image.read_bytes()
         with elf.open("rb") as stream:
             c.require(data[0] == 0xe9 and stream.read(4) == b"\x7fELF", "firmware format")
+        # The pinned S3 image builder writes the ELF hash at offset 0xb0
+        # in the application descriptor. Independently hashed files can
+        # still be from two different builds.
+        c.require(data[32:36] == bytes.fromhex("3254cdab") and data[176:208].hex() == row["elf_sha256"],
+                  "application and ELF do not match")
         return data, {k: row[k] for k in ("sha256", "elf_sha256", "flags")}
 
     result = {}
@@ -280,6 +340,8 @@ def firmware_inputs(catalog_path, bundles, cases):
         c.require((b"campaign %s %lu" in data) == s3, "unexpected campaign selector")
         if name == "diagnostic":
             c.require(b"CONFIRM" in data and b"selftest" in data, "missing diagnostic console")
+        elif not s3:
+            c.require(b"Offline. No host probe." in data and b"CONFIRM" not in data, "expected inert firmware")
     c.require(type(catalog["fixtures"]) is list and len(catalog["fixtures"]) <= MAX_RECORDS,
               "invalid fixture catalogue")
     fixtures = {}
@@ -313,31 +375,43 @@ def baseline_flags(bundle):
     return flags
 
 
+def check_reports(directory, outputs):
+    c.keys(outputs, REPORTS, "missing rehearsal report")
+    fingerprints = {}
+    for name, value in outputs.items():
+        path = directory / name
+        c.require(c.encode(c.read(path)) == c.encode(value), f"changed rehearsal report {name}")
+        fingerprints[name] = file_hash(path)
+    return fingerprints
+
+
 def freeze_campaign(directory, catalogue):
     cases = recipe_plan()
-    bundles, reports, recipes = {}, [], {}
+    bundles, reports, recipes, inventory = {}, [], {}, []
     for name, p in profiles():
         work = directory / name
         bundle = c.freeze(p, cases)
-        flags = option_flags(p) if "option" in p else baseline_flags(bundle)
-        c.require(prepared(work, cases) == bundle and
-                  (work / "build-flags.txt").read_text(encoding="utf-8").splitlines() == flags and
-                  list(checked_records(work / "worksheet.jsonl")) == list(c.forms(bundle)),
+        c.require(c.encode(prepared(work, cases)) == c.encode(bundle),
                   "changed rehearsal recipe")
         bundles[name] = bundle
         rows = list(checked_records(work / "private.jsonl"))
         report = c.evaluate(bundle, rows, cases=cases)
         independent_load(bundle, rows, report)
         c.require(report["baseline"] == "simulated" and not report["physical_credit"]
-                  and c.read(work / "summary.json") == report, "unrehearsed or changed profile")
+                  and c.encode(c.read(work / "summary.json")) == c.encode(report), "unrehearsed or changed profile")
+        inventory.extend(trial_inventory(name, bundle, rows, report))
         reports.append(report)
         recipes[name] = dict(seal=bundle["seal"], procedure_sha256=c.digest(bundle["requests"]),
                              worksheet_sha256=file_hash(work / "worksheet.jsonl"),
                              evidence_sha256=file_hash(work / "private.jsonl"),
                              summary_sha256=c.digest(report))
-    c.require(publish(None, reports, cases, "simulated")["complete"], "missing campaign case")
+    outputs = reports_for(reports, cases, "simulated")
+    c.require(outputs["campaign-summary.json"]["complete"], "missing campaign case")
+    outputs["trial-inventory.json"] = inventory
+    outputs["rehearsal.json"] = rehearsal_record(cases, len(reports))
+    fingerprints = check_reports(directory, outputs)
     tools, images, fixtures = firmware_inputs(catalogue, bundles, cases)
-    body = dict(format=2, sources=source_inputs(), plan=c.digest(cases), recipes=recipes,
+    body = dict(format=3, sources=source_inputs(), plan=c.digest(cases), recipes=recipes, reports=fingerprints,
                 toolchains=tools, images=images, fixtures=fixtures)
     payload = dict(body, seal=c.digest(body))
     c.write(directory / "campaign-bundle.json", payload)
@@ -346,12 +420,29 @@ def freeze_campaign(directory, catalogue):
 
 def verify_manifest(path, expected, cases):
     m = c.read(path)
-    c.keys(m, ("format", "sources", "plan", "recipes", "toolchains", "images", "fixtures", "seal"),
+    c.keys(m, ("format", "sources", "plan", "recipes", "reports", "toolchains", "images", "fixtures", "seal"),
            "bundle fields")
-    c.require(HEX.fullmatch(expected) and m["format"] == 2 and
+    c.require(HEX.fullmatch(expected) and m["format"] == 3 and
               m["seal"] == expected == c.digest({k: v for k, v in m.items() if k != "seal"}),
               "changed campaign bundle")
     c.require(m["sources"] == source_inputs() and m["plan"] == c.digest(cases), "changed frozen source or plan")
+    names = set(BASELINES) | c.VARIANTS.keys()
+    c.keys(m["recipes"], names, "incomplete rehearsal recipes")
+    c.keys(m["images"], names | set(CONTROLS), "incomplete firmware matrix")
+    check_tools(m["toolchains"])
+    for row in m["recipes"].values():
+        c.keys(row, ("seal", "procedure_sha256", "worksheet_sha256", "evidence_sha256", "summary_sha256"),
+               "incomplete recipe")
+        c.require(all(HEX.fullmatch(v) for v in row.values()), "invalid recipe fingerprint")
+    c.require(type(m["fixtures"]) is dict and all(HEX.fullmatch(k) for k in m["fixtures"]),
+              "invalid fixture catalogue")
+    for image in (*m["images"].values(), *m["fixtures"].values()):
+        c.keys(image, ("flags", "sha256", "elf_sha256"), "incomplete image binding")
+        c.require(HEX.fullmatch(image["sha256"]) and HEX.fullmatch(image["elf_sha256"])
+                  and type(image["flags"]) is list, "invalid image binding")
+    c.keys(m["reports"], REPORTS, "incomplete rehearsal reports")
+    for name, fingerprint in m["reports"].items():
+        c.require(file_hash(path.parent / name) == fingerprint, "changed rehearsal reports")
     return m
 
 
@@ -366,6 +457,12 @@ def prepared(directory, cases):
     c.require(c.encode(c.read(directory / "frozen.json")) == c.encode(bundle), "changed attended profile")
     c.require((directory / "BoardConfig.h").read_text(encoding="utf-8") == board_header(bundle),
               "changed private build declaration")
+    flags = option_flags(p) if "option" in p else baseline_flags(bundle)
+    c.require((directory / "build-flags.txt").read_text(encoding="utf-8").splitlines() == flags,
+              "changed firmware switches")
+    template = checked_records(directory / "worksheet.jsonl")
+    c.require(all(c.encode(a) == c.encode(b) for a, b in zip(template, c.forms(bundle), strict=True)),
+              "changed worksheet")
     return bundle
 
 
@@ -381,25 +478,53 @@ def binding(directory, manifest, cases):
               (manifest["seal"], bundle["seal"], fixture_ref(p)), "authorization identity mismatch")
     image = manifest["fixtures"].get(bundle["seal"])
     c.require(image is not None, "fixture image is outside the reviewed bundle")
-    c.require(file_hash(directory / "firmware.bin", 1_048_576) == image["sha256"]
+    flags = option_flags(p) if "option" in p else baseline_flags(bundle)
+    if p["adapter"].startswith("s3-"):
+        c.require(image["flags"] == flags, "fixture feature mismatch")
+    else:
+        c.require(image == manifest["images"]["driver-absent"], "wrong external fixture image")
+    binary = directory / "firmware.bin"
+    c.require(file_hash(binary, 1_048_576) == image["sha256"]
               == auth["firmware_sha256"], "changed fixture firmware")
+    data = binary.read_bytes()
+    c.require(data[176:208].hex() == image["elf_sha256"] and
+              (bundle["seal"].encode() in data) == p["adapter"].startswith("s3-"),
+              "wrong fixture build or selector")
     return bundle, auth
 
 
-def permit_for(auth, bundle, request):
+def permit_for(auth, bundle, request, prefix):
     return dict(bundle=auth["bundle"], operator=auth["operator"], request=c.digest(request),
+                through_admission=prefix,
                 actions=bundle["requests"][request["tag"]["request"]-1]["permissions"])
 
 
-def check_permit(directory, auth, bundle, n, request):
-    c.require(c.read(directory / f"permit-{n}.json") == permit_for(auth, bundle, request),
-              "missing separate authorization for this action and boot")
+def check_permit(directory, auth, bundle, n, request, prefix):
+    c.require(c.read(directory / f"permit-{n}.json") == permit_for(auth, bundle, request, prefix),
+              "missing separate authorization for this admission, action and boot")
 
 
-def issued_request(directory, auth, bundle, n):
-    request = c.read(directory / f"request-{n}.json")
-    check_permit(directory, auth, bundle, n, request)
-    return request
+def attended_result(directory, bundle, auth, cases, *, issue=False):
+    # Bind approval to the exact saved state and all prior recovery evidence,
+    # even when an edited admission would independently meet the limits.
+    prefix = sha256()
+    admission = None
+
+    def records():
+        nonlocal admission
+        for row in checked_records(directory / "private.jsonl"):
+            prefix.update((c.encode(row) + "\n").encode())
+            if isinstance(row, dict) and row.get("event") == "admit":
+                admission = prefix.hexdigest()
+            yield row
+
+    def issued(n):
+        request = c.read(directory / f"request-{n}.json")
+        check_permit(directory, auth, bundle, n, request, admission)
+        return request
+
+    report = c.evaluate(bundle, records(), issue=issue, issued=issued, cases=cases)
+    return report, admission
 
 
 def check_prerequisites(directory, bundle, auth, manifest, cases):
@@ -417,11 +542,13 @@ def check_prerequisites(directory, bundle, auth, manifest, cases):
         c.require(permission["fixture_ref"] == auth["fixture_ref"] and n in earlier["cases"],
                   "prerequisite belongs to another fixture or case")
         reviewed = c.read(prior / "review.json")
-        scoped = result(prior, earlier, cases, lambda i: issued_request(prior, permission, earlier, i))
+        scoped, _ = attended_result(prior, earlier, permission, cases)
         c.require(reviewed == dict(bundle=manifest["seal"], evidence=c.digest(scoped))
-                  and case_passed(scoped, n, "compared"), "unreviewed or incomplete prerequisite")
+                  and scoped["first_failure"] is None and case_passed(scoped, n, "compared"),
+                  "unreviewed or incomplete prerequisite")
         signoff = c.read(prior / f"case-{n}-review.json")
         c.keys(signoff, ("bundle", "evidence", "reviewer"), "invalid prior case review")
+        c.require(type(signoff["reviewer"]) is str, "invalid reviewer")
         reviewer = signoff["reviewer"].strip().casefold()
         c.require(reviewer and reviewer != permission["operator"].strip().casefold()
                   and signoff["bundle"] == manifest["seal"] and signoff["evidence"] == c.digest(scoped),
@@ -439,7 +566,7 @@ def publish_attended(directory, summary, manifest, cases):
         c.require(session.resolve().parent == directory.parent, "invalid reviewed workspace")
         bundle, auth = binding(session, manifest, cases)
         check_prerequisites(session, bundle, auth, manifest, cases)
-        report = result(session, bundle, cases, lambda i: issued_request(session, auth, bundle, i))
+        report, _ = attended_result(session, bundle, auth, cases)
         c.require(c.read(session / "review.json") == dict(bundle=manifest["seal"], evidence=c.digest(report)),
                   "changed reviewed records")
         reports.append(report)
@@ -463,9 +590,9 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False):
     owner = dict(bundle=manifest["seal"], session=directory.name, profile_seal=bundle["seal"])
     if claim.exists():
         c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
-    issued = lambda n: issued_request(directory, auth, bundle, n)
     if finish:
-        summary = result(directory, bundle, cases, issued)
+        c.require(claim.exists(), "missing fixture claim")
+        summary, _ = attended_result(directory, bundle, auth, cases)
         # A partial report remains available for review and cannot satisfy prerequisites.
         publish(directory, [summary], [case for case in cases if case["id"] in bundle["cases"]],
                 "compared", dependencies)
@@ -476,21 +603,20 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False):
             claim.unlink()
         print("Profile compared; physical review required")
         return
-    expected_request = c.evaluate(bundle, checked_records(directory / "private.jsonl"), issue=True,
-                                  issued=issued, cases=cases)
+    expected_request, prefix = attended_result(directory, bundle, auth, cases, issue=True)
     n = expected_request["tag"]["request"]
     path = directory / f"request-{n}.json"
     c.require(not path.exists(), "issued request is still unresolved; never repeat it")
+    c.require((n == 1) != claim.exists(), "inconsistent fixture claim or missing request history")
     if inspect:
-        print(c.encode(dict(file=f"permit-{n}.json", authorization=permit_for(auth, bundle, expected_request))))
+        print(c.encode(dict(file=f"permit-{n}.json",
+                            authorization=permit_for(auth, bundle, expected_request, prefix))))
         return
-    check_permit(directory, auth, bundle, n, expected_request)
+    check_permit(directory, auth, bundle, n, expected_request, prefix)
     claims.mkdir(exist_ok=True)
     # Claim the fixture before creating the first request. A crash or failed
     # write leaves the fixture closed to every other session in this bundle.
-    try:
+    if n == 1:
         c.write(claim, owner)
-    except FileExistsError:
-        c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
     c.write(path, expected_request)
     print(c.encode(expected_request))
