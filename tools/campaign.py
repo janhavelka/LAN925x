@@ -534,17 +534,20 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
             elif "option" in p and last and last[1].get("retired_us", 0):
                 raise ValueError("missing new boot after interruption")
             expected = request_for(trial, tag)
-            if issue:
-                # Only an exact prefix ending in a fresh admission can issue.
-                # A cut after the request is always an uncertain effect.
-                sentinel = object()
-                request = next(records, sentinel)
-                if request is sentinel:
-                    return expected
-                evidence.append(request)
-                line += 1
-            else:
-                request = take("request", "commands")
+            # Only an exact prefix ending in a fresh admission can issue.
+            # A cut after the request is always an uncertain effect.
+            sentinel = object()
+            request = next(records, sentinel)
+            if issue and request is sentinel:
+                return expected
+            if request is sentinel:
+                request = None
+            evidence.append(request)
+            line += 1
+            if (p["source"] == "serial" and trial["send"] and isinstance(request, dict)
+                    and request.get("transport") == "serial"):
+                require(capture_directory is not None, "missing serial capture directory")
+                expected["transport"] = "serial"
             require(encode(request) == encode(expected), "wrong command")
             if p["source"] == "serial":
                 require(issued is not None, "missing request ledger")
@@ -589,7 +592,7 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
                 transcript(p, trial, tag, result["observation"], result["transcript"])
                 if capture_directory is not None:
                     from campaign_transport import check_capture
-                    check_capture(capture_directory, request, result["transcript"])
+                    check_capture(capture_directory, request, result["transcript"], p["limits"]["wait_ms"])
             if trial["action"] == "Load":
                 require(not row["metrics"]["misses"] and
                         row["metrics"]["bytes_s"] >= p["limits"]["min_bytes_s"], "load limit")

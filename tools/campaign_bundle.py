@@ -594,14 +594,14 @@ def publish_attended(directory, summary, manifest, cases):
     publish(review, reports, cases, "compared")
 
 
-def issue_request(directory, bundle, auth, claim, owner, request, prefix, *, transport=False):
+def issue_request(directory, bundle, auth, claim, owner, request, prefix):
     n = request["tag"]["request"]
     path = directory / f"request-{n}.json"
     c.require(not path.exists(), "issued request is still unresolved; never repeat it")
     c.require((n == 1) != claim.exists(), "inconsistent fixture claim or missing request history")
     if claim.exists():
         c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
-    if not transport:
+    if request.get("transport") != "serial":
         c.require(not (directory / f"transport-{n}.jsonl").exists(), "serial attempt requires independent review")
     check_permit(directory, auth, bundle, n, request, prefix)
     claim.parent.mkdir(exist_ok=True)

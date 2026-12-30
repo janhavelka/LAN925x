@@ -838,8 +838,16 @@ int main(int argc, char** argv) {
     if (argc == 4 && std::string_view(argv[1]) == "--campaign-select") {
         const auto config = declaration(parts[2],true);
         constexpr Trial table[]{{}, {Action::Probe}};
-        return selectMode(&config,argv[2]) == Mode::Campaign &&
-               selectTrial(argv[3],86,53,table) == 2 ? 0 : 1;
+        if (selectMode(&config,argv[2]) != Mode::Campaign) return 1;
+        const auto number = selectTrial(argv[3],86,53,table);
+        if (number != 2) return 1;
+        Rig r(parts[2],true,false,true);
+        const Settings settings{PinPackage::Tqfp80,1,0,8,2000,1500,400,1000};
+        std::printf("SPI2 init=0 actual=%d kHz\nrequest %u\n",r.owner.actualKHz(),number);
+        const auto result = campaign::execute(r.owner.port(),r.config,settings,table[number-1],
+            [](unsigned) {}, [](unsigned, unsigned) { return false; });
+        bringup::report(result);
+        return !failures && result.code == OperationCode::Success && r.m.log.size() == 3 ? 0 : 1;
     }
     if (argc == 1) optionalControls();
     if (argc == 2 && std::string_view(argv[1]) == "--word-replay") {

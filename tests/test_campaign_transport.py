@@ -68,18 +68,25 @@ class Peer:
                 return len(data) - 1
             self.rx.extend(self.greeting)
         else:
-            assert data == CONFIRMATION
-            assert c.read(self.directory / "request-2.json")["commands"] == ["campaign", data[:-1].decode()]
+            record = c.read(self.directory / "request-2.json")
+            if (data != CONFIRMATION or record["commands"] != ["campaign", data[:-1].decode()]
+                    or record["transport"] != "serial"
+                    or c.read(self.directory / "permit-2.json")["request"] != c.digest(record)):
+                raise AssertionError("confirmation differs from durable approval")
             if "crash-confirmation" in self.faults:
                 raise SystemExit(7)
             if "short" in self.faults:
                 return len(data) - 1
+            response = FIXTURE_RESPONSE
             if EXERCISER:
-                subprocess.run([EXERCISER, "--campaign-select", *(line[:-1].decode() for line in self.tx)],
-                               check=True, timeout=5)
+                reply = subprocess.check_output(
+                    [EXERCISER, "--campaign-select", *(line[:-1].decode() for line in self.tx)], timeout=5)
+                response = reply.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                if response != FIXTURE_RESPONSE:
+                    raise AssertionError("unexpected simulated firmware response")
             self.rx.extend({
-                "lost": b"", "partial": FIXTURE_RESPONSE[:-2], "oversized": b"a" * 1025,
-            }.get(next(iter(self.faults), ""), FIXTURE_RESPONSE))
+                "lost": b"", "partial": response[:-2], "oversized": b"a" * 1025,
+            }.get(next(iter(self.faults), ""), response))
         return len(data)
 
     def close(self, until, cancel):
@@ -136,6 +143,8 @@ class Transport(unittest.TestCase):
         seal = "0"*64 if "seal" in faults else bundle["seal"]
         boot = 52 if "stale" in faults else 53
         hello = b"" if "no-greeting" in faults else f"campaign {seal} 86 {boot} 0\r\n".encode()
+        if "firmware" in faults:
+            hello = hello.replace(b" 86 ", b" 87 ")
         clock = Clock()
         peer = Peer(hello, clock, directory, faults)
         if "queued" in faults:
@@ -156,6 +165,11 @@ class Transport(unittest.TestCase):
                     (directory / "authorization.json").unlink()
                 if "changed-endpoint" in faults:
                     (directory / "serial-endpoint.json").write_text("{}")
+                if "isolation-type" in faults:
+                    path = directory / "serial-endpoint.json"
+                    path.write_text(c.encode(dict(c.read(path), reset_lines_isolated=1)), encoding="utf-8")
+                if "wrong-permit" in faults:
+                    signed.write_text(c.encode(c.read(directory / "permit-1.json")), encoding="utf-8")
                 if "cancel-pending" in faults:
                     (directory / "serial-stop").touch()
             if "oversleep" in faults and len(peer.tx) == 2:
@@ -207,7 +221,7 @@ class Transport(unittest.TestCase):
             self.assertFalse(report["physical_credit"])
             journal = directory / "transport-2.jsonl"
             original = journal.read_bytes()
-            for change in ("raw", "stopped", "truncated", "missing"):
+            for change in ("raw", "stopped", "truncated", "missing", "extra", "greeting", "issued", "reply", "closed"):
                 with self.subTest(change=change):
                     if change == "raw":
                         journal.write_bytes(original.replace(peer.greeting[7:14].hex().encode(), b"00" * 7, 1))
@@ -215,8 +229,23 @@ class Transport(unittest.TestCase):
                         journal.write_bytes(original.replace(b'"captured"', b'"stopped"'))
                     elif change == "truncated":
                         journal.write_bytes(original[:original.rfind(b"\n", 0, -1) + 1])
-                    else:
+                    elif change == "missing":
                         journal.unlink()
+                    elif change == "extra":
+                        journal.write_bytes(original + b"null\n")
+                    else:
+                        # Shift a whole suffix, preserving monotonic order.
+                        events = [row["event"] for row in log]
+                        if change == "greeting":
+                            start = events.index("read")
+                        elif change == "reply":
+                            start = events.index("read", events.index("issued"))
+                        else:
+                            start = events.index(change)
+                        rows = [c.encode(dict(row, monotonic_ns=row["monotonic_ns"] +
+                                              (100_000_000_000 if i >= start else 0)))
+                                for i, row in enumerate(log)]
+                        journal.write_text("\n".join(rows) + "\n", encoding="utf-8")
                     report, _ = cb.attended_result(directory, bundle, auth, self.cases)
                     self.assertEqual(report["first_failure"], 2)
                     journal.write_bytes(original)
@@ -224,8 +253,50 @@ class Transport(unittest.TestCase):
             report, _ = cb.attended_result(directory, bundle, auth, self.cases)
             self.assertEqual(report["first_failure"], 2)
 
+    def test_lost_reply_cannot_be_replayed_as_file_issuance(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory, bundle, auth, peer, invoke = self.fixture(Path(work), {"lost"})
+            with self.assertRaises(ValueError):
+                invoke()
+            trial = bundle["requests"][1]
+            tag = c.read(directory / "request-2.json")["tag"]
+            lines = (peer.greeting + FIXTURE_RESPONSE).decode("ascii").splitlines()
+            saved = c.saved_state(bundle["profile"], trial)
+            wire.append_private(directory, dict(event="result", tag=tag, elapsed_ms=10, transcript=lines,
+                                                observation=c.observation(bundle["profile"], trial)))
+            wire.append_private(directory, dict(event="restore", tag=tag, isolated=True,
+                                                before=saved, after=saved, retired=True, owner_released=True))
+            c.write(directory / "serial-transcript-2.json", lines)
+            for missing in (False, True):
+                if missing:
+                    for name in ("transport-2.jsonl", "serial-transcript-2.json", "pending-permit-2.json"):
+                        (directory / name).unlink()
+                report, _ = cb.attended_result(directory, bundle, auth, self.cases)
+                self.assertEqual(report["first_failure"], 2)
+            with redirect_stderr(StringIO()):
+                self.assertEqual(main(["--campaign", "replay", "--workspace", str(directory)]), 1)
+            self.assertEqual(c.read(directory / "summary.json")["first_failure"], 2)
+            self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION])
+
+    def test_issuance_must_survive_until_confirmation(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory, _, _, peer, invoke = self.fixture(Path(work))
+            append = wire.append_private
+
+            def lose_issuance(path, row):
+                append(path, row)
+                if row["event"] == "request":
+                    (path / "request-2.json").unlink()
+
+            with patch.object(wire, "append_private", side_effect=lose_issuance), self.assertRaises(ValueError):
+                invoke()
+            with self.assertRaises(ValueError):
+                invoke()
+            self.assertEqual((peer.opened, peer.tx, peer.closed), (1, [wire.SELECTOR], 1))
+
     def test_refusals_and_restart_boundaries(self):
         for fault, expected in (("permit", 1), ("stale", 1), ("seal", 1), ("no-greeting", 1), ("changed-boot", 1),
+                                ("wrong-permit", 1), ("firmware", 1), ("isolation-type", 1),
                                 ("queued", 0), ("revoked", 1), ("changed-endpoint", 1), ("oversleep", 2),
                                 ("short-selector", 1), ("cancel-pending", 1),
                                 ("short", 2), ("late", 2), ("lost", 2), ("partial", 2),
@@ -250,10 +321,14 @@ class Transport(unittest.TestCase):
                     invoke()
                 self.assertEqual(peer.opened, 1)
                 self.assertEqual(len(peer.tx), expected)
+                rows = list(c.import_records(directory / "transport-2.jsonl"))
+                self.assertEqual(rows[-1]["possible_effect"], expected == 2)
                 if fault == "short":
-                    rows = list(c.import_records(directory / "transport-2.jsonl"))
-                    self.assertTrue(rows[-1]["possible_effect"])
                     self.assertEqual(rows[-1]["known_write_bytes"], len(CONFIRMATION) - 1)
+                if fault in ("partial", "late"):
+                    raw = b"".join(bytes.fromhex(r["data"]) for r in rows if r["event"] == "read")
+                    self.assertEqual(raw, peer.greeting + (FIXTURE_RESPONSE[:-2] if fault == "partial"
+                                                            else FIXTURE_RESPONSE[:7]))
                 if fault in ("cleanup", "late-close"):
                     self.assertIn("cleanup-error", (directory / "transport-2.jsonl").read_text())
 

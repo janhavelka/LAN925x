@@ -9,9 +9,10 @@ before using the attended procedure.
 The [case specifications](prompts/README.md#hil-cases) own the procedures.
 The [baseline worksheets](campaign-baseline.md) describe capture channels
 and the [optional profiles](reports/prompt_87.md#case-coverage) identify
-their adapters, limits and negative controls. The runner works on files.
-The independent supervisor, peer, instruments and named operator own
-equipment, isolation and transport.
+their adapters, limits and negative controls. The runner works on files
+unless the operator explicitly selects [serial firmware capture](#serial-firmware-capture).
+The independent supervisor, peer, instruments and named operator control
+equipment, isolation and recovery.
 
 ## Rehearse and freeze
 
@@ -174,14 +175,19 @@ quiet, ready console once after checking the bundle, fixture, claim,
 prerequisites and admission. Opening and checking for queued input have
 a two-second budget. The separate two-second greeting budget starts
 before the one `campaign` line. The runner records the actual greeting
-and writes `pending-permit-N.json` for the separate approval. An
-authorized process reviews the request and publishes the approved
-`authorization` object as `permit-N.json` atomically. An existing permit
-before the greeting is refused. The runner rechecks authority and
-the exact admission, persists issuance and sends the one confirmation.
-It appends both admission and request to `private.jsonl`. The host allows eight seconds from
-selector start through confirmation. Operator timing and interaction
-remain part of [92](prompts/92_operator-workflow.md).
+and writes `pending-permit-N.json` for the separate approval. The
+request digest includes `"transport": "serial"` alongside the usual
+`event`, `tag` and `commands` fields. Check it against the planned
+commands with the actual boot from the admission. An authorized process
+publishes the approved `authorization` object as `permit-N.json`
+atomically. An existing permit before the greeting is refused.
+
+The runner rechecks authority and the exact admission, saves
+`request-N.json` and appends the request after the admission in
+`private.jsonl`. It verifies the saved issuance before sending the
+one confirmation. The host allows eight seconds from selector start
+through confirmation. Operator timing and interaction remain part of
+[92](prompts/92_operator-workflow.md).
 
 The response capture is bounded by the profile's wait limit, 256 KiB
 and 1,024 bytes per line. The existing firmware uses an idle console
@@ -193,8 +199,9 @@ write progress and cleanup outcomes. `serial-transcript-N.json` is
 the candidate for the existing result record. Append only the independently
 observed result and restore records after capture. Keep the pending permit,
 transport journal and transcript together for replay. Both replay and
-attended comparison check the bytes, ordering, write counts and clean
-closure against the issued request and result. A transport capture
+attended comparison require the journal and transcript for a serial
+request. They check the bytes, ordering, deadlines, write counts and
+clean closure against the issued request and result. A transport capture
 gives no credit for a hardware result, retirement or restoration.
 Keep the transport journal after interruption. The reserved attempt
 and fixture claim prevent another selector or confirmation for that

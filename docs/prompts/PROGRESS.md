@@ -32,6 +32,12 @@ synthetic fixture entries and the default, driver-absent and diagnostic
 controls. The offline freeze preserves all 397 exclusions. No fixture
 has permission for physical work.
 
+The [`campaign-transport` review](../reports/prompt_90.md) verified
+one selector and one approved confirmation against the compiled
+parser and fake streams. Eight interrupted processes left their
+attempts reserved. Replay requires the recorded serial exchange.
+The synthetic build and replay carry no physical credit.
+
 ## HIL cases under 94
 
 The campaign records outcomes here. These are measurements, outside the

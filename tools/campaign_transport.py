@@ -151,17 +151,18 @@ def append_private(directory, row):
         record_line(out, row)
 
 
-def check_capture(directory, request, lines):
+def check_capture(directory, request, lines, wait_ms):
     """Replay only a completed exchange, including the original byte fragments."""
     n = request["tag"]["request"]
     journal = directory / f"transport-{n}.jsonl"
     capture = directory / f"serial-transcript-{n}.json"
-    if not any(path.exists() for path in (journal, capture, directory / f"pending-permit-{n}.json")):
-        return  # File-only issuance has no transport journal.
+    if "transport" not in request and not any(
+            path.exists() for path in (journal, capture, directory / f"pending-permit-{n}.json")):
+        return  # File-only issuance. Still check older, unmarked captures if present.
     c.require(journal.is_file() and journal.stat().st_size <= cb.MAX_FILE and capture.is_file()
               and c.read(capture) == lines and len(request["commands"]) == 2, "missing or changed serial capture")
     records = c.import_records(journal)
-    last = -1
+    last = 0
 
     def next_event():
         nonlocal last
@@ -177,8 +178,9 @@ def check_capture(directory, request, lines):
     def sent(command, confirmation):
         data = command.encode("ascii") + b"\n"
         take("write", data=data.hex(), confirmation=confirmation)
+        started = last
         take("write-return", count=len(data), confirmation=confirmation)
-        return len(data)
+        return started, len(data)
 
     def received(expected, limit):
         raw = bytearray()
@@ -186,7 +188,8 @@ def check_capture(directory, request, lines):
         # A nonempty read contributes at least one byte to the size bound.
         while remaining > 0:
             row = next_event()
-            c.require(row.get("event") == "read", "incomplete serial capture")
+            c.require(row.get("event") == "read" and set(row) == {"event", "data"},
+                      "incomplete serial capture")
             chunk = bytes.fromhex(row["data"])
             raw.extend(chunk)
             remaining -= chunk.count(b"\n")
@@ -196,15 +199,20 @@ def check_capture(directory, request, lines):
 
     take("reserved", request=n)
     take("opened")
-    sent(request["commands"][0], False)
+    selector, _ = sent(request["commands"][0], False)
     received(lines[:1], LINE)
+    c.require(last - selector < GREETING * 1_000_000_000, "late serial greeting")
     take("awaiting-permit")
     take("issued", request=n, digest=c.digest(request))
-    count = sent(request["commands"][1], True)
+    confirmation, count = sent(request["commands"][1], True)
+    c.require(last - selector < CONFIRM * 1_000_000_000, "late serial confirmation")
     received(lines[1:], RESPONSE)
+    c.require(last - confirmation < wait_ms * 1_000_000, "late serial reply")
     take("closed")
+    c.require(last - confirmation < (wait_ms + CLOSE * 1000) * 1_000_000, "late serial close")
     take("captured", possible_effect=True, known_write_bytes=count, error=None)
-    c.require(next(records, None) is None, "unexpected trailing serial events")
+    end = object()
+    c.require(next(records, end) is end, "unexpected trailing serial events")
 
 
 class Exchange:
@@ -243,7 +251,10 @@ class Exchange:
         return data
 
     def pause(self, until):
-        self.sleep(max(0, min(POLL, until - self.clock())))
+        started = self.clock()
+        if started < until:
+            self.sleep(min(POLL, until - started))
+            c.require(self.clock() > started, "serial clock stalled")
 
     def greeting(self, until):
         raw = bytearray()
@@ -301,8 +312,9 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
 
     def check_authority():
         c.require(claim.is_file() and c.read(claim) == owner, "complete file admission before serial")
-        c.require((directory / "authorization.json").is_file() and c.read(directory / "authorization.json") == auth
-                  and c.read(directory / "serial-endpoint.json") == settings
+        c.require(not (directory / "review.json").exists()
+                  and (directory / "authorization.json").is_file() and c.read(directory / "authorization.json") == auth
+                  and c.encode(c.read(directory / "serial-endpoint.json")) == c.encode(settings)
                   and c.encode(c.read(directory / "serial-admission.json")) == c.encode(draft),
                   "changed serial authority or setup")
 
@@ -359,7 +371,10 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             admission = admit(boot, greeting)
             history.update((c.encode(admission) + "\n").encode())
             append_private(directory, admission)
-            request, prefix = c.request_for(trial, admission["tag"]), history.hexdigest()
+            # Bind serial capture to both the approved digest and the durable
+            # request. Missing sidecars must never turn it into file issuance.
+            request = dict(c.request_for(trial, admission["tag"]), transport="serial")
+            prefix = history.hexdigest()
             c.require(len(request["commands"]) == 2 and request["commands"][0] == "campaign",
                       "wrong serial request framing")
             line = request["commands"][1].encode("ascii") + b"\n"
@@ -373,15 +388,18 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             exchange.check(handshake)
             # A separately produced permit must still cover the current journal.
             current, current_prefix = cb.attended_result(directory, bundle, auth, cases, issue=True)
-            c.require((current, current_prefix) == (request, prefix), "changed serial admission")
+            c.require(dict(current, transport="serial") == request and current_prefix == prefix,
+                      "changed serial admission")
             c.require(not exchange.read(handshake), "unexpected bytes before confirmation")
             check_authority()
             exchange.check(handshake)
-            cb.issue_request(directory, bundle, auth, claim, owner, request, prefix, transport=True)
+            cb.issue_request(directory, bundle, auth, claim, owner, request, prefix)
             append_private(directory, request)
             log("issued", request=number, digest=c.digest(request))
             c.require(not exchange.read(handshake), "unexpected bytes during issuance")
             check_authority()
+            c.require(journal.is_file() and c.encode(c.read(issued)) == c.encode(request),
+                      "missing or changed serial issuance")
             cb.check_permit(directory, auth, bundle, number, request, prefix)
             response_deadline = clock() + p["limits"]["wait_ms"] / 1000
             exchange.send(line, min(handshake, response_deadline), confirmation=True)
