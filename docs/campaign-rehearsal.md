@@ -126,7 +126,7 @@ Run the file workflow once per fresh admission with the retained seal.
 python tools/lan925x_hil.py --campaign attend --live --workspace C:/esp/build/campaign-run/sessions/RUN --bundle C:/esp/build/campaign-run/campaign-bundle.json --bundle-digest REVIEWED_SEAL
 ```
 
-Under the authorized and isolated setup, use the passive `campaign`
+For manual file issuance, use the passive `campaign`
 console selector to obtain the boot greeting for a firmware trial. The
 firmware waits at most ten seconds for the confirmation. Complete the
 independent setup checks and prepare the admission fields before selecting
@@ -141,7 +141,8 @@ signing, including word write, reload, intrusive frames, power, reset,
 scan, or fault injection. Remove `--inspect` to issue the file record.
 Only after that succeeds may the operator transfer the exact confirmation
 line to the already waiting console. An empty list selects the independent
-equipment step. The runner operates on files throughout.
+equipment step. For automatic serial capture, follow the procedure
+below from the start of the trial. Never select the console twice.
 
 Copy the issued request into the private log, then append the bounded
 result with the original target lines and the independently verified
@@ -165,15 +166,20 @@ lines physically isolated. The optional pySerial backend requests
 inactive RTS and DTR before opening at 115200 baud. Some OS drivers can
 change line levels during open.
 
-Add `--port ENDPOINT` to the attended command with `--live`. The
+Add `--port ENDPOINT` to the attended command with `--live`. Leave
+`--inspect` and `--finish` off. Keep the approved `authorization.json`
+and the prepared admission and endpoint declaration unchanged. The
 explicit endpoint must match the private declaration. This opens a
 quiet, ready console once after checking the bundle, fixture, claim,
-prerequisites and admission. The two-second greeting budget starts
+prerequisites and admission. Opening and checking for queued input have
+a two-second budget. The separate two-second greeting budget starts
 before the one `campaign` line. The runner records the actual greeting
 and writes `pending-permit-N.json` for the separate approval. An
-authorized process publishes the corresponding `permit-N.json`
-atomically. The runner verifies the exact permit and persists issuance
-before sending the one confirmation. The host allows eight seconds from
+authorized process reviews the request and publishes the approved
+`authorization` object as `permit-N.json` atomically. An existing permit
+before the greeting is refused. The runner rechecks authority and
+the exact admission, persists issuance and sends the one confirmation.
+It appends both admission and request to `private.jsonl`. The host allows eight seconds from
 selector start through confirmation. Operator timing and interaction
 remain part of [92](prompts/92_operator-workflow.md).
 
@@ -184,12 +190,18 @@ one-second close budget includes retiring a stalled serial worker.
 Creating `serial-stop` in the session requests cancellation.
 `transport-N.jsonl` retains original bytes, monotonic timestamps,
 write progress and cleanup outcomes. `serial-transcript-N.json` is
-the candidate for the existing result record. Append the independently
-observed result and restore records after capture. A transport capture
+the candidate for the existing result record. Append only the independently
+observed result and restore records after capture. Keep the pending permit,
+transport journal and transcript together for replay. Both replay and
+attended comparison check the bytes, ordering, write counts and clean
+closure against the issued request and result. A transport capture
 gives no credit for a hardware result, retirement or restoration.
 Keep the transport journal after interruption. The reserved attempt
 and fixture claim prevent another selector or confirmation for that
-request, including after process restart.
+request, including after process restart. A stopped capture or uncertain
+close requires independent review. Use the independent supervisor for
+isolation and recovery. Closing the serial worker cannot stop a dispatched
+operation on the target.
 
 Pause after verified retirement, release and restoration. Re-admit with a
 fresh boot before the next request. If the owner restarts after a command

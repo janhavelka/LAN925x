@@ -535,12 +535,6 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=None
             prefix.update((c.encode(row) + "\n").encode())
             if isinstance(row, dict) and row.get("event") == "admit":
                 admission = prefix.hexdigest()
-            if isinstance(row, dict) and row.get("event") == "result":
-                n = row["tag"]["request"]
-                if type(n) is int and (directory / f"transport-{n}.jsonl").exists():
-                    capture = directory / f"serial-transcript-{n}.json"
-                    c.require(capture.is_file() and c.read(capture) == row["transcript"],
-                              "missing or changed serial capture")
             yield row
 
     def issued(n):
@@ -548,7 +542,7 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=None
         check_permit(directory, auth, bundle, n, request, admission)
         return request
 
-    report = c.evaluate(bundle, records(), issue=issue, issued=issued, cases=cases)
+    report = c.evaluate(bundle, records(), issue=issue, issued=issued, cases=cases, capture_directory=directory)
     return report, admission
 
 

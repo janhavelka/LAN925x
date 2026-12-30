@@ -470,7 +470,7 @@ def forms(bundle):
                    retired=None, owner_released=None)
 
 
-def evaluate(bundle, records, *, issue=False, issued=None, cases=None):
+def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_directory=None):
     p = bundle["profile"]
     require(encode(freeze(p, cases)) == encode(bundle), "changed profile, trial or limit")
     records = iter(records)
@@ -587,6 +587,9 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None):
                     "result precedes measurement")
             if p["source"] == "serial":
                 transcript(p, trial, tag, result["observation"], result["transcript"])
+                if capture_directory is not None:
+                    from campaign_transport import check_capture
+                    check_capture(capture_directory, request, result["transcript"])
             if trial["action"] == "Load":
                 require(not row["metrics"]["misses"] and
                         row["metrics"]["bytes_s"] >= p["limits"]["min_bytes_s"], "load limit")
@@ -704,7 +707,7 @@ def campaign(mode, directory, variant=None, *, cases=None):
         with raw.open("x", encoding="utf-8") as out:
             for record in model_records(bundle):
                 out.write(encode(record) + "\n")
-    summary = evaluate(bundle, import_records(raw), issued=issued, cases=cases)
+    summary = evaluate(bundle, import_records(raw), issued=issued, cases=cases, capture_directory=directory)
     write(directory / "summary.json", summary)
     require(summary["first_failure"] is None, "campaign stopped, inspect private evidence")
     print(summary.get("variant", "compatibility"), summary["baseline"], len(summary["rows"]),

@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -63,16 +64,19 @@ class Peer:
         if data == b"campaign\n":
             if "crash-selector" in self.faults:
                 raise SystemExit(7)
+            if "short-selector" in self.faults:
+                return len(data) - 1
             self.rx.extend(self.greeting)
         else:
             assert data == CONFIRMATION
             assert c.read(self.directory / "request-2.json")["commands"] == ["campaign", data[:-1].decode()]
-            if EXERCISER:
-                subprocess.run([EXERCISER, "--campaign-select", data[:-1].decode()], check=True, timeout=5)
             if "crash-confirmation" in self.faults:
                 raise SystemExit(7)
             if "short" in self.faults:
                 return len(data) - 1
+            if EXERCISER:
+                subprocess.run([EXERCISER, "--campaign-select", *(line[:-1].decode() for line in self.tx)],
+                               check=True, timeout=5)
             self.rx.extend({
                 "lost": b"", "partial": FIXTURE_RESPONSE[:-2], "oversized": b"a" * 1025,
             }.get(next(iter(self.faults), ""), FIXTURE_RESPONSE))
@@ -93,14 +97,16 @@ class Transport(unittest.TestCase):
     def setUpClass(cls):
         cls.cases = cb.recipe_plan()
 
-    def fixture(self, root, faults=(), permit=True):
+    def fixture(self, root, faults=frozenset(), permit=True, profile="compat-9254-40"):
         directory = root / "session"
-        data = declaration(directory, "compat-9254-40")
+        data = declaration(directory, profile)
         data["board"]["firmware"] = 86
         (directory / DECLARATION).write_text(c.encode(data), encoding="utf-8")
-        prepare(directory)
+        with patch.object(cb, "recipe_plan", return_value=self.cases):
+            prepare(directory)
         bundle = cb.prepared(directory, self.cases)
         auth = dict(c.authorization_template(bundle), bundle="reviewed", operator="test only")
+        c.write(directory / "authorization.json", auth)
         claim = root / "claim"
         owner = dict(bundle=auth["bundle"], session=directory.name, profile_seal=bundle["seal"])
         p = bundle["profile"]
@@ -132,6 +138,9 @@ class Transport(unittest.TestCase):
         hello = b"" if "no-greeting" in faults else f"campaign {seal} 86 {boot} 0\r\n".encode()
         clock = Clock()
         peer = Peer(hello, clock, directory, faults)
+        if "queued" in faults:
+            peer.rx.extend(hello)
+            peer.greeting = b""
         pending = directory / "pending-permit-2.json"
         signed = directory / "permit-2.json"
         original_issue = cb.issue_request
@@ -139,8 +148,18 @@ class Transport(unittest.TestCase):
         def approve():
             if permit and pending.exists() and not signed.exists():
                 c.write(signed, c.read(pending)["authorization"])
+                if "oversleep" not in faults:
+                    clock.wake = lambda: None
                 if "changed-boot" in faults:
                     peer.rx.extend(peer.greeting.replace(b" 53 0", b" 54 0"))
+                if "revoked" in faults:
+                    (directory / "authorization.json").unlink()
+                if "changed-endpoint" in faults:
+                    (directory / "serial-endpoint.json").write_text("{}")
+                if "cancel-pending" in faults:
+                    (directory / "serial-stop").touch()
+            if "oversleep" in faults and len(peer.tx) == 2:
+                clock.now += 120
 
         def crash_issue(*args, **kwargs):
             if "crash-after-issuance" in faults:
@@ -157,7 +176,8 @@ class Transport(unittest.TestCase):
         def run():
             wire.serial_trial(directory, bundle, auth, self.cases, claim, owner, "fake-endpoint",
                               factory=lambda _: peer, clock=clock, sleep=clock.sleep,
-                              stopped=lambda: "cancel" in faults and len(peer.tx) == 2)
+                              stopped=None if faults.intersection({"cancel-pending", "stop"}) else
+                              lambda: "cancel" in faults and len(peer.tx) == 2)
 
         clock.wake = approve
         return directory, bundle, auth, peer, invoke
@@ -185,12 +205,29 @@ class Transport(unittest.TestCase):
             report, _ = cb.attended_result(directory, bundle, auth, self.cases)
             self.assertEqual([r["status"] for r in report["rows"][:2]], ["compared", "compared"])
             self.assertFalse(report["physical_credit"])
+            journal = directory / "transport-2.jsonl"
+            original = journal.read_bytes()
+            for change in ("raw", "stopped", "truncated", "missing"):
+                with self.subTest(change=change):
+                    if change == "raw":
+                        journal.write_bytes(original.replace(peer.greeting[7:14].hex().encode(), b"00" * 7, 1))
+                    elif change == "stopped":
+                        journal.write_bytes(original.replace(b'"captured"', b'"stopped"'))
+                    elif change == "truncated":
+                        journal.write_bytes(original[:original.rfind(b"\n", 0, -1) + 1])
+                    else:
+                        journal.unlink()
+                    report, _ = cb.attended_result(directory, bundle, auth, self.cases)
+                    self.assertEqual(report["first_failure"], 2)
+                    journal.write_bytes(original)
             (directory / "serial-transcript-2.json").write_text("[]", encoding="utf-8")
             report, _ = cb.attended_result(directory, bundle, auth, self.cases)
             self.assertEqual(report["first_failure"], 2)
 
     def test_refusals_and_restart_boundaries(self):
         for fault, expected in (("permit", 1), ("stale", 1), ("seal", 1), ("no-greeting", 1), ("changed-boot", 1),
+                                ("queued", 0), ("revoked", 1), ("changed-endpoint", 1), ("oversleep", 2),
+                                ("short-selector", 1), ("cancel-pending", 1),
                                 ("short", 2), ("late", 2), ("lost", 2), ("partial", 2),
                                 ("oversized", 2), ("cancel", 2), ("cleanup", 2), ("late-close", 2), ("late-open", 0),
                                 ("crash-selector", 1), ("crash-before-issuance", 1),
@@ -199,9 +236,13 @@ class Transport(unittest.TestCase):
                 directory, _, _, peer, invoke = self.fixture(Path(work), {fault}, permit=fault != "permit")
                 with self.assertRaises(SystemExit if fault.startswith("crash") else ValueError):
                     invoke()
-                self.assertEqual(len(peer.tx), expected)
+                self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION][:expected])
                 self.assertEqual((peer.opened, peer.closed), (1, 1))
-                self.assertLessEqual(peer.clock(), wire.OPEN + wire.CONFIRM + 15 + wire.CLOSE)
+                if fault != "oversleep":
+                    self.assertLessEqual(peer.clock(), wire.OPEN + wire.CONFIRM + 15 + wire.CLOSE)
+                if expected == 1:
+                    self.assertLessEqual(peer.clock(), .01 + wire.CONFIRM + wire.CLOSE)
+                self.assertFalse((directory / "serial-transcript-2.json").exists())
                 issued = expected == 2 or fault == "crash-after-issuance"
                 self.assertEqual((directory / "request-2.json").exists(), issued)
                 self.assertTrue((directory.parent / "claim").exists())
@@ -217,19 +258,37 @@ class Transport(unittest.TestCase):
                     self.assertIn("cleanup-error", (directory / "transport-2.jsonl").read_text())
 
     def test_bad_preflight_and_equipment_open_nothing(self):
-        for external in (True, False):
-            with tempfile.TemporaryDirectory() as work:
-                directory, _, _, peer, invoke = self.fixture(Path(work), set())
+        with tempfile.TemporaryDirectory() as work:
+            _, bundle, _, peer, invoke = self.fixture(Path(work), profile="digital-9254")
+            self.assertEqual(bundle["requests"][1]["send"], [])
+            with self.assertRaisesRegex(ValueError, "equipment trial"):
+                invoke()
+            self.assertEqual((peer.opened, peer.tx), (0, []))
+        for fault in ("external", "preflight", "wrong-claim", "permit", "stop", "endpoint", "isolation"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as work:
+                directory, _, _, peer, invoke = self.fixture(Path(work), {fault})
                 draft = c.read(directory / "serial-admission.json")
-                if external:
+                if fault == "external":
                     draft["tag"]["request"] = 1
-                else:
+                elif fault == "preflight":
                     draft["preflight"] = {}
+                elif fault == "wrong-claim":
+                    path = directory.parent / "claim"
+                    path.write_text(c.encode(dict(c.read(path), session="another")), encoding="utf-8")
+                elif fault == "permit":
+                    c.write(directory / "permit-2.json", c.read(directory / "permit-1.json"))
+                elif fault == "stop":
+                    (directory / "serial-stop").touch()
+                else:
+                    path = directory / "serial-endpoint.json"
+                    changed = dict(endpoint="other") if fault == "endpoint" else dict(reset_lines_isolated=1)
+                    path.write_text(c.encode(dict(c.read(path), **changed)), encoding="utf-8")
                 (directory / "serial-admission.json").write_text(c.encode(draft), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     invoke()
                 self.assertEqual(peer.opened, 0)
                 self.assertEqual(peer.tx, [])
+                self.assertFalse((directory / "transport-2.jsonl").exists())
 
     def test_cli_requires_explicit_live_and_verified_bundle(self):
         args = ["--campaign", "attend", "--workspace", "unused", "--bundle", "unused",
@@ -239,6 +298,48 @@ class Transport(unittest.TestCase):
                 main(args)
             self.assertEqual(main([*args, "--live"]), 1)
             transport.assert_not_called()
+
+    def test_worker_deadline_and_native_cleanup(self):
+        events = []
+
+        class FakeSerial:
+            is_open = False
+
+            def __init__(self, **options):
+                events.append(("init", options))
+
+            def open(self):
+                events.append(("open", self.port, self.rts, self.dtr))
+                self.is_open = True
+
+            def write(self, data):
+                events.append(("write", data, self.write_timeout))
+                raise OSError(5, "private endpoint")
+
+            def close(self):
+                events.append(("close",))
+                raise OSError(6, "private cleanup")
+
+        for expired in (True, False):
+            requests = [("open", None, 1 if expired else 2)]
+            if not expired:
+                requests.append(("write", wire.SELECTOR, 2))
+            requests.append(("close", None, 3))
+            replies = []
+            with patch.dict(sys.modules, {"serial": SimpleNamespace(Serial=FakeSerial)}), \
+                    patch.object(wire.time, "monotonic", return_value=1):
+                wire.serial_worker("fake", SimpleNamespace(recv=iter(requests).__next__),
+                                   SimpleNamespace(send=replies.append))
+            if expired:
+                self.assertEqual(events, [])
+                self.assertEqual(replies, [("open", "error", "TimeoutError"), ("close", "ok", None)])
+            else:
+                self.assertEqual(events, [
+                    ("init", dict(port=None, baudrate=115200, timeout=0, write_timeout=0,
+                                  xonxoff=False, rtscts=False, dsrdtr=False, exclusive=True)),
+                    ("open", "fake", False, False), ("write", wire.SELECTOR, 1), ("close",)])
+                self.assertEqual(replies, [("open", "ok", None), ("write", "error", "OSError errno=5"),
+                                           ("close", "error", "OSError errno=6")])
 
 
 if __name__ == "__main__":

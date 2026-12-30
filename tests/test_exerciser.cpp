@@ -835,9 +835,11 @@ void console(Part part, bool fast) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc == 3 && std::string_view(argv[1]) == "--campaign-select") {
+    if (argc == 4 && std::string_view(argv[1]) == "--campaign-select") {
+        const auto config = declaration(parts[2],true);
         constexpr Trial table[]{{}, {Action::Probe}};
-        return selectTrial(argv[2],86,53,table) == 2 ? 0 : 1;
+        return selectMode(&config,argv[2]) == Mode::Campaign &&
+               selectTrial(argv[3],86,53,table) == 2 ? 0 : 1;
     }
     if (argc == 1) optionalControls();
     if (argc == 2 && std::string_view(argv[1]) == "--word-replay") {
