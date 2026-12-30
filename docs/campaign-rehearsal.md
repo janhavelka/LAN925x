@@ -120,8 +120,7 @@ session's serial records and writes `case-N-review.json` with the `bundle`
 and `evidence` from its `review.json` and their own `reviewer` name. The
 case must pass on the same fixture.
 
-The one attended command is the following. Substitute the retained seal
-and repeat the command once per fresh admission.
+Run the file workflow once per fresh admission with the retained seal.
 
 ```powershell
 python tools/lan925x_hil.py --campaign attend --live --workspace C:/esp/build/campaign-run/sessions/RUN --bundle C:/esp/build/campaign-run/campaign-bundle.json --bundle-digest REVIEWED_SEAL
@@ -152,6 +151,45 @@ units from the worksheet. Keep raw instruments and peer records alongside
 the normalized log. The attended command accepts at most 4,096 records
 and 64 MB per log, with 5 MB per record. Keep a separate workspace for
 each changed configuration and archive completed logs.
+
+### Serial firmware capture
+
+The file workflow handles admission and equipment-only requests. After
+the fixture is claimed and the independent checks for the next firmware
+trial are ready, put its admission in `serial-admission.json`. Use the
+worksheet fields with `tag.boot` and `greeting` left null. In the same
+private session, `serial-endpoint.json` supplies `endpoint`,
+`fixture_ref` from the authorization and `reset_lines_isolated: true`.
+Use an independently checked connection with the reset and boot control
+lines physically isolated. The optional pySerial backend requests
+inactive RTS and DTR before opening at 115200 baud. Some OS drivers can
+change line levels during open.
+
+Add `--port ENDPOINT` to the attended command with `--live`. The
+explicit endpoint must match the private declaration. This opens a
+quiet, ready console once after checking the bundle, fixture, claim,
+prerequisites and admission. The two-second greeting budget starts
+before the one `campaign` line. The runner records the actual greeting
+and writes `pending-permit-N.json` for the separate approval. An
+authorized process publishes the corresponding `permit-N.json`
+atomically. The runner verifies the exact permit and persists issuance
+before sending the one confirmation. The host allows eight seconds from
+selector start through confirmation. Operator timing and interaction
+remain part of [92](prompts/92_operator-workflow.md).
+
+The response capture is bounded by the profile's wait limit, 256 KiB
+and 1,024 bytes per line. The existing firmware uses an idle console
+after its final line, so capture spans the response window. The
+one-second close budget includes retiring a stalled serial worker.
+Creating `serial-stop` in the session requests cancellation.
+`transport-N.jsonl` retains original bytes, monotonic timestamps,
+write progress and cleanup outcomes. `serial-transcript-N.json` is
+the candidate for the existing result record. Append the independently
+observed result and restore records after capture. A transport capture
+gives no credit for a hardware result, retirement or restoration.
+Keep the transport journal after interruption. The reserved attempt
+and fixture claim prevent another selector or confirmation for that
+request, including after process restart.
 
 Pause after verified retirement, release and restoration. Re-admit with a
 fresh boot before the next request. If the owner restarts after a command

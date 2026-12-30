@@ -238,7 +238,7 @@ class BundleTests(unittest.TestCase):
             invoke = self.invoke
 
             invoke(cmd, 2)
-            invoke(cmd + ["--live", "--port", "unused"], 2)
+            invoke(cmd + ["--live", "--port", "unused"], 1)
             invoke(cmd + ["--live"], 1)
             changed = deepcopy(body)
             changed["toolchains"]["synthetic"] = True

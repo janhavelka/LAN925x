@@ -435,7 +435,7 @@ def main(argv=None):
     parser.add_argument("--artifacts", type=Path, help="verified firmware catalogue for campaign freeze")
     parser.add_argument("--bundle", type=Path, help="reviewed manifest for attended campaign")
     parser.add_argument("--bundle-digest", help="reviewed manifest seal from the handoff")
-    parser.add_argument("--live", action="store_true", help="explicit attended request issuance, file-only")
+    parser.add_argument("--live", action="store_true", help="explicit attended request issuance")
     attended = parser.add_mutually_exclusive_group()
     attended.add_argument("--finish", action="store_true", help="close and review the attended profile")
     attended.add_argument("--inspect", action="store_true", help="show the next authorization without issuing")
@@ -467,6 +467,8 @@ def main(argv=None):
                 flags["--finish"] = True
             if args.inspect:
                 flags["--inspect"] = True
+            if args.port and not (args.finish or args.inspect):
+                flags["--port"] = args.port
         if (not all(flags.values()) or len(argv) != sum(1 if v is True else 2 for v in flags.values())
                 or any(argv.count(key) != 1 for key in flags)):
             parser.error("invalid campaign arguments; attend requires --live, --bundle and --bundle-digest")
@@ -478,7 +480,8 @@ def main(argv=None):
                 elif args.campaign == "freeze":
                     freeze_campaign(args.workspace, args.artifacts)
                 else:
-                    attend(args.workspace, args.bundle, args.bundle_digest, args.finish, args.inspect)
+                    attend(args.workspace, args.bundle, args.bundle_digest, args.finish, args.inspect,
+                           endpoint=args.port)
             else:
                 from campaign import campaign
                 campaign(args.campaign, args.workspace, args.variant)

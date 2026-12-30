@@ -87,6 +87,7 @@ generated case reports, outside the dispatch queue.
 | 87 | [Implement the optional profiles and equipment procedures](prompt_87.md) | `campaign-options` | 9eeae0e8860596d63457f9cfb07f9f7acc1c88ff | COMPLETE |
 | 88 | [Rehearse all cases offline and freeze the HIL bundle](prompt_88.md) | `campaign-bundle` | 04e36d8078bb4cabbf9f1b3af9b47a7065781375 | COMPLETE |
 | 89 | [Prepare private fixture declarations and verify the firmware build](prompt_89.md) | `fixture-build` | 03a4162a394cb19b7577306a17dde6b481107207 | COMPLETE |
+| 90 | [Connect the campaign runner to a bounded serial transport](prompt_90.md) | `campaign-transport` | 3e6bd01a52a6c6b644c568a7a99a626e4c3c493f | COMPLETE |
 
 ## Checkpoint format
 

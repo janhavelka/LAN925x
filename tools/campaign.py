@@ -1,5 +1,6 @@
 """Offline compatibility trial preparation and evidence replay for lan925x_hil."""
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -51,10 +52,13 @@ def read(path):
     return decode(path.read_text(encoding="utf-8"))
 
 
-def write(path, value):
+def write(path, value, *, durable=False):
     with path.open("x", encoding="utf-8") as out:
         json.dump(value, out, indent=2, allow_nan=False)
         out.write("\n")
+        if durable:
+            out.flush()
+            os.fsync(out.fileno())
 
 
 PINS = dict(sck=12, mosi=11, miso=13, cs=10, irq=8, sync=9)

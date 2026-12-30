@@ -1,5 +1,6 @@
 """Freeze campaign inputs and review file-only rehearsals and attended records."""
 from hashlib import sha256
+from itertools import chain
 from os import walk
 from pathlib import Path
 import re
@@ -521,7 +522,7 @@ def check_permit(directory, auth, bundle, n, request, prefix):
               "missing separate authorization for this admission, action and boot")
 
 
-def attended_result(directory, bundle, auth, cases, *, issue=False):
+def attended_result(directory, bundle, auth, cases, *, issue=False, pending=None):
     # Bind approval to the exact saved state and all prior recovery evidence,
     # even when an edited admission would independently meet the limits.
     prefix = sha256()
@@ -529,10 +530,17 @@ def attended_result(directory, bundle, auth, cases, *, issue=False):
 
     def records():
         nonlocal admission
-        for row in checked_records(directory / "private.jsonl"):
+        tail = () if pending is None else (pending,)
+        for row in chain(checked_records(directory / "private.jsonl"), tail):
             prefix.update((c.encode(row) + "\n").encode())
             if isinstance(row, dict) and row.get("event") == "admit":
                 admission = prefix.hexdigest()
+            if isinstance(row, dict) and row.get("event") == "result":
+                n = row["tag"]["request"]
+                if type(n) is int and (directory / f"transport-{n}.jsonl").exists():
+                    capture = directory / f"serial-transcript-{n}.json"
+                    c.require(capture.is_file() and c.read(capture) == row["transcript"],
+                              "missing or changed serial capture")
             yield row
 
     def issued(n):
@@ -592,7 +600,24 @@ def publish_attended(directory, summary, manifest, cases):
     publish(review, reports, cases, "compared")
 
 
-def attend(directory, manifest_path, expected, finish=False, inspect=False):
+def issue_request(directory, bundle, auth, claim, owner, request, prefix, *, transport=False):
+    n = request["tag"]["request"]
+    path = directory / f"request-{n}.json"
+    c.require(not path.exists(), "issued request is still unresolved; never repeat it")
+    c.require((n == 1) != claim.exists(), "inconsistent fixture claim or missing request history")
+    if claim.exists():
+        c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
+    if not transport:
+        c.require(not (directory / f"transport-{n}.jsonl").exists(), "serial attempt requires independent review")
+    check_permit(directory, auth, bundle, n, request, prefix)
+    claim.parent.mkdir(exist_ok=True)
+    # A failed write leaves the fixture closed to every other session.
+    if n == 1:
+        c.write(claim, owner, durable=True)
+    c.write(path, request, durable=True)
+
+
+def attend(directory, manifest_path, expected, finish=False, inspect=False, *, endpoint=None):
     cases = recipe_plan()
     manifest_path = manifest_path.resolve()
     manifest = verify_manifest(manifest_path, expected, cases)
@@ -607,6 +632,12 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False):
     owner = dict(bundle=manifest["seal"], session=directory.name, profile_seal=bundle["seal"])
     if claim.exists():
         c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
+    if endpoint is not None:
+        from campaign_transport import serial_trial
+        c.require("fixture_declaration_sha256" in bundle["profile"], "serial requires a verified fixture declaration")
+        serial_trial(directory, bundle, auth, cases, claim, owner, endpoint)
+        print("Serial capture retained for independent comparison")
+        return
     if finish:
         c.require(claim.exists(), "missing fixture claim")
         summary, _ = attended_result(directory, bundle, auth, cases)
@@ -629,11 +660,5 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False):
         print(c.encode(dict(file=f"permit-{n}.json",
                             authorization=permit_for(auth, bundle, expected_request, prefix))))
         return
-    check_permit(directory, auth, bundle, n, expected_request, prefix)
-    claims.mkdir(exist_ok=True)
-    # Claim the fixture before creating the first request. A crash or failed
-    # write leaves the fixture closed to every other session in this bundle.
-    if n == 1:
-        c.write(claim, owner)
-    c.write(path, expected_request)
+    issue_request(directory, bundle, auth, claim, owner, expected_request, prefix)
     print(c.encode(expected_request))
