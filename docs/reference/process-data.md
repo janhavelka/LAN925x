@@ -102,7 +102,7 @@ the exact ESC, PDI and manager settings before relying on any variant.
    `64 - (startAddress & 3)` payload bytes fit. For example, 64 bytes fit
    at `0x1000` and 63 at `0x1001`. If the whole image fits, the
    [driver](../../src/PramEngine.cpp) treats release before the first pop
-   as possible. [Case 69](../prompts/69_manager-capture.md) checks that
+   as possible. [Case 69](../prompts/94_case-69-manager-capture.md) checks that
    timing with an independent peer.
 5. After a short operation preserve possible effects, including an opened
    buffer, cleared [notification](events-and-clocks.md) or accepted last byte.

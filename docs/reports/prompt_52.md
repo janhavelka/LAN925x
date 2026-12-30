@@ -210,4 +210,4 @@ and separation of the direct map from the compatibility FIFO.
 Closure changes only the ledger, report and index. Eligibility selects
 [53](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/53_direct-parity.md) with 52 complete. Hosted CI deferred.
 No Clang, ASan, Arduino, hardware, interoperability or conformance result.
-Timing and actual handoff require [bench 78](../prompts/78_direct-capture.md).
+Timing and actual handoff require [bench 78](../prompts/94_case-78-direct-capture.md).

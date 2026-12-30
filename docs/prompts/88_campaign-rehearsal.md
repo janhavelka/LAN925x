@@ -4,10 +4,14 @@ Apply [common rules](COMMON.md) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [87](87_campaign-options.md)
 
+The [completed rehearsal](../reports/prompt_88.md) covers the original
+file-based workflow. Use [93](93_integrated-rehearsal.md) for the new
+operator workflow and the final freeze before campaign 94.
+
 ## Deliverable
 
 With no ports, hardware or flashing, perform an independent end-to-end
-rehearsal of [campaign 89](89_hil-campaign.md). Use one command through
+rehearsal of [campaign 94](94_hil-campaign.md). Use one command through
 [the existing runner](../../tools/lan925x_hil.py). Finish every software
 fix before handing the procedure to the operator.
 

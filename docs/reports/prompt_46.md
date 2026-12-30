@@ -64,7 +64,7 @@ nibble. The indexed text of [Microchip KB 000014918](https://support.microchip.c
 dated 17 January 2024 confirms system-dependent errors. The live page
 returned a CSS error. Its two embedded correction images remain
 unverified. Recheck them before release and characterize each cable,
-connector, PCB and fault location on [bench 75](../prompts/75_phy-capture.md).
+connector, PCB and fault location on [bench 75](../prompts/94_case-75-phy-capture.md).
 No conversion or accuracy claim.
 
 ### Review and local verification

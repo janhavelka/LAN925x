@@ -1,9 +1,9 @@
-# 76 — Test one EEPROM word write and one reload
+# Case 76 — Test one EEPROM word write and one reload
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [43](../reports/prompt_43.md), [72](72_services-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [43](../reports/prompt_43.md), [72](94_case-72-services-capture.md)
 
 ## Source audit
 
@@ -14,7 +14,8 @@ and the fitted EEPROM's data sheet and recovery procedure.
 
 Require separate permission for a sacrificial EEPROM and one exact word
 outside configuration and identity. Verify the complete backup and an
-offline restore with the procedure rehearsed in [87](87_campaign-options.md).
+offline restore with the [word-write procedure](87_campaign-options.md)
+verified in [93](93_integrated-rehearsal.md).
 Check assignment, ownership, write protection and busy. Issue
 one write, then one reload. If the chip refuses the write from the PDI, record
 that as the result for this part and revision.

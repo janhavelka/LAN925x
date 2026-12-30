@@ -139,6 +139,6 @@ Direct access and actual adapter retirement are covered by
 No console command or fixture case can execute the offline planner on a
 qualified parallel bus. Hardware, timing captures, interoperability and
 conformance remain unverified. Physical evidence belongs to
-[prompt 81](../prompts/81_parallel-capture.md). Hosted CI is deferred.
+[prompt 81](../prompts/94_case-81-parallel-capture.md). Hosted CI is deferred.
 Hosted GCC and Clang, sanitizer, package, Arduino and ESP-IDF jobs remain
 unverified.

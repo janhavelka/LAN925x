@@ -260,5 +260,5 @@ selects [35](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030
 Hosted CI deferred.
 Clang and ASan unrun. No hardware, real stack, master interoperability
 or conformance evidence. Physical handoff, event and timing checks
-remain with [69](../prompts/69_manager-capture.md),
-[70](../prompts/70_interrupt-capture.md) and [71](../prompts/71_clock-capture.md).
+remain with [69](../prompts/94_case-69-manager-capture.md),
+[70](../prompts/94_case-70-interrupt-capture.md) and [71](../prompts/94_case-71-clock-capture.md).

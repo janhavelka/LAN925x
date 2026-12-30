@@ -25,6 +25,14 @@ def stub_image(data):
 INERT = b"Offline. No host probe."
 
 
+class SourceTests(unittest.TestCase):
+    def test_freeze_covers_the_queue_and_all_case_instructions(self):
+        plan = c.read(c.ROOT / "docs/prompts/SEQUENCE.json")
+        inputs = cb.source_inputs()
+        for item in plan["prompts"] + plan["hil_cases"]:
+            self.assertIn("docs/prompts/" + item["file"], inputs)
+
+
 class BundleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

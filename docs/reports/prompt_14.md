@@ -120,7 +120,7 @@ and second completions, losing the respective launch reply stops at
 CS 5, 9 or 13. No final CMD poll. The first CS after the scheduled
 hold must not return a live signature. Otherwise a stuck last command
 could masquerade as recovery. This conservative check and the simulated
-strap and NASR effects need [physical confirmation](../prompts/73_load-recovery.md).
+strap and NASR effects need [physical confirmation](../prompts/94_case-73-load-recovery.md).
 
 ### Focused results
 
@@ -315,4 +315,4 @@ selected [prompt 15](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395
 Hosted GCC, Clang, sanitizer, package and target jobs remain deferred.
 No local Clang or ASan run, hardware, physical timing, interoperability
 or conformance evidence. Physical reset checks remain with
-[prompt 73](../prompts/73_load-recovery.md).
+[prompt 73](../prompts/94_case-73-load-recovery.md).

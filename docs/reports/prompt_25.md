@@ -206,4 +206,4 @@ Closure changes only the two reference descriptions, ledger, index and
 report. Eligibility selects [26](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/26_sync-pulses.md) next.
 Hosted CI remains deferred. No local Clang or ASan, physical,
 interoperability or conformance evidence. Confirm triggers, timing,
-rollover and polarity on [bench 71](../prompts/71_clock-capture.md).
+rollover and polarity on [bench 71](../prompts/94_case-71-clock-capture.md).

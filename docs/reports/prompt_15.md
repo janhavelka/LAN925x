@@ -232,4 +232,4 @@ selected [prompt 16](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395
 Hosted GCC, Clang, sanitizer, package and target jobs remain
 deferred. No local Clang or ASan run, hardware, physical timing, master
 interoperability or conformance evidence. Peer measurements remain with
-[prompt 69](../prompts/69_manager-capture.md).
+[prompt 69](../prompts/94_case-69-manager-capture.md).

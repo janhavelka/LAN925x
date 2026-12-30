@@ -63,7 +63,7 @@ extend through `0x2FFF` and the RAM headings give 8 KiB despite the
 4 KiB field text. The direct maps on pp. 281 and 302 describe a
 different interface. Following [D12](../decisions.md), the upper
 compatibility range remains bench-unverified pending independent
-alias checks in [prompt 68](../prompts/68_ram-capture.md).
+alias checks in [prompt 68](../prompts/94_case-68-ram-capture.md).
 
 ### Review and focused checks
 
@@ -169,7 +169,7 @@ Two fresh parallel reviews checked source rights and independent vectors.
 Neither found a blocker. Verified all 32 cached PDFs and rechecked the
 PDI, EEPROM, manager and FIFO limits in the three editions above. The
 mailbox restart follows the stack convention. The upper LAN9253/54
-window remains bench-unverified pending [prompt 68](../prompts/68_ram-capture.md).
+window remains bench-unverified pending [prompt 68](../prompts/94_case-68-ram-capture.md).
 
 - Both UBSan configurations passed all 19 suites. The individual upper
   option passed both focused Release suites.

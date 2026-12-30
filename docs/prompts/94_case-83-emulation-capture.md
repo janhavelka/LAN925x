@@ -1,9 +1,9 @@
-# 83 — Observe an emulated EEPROM boot and reload
+# Case 83 — Observe an emulated EEPROM boot and reload
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [62](../reports/prompt_62.md), [65](65_fixture-admission.md)
+Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [62](../reports/prompt_62.md), [65](94_case-65-fixture-admission.md)
 
 ## Source audit
 

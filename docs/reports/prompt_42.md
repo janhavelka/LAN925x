@@ -36,9 +36,9 @@ package tables. All 32 cached PDFs passed verification. Key decisions follow.
   Require zero in the unused byte above the checksum as a conservative rule.
 - LAN9252 p. 244 overlaps a reserved range with ASIC bit 7. Follow the
   named field and p. 202. Frame input code zero on 52 remains ambiguous
-  between p. 245 and section 12.4.3. [Bench 84](../prompts/84_digital-capture.md)
+  between p. 245 and section 12.4.3. [Bench 84](../prompts/94_case-84-digital-capture.md)
   must measure the edge and verify digital routing. For 53/54 use section
-  8.4.3.1 for non-posted write timing pending [bench 81](../prompts/81_parallel-capture.md).
+  8.4.3.1 for non-posted write timing pending [bench 81](../prompts/94_case-81-parallel-capture.md).
 - All 12 owned [inventory rows](../reference/chip-inventory.json) link
   `config_area`. No new fixture or console action. A 04h image removes
   the host interface. Verification needs independent readback and an

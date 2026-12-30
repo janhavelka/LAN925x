@@ -1,9 +1,9 @@
-# 75 — Measure loopback, cable tests, mode changes and signal quality
+# Case 75 — Measure loopback, cable tests, mode changes and signal quality
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [46](../reports/prompt_46.md), [47](../reports/prompt_47.md), [72](72_services-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [46](../reports/prompt_46.md), [47](../reports/prompt_47.md), [72](94_case-72-services-capture.md)
 
 ## Source audit
 

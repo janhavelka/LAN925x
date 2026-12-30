@@ -192,7 +192,7 @@ results provide no physical evidence.
 
 ### Serial configuration
 
-Use only after [fixture admission](../../docs/prompts/65_fixture-admission.md)
+Use only after [fixture admission](../../docs/prompts/94_case-65-fixture-admission.md)
 and separate approval for the selected case and any startup. Check
 the [owner requirements](../common/README.md#console-bindings), including
 peer isolation, assignments and reset wiring. Opening a port can toggle

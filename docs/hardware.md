@@ -83,7 +83,7 @@ the ERRLED output enabled only for active-low polarity (HW_CFG bit 4
 clear). This can happen before host intervention. See both data sheets
 p. 28 and section 11.12.2.
 Measure strap levels, pulls, driver polarity, actual voltage and LED
-response separately on [bench 72](prompts/72_services-capture.md).
+response separately on [bench 72](prompts/94_case-72-services-capture.md).
 See 52 pp. 201, 208, 296, 53 pp. 267, 275–276, 368 and
 54 pp. 288, 296–297, 390–391.
 
@@ -120,7 +120,7 @@ port and check `0510` bit 2 after power-up. Register 18 cannot select
 the medium. A third-port fiber PHY needs external logic to detect a
 restart from enhanced link detection, reset the PHY and reset or disable
 the transceiver. Check that circuit and the selected routes on
-[bench 85](prompts/85_board-options.md). See DS00001909A pp. 18–19,
+[bench 85](prompts/94_case-85-board-options.md). See DS00001909A pp. 18–19,
 141–142, 162, 203 fig. 12-5 and 205 §12.9.6.
 
 **Before substituting a LAN9253 for a LAN9252**, compare every net with
@@ -362,7 +362,7 @@ documents](reference/README.md) for the actual silicon revision.
   register 20 on A and B? Which address space and register number select
   PHY_TSTWRITE for the 0x7200 write on each PHY? Which reset exits test mode?
   Require a declared address, never probe for it. Verify the answer
-  before [bench 75](prompts/75_phy-capture.md).
+  before [bench 75](prompts/94_case-75-phy-capture.md).
   The chapter places capture in PHY_DCQ_CFG and restarts worst values
   on read. The [driver](architecture.md#signal-quality) follows the register
   descriptions (53 pp. 255–260, 54 pp. 276–281) and uses PHY_DCQ_CTL

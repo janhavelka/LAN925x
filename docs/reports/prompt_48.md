@@ -194,4 +194,4 @@ Closure changes only the report, index and ledger. Hosted CI deferred.
 No local Clang, ASan, Arduino rebuild, hardware, interoperability or
 conformance evidence in this phase. Confirm the conflicting SPI wake
 descriptions, timing, retention and CLK_25 effects on each authorized
-fixture in [77](../prompts/77_wake-capture.md).
+fixture in [77](../prompts/94_case-77-wake-capture.md).

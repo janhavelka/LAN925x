@@ -1,9 +1,9 @@
-# 82 — Qualify Beckhoff SPI on LAN9253 or LAN9254
+# Case 82 — Qualify Beckhoff SPI on LAN9253 or LAN9254
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [61](../reports/prompt_61.md), [65](65_fixture-admission.md)
+Prerequisites in [sequence](SEQUENCE.json) · [40](../reports/prompt_40.md), [61](../reports/prompt_61.md), [65](94_case-65-fixture-admission.md)
 
 ## Source audit
 

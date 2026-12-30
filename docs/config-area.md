@@ -103,7 +103,7 @@ pp. 145 / 166.
 For delayed read acknowledgement (0152 bit 0), section 8.4.3.2 mentions
 a 15 ns delay. The timing tables specify 15 ns of data setup before
 acknowledgement and add **20 ns** to the listed RD or ENB to WAIT_ACK
-limits. Use the table allowance pending [parallel capture](prompts/81_parallel-capture.md).
+limits. Use the table allowance pending [parallel capture](prompts/94_case-81-parallel-capture.md).
 See notes 13 and 37 on 53 pp. 122 and 134 and 54 pp. 133 and 144,
 plus note 49 on 54 p. 155.
 
@@ -127,7 +127,7 @@ updates on that trigger. Watchdog expiry resets outputs immediately or
 at the next output event. Input codes 0–3 select frame sampling,
 LATCH_IN rising, SYNC0 and SYNC1. On 53/54 frame means start. On 52
 p. 245 says end while p. 198 and figure 12-2 indicate start. Preserve
-code 0 as `Frame` and measure the edge in [case 84](prompts/84_digital-capture.md).
+code 0 as `Frame` and measure the edge in [case 84](prompts/94_case-84-digital-capture.md).
 
 `digitalPin(device, signal)` returns a package number or no value for
 an invalid selection. Values below follow increasing DIGIO index within

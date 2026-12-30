@@ -161,7 +161,7 @@ and both console suites.
   two SPI status polls take only 12.4 or 13.6 µs of wire time.
   Allow 256 EEPROM polls and 32 MI polls within the original 4 ms
   deadline. These are example limits. BUSY visibility, command rights
-  and timing still need [bench 72](../prompts/72_services-capture.md).
+  and timing still need [bench 72](../prompts/94_case-72-services-capture.md).
 - Digital reset cleared EEPROM assignment in the model. Revalidation
   previously let a stale declaration cause 16 exchanges and a stopped
   bus. Withdraw both managed assignments on reset or generation change.

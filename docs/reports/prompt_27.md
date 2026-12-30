@@ -69,7 +69,7 @@ The tables specify a separate PDI latch of bits 63 through 8 at the
 low byte. They tie clearing to reading the time under the assigned
 owner. The model clears at low-byte access and drops a pending flag
 when switching that edge to continuous. Confirm those assumptions on
-[bench 71](../prompts/71_clock-capture.md). The driver reports possible
+[bench 71](../prompts/94_case-71-clock-capture.md). The driver reports possible
 loss starting at low command launch even when an earlier status was
 clear. A completed low read alone never publishes a timestamp.
 Interpret overwrite risk only on a successful capture.
@@ -204,6 +204,6 @@ selectors and 11 rejections.
 Closure changes only the ledger, index and this report. Eligibility
 selects [28](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/28_eeprom-read.md) next. Exact clearing on
 partial reads and the effect of mode changes on pending flags remain
-for [bench 71](../prompts/71_clock-capture.md). Hosted CI is deferred.
+for [bench 71](../prompts/94_case-71-clock-capture.md). Hosted CI is deferred.
 No local Clang or ASan run, hardware access, physical timing,
 interoperability or conformance evidence.

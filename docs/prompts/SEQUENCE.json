@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "scope": "LAN925x campaign preparation, rehearsal and attended measurements",
+  "scope": "LAN925x offline implementation and rehearsal followed by one attended campaign",
   "runner_ci": "deferred",
-  "execution_order": "Dispatch prompts in array order. Each depends_on prompt must be COMPLETE. Skip blocked prompts and continue independent work. Stop unattended runs after 88. Only attended campaign 89 executes hil_cases.",
+  "execution_order": "Run software prompts in array order through 93. Require each predecessor complete and reviewed. Stop unattended work before 94. Only the separately authorized attended campaign 94 executes hil_cases.",
   "state": "See PROGRESS.md for active work and ../reports/index.md for prerequisite evidence.",
   "prompts": [
     {
@@ -35,25 +35,105 @@
     },
     {
       "id": 89,
-      "file": "89_hil-campaign.md",
+      "file": "89_fixture-configuration.md",
+      "title": "Prepare private fixture declarations and verify the firmware build",
+      "phase": "Campaign implementation",
+      "kind": "software",
+      "depends_on": [
+        88
+      ],
+      "produces": [
+        "fixture-build"
+      ],
+      "consumes": [
+        "campaign-bundle"
+      ]
+    },
+    {
+      "id": 90,
+      "file": "90_campaign-transport.md",
+      "title": "Connect the campaign runner to a bounded serial transport",
+      "phase": "Campaign implementation",
+      "kind": "software",
+      "depends_on": [
+        89
+      ],
+      "produces": [
+        "campaign-transport"
+      ],
+      "consumes": [
+        "fixture-build"
+      ]
+    },
+    {
+      "id": 91,
+      "file": "91_equipment-adapters.md",
+      "title": "Collect independent equipment and peer observations",
+      "phase": "Campaign implementation",
+      "kind": "software",
+      "depends_on": [
+        90
+      ],
+      "produces": [
+        "equipment-observations"
+      ],
+      "consumes": [
+        "campaign-transport"
+      ]
+    },
+    {
+      "id": 92,
+      "file": "92_operator-workflow.md",
+      "title": "Guide the operator through approvals, execution and recovery",
+      "phase": "Campaign implementation",
+      "kind": "software",
+      "depends_on": [
+        91
+      ],
+      "produces": [
+        "operator-workflow"
+      ],
+      "consumes": [
+        "equipment-observations"
+      ]
+    },
+    {
+      "id": 93,
+      "file": "93_integrated-rehearsal.md",
+      "title": "Rehearse the complete operator workflow and freeze the tested bundle",
+      "phase": "Offline rehearsal",
+      "kind": "software",
+      "depends_on": [
+        92
+      ],
+      "produces": [
+        "integrated-bundle"
+      ],
+      "consumes": [
+        "operator-workflow"
+      ]
+    },
+    {
+      "id": 94,
+      "file": "94_hil-campaign.md",
       "title": "Qualify the frozen build in one attended HIL campaign",
       "phase": "Qualification",
       "kind": "physical",
       "depends_on": [
-        88
+        93
       ],
       "produces": [
         "campaign-evidence"
       ],
       "consumes": [
-        "campaign-bundle"
+        "integrated-bundle"
       ]
     }
   ],
   "hil_cases": [
     {
       "id": 65,
-      "file": "65_fixture-admission.md",
+      "file": "94_case-65-fixture-admission.md",
       "title": "Admit one isolated board and its measurement limits",
       "phase": "Bench",
       "kind": "physical",
@@ -70,7 +150,7 @@
     },
     {
       "id": 66,
-      "file": "66_wire-capture.md",
+      "file": "94_case-66-wire-capture.md",
       "title": "Capture the read-only probe on the wire",
       "phase": "Bench",
       "kind": "physical",
@@ -87,7 +167,7 @@
     },
     {
       "id": 67,
-      "file": "67_startup-capture.md",
+      "file": "94_case-67-startup-capture.md",
       "title": "Validate a loaded board through the startup recipe",
       "phase": "Bench",
       "kind": "physical",
@@ -106,7 +186,7 @@
     },
     {
       "id": 68,
-      "file": "68_ram-capture.md",
+      "file": "94_case-68-ram-capture.md",
       "title": "Verify process RAM transfers in both directions",
       "phase": "Bench",
       "kind": "physical",
@@ -127,7 +207,7 @@
     },
     {
       "id": 69,
-      "file": "69_manager-capture.md",
+      "file": "94_case-69-manager-capture.md",
       "title": "Observe SyncManager and mailbox handover with a peer",
       "phase": "Bench",
       "kind": "physical",
@@ -146,7 +226,7 @@
     },
     {
       "id": 70,
-      "file": "70_interrupt-capture.md",
+      "file": "94_case-70-interrupt-capture.md",
       "title": "Measure interrupt service and both watchdogs",
       "phase": "Bench",
       "kind": "physical",
@@ -169,7 +249,7 @@
     },
     {
       "id": 71,
-      "file": "71_clock-capture.md",
+      "file": "94_case-71-clock-capture.md",
       "title": "Measure clock reads, SYNC and LATCH",
       "phase": "Bench",
       "kind": "physical",
@@ -190,7 +270,7 @@
     },
     {
       "id": 72,
-      "file": "72_services-capture.md",
+      "file": "94_case-72-services-capture.md",
       "title": "Check timers, pins, PHY status and EEPROM read",
       "phase": "Bench",
       "kind": "physical",
@@ -217,7 +297,7 @@
     },
     {
       "id": 73,
-      "file": "73_load-recovery.md",
+      "file": "94_case-73-load-recovery.md",
       "title": "Measure throughput, faults and recovery under load",
       "phase": "Bench",
       "kind": "physical",
@@ -236,7 +316,7 @@
     },
     {
       "id": 74,
-      "file": "74_profile-evidence.md",
+      "file": "94_case-74-profile-evidence.md",
       "title": "Publish the evidence for one compatibility profile",
       "phase": "Bench",
       "kind": "physical",
@@ -265,7 +345,7 @@
     },
     {
       "id": 75,
-      "file": "75_phy-capture.md",
+      "file": "94_case-75-phy-capture.md",
       "title": "Measure loopback, cable tests, mode changes and signal quality",
       "phase": "Bench",
       "kind": "physical",
@@ -286,7 +366,7 @@
     },
     {
       "id": 76,
-      "file": "76_eeprom-capture.md",
+      "file": "94_case-76-eeprom-capture.md",
       "title": "Test one EEPROM word write and one reload",
       "phase": "Bench",
       "kind": "physical",
@@ -305,7 +385,7 @@
     },
     {
       "id": 77,
-      "file": "77_wake-capture.md",
+      "file": "94_case-77-wake-capture.md",
       "title": "Measure power transitions and wake causes",
       "phase": "Bench",
       "kind": "physical",
@@ -326,7 +406,7 @@
     },
     {
       "id": 78,
-      "file": "78_direct-capture.md",
+      "file": "94_case-78-direct-capture.md",
       "title": "Qualify direct SPI on LAN9253 or LAN9254",
       "phase": "Bench",
       "kind": "physical",
@@ -347,7 +427,7 @@
     },
     {
       "id": 79,
-      "file": "79_rates-capture.md",
+      "file": "94_case-79-rates-capture.md",
       "title": "Measure the faster direct SPI options",
       "phase": "Bench",
       "kind": "physical",
@@ -366,7 +446,7 @@
     },
     {
       "id": 80,
-      "file": "80_lanes-capture.md",
+      "file": "94_case-80-lanes-capture.md",
       "title": "Measure dual, quad and SQI transfers",
       "phase": "Bench",
       "kind": "physical",
@@ -387,7 +467,7 @@
     },
     {
       "id": 81,
-      "file": "81_parallel-capture.md",
+      "file": "94_case-81-parallel-capture.md",
       "title": "Qualify one parallel bus configuration",
       "phase": "Bench",
       "kind": "physical",
@@ -408,7 +488,7 @@
     },
     {
       "id": 82,
-      "file": "82_beckhoff-capture.md",
+      "file": "94_case-82-beckhoff-capture.md",
       "title": "Qualify Beckhoff SPI on LAN9253 or LAN9254",
       "phase": "Bench",
       "kind": "physical",
@@ -429,7 +509,7 @@
     },
     {
       "id": 83,
-      "file": "83_emulation-capture.md",
+      "file": "94_case-83-emulation-capture.md",
       "title": "Observe an emulated EEPROM boot and reload",
       "phase": "Bench",
       "kind": "physical",
@@ -450,7 +530,7 @@
     },
     {
       "id": 84,
-      "file": "84_digital-capture.md",
+      "file": "94_case-84-digital-capture.md",
       "title": "Check the digital I/O mode with a network peer",
       "phase": "Bench",
       "kind": "physical",
@@ -469,7 +549,7 @@
     },
     {
       "id": 85,
-      "file": "85_board-options.md",
+      "file": "94_case-85-board-options.md",
       "title": "Check port routing, media and test pins",
       "phase": "Bench",
       "kind": "physical",

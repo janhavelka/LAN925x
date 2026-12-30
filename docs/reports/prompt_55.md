@@ -362,6 +362,6 @@ Eligibility selects [56](https://github.com/janhavelka/LAN925x/blob/2d377755fb59
 No live case or console command until bidirectional routing, bus
 turnaround and independent recovery are verified. The example port
 belongs to [56](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/56_lane-port.md) and electrical evidence
-to [80](../prompts/80_lanes-capture.md). No hardware, interoperability,
+to [80](../prompts/94_case-80-lanes-capture.md). No hardware, interoperability,
 conformance, Clang or AddressSanitizer result. Hosted CI deferred.
 The wrapper owns default native and repository checks, commit and sync.

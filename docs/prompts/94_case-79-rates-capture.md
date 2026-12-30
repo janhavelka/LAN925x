@@ -1,19 +1,19 @@
-# 79 — Measure the faster direct SPI options
+# Case 79 — Measure the faster direct SPI options
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [54](../reports/prompt_54.md), [78](78_direct-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [54](../reports/prompt_54.md), [78](94_case-78-direct-capture.md)
 
 ## Source audit
 
 [Direct timing](../spi.md#direct-timing),
 [WAIT_ACK hazards](../hardware.md#port-and-strap-review) and the reports of
-[prompt 54](../reports/prompt_54.md) and [prompt 78](78_direct-capture.md).
+[prompt 54](../reports/prompt_54.md) and [prompt 78](94_case-78-direct-capture.md).
 
 ## Fixture and procedure
 
-Use the board from [prompt 78](78_direct-capture.md). Change one option at a
+Use the board from [prompt 78](94_case-78-direct-capture.md). Change one option at a
 time: SETCFG dummy counts, a payload above 127 bytes, WAIT_ACK and a higher
 clock. Before enabling WAIT_ACK measure its polarity, drive and pull resistor
 with the chip in reset and running.

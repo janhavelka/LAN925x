@@ -346,4 +346,4 @@ Closure changes only the ledger, report and index. Eligibility selects
 [54](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/54_direct-rates.md) with 53 complete. Hosted CI is
 deferred. Clang and AddressSanitizer jobs remain unverified. No fixture,
 electrical timing, interoperability or conformance evidence. Direct
-timing remains preliminary until [78](../prompts/78_direct-capture.md).
+timing remains preliminary until [78](../prompts/94_case-78-direct-capture.md).

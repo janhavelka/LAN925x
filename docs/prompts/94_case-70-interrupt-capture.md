@@ -1,9 +1,9 @@
-# 70 — Measure interrupt service and both watchdogs
+# Case 70 — Measure interrupt service and both watchdogs
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [23](../reports/prompt_23.md), [24](../reports/prompt_24.md), [40](../reports/prompt_40.md), [67](67_startup-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [23](../reports/prompt_23.md), [24](../reports/prompt_24.md), [40](../reports/prompt_40.md), [67](94_case-67-startup-capture.md)
 
 ## Source audit
 

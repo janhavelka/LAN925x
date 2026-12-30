@@ -1,9 +1,9 @@
-# 72 — Check timers, pins, PHY status and EEPROM read
+# Case 72 — Check timers, pins, PHY status and EEPROM read
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [28](../reports/prompt_28.md), [30](../reports/prompt_30.md), [31](../reports/prompt_31.md), [32](../reports/prompt_32.md), [40](../reports/prompt_40.md), [67](67_startup-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [28](../reports/prompt_28.md), [30](../reports/prompt_30.md), [31](../reports/prompt_31.md), [32](../reports/prompt_32.md), [40](../reports/prompt_40.md), [67](94_case-67-startup-capture.md)
 
 ## Source audit
 

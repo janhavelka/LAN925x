@@ -63,10 +63,10 @@ The [system timing proof](../spi.md#pin-and-register-timing) gives
 50 ns FIFO-to-command and 45 ns default write readback requirements.
 The manager's pending cause can clear on the first byte. The last
 byte can release the buffer before any host pop. Physical timing and
-notification behavior remain for [prompt 69](../prompts/69_manager-capture.md).
+notification behavior remain for [prompt 69](../prompts/94_case-69-manager-capture.md).
 The 53/54 procedure notes still disagree with the address registers.
 The optional upper region requires explicit selection and remains
-unverified pending [prompt 68](../prompts/68_ram-capture.md).
+unverified pending [prompt 68](../prompts/94_case-68-ram-capture.md).
 
 ### Independent review and corrections
 

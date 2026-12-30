@@ -1,6 +1,6 @@
-# 65 — Admit one isolated board and its measurement limits
+# Case 65 — Admit one isolated board and its measurement limits
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
 Prerequisites in [sequence](SEQUENCE.json) · [7](../reports/prompt_7.md)

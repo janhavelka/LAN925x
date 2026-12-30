@@ -66,7 +66,7 @@ a PDI read of either byte. Use that read alone. Only bit 0 of
 The AL request tables describe a status read to clear each SYNC event.
 The SYNC status tables (52 p. 285, 53 p. 356, 54 p. 378) restrict that
 read to acknowledge mode. Leave timed pulses alone and verify how their
-mapped events clear on [bench 71](../prompts/71_clock-capture.md).
+mapped events clear on [bench 71](../prompts/94_case-71-clock-capture.md).
 
 For a manager at `0x0800 + 8 × n`, Control bit 5 routes the PDI interrupt.
 Status bit 0 follows a successful complete write and clears on the first
@@ -119,7 +119,7 @@ DL first and skips the acknowledging register. Both the snapshot and
 the separate status read can restart the PDI timer. The catalog describes
 the full 16-bit process status register. The consume reads only its low
 byte. Confirm the acknowledgement granularity and the order of DL
-sampling and reload in [case 70](../prompts/70_interrupt-capture.md).
+sampling and reload in [case 70](../prompts/94_case-70-interrupt-capture.md).
 
 Keep a local monotonic expiry for commands. Valid repeated bus writes can
 keep the hardware watchdog alive while a command or measurement ages.
@@ -187,14 +187,14 @@ and port 0 note from `0x0918` (52 pp. 278–279, 53 pp. 349–350,
 columns. It writes the low and high DWORDs separately on 53/54.
 Treat the first write as a possible clock change. The model checks
 register contents only. Verify the effect on system time and when each
-half takes effect with the reference peer in [case 71](../prompts/71_clock-capture.md).
+half takes effect with the reference peer in [case 71](../prompts/94_case-71-clock-capture.md).
 
 The [capture operation](../architecture.md#latch-capture) treats a
 PDI-owned single event as possibly consumed as soon as the low command
 could have reached the engine. The time tables specify coherence at
 the low byte and clearing on a time read. The precise clearing point
 for partial reads and the fate of a pending flag across mode changes
-need [bench verification](../prompts/71_clock-capture.md).
+need [bench verification](../prompts/94_case-71-clock-capture.md).
 
 **Documentation conflict.** The start time note ties the extension of a
 32-bit start time to Auto-activation, Activation bit 3. The Activation
@@ -202,7 +202,7 @@ table assigns the extension to bit 4 (52 pp. 283, 285, 53 pp. 354, 356,
 54 pp. 376, 378). All three give the PDI a write right at `0x0990`
 while requiring ECAT assignment. The separate start option requires
 both bits clear and writes both DWORDs under inactive guards. Resolve
-ownership, extension and inactive readback on [bench 71](../prompts/71_clock-capture.md).
+ownership, extension and inactive readback on [bench 71](../prompts/94_case-71-clock-capture.md).
 
 **Rollover test.** Sample low `0xFFFFFFF0` with high `0x00000007`. Advance
 the live clock by 32 ns before the high read. The result must still be

@@ -232,4 +232,4 @@ Only the ledger, index and this report changed at closure.
 Hosted CI deferred. No local Clang or ASan run, hardware access, programming,
 interoperability or conformance evidence. Confirm
 actual PDI command rights, enable timing, busy visibility and independent
-readback under [bench 76](../prompts/76_eeprom-capture.md).
+readback under [bench 76](../prompts/94_case-76-eeprom-capture.md).

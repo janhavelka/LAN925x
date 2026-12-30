@@ -69,7 +69,7 @@ def source_inputs():
             subdirs[:] = [name for name in subdirs
                           if not name.startswith((".", "build", "managed_components", "__pycache__"))]
             paths.update(Path(parent, name) for name in files if Path(name).suffix in extensions)
-    paths.update(p for p in (c.ROOT / "docs/prompts").glob("[678][0-9]_*.md"))
+    paths.update((c.ROOT / "docs/prompts").glob("[0-9]*_*.md"))
     return {p.relative_to(c.ROOT).as_posix(): file_hash(p) for p in sorted(paths)}
 
 

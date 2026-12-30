@@ -213,7 +213,7 @@ Release the data lines after the final rising dummy edge and before
 the falling edge that launches data. No software intervention occurs
 at that boundary. The register setup cannot prove electrical release,
 line order or sample margin. Measure these and the pause under load in
-[case 80](../prompts/80_lanes-capture.md). Apply the same independent
+[case 80](../prompts/94_case-80-lanes-capture.md). Apply the same independent
 supervisor, retirement and CS rules as for four-wire polling.
 
 ## Exerciser waits

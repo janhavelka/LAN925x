@@ -46,7 +46,7 @@ Direct register 21 is a synthetic fixture input only. The actual
 PHY_TSTWRITE address and test exit remain undocumented. See the
 [questions for Microchip](../hardware.md#documentation-conflicts-and-errata).
 The model assumes selected PHY reset ends test mode. The entire feature
-remains bench-unverified until [75](../prompts/75_phy-capture.md).
+remains bench-unverified until [75](../prompts/94_case-75-phy-capture.md).
 No console command or fixture case is safe without a confirmed address,
 isolated links and verified recovery for both PHYs.
 
@@ -261,7 +261,7 @@ Verified the existing ESP32-S3 build inputs, enabled compilation, archive
 symbols, ELF, map and binary without rebuilding the target.
 
 Closure changes only this report, the index and the ledger. The entire
-module remains bench-unverified until [75](../prompts/75_phy-capture.md).
+module remains bench-unverified until [75](../prompts/94_case-75-phy-capture.md).
 Obtain Microchip confirmation of PHY_TSTWRITE before physical use and
 verify test exit, capture timing and worst-value restart on each part.
 Hosted CI is deferred. No local Clang, ASan, Arduino rebuild, hardware,

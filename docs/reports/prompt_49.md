@@ -29,7 +29,7 @@ invalidates a saved sample after selected PHY reset. Updated README,
 all 18 owned [inventory rows](../reference/chip-inventory.json).
 The console and fixture have no safe case for replacing interrupt masks,
 changing link power and driving shared pads. These need independent
-stimulus, pad capture and restoration in [77](../prompts/77_wake-capture.md).
+stimulus, pad capture and restoration in [77](../prompts/94_case-77-wake-capture.md).
 
 ### Device and rights review
 
@@ -213,4 +213,4 @@ Closure changes only this report, the index and the ledger. Hosted CI
 deferred. No Clang, ASan, Arduino, physical, interoperability or
 conformance result in this phase. Verify pin drive, reset retention,
 packet ordering, interrupt races and timing on an authorized fixture
-in [77](../prompts/77_wake-capture.md).
+in [77](../prompts/94_case-77-wake-capture.md).

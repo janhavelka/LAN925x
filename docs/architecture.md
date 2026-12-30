@@ -483,7 +483,7 @@ using the same [external reset rule](#recovery) as compatible HBI.
 The [ESP32-S3 example](../examples/esp_idf_bringup/README.md#optional-parallel-probe)
 provides a GPIO port for dual-ALE modes, with fixed timing and optional
 WAIT_ACK. Single-ALE, indexed and separate-address controllers still need
-a caller-supplied port. Physical timing is assigned to [case 81](prompts/81_parallel-capture.md).
+a caller-supplied port. Physical timing is assigned to [case 81](prompts/94_case-81-parallel-capture.md).
 
 ## Beckhoff SPI
 
@@ -524,7 +524,7 @@ The driver uses an assumed 20 MHz ceiling and requires at least
 Deadline admission conservatively charges the declared interval per
 wire byte, including future frames. Both the
 protocol and the timing assumptions need the ET1100 source comparison
-and the [case 82 measurements](prompts/82_beckhoff-capture.md).
+and the [case 82 measurements](prompts/94_case-82-beckhoff-capture.md).
 
 ## Compatibility startup
 
@@ -614,7 +614,7 @@ takes one exchange. A failed transfer publishes no field. Resolve
 restore known framing and repeat startup. There is no indirect command to
 reconcile. [User RAM](#user-ram) and [direct RAM transfers](#direct-ram-transfers)
 also use this profile.
-Timing is preliminary pending [bench 78](prompts/78_direct-capture.md).
+Timing is preliminary pending [bench 78](prompts/94_case-78-direct-capture.md).
 
 ### Grouped direct operations
 
@@ -881,7 +881,7 @@ with `LAN925X_ENABLE_UPPER_FIFO_WINDOW=ON` (compiler definition `=1`
 for source builds) and select `FifoWindow::ExtendedUnverified` in the
 declaration to include addresses through `0x2FFF`. An unsupported
 selection fails even for lower addresses. See the [conflicting limits](reference/registers.md#process-ram-limits).
-The upper range remains bench-unverified pending [guarded tests](prompts/68_ram-capture.md).
+The upper range remains bench-unverified pending [guarded tests](prompts/94_case-68-ram-capture.md).
 
 ### Direct RAM transfers
 
@@ -989,7 +989,7 @@ starting a new generation with this option. A reload image must preserve
 the declared SPI route, including the WAIT_ACK polarity and drive
 through the last access.
 Higher clocks, pin timing and long frames await
-[physical qualification](prompts/79_rates-capture.md).
+[physical qualification](prompts/94_case-79-rates-capture.md).
 
 ### Held-CS transfers
 
@@ -1460,7 +1460,7 @@ expiries. Bound any rechecks in the caller.
 
 The [timer model](../tests/support/IrqModel.h) assumes a full first tick
 after enable and preserves divider phase across a running load.
-[Bench 72](prompts/72_services-capture.md) must check these assumptions,
+[Bench 72](prompts/94_case-72-services-capture.md) must check these assumptions,
 the stopped count, tick timing, rollover and concurrent acknowledgement.
 See [Microchip](reference/README.md) DS00001909A sections 8.2.3 and 15,
 DS00003421B and DS00003422B sections 7.2.3 and 14, and reset table 6-1.
@@ -1647,7 +1647,7 @@ Recheck AL events separately. A new expiry can race the acknowledgement.
 startup, passive core reads, link and event polls, and buffer accesses.
 Even a failed reply can follow an effective access. Avoid host traffic
 while measuring PDI expiry. The exact reload point relative to sampling
-DL and the byte acknowledgement need [bench verification](prompts/70_interrupt-capture.md).
+DL and the byte acknowledgement need [bench verification](prompts/94_case-70-interrupt-capture.md).
 Writes to any trigger-enabled SyncManager restart one shared process
 timer. Repeated identical data can keep it running. The network owner
 chooses settings and clears counters. The application tracks sample age,
@@ -1742,7 +1742,7 @@ before traffic. No documented assignment bit grants them. In particular,
 With `LAN925X_ENABLE_SYNC_START`, use
 `Controller::SyncStart::start(ns, networkLeavesToHost, deadlineUs, polls)`
 on any of the three parts. This option is **bench-unverified** through
-[case 71](prompts/71_clock-capture.md). Have the peer keep 0980 bit 0
+[case 71](prompts/94_case-71-clock-capture.md). Have the peer keep 0980 bit 0
 clear and the unit inactive. Clear auto-activation and extension with
 the peer before starting. The [conflicting notes](reference/events-and-clocks.md#read-the-right-clock)
 matter even for a 64-bit request because both SPI modes write two
@@ -1998,7 +1998,7 @@ response and reconcile any write with caller-owned storage.
 The emulation-specific procedure describes operand writes before READY
 and an eight-byte reply while busy. General READY and DATA-register rules
 conflict with those operations. Follow the [source review](reports/prompt_63.md)
-and qualify both details in [case 83](prompts/83_emulation-capture.md).
+and qualify both details in [case 83](prompts/94_case-83-emulation-capture.md).
 
 ## External EEPROM read
 
@@ -2186,7 +2186,7 @@ by clean idle before using data. Immediate idle cannot distinguish a
 missed launch from a fast completion. In that case or on an idle
 command error the driver withholds data and attempts cleanup only under
 verified ownership. It never writes 0516 or clears errors to retry.
-Confirm BUSY visibility and write enable on [bench 72](prompts/72_services-capture.md).
+Confirm BUSY visibility and write enable on [bench 72](prompts/94_case-72-services-capture.md).
 
 On success `data` holds the read value or the merged word sent.
 `read` and `write` report MI command progress. Completion does not
@@ -2437,7 +2437,7 @@ or open supplies `distance`, an electrical count. An unchanged sticky
 completion on the very first poll returns `NotReady` after restoration.
 For matched length use the four-bit `matchedLength` code. Neither code
 is a distance in metres. See [KB 000014918](hardware.md#documentation-conflicts-and-errata)
-and [bench 75](prompts/75_phy-capture.md). The successful `data` word is
+and [bench 75](prompts/94_case-75-phy-capture.md). The successful `data` word is
 the sampled control, TDR or length register, or the verified setting
 (the two input bits for `LinkDefaults`).
 
@@ -2512,7 +2512,7 @@ index, then PHY 13 in data mode. The final access uses PHY 14 once.
 Readback cannot exclude interference between samples. Stop on any
 observed loss and follow [recovery](#recovery). Address readback,
 device 30 access and EEE behavior remain bench-unverified until
-[case 77](prompts/77_wake-capture.md).
+[case 77](prompts/94_case-77-wake-capture.md).
 
 `MiiResult::mmd` holds the selector and MI effects indexed by
 `MmdPhase`. For indirect requests `read` and `write` cover only the
@@ -2528,7 +2528,7 @@ consumer to work with LAN9253/54 signal quality fields. It defaults to
 off and works independently of the generic MMD option.
 The [test register address and reset behavior](hardware.md#documentation-conflicts-and-errata)
 remain unconfirmed. The entire feature is bench-unverified until
-[case 75](prompts/75_phy-capture.md).
+[case 75](prompts/94_case-75-phy-capture.md).
 
 `SignalQualitySettings::enabledWord()` checks both filters, both scales
 and all seven thresholds before returning the final square-mode
@@ -2684,7 +2684,7 @@ The read effect refers to 17 even after `registerNumber` changes to 29.
 Allow `(50 + 2*M) * (3 + C)` and `(51 + 2*M) * (3 + C)` exchanges
 respectively. The functional description conflicts with the read-only
 flag table. Treat reads as potentially consuming and writes as
-bench-unverified until [bench 72](prompts/72_services-capture.md).
+bench-unverified until [bench 72](prompts/94_case-72-services-capture.md).
 
 ### Clear port latches
 
@@ -2876,7 +2876,7 @@ so the SPI operation ends with `Invalidated`. HBI can return a live
 signature immediately after initialization. In that case proceed to READY.
 Otherwise poll BYTE_TEST then READY. Both compatible transports report
 the outstanding CSR command on failed chip recovery. This test needs
-[bench verification](prompts/73_load-recovery.md). Successful recovery
+[bench verification](prompts/94_case-73-load-recovery.md). Successful recovery
 shows host responsiveness. It cannot prove the pulse width, strap levels
 or loaded image.
 

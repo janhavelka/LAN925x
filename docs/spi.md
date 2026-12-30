@@ -73,7 +73,7 @@ For [explicit sleep and wake](architecture.md#power-states), chapter 6
 (52 p. 46, 53/54 p. 55) describes manual wake by SPI activity. AN1911
 p. 5 also specifies a BYTE_TEST read. The SPI sections below say pin
 activity has no effect outside D0. Treat the first read as an attempted
-wake with no usable reply. [Bench 77](prompts/77_wake-capture.md) must
+wake with no usable reply. [Bench 77](prompts/94_case-77-wake-capture.md) must
 distinguish a manual wake from a concurrent PME event.
 
 After initialization or wake, the SPI interface waits for a rising CS edge.

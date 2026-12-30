@@ -5,9 +5,14 @@ instructions remain in [Git history](https://github.com/janhavelka/LAN925x/tree/
 Each report describes its own revision and scope. See the [verification
 guide](../verification.md) for current limits.
 
+Reports through 88 use the original numbering. References in those
+reports to the former physical prompt 89 correspond to today's
+[campaign 94](../prompts/94_hil-campaign.md). Case IDs 65–85 still
+identify the same measurements.
+
 Append started work in [queue order](../prompts/SEQUENCE.json). Keep
 untouched tasks in the [ledger](../prompts/PROGRESS.md) only.
-Under [89](../prompts/89_hil-campaign.md) append the started case records
+Under [94](../prompts/94_hil-campaign.md) append the started case records
 65–85 in `hil_cases` order after the campaign summary. Keep the same
 `prompt_N.md` metadata format and original evidence keys. They are
 generated case reports, outside the dispatch queue.

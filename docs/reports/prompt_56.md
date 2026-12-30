@@ -148,4 +148,4 @@ hardware, interoperability and conformance checks remain unverified. The
 existing four-wire fixture lacks verified lane routing, turnaround and
 independent mode recovery. This stage adds no console or fixture case.
 Measure those signals and the inter-launch pause under authorized
-[prompt 80](../prompts/80_lanes-capture.md) conditions.
+[prompt 80](../prompts/94_case-80-lanes-capture.md) conditions.

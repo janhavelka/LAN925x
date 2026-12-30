@@ -293,5 +293,5 @@ builds from the correction.
 Only the report, index and ledger changed for closure. Eligibility
 selects [24](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/24_watchdogs.md) next. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
-[Prompt 69](../prompts/69_manager-capture.md) covers physical buffer
-handoff and [70](../prompts/70_interrupt-capture.md) covers IRQ timing.
+[Prompt 69](../prompts/94_case-69-manager-capture.md) covers physical buffer
+handoff and [70](../prompts/94_case-70-interrupt-capture.md) covers IRQ timing.

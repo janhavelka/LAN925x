@@ -34,7 +34,7 @@ boot identities. Monitor output stays outside the runner stream.
   Only an explicitly allowed enabled timer cause gets a selective W1C.
   A failed dispatch stops service. The first CS time is the last software
   admission sample before a successful assertion request. Compare against
-  physical CS in [70](../prompts/70_interrupt-capture.md).
+  physical CS in [70](../prompts/94_case-70-interrupt-capture.md).
 - The separate bench build accepts one private frame only on explicit
   confirmation while closed. One clean exchange leads to fresh startup.
   A failed exchange stops without replay. Isolate, resolve bus and chip

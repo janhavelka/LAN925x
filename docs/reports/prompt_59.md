@@ -174,7 +174,7 @@ Checked the addressing and byte swaps against 53 pp. 72–73 and 80 and
 A console case needs the parallel port adapter from
 [prompt 60](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/60_parallel-port.md). No hardware, port access
 or live test was used. Timing measurements, hardware recovery and
-interoperability remain assigned to [case 81](../prompts/81_parallel-capture.md)
-under [campaign 89](../prompts/89_hil-campaign.md). Hosted CI is deferred.
+interoperability remain assigned to [case 81](../prompts/94_case-81-parallel-capture.md)
+under [campaign 89](https://github.com/janhavelka/LAN925x/blob/34857196b2a86903e01f27a56063ad0ab617ebcd/docs/prompts/89_hil-campaign.md). Hosted CI is deferred.
 Hosted GCC, Clang, sanitizer, package, Arduino and ESP-IDF jobs remain
 unverified. AgentCore owns Git writes and publication.

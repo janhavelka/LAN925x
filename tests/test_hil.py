@@ -74,7 +74,7 @@ class Campaign(unittest.TestCase):
             self.assertEqual(hil.main(["--campaign-plan"]), 0)
         plan = json.loads(output.getvalue())
         self.assertEqual(plan["mode"], "offline-plan")
-        self.assertEqual(plan["campaign"], "89_hil-campaign.md")
+        self.assertEqual(plan["campaign"], "94_hil-campaign.md")
         self.assertEqual([case["id"] for case in plan["cases"]], list(range(65, 86)))
         self.assertEqual([case["prepare"] for case in plan["cases"]], [86] * 10 + [87] * 11)
         self.assertEqual(len({case["output"] for case in plan["cases"]}), 21)

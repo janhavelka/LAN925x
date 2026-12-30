@@ -1,5 +1,11 @@
 # Campaign rehearsal and attended handoff
 
+This guide describes the file-based workflow verified in [88](reports/prompt_88.md).
+Its rehearsal bundle has no authorized fixtures and predates the new
+queue. Complete [89–92](prompts/README.md#campaign-preparation-and-measurement)
+and verify a new [integrated rehearsal and freeze](prompts/93_integrated-rehearsal.md)
+before using the attended procedure.
+
 The [case specifications](prompts/README.md#hil-cases) own the procedures.
 The [baseline worksheets](campaign-baseline.md) describe capture channels
 and the [optional profiles](reports/prompt_87.md#case-coverage) identify
@@ -71,7 +77,7 @@ the synthetic and attended files in separate directories.
 
 ## Attended use
 
-This procedure belongs to [89](prompts/89_hil-campaign.md). Before any
+This procedure belongs to [94](prompts/94_hil-campaign.md). Before any
 connection, agree on the fixture, exact scope and timed recovery plan.
 Use one authoritative bundle directory for all issued requests. Create
 `sessions/RUN` under that directory, with a unique run name. Complete
@@ -166,5 +172,5 @@ the redacted per-case comparison reports. The `campaign-review` directory
 replays the lab's closed sessions and records the overall comparison at
 that point. Those outputs retain status,
 provenance digests, limits, metrics and exclusions. They remain comparison
-records until the independent physical review under 89. The operator
+records until the independent physical review under 94. The operator
 checks the archived evidence before updating the campaign ledger.

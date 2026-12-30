@@ -25,17 +25,17 @@ checks when a method repeats. Never reuse another board's result.
 
 | Case | Deliver and demonstrate offline |
 | --- | --- |
-| [75](75_phy-capture.md) | Partner, cable and companion-port comparisons, mode, loopback and TDR scripts. Leave signal quality blocked without the vendor-confirmed test address. Refuse guesses. |
-| [76](76_eeprom-capture.md) | Rehearse exact-word bounds, protection and ownership, image backup, verified restore, byte comparison, reload and cold-start validation on a synthetic image. Require separate approval and sacrificial media. A lost reply prevents repetition. |
-| [77](77_wake-capture.md) | Per-state and per-cause packet controls, current and wake timing, ambiguous causes, extended PHY defaults and post-wake revalidation. |
-| [78](78_direct-capture.md) | Direct-mode profile checks, baseline trial reuse with independent framing and timing vectors, interruption and confirmed retirement. |
-| [79](79_rates-capture.md) | Separate option trials and limits for dummy counts, long payloads, clock and WAIT_ACK. Refuse unmeasured polarity, drive or margins. Exercise stuck ACK and reset. |
-| [80](80_lanes-capture.md) | Entry, transfer, scratch restoration and exit per lane arrangement. Check contention, turnaround and fallback. Stop on ambiguous mode. |
-| [81](81_parallel-capture.md) | Width and PDI selection, strobe and release timing, first transaction, byte enables, fixed waits and WAIT_ACK, posted write, interrupted DWORD and scratch recovery. |
-| [82](82_beckhoff-capture.md) | Image-bound SPI mode, event and wait timing, inter-access margins and isolated missing-final-byte control. Verify rejection of a wrong interface. |
-| [83](83_emulation-capture.md) | Initial load and reload with each supported emulation interface, independent peer comparison, answer faults, reset and recovery. Reject external EEPROM straps. |
-| [84](84_digital-capture.md) | Peer-only walking patterns, external image and pin comparison, update, watchdog, link and safe-inactive checks. Prove zero host driver activity. |
-| [85](85_board-options.md) | Topology-specific link, clock and reset comparisons plus separately permitted scan records, normal boot and isolation checks. Support external instruments without adding a stack. |
+| [75](94_case-75-phy-capture.md) | Partner, cable and companion-port comparisons, mode, loopback and TDR scripts. Leave signal quality blocked without the vendor-confirmed test address. Refuse guesses. |
+| [76](94_case-76-eeprom-capture.md) | Rehearse exact-word bounds, protection and ownership, image backup, verified restore, byte comparison, reload and cold-start validation on a synthetic image. Require separate approval and sacrificial media. A lost reply prevents repetition. |
+| [77](94_case-77-wake-capture.md) | Per-state and per-cause packet controls, current and wake timing, ambiguous causes, extended PHY defaults and post-wake revalidation. |
+| [78](94_case-78-direct-capture.md) | Direct-mode profile checks, baseline trial reuse with independent framing and timing vectors, interruption and confirmed retirement. |
+| [79](94_case-79-rates-capture.md) | Separate option trials and limits for dummy counts, long payloads, clock and WAIT_ACK. Refuse unmeasured polarity, drive or margins. Exercise stuck ACK and reset. |
+| [80](94_case-80-lanes-capture.md) | Entry, transfer, scratch restoration and exit per lane arrangement. Check contention, turnaround and fallback. Stop on ambiguous mode. |
+| [81](94_case-81-parallel-capture.md) | Width and PDI selection, strobe and release timing, first transaction, byte enables, fixed waits and WAIT_ACK, posted write, interrupted DWORD and scratch recovery. |
+| [82](94_case-82-beckhoff-capture.md) | Image-bound SPI mode, event and wait timing, inter-access margins and isolated missing-final-byte control. Verify rejection of a wrong interface. |
+| [83](94_case-83-emulation-capture.md) | Initial load and reload with each supported emulation interface, independent peer comparison, answer faults, reset and recovery. Reject external EEPROM straps. |
+| [84](94_case-84-digital-capture.md) | Peer-only walking patterns, external image and pin comparison, update, watchdog, link and safe-inactive checks. Prove zero host driver activity. |
+| [85](94_case-85-board-options.md) | Topology-specific link, clock and reset comparisons plus separately permitted scan records, normal boot and isolation checks. Support external instruments without adding a stack. |
 
 Keep unsupported, not fitted, not authorized and unknown outcomes explicit
 and distinct from pass. A documented equipment-only step must have a tested

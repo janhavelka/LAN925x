@@ -57,7 +57,7 @@ launch because commands can clear errors or be ignored (52 notes 20/22,
 clean idle. Missing the busy interval can reject a fast successful read.
 This avoids returning stale DATA when the chip ignores the command.
 Verify rights, timing and contents against an external reader under
-[bench 72](../prompts/72_services-capture.md).
+[bench 72](../prompts/94_case-72-services-capture.md).
 
 Two fresh parallel read-only reviews covered source rights and
 independent vectors. Confirmed and corrected a possible 16-bit unsigned
@@ -212,6 +212,6 @@ and 11 rejection cases.
 
 Closure changes only the ledger, index and this report. Eligibility selects
 [29](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/29_mii-management.md) next. Physical rights, timing and
-contents remain for [bench 72](../prompts/72_services-capture.md).
+contents remain for [bench 72](../prompts/94_case-72-services-capture.md).
 Hosted CI deferred. No local Clang or ASan run, hardware access,
 interoperability or conformance evidence.

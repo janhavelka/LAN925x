@@ -113,7 +113,7 @@ implementation or package source list changed in this stage.
   validation, whitespace and 32 cached reference hashes passed. The
   [ledger](../prompts/PROGRESS.md) advances next to prompt 61.
 
-No physical access was used. Case [81](../prompts/81_parallel-capture.md)
+No physical access was used. Case [81](../prompts/94_case-81-parallel-capture.md)
 owns timing, direction release, and recovery measurements on a qualified
 fixture. Hosted CI is deferred. Hosted GCC, Clang, sanitizer, package,
 Arduino and ESP-IDF checks remain unverified. AgentCore owns Git writes.

@@ -127,7 +127,7 @@ writes only `0100h` to the idle control word for READ. It never writes
 an error clear. A pending acknowledgement error can inhibit a command
 (52 note 22, 53/54 note 25). Treat claim semantics, acceptance and
 observable READ busy time as unverified until
-[bench 72](../prompts/72_services-capture.md).
+[bench 72](../prompts/94_case-72-services-capture.md).
 
 On all three parts [optional maintenance](../architecture.md#external-eeprom-maintenance)
 uses `0200h` for WRITE and `0400h` for RELOAD. Command `011` is reserved.
@@ -136,7 +136,7 @@ the next frame start (52 note 24, 53/54 note 28), including between
 the last observation and WRITE. The driver never sets it or echoes
 error bits. Only `0508–0509` accept write data. Higher bytes are read-only
 through `050B` on 52 and `050F` on 53/54. Check acceptance, enable lifetime
-and the effects of manual reload under [bench 76](../prompts/76_eeprom-capture.md).
+and the effects of manual reload under [bench 76](../prompts/94_case-76-eeprom-capture.md).
 
 ### Offline read order
 
@@ -199,7 +199,7 @@ Wake-on-LAN retention after a PHY reset is disputed. On pp. 179/242/263
 the PHY_WUCSR description says the settings survive until power or pin
 reset, while note 17 on LAN9252 and note 18 on LAN9253/54 say RESET_CTL
 resets NASR bits. Treat the settings as unknown and verify them before
-use. [Case 77](../prompts/77_wake-capture.md) covers physical verification.
+use. [Case 77](../prompts/94_case-77-wake-capture.md) covers physical verification.
 
 ## Indirect core registers
 

@@ -34,7 +34,7 @@ and the PDI read-only marking on `0508h[63:16]` conflict with that procedure.
 The module takes the emulation-specific path for these writes only. The
 normal external EEPROM ownership and write-width rules apply to the
 external EEPROM module.
-[Case 83](../prompts/83_emulation-capture.md) must determine pre-READY CSR
+[Case 83](../prompts/94_case-83-emulation-capture.md) must determine pre-READY CSR
 access, busy-time DATA acceptance, upper-byte delivery and the actual
 transition timing on an isolated fixture.
 

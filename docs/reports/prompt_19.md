@@ -210,5 +210,5 @@ Closure changes only this report, the index and the ledger. Eligibility
 selected [prompt 20](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/20_fifo-write.md) with 19 complete.
 Hosted CI remains deferred. No local Clang or ASan run, physical timing,
 hardware, interoperability or conformance evidence. Upper range aliasing
-and manager effects remain for [prompt 68](../prompts/68_ram-capture.md)
-and [prompt 69](../prompts/69_manager-capture.md).
+and manager effects remain for [prompt 68](../prompts/94_case-68-ram-capture.md)
+and [prompt 69](../prompts/94_case-69-manager-capture.md).

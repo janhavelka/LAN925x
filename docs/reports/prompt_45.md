@@ -204,6 +204,6 @@ refusals. Neither PHY consumed the preselected wake counter.
 
 Closure changes only the ledger, index and this report. Device 30,
 address readback, EEE and post-wake defaults need
-[bench 77](../prompts/77_wake-capture.md). Hosted CI deferred. No local
+[bench 77](../prompts/94_case-77-wake-capture.md). Hosted CI deferred. No local
 Clang, ASan, Arduino rebuild, hardware, programming, interoperability or
 conformance evidence.

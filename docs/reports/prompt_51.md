@@ -197,5 +197,5 @@ The packaged inputs were unchanged, so firmware was not rebuilt.
 Closure changes only the ledger, report and index. Hosted CI remains
 deferred. No Clang, ASan, Arduino, hardware, interoperability or
 conformance result. Test actual timing and pin margins in
-[78](../prompts/78_direct-capture.md). WAIT_ACK and faster rates stay
+[78](../prompts/94_case-78-direct-capture.md). WAIT_ACK and faster rates stay
 closed until [54](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/54_direct-rates.md).

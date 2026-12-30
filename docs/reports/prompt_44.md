@@ -63,7 +63,7 @@ DWORDs use separate commands. Check control and activation before each
 half of the write and inactive readback and again after both reads.
 Keep the peer quiescent throughout. The read field denotes next SYNC0.
 This interpretation remains bench-unverified until
-[prompt 71](../prompts/71_clock-capture.md).
+[prompt 71](../prompts/94_case-71-clock-capture.md).
 
 Two fresh parallel read-only reviews checked original rights and derived
 independent vectors. The rights review found no blocker. Confirmed and
@@ -136,7 +136,7 @@ definition, PDI rights and possible effect of the first DWORD in the
 [clock reference](../reference/events-and-clocks.md#read-the-right-clock)
 and linked it from the [API guide](../architecture.md#clock-controls).
 The model checks storage. Actual clock response and partial update
-timing remain for [bench 71](../prompts/71_clock-capture.md), along
+timing remain for [bench 71](../prompts/94_case-71-clock-capture.md), along
 with start ownership, extension and inactive readback. No driver,
 test or package change was needed.
 
@@ -199,6 +199,6 @@ after a lost reply and inactive SYNC start guards on all three parts.
 
 Only the ledger, index and this report changed at closure. Offset timing,
 SYNC start ownership, extension and inactive readback remain unverified
-until [prompt 71](../prompts/71_clock-capture.md). Hosted CI deferred.
+until [prompt 71](../prompts/94_case-71-clock-capture.md). Hosted CI deferred.
 No local Clang or ASan run, hardware access, programming, physical timing,
 interoperability or conformance evidence.

@@ -250,5 +250,5 @@ Closure updates only the ledger, index and this report. Eligibility selects
 [prompt 23](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/23_al-events.md) with 22 complete.
 Hosted CI remains deferred. No Clang, ASan, physical measurements,
 interoperability or conformance results are claimed.
-[Prompt 70](../prompts/70_interrupt-capture.md) covers physical IRQ timing,
+[Prompt 70](../prompts/94_case-70-interrupt-capture.md) covers physical IRQ timing,
 routing and isolated clock output. AL event service remains separate.

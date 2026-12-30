@@ -64,7 +64,7 @@ Two fresh parallel read-only reviews checked source rights and independent
 vectors. The source review confirmed the CSR byte access and identified
 the limits of the register-level acknowledgement note. Confirm low-byte
 clearing, zero behavior and DL sampling relative to reload in
-[prompt 70](../prompts/70_interrupt-capture.md). The vector review
+[prompt 70](../prompts/94_case-70-interrupt-capture.md). The vector review
 independently identified the failed deadline expectation below. Added
 the lost acknowledgement case to [recovery](../architecture.md#recovery).
 
@@ -186,4 +186,4 @@ Only the ledger, report and index changed for closure. Eligibility selects
 [25](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/25_clock-observations.md) next. Hosted CI deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
 Zero-count behavior, DL reload order and byte-specific acknowledgement
-remain open for [bench 70](../prompts/70_interrupt-capture.md).
+remain open for [bench 70](../prompts/94_case-70-interrupt-capture.md).

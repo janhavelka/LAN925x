@@ -214,4 +214,4 @@ selected [prompt 14](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395
 
 Hosted CI remains deferred. No local Clang or ASan run, hardware,
 timing measurement, master interoperability or conformance evidence.
-Physical RAM checks belong to [prompt 68](../prompts/68_ram-capture.md).
+Physical RAM checks belong to [prompt 68](../prompts/94_case-68-ram-capture.md).

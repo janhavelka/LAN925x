@@ -475,4 +475,4 @@ recovery are verified on a fixture. WAIT polarity and retention of
 configured counts after a core-only reset remain bench assumptions.
 Hosted CI is deferred. No Clang or AddressSanitizer result, hardware,
 interoperability or conformance evidence. Physical qualification of
-these options belongs to [79](../prompts/79_rates-capture.md).
+these options belongs to [79](../prompts/94_case-79-rates-capture.md).

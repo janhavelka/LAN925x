@@ -287,9 +287,9 @@ application inputs, board selection, 27 component objects, ELF and
 binary for each existing ESP32-S3 build.
 
 Closure changes only the ledger, index and this report.
-[Bench 72](../prompts/72_services-capture.md) must
+[Bench 72](../prompts/94_case-72-services-capture.md) must
 confirm actual routing, MI BUSY and ownership, competing scans,
 clear scope, identifier retention and alternate acknowledgement.
-[Bench 85](../prompts/85_board-options.md)
+[Bench 85](../prompts/94_case-85-board-options.md)
 covers fitted media and reset wiring. Hosted CI deferred. No local
 Clang or ASan run, hardware access, interoperability or conformance evidence.

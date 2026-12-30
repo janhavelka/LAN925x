@@ -196,6 +196,6 @@ Closure changes only the ledger, index and this report. Eligibility selects
 [prompt 32](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/32_pin-functions.md) with 31 complete.
 Hosted CI remains deferred.
 No Clang, ASan, physical, interoperability or conformance evidence.
-[Bench 72](../prompts/72_services-capture.md) must check the modeled
+[Bench 72](../prompts/94_case-72-services-capture.md) must check the modeled
 full first tick, preserved divider phase on live load, stopped count,
 external intervals and interrupt timing including simultaneous clear.

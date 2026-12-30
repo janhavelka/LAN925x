@@ -62,7 +62,7 @@ the sampled selector and ALE strap checks after startup.
 - The emulation-specific write rights conflict with the general pre-READY
   and EEPROM DATA rules. LAN9253 pp. 57–59, 331–334 and 367 and LAN9254
   pp. 57–59, 353–356 and 389 apply. Qualification in
-  [case 83](../prompts/83_emulation-capture.md) must determine upper DATA
+  [case 83](../prompts/94_case-83-emulation-capture.md) must determine upper DATA
   delivery, the exact transition instant and a physical CSR tail bound.
   Beckhoff framing remains subject to [prompt 61's source gap](prompt_61.md).
 - An early check takes no CS. Expiry, reset, short or lost data, a failed

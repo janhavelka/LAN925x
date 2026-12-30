@@ -249,8 +249,8 @@ class PromptSetTests(unittest.TestCase):
         return data
 
     def test_completed_work_only_supplies_evidence(self):
-        self.campaign({87: "PARTIAL", 88: "NOT_STARTED"})
-        self.assertEqual(check_promptset.check(self.plan, self.reports), ("87_campaign-options.md", 0, 3))
+        self.campaign({87: "PARTIAL"} | dict.fromkeys(range(88, 94), "NOT_STARTED"))
+        self.assertEqual(check_promptset.check(self.plan, self.reports), ("87_campaign-options.md", 0, 8))
         for n in (1, 39, 64, 86):
             self.assertIsNone(check_promptset.check(self.plan, self.reports, n)[0])
         obsolete = self.plan / "86_campaign-baseline.md"
@@ -270,37 +270,51 @@ class PromptSetTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             check_promptset.check(self.plan, self.reports)
 
+    def test_implementation_precedes_every_case(self):
+        states = dict.fromkeys(range(89, 94), "NOT_STARTED")
+        data = self.campaign(states)
+        plan = check_promptset.check(self.plan, self.reports, campaign=True)
+        self.assertEqual(plan["unfinished_software"], list(range(89, 94)))
+        self.assertEqual(plan["campaign"], "94_hil-campaign.md")
+        for case in plan["cases"]:
+            self.assertTrue(case["file"].startswith(f"94_case-{case['id']}-"))
+        for prompt in data["prompts"][2:-1]:
+            n = prompt["id"]
+            for target in (None, 65, 85, 93, 94):
+                self.assertEqual(check_promptset.check(self.plan, self.reports, target)[0], prompt["file"])
+            states[n] = "COMPLETE"
+            self.campaign(states)
+        self.assertIsNone(check_promptset.check(self.plan, self.reports, 93)[0])
+
     def test_only_the_campaign_is_runnable_after_rehearsal(self):
-        self.campaign({88: "PARTIAL"})
-        for target in (None, 65, 85, 89):
-            self.assertEqual(check_promptset.check(self.plan, self.reports, target),
-                             ("88_campaign-rehearsal.md", 1, 3))
-        self.campaign({88: "PARTIAL", 89: "PARTIAL"})
+        self.campaign({93: "BLOCKED"})
+        self.assertIsNone(check_promptset.check(self.plan, self.reports, 94)[0])
+        self.campaign({93: "PARTIAL", 94: "PARTIAL"})
         with self.assertRaisesRegex(ValueError, "Finish software"):
             check_promptset.check(self.plan, self.reports)
-        self.campaign({89: "PARTIAL", 65: "BLOCKED"})
-        for target in (None, 65, 85, 89):
+        self.campaign({94: "PARTIAL", 65: "BLOCKED"})
+        for target in (None, 65, 85, 94):
             self.assertEqual(check_promptset.check(self.plan, self.reports, target),
-                             ("89_hil-campaign.md", 2, 3))
+                             ("94_hil-campaign.md", 7, 8))
 
     def test_require_the_individual_case_evidence(self):
         self.campaign({65: "COMPLETE"})
         with self.assertRaisesRegex(ValueError, "needs a campaign record"):
             check_promptset.check(self.plan, self.reports)
         states = dict.fromkeys(range(65, 85), "COMPLETE")
-        states[89] = "COMPLETE"
+        states[94] = "COMPLETE"
         self.campaign(states)
         with self.assertRaisesRegex(ValueError, "Incomplete HIL"):
             check_promptset.check(self.plan, self.reports)
         states[85] = "COMPLETE"
         self.campaign(states)
-        self.assertEqual(check_promptset.check(self.plan, self.reports), (None, 3, 3))
+        self.assertEqual(check_promptset.check(self.plan, self.reports), (None, 8, 8))
 
     def test_suspend_measurements_during_a_software_repair(self):
-        states = {88: "PARTIAL", 89: "BLOCKED", 65: "BLOCKED"}
+        states = {93: "PARTIAL", 94: "BLOCKED", 65: "BLOCKED"}
         self.campaign(states)
         self.assertEqual(check_promptset.check(self.plan, self.reports, 65)[0],
-                         "88_campaign-rehearsal.md")
+                         "93_integrated-rehearsal.md")
         states[65] = "COMPLETE"
         self.campaign(states)
         with self.assertRaisesRegex(ValueError, "Finish software"):
@@ -312,6 +326,8 @@ class PromptSetTests(unittest.TestCase):
         for row, key, value, error in (
                 (data, "hil_cases", [], "Expected HIL cases"),
                 (data["hil_cases"][0], "prepare", 87, "Wrong preparation"),
+                (data["hil_cases"][0], "file", "65_fixture-admission.md", "Invalid prompt 65"),
+                (data["prompts"][4], "depends_on", [88], "requires all preparation"),
                 (data["prompts"][-2], "kind", "physical", "Only the final campaign"),
                 (data["prompts"][-1], "depends_on", [64], "requires all preparation")):
             original = row[key]

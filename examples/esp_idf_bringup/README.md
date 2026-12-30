@@ -175,7 +175,7 @@ system identity registers using Beckhoff framing. A matching identity
 does not validate the loaded mode, sample mode or CS polarity. Use
 [controller startup](../../docs/architecture.md#beckhoff-spi) to check
 0150h. EtherCAT fixture console cases remain assigned to an admitted
-[case 82](../../docs/prompts/82_beckhoff-capture.md) setup.
+[case 82](../../docs/prompts/94_case-82-beckhoff-capture.md) setup.
 
 ## Optional parallel probe
 
@@ -209,7 +209,7 @@ controller has verified the loaded timing. The identification probe
 uses the startup fixed-delay plans. A 6 ms deadline bounds the admitted
 probe, with at most seven mapped DWORDs and 28 native cycles.
 See the [SDK review](../../docs/reference/esp-idf.md#dual-ale-parallel-hbi)
-for the section limits. Use case [81](../../docs/prompts/81_parallel-capture.md)
+for the section limits. Use case [81](../../docs/prompts/94_case-81-parallel-capture.md)
 for physical timing and contention verification on an authorized fixture.
 
 ## Fixture exerciser
@@ -217,7 +217,7 @@ for physical timing and contention verification on an authorized fixture.
 Use a fresh build directory. This example does not select a board.
 The [build matrix](../../scripts/build_idf_examples.py) uses synthetic
 compiler inputs only. Never flash them. All live use needs separate
-[fixture admission](../../docs/prompts/65_fixture-admission.md).
+[fixture admission](../../docs/prompts/94_case-65-fixture-admission.md).
 
 ~~~sh
 idf.py -C examples/esp_idf_bringup -B build/exercise -D IDF_TARGET=esp32s3 -D LAN925X_EXERCISER=ON -D LAN925X_BOARD=/absolute/path/to/fixture.h build

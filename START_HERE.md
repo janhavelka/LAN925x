@@ -39,16 +39,18 @@ time with separate review. It reads the order from
 [SEQUENCE.json](docs/prompts/SEQUENCE.json) and skips completed rows.
 
 1. Run **AgentCore: Run Prompts** and choose `docs/prompts`.
-2. Choose the remaining software prompts through 88. Leave 89 for the
-   attended session. Check any unfinished review before advancing.
-3. Let reviews advance after local verification.
+2. Use **Choose prompts** to select only the unfinished software work
+   from [89](docs/prompts/89_fixture-configuration.md) through
+   [93](docs/prompts/93_integrated-rehearsal.md), in order. **All remaining
+   prompts** includes the physical campaign.
+3. Check each predecessor's report and independent review before advancing.
+   Stop unattended runs after 93.
 
-Review the [baseline runner](docs/reports/prompt_86.md) before resuming
-[optional cases](docs/prompts/87_campaign-options.md). Finish
-[rehearsal](docs/prompts/88_campaign-rehearsal.md) offline. Run
-[89](docs/prompts/89_hil-campaign.md) separately with explicit permission,
-equipment and a verified handoff. Cases 65–85 define measurements within
-89 and retain individual evidence and gates.
+The [first rehearsal](docs/reports/prompt_88.md) used synthetic inputs.
+Complete fixture preparation, serial transport, equipment adapters and the
+operator workflow before repeating the rehearsal and freezing a new bundle.
+Run [94](docs/prompts/94_hil-campaign.md) separately with explicit permission,
+equipment and a verified handoff. Cases 65–85 are its measurement records.
 
 Add these to the VS Code **user** settings first. A repository cannot set
 them. Codex needs the first two and Claude Code all three. Adjust the paths.

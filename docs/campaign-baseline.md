@@ -2,8 +2,8 @@
 
 [Cases 65–74](reports/prompt_86.md#paths-and-independent-checks) cover one board and one
 four-wire compatibility profile per workspace. The runner operates on
-files only. This stage grants no physical permission. [Rehearsal](prompts/88_campaign-rehearsal.md)
-and [attended entry](prompts/89_hil-campaign.md) remain prerequisites.
+files only. This stage grants no physical permission. [Integrated rehearsal](prompts/93_integrated-rehearsal.md)
+and [attended entry](prompts/94_hil-campaign.md) remain prerequisites.
 Keep workspaces, build headers, peer exports and raw instrument files
 outside source control. Use a new directory for every profile.
 
@@ -290,4 +290,4 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    arrays of the private records. Keep failed and unavailable rows with
    their own status. The comparison grants no consumer qualification,
    physical credit, interoperability or conformance. Only reviewed
-   evidence under 89 can change physical rows.
+   evidence under 94 can change physical rows.

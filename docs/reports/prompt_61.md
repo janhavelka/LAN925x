@@ -161,7 +161,7 @@ binding remains usable after the first binding faults.
 The offline case is `ctest --output-on-failure --no-tests=error -R ^beckhoff-spi$`
 in an enabled host build. The ESP32-S3 example exposes `probe` only after
 an explicit board declaration. No live fixture console case was added here.
-[Case 82](../prompts/82_beckhoff-capture.md) requires an admitted `0x05` board,
+[Case 82](../prompts/94_case-82-beckhoff-capture.md) requires an admitted `0x05` board,
 its EEPROM image, qualified sampling and CS timing, and a trace before its
 measurement commands can be enabled. No electrical, interoperability or
 conformance result is claimed. Hosted CI and its GCC, Clang, sanitizer,

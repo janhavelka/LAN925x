@@ -60,7 +60,7 @@ absent. An AL-only route can coexist with a LATCH input. A local
 wakeup supplies no proof of an edge. For timed pulses the AL request
 table mentions a status read but the status tables restrict use to
 acknowledge mode. Refuse the read and verify timed event behavior on
-[bench 71](../prompts/71_clock-capture.md).
+[bench 71](../prompts/94_case-71-clock-capture.md).
 
 Activation and both cycle writes require 0980 bit 0 set. The caller
 keeps assignment stable through completion. Activation bit 7 can
@@ -220,6 +220,6 @@ The inventory self-test passed 309 rows, 132 selectors and 11 rejections.
 Closure changes only the ledger, index and report. Eligibility selects
 [27](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/27_edge-capture.md) next. Start time writes remain with
 prompt 44. Physical routing, signal timing, timed AL clearing and lost
-events remain open for [bench 71](../prompts/71_clock-capture.md).
+events remain open for [bench 71](../prompts/94_case-71-clock-capture.md).
 Hosted CI is deferred. No local Clang or ASan run, hardware access,
 interoperability or conformance evidence.

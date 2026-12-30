@@ -201,5 +201,5 @@ Hosted CI deferred. No Clang, ASan, physical
 timing, hardware, interoperability or conformance run. The model
 assumes valid network frames and simulates byte boundaries independently
 of SPI reports. Upper aliasing and physical handoff, including release
-at launch, remain for [68](../prompts/68_ram-capture.md) and
-[69](../prompts/69_manager-capture.md).
+at launch, remain for [68](../prompts/94_case-68-ram-capture.md) and
+[69](../prompts/94_case-69-manager-capture.md).

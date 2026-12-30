@@ -5,10 +5,13 @@ the [remaining work](README.md). Check each report for the tested
 configuration, revision and limits.
 
 Bench numbers 65–85 identify the [21 cases](README.md#hil-cases)
-inside [campaign 89](89_hil-campaign.md). The [baseline runner](../reports/prompt_86.md)
+inside [campaign 94](94_hil-campaign.md). The [baseline runner](../reports/prompt_86.md)
 covers cases 65–74 offline. [Prompt 87](87_campaign-options.md)
-prepares 75–85 and [88](88_campaign-rehearsal.md) rehearses all branches,
-reports and failure paths before a fixture is connected.
+prepares 75–85 and [88](88_campaign-rehearsal.md) covers the initial
+file-based rehearsal. Prepare the [fixture](89_fixture-configuration.md),
+[transport](90_campaign-transport.md), [equipment](91_equipment-adapters.md)
+and [operator workflow](92_operator-workflow.md) offline. Repeat the
+[integrated rehearsal](93_integrated-rehearsal.md) before connection.
 
 ## Feature map
 
@@ -52,8 +55,8 @@ supply the starting inventory.
 | Beckhoff SPI `0x05` on 53/54 | 61 | 82 | `beckhoff-spi` covers frames, mapped access, termination faults and recovery. The ET1100 source comparison and hardware timing remain open. |
 | EEPROM emulation on 53/54 | 62, 63 | 83 | `eeprom-emulation` and `emulation-modes` cover all six selectors, image validation and port handoff with synthetic commands. Storage and content remain caller-owned. |
 | Access for a slave stack | 34 | 69 | The stack and its adapter |
-| Portable client, cases, console, runner | 35–39, 86–88 | 65–85 | Product commands |
-| ESP32-S3 with ESP-IDF or Arduino | 7, 40, 41, 86–88 | 65–85 | Tasks and pins |
+| Portable client, cases, console, runner | 35–39, 86–93 | 65–85 | Product commands |
+| ESP32-S3 with ESP-IDF or Arduino | 7, 40, 41, 86–90, 92–93 | 65–85 | Tasks and pins |
 | Three-port routing, fiber, test pins | 8, 29, 32 | 85 | Board design |
 
 These functions stay refused, because the host has no way to use them.
@@ -80,8 +83,9 @@ show, name the bench prompt. Track missing proof as open with its next test.
 If the inventory reveals an uncovered function, add its row and assign it to
 the closest open software prompt. If it is too large, give it the next
 free ID and insert it before the rehearsal. Update the checker, dependencies,
-index, ledger and this map together. Keep 89 last. Preserve existing file
-names and numbers because a running queue refers to them.
+index, ledger and this map together. Keep the attended campaign last.
+Preserve evidence IDs. Change queue paths only between runs and repeat
+the freeze after a change.
 
 Use [decision D12](../decisions.md) for the disputed upper compatibility
 window and [direct timing](../spi.md#direct-timing) for `0x82`. The

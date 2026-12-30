@@ -1,9 +1,9 @@
-# 67 — Validate a loaded board through the startup recipe
+# Case 67 — Validate a loaded board through the startup recipe
 
-Case under [campaign 89](89_hil-campaign.md). Use the frozen procedure only.
+Case under [campaign 94](94_hil-campaign.md). Use the frozen procedure only.
 Apply [bench rules](COMMON.md#physical-work) and [repository guidance](../../AGENTS.md).
 
-Prerequisites in [sequence](SEQUENCE.json) · [11](../reports/prompt_11.md), [66](66_wire-capture.md)
+Prerequisites in [sequence](SEQUENCE.json) · [11](../reports/prompt_11.md), [66](94_case-66-wire-capture.md)
 
 ## Source audit
 
@@ -12,7 +12,8 @@ Prerequisites in [sequence](SEQUENCE.json) · [11](../reports/prompt_11.md), [66
 
 ## Fixture and procedure
 
-Use the frozen startup image prepared in [86](../reports/prompt_86.md)
+Use the fixture image built in [89](89_fixture-configuration.md) and
+frozen in [93](93_integrated-rehearsal.md) for the [startup procedure](../reports/prompt_86.md)
 from [prompt 7](../reports/prompt_7.md). Read the EEPROM with external
 equipment and compare it with the declared image. Run the startup recipe with
 stepped and blocking calls. Compare PDI, EEPROM status, ESC identity,

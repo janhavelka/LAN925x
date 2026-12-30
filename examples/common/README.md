@@ -76,7 +76,7 @@ chip before replacing the bindings. Never replay a possible effect.
 
 Keep cached, skipped, blocked, failed and cancelled records separate from
 successful observations. `Source::Model` produces simulated observations.
-Only use `Source::Fixture` with an [admitted fixture](../../docs/prompts/65_fixture-admission.md).
+Only use `Source::Fixture` with an [admitted fixture](../../docs/prompts/94_case-65-fixture-admission.md).
 A measured observation still needs its profile, trace and limits.
 The [Arduino example](../02_arduino_bringup_cli/README.md) uses
 `Source::Console`. Its successful live calls return `Outcome::Console`.

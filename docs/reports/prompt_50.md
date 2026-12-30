@@ -37,7 +37,7 @@ Keep each command in the core or RAM window. System DWORDs stay on the
 existing path. No access grant, callbacks, deadlines, device effects,
 recovery flags or changes to compatibility startup. A live console command
 or fixture case needs the validated direct binding and ownership checks
-in 51–53 before [78](../prompts/78_direct-capture.md).
+in 51–53 before [78](../prompts/94_case-78-direct-capture.md).
 
 ### Source and timing review
 
@@ -191,4 +191,4 @@ Closure changes only this report, the index and the ledger. Hosted CI
 deferred. No Clang, ASan, Arduino, hardware, interoperability or
 conformance result. Internal waits remain preliminary. Verify pin
 margins, actual framing, CS release and posted write completion on an
-authorized fixture in [78](../prompts/78_direct-capture.md).
+authorized fixture in [78](../prompts/94_case-78-direct-capture.md).

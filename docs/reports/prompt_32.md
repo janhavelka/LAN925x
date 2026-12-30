@@ -198,7 +198,7 @@ PHY masks agree with the pages above.
 Closure changes only this report, the index and the ledger. Eligibility
 selects [prompt 33](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/33_diagnostics.md) with 32 complete.
 Hosted CI is deferred. No Clang, ASan, physical, interoperability or
-conformance evidence. [Bench 72](../prompts/72_services-capture.md)
+conformance evidence. [Bench 72](../prompts/94_case-72-services-capture.md)
 must verify the listed nets, indicator response, direction, refusal
 and restoration. Include LAN9254 pins 36, 49, 58 and 62 and pin 9
 on LAN9253/54 in the continuity checks.

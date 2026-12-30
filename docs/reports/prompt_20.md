@@ -244,4 +244,4 @@ Hosted CI is deferred. No Clang, ASan, hardware, timing measurement,
 interoperability or conformance run. LAN9253/54 procedure notes limit
 the FIFO to `0x1FFF` while the address registers allow `0x2FFF`.
 Upper aliasing and physical manager effects remain for
-[prompt 68](../prompts/68_ram-capture.md) and [prompt 69](../prompts/69_manager-capture.md).
+[prompt 68](../prompts/94_case-68-ram-capture.md) and [prompt 69](../prompts/94_case-69-manager-capture.md).

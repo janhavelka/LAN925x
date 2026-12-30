@@ -34,4 +34,4 @@ passed GCC and Clang host tests, the PlatformIO and CMake package
 consumers and the ESP32-S3 component build for that commit. A later
 audit aligned the prompt with this evidence. The prompt defines
 the exact-revision policy. Each board identifies its fitted revision
-before [fixture admission](../prompts/65_fixture-admission.md).
+before [fixture admission](../prompts/94_case-65-fixture-admission.md).

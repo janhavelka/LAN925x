@@ -209,6 +209,6 @@ Closure changes only this report, the index and the ledger. Eligibility
 selects [prompt 34](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/34_stack-access.md) with 33 complete.
 Hosted CI deferred. Clang and ASan unrun. No hardware, interoperability
 or conformance evidence. Verify physical
-side effects and recovery under [bench 72](../prompts/72_services-capture.md)
-and [bench 73](../prompts/73_load-recovery.md). Interface-specific
+side effects and recovery under [bench 72](../prompts/94_case-72-services-capture.md)
+and [bench 73](../prompts/94_case-73-load-recovery.md). Interface-specific
 fault generation remains with the corresponding transport prompts.

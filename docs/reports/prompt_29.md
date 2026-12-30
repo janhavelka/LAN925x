@@ -72,7 +72,7 @@ The 53/54 address table omits bit 7. Write all upper bits zero.
 Require write enable while claimed despite the clearing notes 28/32.
 Immediate idle can hide a missed launch. Refuse success and retain
 possible effects even if cleanup succeeds. Confirm actual BUSY visibility,
-write enable and connector routing on [bench 72](../prompts/72_services-capture.md).
+write enable and connector routing on [bench 72](../prompts/94_case-72-services-capture.md).
 No external part or revision has been qualified. Its register 4 layout
 and writable pause bits need separate confirmation by the caller.
 
@@ -158,7 +158,7 @@ limits, launch indices and post-WRITE timing above.
   reads of compatible external fiber registers 0–3 on 52 only. Register 1
   still requires explicit consumption. Reject negotiation and write
   requests and require MI link detection off before claiming. Confirm
-  the actual part, reset logic and medium on [bench 85](../prompts/85_board-options.md).
+  the actual part, reset logic and medium on [bench 85](../prompts/94_case-85-board-options.md).
   Pause advertisement remains specific to declared copper layouts.
   EtherCAT does not use pause flow control (53 p. 213, 54 p. 234, note 7).
 - The vector review found that the model retained programmed interrupt
@@ -334,8 +334,8 @@ ESP32-S3 build. Production and package inputs are unchanged.
 
 Closure changes only the ledger, index and this report.
 [Prompt 30](https://github.com/janhavelka/LAN925x/blob/2d377755fb592395975bb030145d168cbecf743c/docs/prompts/30_phy-status.md) consumes `mii-management`.
-[Bench 72](../prompts/72_services-capture.md) must confirm write enable,
-BUSY visibility and physical routing. [Bench 85](../prompts/85_board-options.md)
+[Bench 72](../prompts/94_case-72-services-capture.md) must confirm write enable,
+BUSY visibility and physical routing. [Bench 85](../prompts/94_case-85-board-options.md)
 covers media and reset wiring. Hosted CI deferred. No local Clang or
 ASan run, hardware access, physical timing, interoperability or
 conformance evidence.

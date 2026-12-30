@@ -145,8 +145,8 @@ build in an ignored folder such as `build-idf/` instead.
 
 ## Physical work
 
-Finish all software through [88](88_campaign-rehearsal.md) before the
-single attended [campaign 89](89_hil-campaign.md). Existing references to
+Finish all software through [93](93_integrated-rehearsal.md) before the
+single attended [campaign 94](94_hil-campaign.md). Existing references to
 bench prompts 65–85 mean the [case specifications](README.md#hil-cases).
 They supply measurement procedures and evidence keys only. Implement and
 rehearse all commands, firmware, controls, comparison and reporting offline.
@@ -165,11 +165,11 @@ report. A second board that is missing or fails does not reopen the first
 profile. Campaign completion requires a complete result for every case.
 If a measurement contradicts the driver, record the affected report and
 return the defect to offline preparation. Reopen affected active work
-under lead control and repeat rehearsal. While preparing a new handoff, mark 89
+under lead control and repeat rehearsal. While preparing a new handoff, mark 94
 and its started cases `BLOCKED`. Retain the old evidence under its exact
 build. Rehearse again before a new measurement.
 
-Repeat [admission](65_fixture-admission.md) for every new setup. Key results
+Repeat [admission](94_case-65-fixture-admission.md) for every new setup. Key results
 by model, independently identified revision, board and wiring, PDI, EEPROM
 image, adapter, firmware build, clock and case. Set workload, sample counts,
 limits, pass criteria and uncertainty **before** measuring. Drive the board
