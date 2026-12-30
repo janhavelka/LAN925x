@@ -91,8 +91,9 @@ python tools/lan925x_hil.py --campaign simulate --workspace bench-local/example8
    and generation zero. Copy the full line to `greeting` and its boot to
    all four tags. For a peer-only trial use a unique acquisition number
    and an empty greeting. No host command belongs to that trial.
-5. The offline model command `--campaign issue --workspace DIRECTORY` checks the existing
-   private log through the new admission. It writes one exclusive
+5. Use the [attended command](campaign-rehearsal.md#attended-use) for serial
+   profiles. The offline `--campaign issue --workspace DIRECTORY` command
+   checks model profiles through the new admission. Issuance writes one exclusive
    `request-N.json` and prints its compact JSON. This is the second line of
    the record. Persist it before any effect. Only the second command in the
    issued pair is the confirmation, bound to this boot. The selector was

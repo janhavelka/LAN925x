@@ -8,12 +8,16 @@ and [chip inventory](../reference/chip-inventory.json).
 | Prompt | Objective | Current state and evidence |
 | --- | --- | --- |
 | [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | COMPLETE [report](../reports/prompt_87.md) |
-| [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | NOT_STARTED |
+| [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | COMPLETE [report](../reports/prompt_88.md) |
 | [89](89_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | NOT_STARTED |
 
 The [`campaign-options` evidence](../reports/prompt_87.md#local-verification)
 covers 234 profiles for cases 75–85. The offline checks exercised 2,537
 optional trials and kept 120 exclusions explicit. All bench results remain open.
+
+The [`campaign-bundle` evidence](../reports/prompt_88.md) covers the 21-case
+offline rehearsal and frozen inputs. The attended measurements remain in
+89 and require fixture-specific authorization.
 
 ## HIL cases under 89
 

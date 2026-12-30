@@ -80,6 +80,7 @@ generated case reports, outside the dispatch queue.
 | 64 | [Verify the complete library with every optional function](prompt_64.md) | `complete-evidence` | 5502750f037dba034d31898aa1b5deeb13901321 | COMPLETE |
 | 86 | [Implement the campaign runner and compatibility measurements](prompt_86.md) | `campaign-baseline` | 32941871d2e570727f2727efb2066f2636ef823d | COMPLETE |
 | 87 | [Implement the optional profiles and equipment procedures](prompt_87.md) | `campaign-options` | 9eeae0e8860596d63457f9cfb07f9f7acc1c88ff | COMPLETE |
+| 88 | [Rehearse all cases offline and freeze the HIL bundle](prompt_88.md) | `campaign-bundle` | 347195c3c0cf4fae7e6ed9a0056712df3843b665 | COMPLETE |
 
 ## Checkpoint format
 

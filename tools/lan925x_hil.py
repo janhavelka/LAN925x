@@ -494,7 +494,9 @@ def main(argv=None):
             parser.error("--campaign-plan takes no other options")
         try:
             from campaign import plan as campaign_plan, VARIANTS
-            print(json.dumps(dict(**campaign_plan(), optional_profiles=list(VARIANTS)), indent=2))
+            from campaign_bundle import BASELINES
+            print(json.dumps(dict(**campaign_plan(), compatibility_profiles=list(BASELINES),
+                                  optional_profiles=list(VARIANTS)), indent=2))
         except (OSError, KeyError, TypeError, ValueError) as error:
             parser.error(f"Cannot plan the campaign: {error}")
         return 0

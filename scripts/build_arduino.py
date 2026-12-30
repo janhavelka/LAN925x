@@ -29,7 +29,8 @@ def main():
         shutil.copyfile(library / name, output / name)
     for path in (project / "platformio.ini", project / "src/main.cpp", project / "src/Console.h",
                  Path("examples/common/Lan925xCli.h"), Path("examples/common/FixtureCases.h"),
-                 Path("examples/esp_idf_bringup/main/Port.h"), Path("tests/boards/arduino/BoardConfig.h")):
+                 Path("examples/esp_idf_bringup/main/Port.h"), Path("examples/esp_idf_bringup/main/LanePlan.h"),
+                 Path("tests/boards/arduino/BoardConfig.h")):
         (output / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, output / path)
 

@@ -1,5 +1,6 @@
 """Freeze campaign inputs and review file-only rehearsals and attended records."""
 from hashlib import sha256
+from os import walk
 from pathlib import Path
 import re
 import campaign as c
@@ -8,18 +9,26 @@ from campaign_firmware import board_header, option_flags
 
 CASES = range(65, 86)
 HEX = re.compile(r"[0-9a-f]{64}")
-BASELINES = {f"compat-{part}-{mhz}": (part, mhz * 1_000_000)
+BASELINES = {f"compat-{part}-{mhz}": (part, mhz * 1_000_000, 4, 100)
              for part in (9252, 9253, 9254) for mhz in (20, 40)}
+BASELINES.update({"compat-9254-40-sync0-ack": (9254, 40_000_000, 4, 0),
+                  "compat-9254-20-sync1-timed": (9254, 20_000_000, 64, 100),
+                  "compat-9254-40-sync1-ack": (9254, 40_000_000, 64, 0)})
 CONTROLS = ("default", "driver-absent", "diagnostic")
 MAX_FILE = 64_000_000
 MAX_RECORDS = 4096
 
 
 def file_hash(path, maximum=MAX_FILE):
+    digest = sha256()
+    size = 0
     with path.open("rb") as stream:
-        data = stream.read(maximum + 1)
-    c.require(0 < len(data) <= maximum, "empty or oversized frozen input")
-    return sha256(data).hexdigest()
+        while chunk := stream.read(min(65536, maximum - size + 1)):
+            size += len(chunk)
+            c.require(size <= maximum, "oversized frozen input")
+            digest.update(chunk)
+    c.require(size > 0, "empty frozen input")
+    return digest.hexdigest()
 
 
 def recipe_plan():
@@ -30,26 +39,33 @@ def recipe_plan():
 
 
 def profiles():
-    for name, args in BASELINES.items():
-        yield name, c.sample_profile(*args)
+    for name, (part, hz, route, pulse) in BASELINES.items():
+        profile = c.sample_profile(part, hz)
+        image = bytearray.fromhex(profile["image"])
+        image[3:5] = bytes((route, pulse))
+        image[14] = c.image_crc(image)
+        yield name, dict(profile, image=image.hex())
     for name in c.VARIANTS:
         yield name, c.optional_profile(name)
 
 
 def source_inputs():
     roots = ("src", "include", "cmake", "tools", "scripts", "tests", "examples")
-    extensions = {".cpp", ".h", ".py", ".cmake", ".txt", ".json", ".ini", ".cmd", ".md"}
+    extensions = {".cpp", ".h", ".py", ".cmake", ".txt", ".json", ".ini", ".cmd", ".md",
+                  ".defaults", ".yml"}
     explicit = ("CMakeLists.txt", "library.json", "idf_component.yml", "AGENTS.md", "README.md",
-                "CONTRIBUTING.md", "docs/campaign-baseline.md", "docs/campaign-rehearsal.md",
+                "CHANGELOG.md", "LICENSE", "CONTRIBUTING.md", "docs/architecture.md",
+                "docs/decisions.md", "docs/campaign-baseline.md", "docs/campaign-rehearsal.md",
+                "docs/hardware.md", "docs/spi.md", "docs/prompts/README.md",
                 "docs/prompts/COMMON.md", "docs/prompts/COVERAGE.md", "docs/prompts/SEQUENCE.json",
                 "docs/reference/chip-inventory.json", "docs/reference/sources.json",
                 "docs/reports/prompt_64.md", "docs/reports/prompt_86.md", "docs/reports/prompt_87.md")
     paths = {c.ROOT / name for name in explicit}
     for directory in roots:
-        paths.update(p for p in (c.ROOT / directory).rglob("*")
-                     if p.is_file() and p.suffix in extensions and
-                     not any(s.startswith((".", "build", "managed_components"))
-                             for s in p.relative_to(c.ROOT / directory).parts[:-1]))
+        for parent, subdirs, files in walk(c.ROOT / directory):
+            subdirs[:] = [name for name in subdirs
+                          if not name.startswith((".", "build", "managed_components", "__pycache__"))]
+            paths.update(Path(parent, name) for name in files if Path(name).suffix in extensions)
     paths.update(p for p in (c.ROOT / "docs/prompts").glob("[678][0-9]_*.md"))
     return {p.relative_to(c.ROOT).as_posix(): file_hash(p) for p in sorted(paths)}
 
@@ -73,9 +89,10 @@ def result(directory, bundle, cases, issued=None):
 
 
 def case_passed(summary, number, outcome):
+    source = {"simulated": "model", "compared": "serial"}[outcome]
     proof = summary["proof"].get(str(number))
     rows = [r for r in summary["rows"] if r["case"] == number]
-    return bool(proof and (number == 74 or rows) and outcome in proof["results"]
+    return bool(summary["source"] == source and proof and (number == 74 or rows) and outcome in proof["results"]
                 and all(r["status"] == outcome or r["optional"] for r in rows)
                 and not any(r["status"] == "failed" for r in rows))
 
@@ -158,6 +175,9 @@ def negatives(cases):
                   "blocked dependency rehearsal")
         checked.append(key)
     refused("unknown silicon", lambda: c.freeze(dict(p, silicon=65535), cases))
+    wrong_setup = dict(rows[0]["setup"], silicon=p["silicon"] + 1)
+    refused("unrecognized observed silicon",
+            lambda: c.evaluate(b, [dict(rows[0], setup=wrong_setup)], issue=True, cases=cases))
     refused("duplicate trial", lambda: c.evaluate(b, [*rows, *rows[:4]], cases=cases))
     refused("duplicate record key", lambda: c.decode('{"event":0,"event":1}'))
     i = next(i for i, row in enumerate(rows) if row["event"] == "admit"
@@ -183,6 +203,7 @@ def rehearse(directory, variant):
     cases = recipe_plan()
     directory.mkdir(parents=True)
     reports = []
+    inventory = []
     c.require(variant is None or variant in set(BASELINES) | c.VARIANTS.keys(), "unknown rehearsal profile")
     for name, p in profiles():
         if variant and name != variant:
@@ -197,6 +218,12 @@ def rehearse(directory, variant):
         report = result(work, bundle, cases)
         c.require(report["baseline"] == "simulated" and not report["physical_credit"], "profile stopped")
         independent_load(bundle, rows, report)
+        for trial, row in zip(bundle["requests"], report["rows"], strict=True):
+            c.require(row["status"] == trial.get("blocked", "simulated"), "unexercised trial")
+            path = "excluded" if trial.get("blocked") else "target" if trial["send"] else "equipment"
+            inventory.append(dict(profile=name, case=trial["case"], request=trial["request"],
+                                  trial=trial["name"], action=trial["action"], status=row["status"],
+                                  attended_path=path, evidence=row.get("evidence")))
         c.write(work / "summary.json", report)
         reports.append(report)
     negative = negatives(cases)
@@ -207,12 +234,13 @@ def rehearse(directory, variant):
         c.require(not publish(None, absent, cases, "simulated")["complete"], "missing case credited")
     c.write(directory / "rehearsal.json", dict(source="model", profiles=len(reports),
                                                physical_credit=False, negatives=negative))
+    c.write(directory / "trial-inventory.json", inventory)
     print(f"{len(reports)} profiles, {sum(x == 'simulated' for x in summary['cases'].values())} of 21 cases rehearsed")
 
 
-def firmware_inputs(catalog_path, bundles):
+def firmware_inputs(catalog_path, bundles, cases):
     catalog = c.read(catalog_path)
-    c.keys(catalog, ("toolchains", "images"), "firmware catalogue")
+    c.keys(catalog, ("toolchains", "images", "fixtures"), "firmware catalogue")
     tools = catalog["toolchains"]
     c.keys(tools, ("source_revision", "esp_idf", "sdk_config_sha256", "compiler",
                    "linker", "python", "cmake", "ninja", "platformio", "sdk_python",
@@ -223,16 +251,21 @@ def firmware_inputs(catalog_path, bundles):
               all(HEX.fullmatch(tools[k]) for k in ("sdk_config_sha256", "sdk_dependencies_sha256",
                                                     "component_sha256")), "unverified toolchain")
     c.keys(catalog["images"], set(bundles) | set(CONTROLS), "missing or unknown firmware configuration")
-    result = {}
-    for name, row in catalog["images"].items():
+
+    def checked_image(row):
         c.keys(row, ("path", "sha256", "elf_sha256", "flags"), "firmware entry")
-        base = Path(row["path"])
+        base = catalog_path.parent / row["path"]
         image, elf = base.with_suffix(".bin"), base.with_suffix(".elf")
         c.require(file_hash(image, 1_048_576) == row["sha256"] and file_hash(elf) == row["elf_sha256"],
                   "changed firmware artifact")
         data = image.read_bytes()
         with elf.open("rb") as stream:
             c.require(data[0] == 0xe9 and stream.read(4) == b"\x7fELF", "firmware format")
+        return data, {k: row[k] for k in ("sha256", "elf_sha256", "flags")}
+
+    result = {}
+    for name, row in catalog["images"].items():
+        data, result[name] = checked_image(row)
         bundle = bundles.get(name)
         if bundle:
             p = bundle["profile"]
@@ -247,8 +280,26 @@ def firmware_inputs(catalog_path, bundles):
         c.require((b"campaign %s %lu" in data) == s3, "unexpected campaign selector")
         if name == "diagnostic":
             c.require(b"CONFIRM" in data and b"selftest" in data, "missing diagnostic console")
-        result[name] = {k: row[k] for k in ("sha256", "elf_sha256", "flags")}
-    return tools, result
+    c.require(type(catalog["fixtures"]) is list and len(catalog["fixtures"]) <= MAX_RECORDS,
+              "invalid fixture catalogue")
+    fixtures = {}
+    for row in catalog["fixtures"]:
+        c.keys(row, ("workspace", "image"), "fixture entry")
+        workspace = catalog_path.parent / row["workspace"]
+        bundle = prepared(workspace, cases)
+        p = bundle["profile"]
+        c.require(p["source"] == "serial" and bundle["seal"] not in fixtures, "invalid fixture declaration")
+        binary, image = checked_image(row["image"])
+        c.require(file_hash(workspace / "firmware.bin", 1_048_576) == image["sha256"],
+                  "changed staged fixture firmware")
+        if p["adapter"].startswith("s3-"):
+            flags = option_flags(p) if "option" in p else baseline_flags(bundle)
+            c.require(image["flags"] == flags and b"campaign %s %lu" in binary
+                      and bundle["seal"].encode() in binary, "changed fixture image or flags")
+        else:
+            c.require(image == result["driver-absent"], "equipment profile requires the driver-absent image")
+        fixtures[bundle["seal"]] = image
+    return tools, result, fixtures
 
 
 def baseline_flags(bundle):
@@ -268,20 +319,26 @@ def freeze_campaign(directory, catalogue):
     for name, p in profiles():
         work = directory / name
         bundle = c.freeze(p, cases)
-        c.require(c.encode(c.read(work / "frozen.json")) == c.encode(bundle) and
-                  (work / "BoardConfig.h").read_text(encoding="utf-8") == board_header(bundle),
+        flags = option_flags(p) if "option" in p else baseline_flags(bundle)
+        c.require(prepared(work, cases) == bundle and
+                  (work / "build-flags.txt").read_text(encoding="utf-8").splitlines() == flags and
+                  list(checked_records(work / "worksheet.jsonl")) == list(c.forms(bundle)),
                   "changed rehearsal recipe")
         bundles[name] = bundle
-        report = result(work, bundle, cases)
-        c.require(report["baseline"] == "simulated" and not report["physical_credit"], "unrehearsed profile")
+        rows = list(checked_records(work / "private.jsonl"))
+        report = c.evaluate(bundle, rows, cases=cases)
+        independent_load(bundle, rows, report)
+        c.require(report["baseline"] == "simulated" and not report["physical_credit"]
+                  and c.read(work / "summary.json") == report, "unrehearsed or changed profile")
         reports.append(report)
         recipes[name] = dict(seal=bundle["seal"], procedure_sha256=c.digest(bundle["requests"]),
+                             worksheet_sha256=file_hash(work / "worksheet.jsonl"),
                              evidence_sha256=file_hash(work / "private.jsonl"),
                              summary_sha256=c.digest(report))
     c.require(publish(None, reports, cases, "simulated")["complete"], "missing campaign case")
-    tools, images = firmware_inputs(catalogue, bundles)
-    body = dict(format=1, sources=source_inputs(), plan=c.digest(cases), recipes=recipes,
-                toolchains=tools, images=images)
+    tools, images, fixtures = firmware_inputs(catalogue, bundles, cases)
+    body = dict(format=2, sources=source_inputs(), plan=c.digest(cases), recipes=recipes,
+                toolchains=tools, images=images, fixtures=fixtures)
     payload = dict(body, seal=c.digest(body))
     c.write(directory / "campaign-bundle.json", payload)
     print(payload["seal"])
@@ -289,8 +346,9 @@ def freeze_campaign(directory, catalogue):
 
 def verify_manifest(path, expected, cases):
     m = c.read(path)
-    c.keys(m, ("format", "sources", "plan", "recipes", "toolchains", "images", "seal"), "bundle fields")
-    c.require(HEX.fullmatch(expected) and m["format"] == 1 and
+    c.keys(m, ("format", "sources", "plan", "recipes", "toolchains", "images", "fixtures", "seal"),
+           "bundle fields")
+    c.require(HEX.fullmatch(expected) and m["format"] == 2 and
               m["seal"] == expected == c.digest({k: v for k, v in m.items() if k != "seal"}),
               "changed campaign bundle")
     c.require(m["sources"] == source_inputs() and m["plan"] == c.digest(cases), "changed frozen source or plan")
@@ -302,28 +360,29 @@ def fixture_ref(p):
     return c.digest({k: p[k] for k in fields})
 
 
-def binding(directory, manifest, cases):
+def prepared(directory, cases):
     p = c.read(directory / "profile.json")
-    c.require(p["source"] == "serial" and p["run"] == directory.name, "distinct attended session required")
     bundle = c.freeze(p, cases)
     c.require(c.encode(c.read(directory / "frozen.json")) == c.encode(bundle), "changed attended profile")
     c.require((directory / "BoardConfig.h").read_text(encoding="utf-8") == board_header(bundle),
               "changed private build declaration")
+    return bundle
+
+
+def binding(directory, manifest, cases):
+    bundle = prepared(directory, cases)
+    p = bundle["profile"]
+    c.require(p["source"] == "serial" and p["run"] == directory.name, "distinct attended session required")
     auth = c.read(directory / "authorization.json")
     c.keys(auth, ("operator", "bundle", "profile_seal", "fixture_ref", "firmware_sha256", "prerequisites"),
            "missing fixture authorization")
     c.require(type(auth["operator"]) is str and auth["operator"].strip() and
               (auth["bundle"], auth["profile_seal"], auth["fixture_ref"]) ==
               (manifest["seal"], bundle["seal"], fixture_ref(p)), "authorization identity mismatch")
-    image = directory / "firmware.bin"
-    c.require(file_hash(image, 1_048_576) == auth["firmware_sha256"], "changed fixture firmware")
-    if p["adapter"].startswith("s3-"):
-        data = image.read_bytes()
-        c.require(data[0] == 0xe9 and b"campaign %s %lu" in data and bundle["seal"].encode() in data,
-                  "firmware belongs to another fixture or image")
-    else:
-        c.require(auth["firmware_sha256"] == manifest["images"]["driver-absent"]["sha256"],
-                  "equipment profile requires the frozen driver-absent image")
+    image = manifest["fixtures"].get(bundle["seal"])
+    c.require(image is not None, "fixture image is outside the reviewed bundle")
+    c.require(file_hash(directory / "firmware.bin", 1_048_576) == image["sha256"]
+              == auth["firmware_sha256"], "changed fixture firmware")
     return bundle, auth
 
 
@@ -361,6 +420,12 @@ def check_prerequisites(directory, bundle, auth, manifest, cases):
         scoped = result(prior, earlier, cases, lambda i: issued_request(prior, permission, earlier, i))
         c.require(reviewed == dict(bundle=manifest["seal"], evidence=c.digest(scoped))
                   and case_passed(scoped, n, "compared"), "unreviewed or incomplete prerequisite")
+        signoff = c.read(prior / f"case-{n}-review.json")
+        c.keys(signoff, ("bundle", "evidence", "reviewer"), "invalid prior case review")
+        reviewer = signoff["reviewer"].strip().casefold()
+        c.require(reviewer and reviewer != permission["operator"].strip().casefold()
+                  and signoff["bundle"] == manifest["seal"] and signoff["evidence"] == c.digest(scoped),
+                  "missing independent prerequisite signoff")
     return required
 
 
@@ -393,15 +458,22 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False):
     bundle, auth = binding(directory, manifest, cases)
     dependencies = check_prerequisites(directory, bundle, auth, manifest, cases)
     c.require(not (directory / "review.json").exists(), "attended profile closed")
+    claims = directory.parent / ".fixture-claims"
+    claim = claims / (auth["fixture_ref"] + ".json")
+    owner = dict(bundle=manifest["seal"], session=directory.name, profile_seal=bundle["seal"])
+    if claim.exists():
+        c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
     issued = lambda n: issued_request(directory, auth, bundle, n)
     if finish:
         summary = result(directory, bundle, cases, issued)
-        c.write(directory / "review.json", dict(bundle=manifest["seal"], evidence=c.digest(summary)))
         # A partial report remains available for review and cannot satisfy prerequisites.
         publish(directory, [summary], [case for case in cases if case["id"] in bundle["cases"]],
                 "compared", dependencies)
         publish_attended(directory, summary, manifest, cases)
+        c.write(directory / "review.json", dict(bundle=manifest["seal"], evidence=c.digest(summary)))
         c.require(summary["first_failure"] is None, "profile stopped; retain records for independent recovery")
+        if claim.exists():
+            claim.unlink()
         print("Profile compared; physical review required")
         return
     expected_request = c.evaluate(bundle, checked_records(directory / "private.jsonl"), issue=True,
@@ -413,5 +485,12 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False):
         print(c.encode(dict(file=f"permit-{n}.json", authorization=permit_for(auth, bundle, expected_request))))
         return
     check_permit(directory, auth, bundle, n, expected_request)
+    claims.mkdir(exist_ok=True)
+    # Claim the fixture before creating the first request. A crash or failed
+    # write leaves the fixture closed to every other session in this bundle.
+    try:
+        c.write(claim, owner)
+    except FileExistsError:
+        c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
     c.write(path, expected_request)
     print(c.encode(expected_request))
