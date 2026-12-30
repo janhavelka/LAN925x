@@ -330,6 +330,18 @@ void errors(Device device, Map map) {
     auto port = model.port();
     Controller owner(port,spi(device),board());
     check(owner.startup(end,limits).detail.code == Code::Success, "diagnostic fixture setup");
+    {
+        // The independent equipment control uses extended READ without
+        // a wait byte. Command 2 occupies bits 4:2 after address bit 13.
+        Bytes tx{0x83,0x26,0x28,0,0,0,0xFF}, reply(7);
+        (void)port.exchange(port.context,tx.data(),reply.data(),tx.size(),end);
+        check(model.trace.back().error == Error::None &&
+              Bytes(reply.begin()+3,reply.end()) == Bytes{0x21,0x43,0x65,0x87},
+              "equipment no-wait read of BYTE_TEST");
+        tx[2] = 0x24;
+        (void)port.exchange(port.context,tx.data(),reply.data(),tx.size(),end);
+        check(model.trace.back().error == Error::Opcode, "reserved command cannot read BYTE_TEST");
+    }
     for (unsigned i = 0; i < 10; ++i) {
         Bytes tx{0x7C,0x03,0xFF,0x00,0xFF}, rx(5);
         // Missing terminator, early terminator, read while busy, then

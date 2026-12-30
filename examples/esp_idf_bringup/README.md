@@ -57,6 +57,28 @@ and preserve the original instrument exports. The compare step checks units,
 the issued request, exact profile identity, raw target lines when applicable,
 and independent restoration. Keep the synthetic files labelled and private.
 
+For each trial fill in the capture's own board, build, wiring and request
+identifiers from the instrument record. At acquisition, record the
+`capture.profile_ref` from the frozen trial vector alongside the raw export.
+It binds the profile including the pin assignment and complete image.
+Keep the admission and acquisition on the same time base. Record active
+bus time, CS edges, receiver margin and shortest half-cycle in ps,
+frequency in Hz, pin setup and hold in ns, current in µA and operation
+duration in µs. A silent control requires zero
+host activity. The independent scope still records the rail and idle levels.
+Keep the WAIT pull resistance and polarity from admission. For direct
+reads measure the first sample and each following DWORD interval. For HBI
+record both release times and the fixed discovery strobe before WAIT is
+available. Decode indexed enables from the index word.
+
+Before any sacrificial write, confirm the exact word, backup, power-cycle
+approval and restore procedure. Verify the programmer's readback against
+the complete original image with only the approved word changed. Restore
+and verify the backup before the independent reload and cold-start trials.
+For emulation, record both bootstrap answers before the `peer ready` marker
+and keep the peer request separate from that initial load. For digital I/O
+repeat both walks after reset and link loss with the host disconnected.
+
 An interrupted trial requires independently confirmed retirement and a reset
 record tied to the previous boot before issue can produce the recovery
 request. Enter `previous_boot` and `reset_us` in the recovery admission

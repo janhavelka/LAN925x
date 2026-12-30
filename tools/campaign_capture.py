@@ -271,7 +271,30 @@ def option_transcript(p, t, tag, data, lines):
                     "missing refusal observation")
     else:
         require(status == "interrupted" and code in (6, 7, 8, 9, 12) and effect and tx + rx > 0
-                and flags[:2] == "00", "interruption without retirement")
+                and phase and flags[:2] == "00", "interruption without retirement")
+        if op == 19:
+            # The unanswered request remains outstanding until independent
+            # reset. S3 has no reset detector and can observe only expiry.
+            require(flags == "0000000100" and not (native or late) and
+                    ((code == 6 and deadline and not generation) or
+                     (stage == "reset-mid-load" and code == 7 and generation)),
+                    "wrong emulation interruption or pending command")
+        elif op == 14 or parallel:
+            require(not generation and flags[5:] == "00000" and
+                    ((code == 6 and deadline) or code in (8, 9)),
+                    "unrelated lane or parallel fault")
+    if op == 3:
+        # A compatibility CSR read takes at least four seven-byte frames.
+        # Link/status precede protection, access precedes assignment. None
+        # of the three refusal controls can reach the claim or data stages.
+        minimum = {"protected": 2, "busy": 2, "unowned": 4, "write-once": 48}[stage]
+        require((phase, offset) == (7, 0x300) and tx % 7 == 0 and tx >= minimum * 28,
+                "incomplete EEPROM maintenance sequence")
+        if status == "refused":
+            require(tx <= 4 * 7 * 7, "unexpected EEPROM claim or command")
+    if op == 4 or (op == 1 and t["case"] == 76):
+        require((phase, offset) == (7, 0x300) and tx % 7 == 0 and
+                tx >= 21 + 28 * (12 if p["part"] == 9252 else 13), "incomplete post-change startup")
     if t["case"] in (78, 79) and op in (1, 8, 12):
         require(effect and tx == rx > 0, "missing direct frame")
         if op == 1:
@@ -295,7 +318,7 @@ def option_transcript(p, t, tag, data, lines):
             require(offset == 0x1100 and (phase, tx, flags) == (
                     (22, 19, "0000010000") if a == 2 else (21, 21, "0000000000")),
                 "missing interrupted scratch traffic or possible write")
-            require(code == 6 and deadline and not (native or generation), "inconsistent direct interruption")
+            require(code == 6 and deadline and late and not (native or generation), "inconsistent direct interruption")
     body = lines[len(prefix):-1]
     expected = []
     if op == 2 and status == "completed":
@@ -332,7 +355,7 @@ def option_transcript(p, t, tag, data, lines):
                 "missing scratch readback")
     if op == 9:
         expected = ["map 8192 4096 16 4096 16 1 0",
-                    "data " + bytes((31 + 17 * i) % 256 for i in range(16)).hex()]
+                    "data " + data["peer_image_hex"]]
     if op == 10:
         expected = ["irq " + " ".join(map(str, data["irq_causes"]))]
         if t["case"] == 82:

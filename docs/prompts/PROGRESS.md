@@ -12,7 +12,8 @@ and [chip inventory](../reference/chip-inventory.json).
 | [89](89_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | NOT_STARTED |
 
 The [`campaign-options` evidence](../reports/prompt_87.md#local-verification)
-covers offline preparation of cases 75–85.
+covers 234 profiles for cases 75–85. The offline checks exercised 2,537
+optional trials and kept 120 exclusions explicit. All bench results remain open.
 
 ## HIL cases under 89
 

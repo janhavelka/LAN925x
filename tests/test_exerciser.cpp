@@ -714,11 +714,11 @@ void campaignPaths() {
     }
 }
 
-void optionalControls() {
+void optionalControls([[maybe_unused]] bool replay = false) {
 #if LAN925X_ENABLE_EEPROM_WRITE || (LAN925X_ENABLE_WAKE && LAN925X_ENABLE_POWER)
     const options::Settings settings{1,0xc0,64,48,0,0x5aa5,PinPackage::Tqfp80,1,0,nullptr};
     using Code = OperationCode;
-    for (unsigned test = 0; test < 6; ++test) {
+    for (unsigned test = 0; test < 8; ++test) {
         Rig r(parts[2],false,false,true);
         auto& m = r.m;
         Controller chip(m.port(),r.config.board.profile,r.config.startup);
@@ -727,24 +727,34 @@ void optionalControls() {
                 [&](unsigned us) { m.bus.advance(us); });
         };
 #if LAN925X_ENABLE_EEPROM_WRITE
-        if (test < 4) {
+        if (test < 4 || test >= 6) {
+            if (replay && test == 1) continue; // Unexpected permission has no normal terminal record.
+            if (replay) std::printf("trial %u\n",test);
             m.eeprom.resize(128);
             m.eeprom[0] = 128;
             m.core[0x500] = 1;
             m.core[0x502] |= 1;
             if (test == 0) m.core[0x500] = 0;
-            const auto outcome = run({Action::Option,test == 3 ? 4u : 3u,unsigned(test < 2),0});
+            if (test == 6) m.core[0x502] &= 0xfe; // Write disabled.
+            if (test == 7) m.core[0x501] = 1;    // Claim already held.
+            auto outcome = run({Action::Option,test == 3 ? 4u : 3u,unsigned(test < 2 || test >= 6),0});
+            const Code codes[]{Code::ConfigurationMismatch, Code::Invalidated, Code::Success,
+                               Code::Success, Code::Success, Code::Success, Code::NotReady, Code::Busy};
             check(m.eepromWrites == unsigned(test == 2) && m.eepromReloads == unsigned(test == 3) &&
-                  (test >= 2 ? outcome.code == Code::Success : outcome.code != Code::Success),
+                  outcome.code == codes[test],
                   "refusal control cannot become an EEPROM change");
             if (test == 3) {
                 ++m.generation;
-                check(options::startup(chip,settings,m.bus.nowUs + 60000,true).code == Code::Success,
+                if (replay) std::puts("generation 1");
+                outcome = options::startup(chip,settings,m.bus.nowUs + 60000,true);
+                check(outcome.code == Code::Success,
                       "new generation validates the completed reload");
             }
+            if (replay) report(outcome);
         }
 #endif
 #if LAN925X_ENABLE_WAKE && LAN925X_ENABLE_POWER
+        if (replay) continue;
         if (test == 4) {
             const auto result = run({Action::Option,5,0,57});
             check(result.code == Code::Success && (m.phys[0][0] & 0x800) &&
@@ -767,7 +777,10 @@ void optionalReplay() {
     using Code = OperationCode;
     const options::Settings settings{1,0xc0,64,0,0,0,PinPackage::Tqfp80,0,0,nullptr};
     std::size_t startupFrames{};
-    for (unsigned operation : {1u,7u,8u,12u}) {
+    constexpr Trial requests[]{{Action::Option,1}, {Action::Option,7}, {Action::Option,8},
+                               {Action::Option,12}, {Action::Option,12,2}};
+    for (const auto request : requests) {
+        const auto operation = request.a;
         std::printf("trial %u\n",operation);
         Rig r(part,false,false,true);
         r.m.core[0x0f81] = 0x10;
@@ -775,11 +788,17 @@ void optionalReplay() {
         if (operation == 12) r.m.fault(startupFrames + 1).lateAfter = 0;
         const auto savedRam = r.m.ram;
         Controller chip(r.m.port(),r.config.board.profile,r.config.startup);
-        const auto result = options::execute(chip,settings,{Action::Option,operation,0,0},
+        const auto result = options::execute(chip,settings,request,
             [&] { return r.m.bus.nowUs; }, [&](unsigned us) { r.m.bus.advance(us); });
         report(result);
         if (operation == 1) startupFrames = r.m.log.size();
-        if (operation == 12) {
+        if (operation == 12 && request.b == 2) {
+            check(result.code == Code::Deadline && result.open.writePossiblyCommitted &&
+                  r.m.log.size() == startupFrames + 1 &&
+                  r.m.log.back().requested == Bytes({2,0xd1,0,31,48,65,82,99,116,133,150,167,184,
+                                                      201,218,235,252,13,30}),
+                  "late optional write reports possible commitment without retry");
+        } else if (operation == 12) {
             check(result.code == Code::Deadline && r.m.log.size() == startupFrames + 1 &&
                   r.m.log.back().requested == Bytes({0x0b,0x51,0,0x10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}),
                   "late optional scratch save ends before any write");
@@ -817,6 +836,14 @@ void console(Part part, bool fast) {
 
 int main(int argc, char** argv) {
     if (argc == 1) optionalControls();
+    if (argc == 2 && std::string_view(argv[1]) == "--word-replay") {
+#if LAN925X_ENABLE_EEPROM_WRITE
+        optionalControls(true);
+#else
+        std::puts("EEPROM write disabled");
+#endif
+        return failures ? 1 : 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--option-replay") {
         optionalReplay();
         return failures ? 1 : 0;

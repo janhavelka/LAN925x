@@ -88,6 +88,9 @@ def options_header(bundle):
         f'#define LAN925X_OPTION_EMULATION {int(case == 83)}',
         f'constexpr char campaignSeal[] = "{bundle["seal"]}";',
     ]
+    for flag in option_flags(p):
+        macro = flag.split("=")[0]
+        lines.extend([f"#if !{macro}", f'#error "Optional campaign requires {macro}"', "#endif"])
     image_bytes = image if case == 83 else image[:16]
     lines.append("constexpr std::uint8_t optionImage[]{")
     for start in range(0, len(image_bytes), 16):

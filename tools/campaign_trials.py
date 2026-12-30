@@ -1,6 +1,16 @@
 """Compatibility trials. All offsets are bytes except EEPROM word numbers."""
 from copy import deepcopy
+from hashlib import sha256
+import json
 from statistics import mean
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def digest(value):
+    return sha256(encode(value).encode()).hexdigest()
 
 
 def require(ok, reason):

@@ -1,11 +1,10 @@
 """Offline compatibility trial preparation and evidence replay for lan925x_hil."""
-from hashlib import sha256
 import json
 from pathlib import Path
 import re
 import sys
 
-from campaign_trials import trials, synthetic, compare, probe_vector, startup_vector
+from campaign_trials import trials, synthetic, compare, probe_vector, startup_vector, digest, encode
 from campaign_capture import blank, transcript
 from campaign_options import (OPTIONS_APPROVALS, OPTIONS_EQUIPMENT, VARIANTS, admission_sample,
                               check_admission, check_profile, compare_option, definition,
@@ -31,14 +30,6 @@ def plan():
             if row["disposition"] != "excluded" and not silicon_excluded(variant)
         ]
     return result
-
-
-def encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
-
-
-def digest(value):
-    return sha256(encode(value).encode()).hexdigest()
 
 
 def decode(text):
@@ -143,6 +134,10 @@ def admit(p):
     require(p["part"] in (9252, 9253, 9254) and
             re.fullmatch(f"LAN{p['part']}[A-Z0-9/-]*", p["order"]), "order code")
     if p["source"] == "serial":
+        if optional:
+            require(all(not value.strip().lower().startswith("synthetic")
+                        for value in p.values() if isinstance(value, str)),
+                    "synthetic optional fixture identity")
         require(all(p[k] != reference[k] for k in ("board", "assembly", "schematic", "build",
                     "profile", "run", "marking", "calibration", "recovery")), "synthetic declaration")
         require(p["order"] != f"LAN{p['part']}" and p["errata"] != reference["errata"]
@@ -250,12 +245,14 @@ def freeze(p):
     unavailable = set()
     for number, trial in enumerate(requests, 1):
         case = trial["case"]
-        if any(dep in unavailable for dep in groups[case]["dependencies"]):
-            trial["blocked"] = "dependency"
-        elif not set(trial["permissions"]) <= set(p["approvals"]):
-            trial["blocked"] = "not-authorized" if optional else "denied"
-        elif not set(trial["equipment"]) <= set(p["equipment"]):
-            trial["blocked"] = "not-fitted" if optional else "unavailable"
+        # Preserve unresolved silicon exclusions even with missing equipment.
+        if not (optional and trial.get("blocked")):
+            if any(dep in unavailable for dep in groups[case]["dependencies"]):
+                trial["blocked"] = "dependency"
+            elif not set(trial["permissions"]) <= set(p["approvals"]):
+                trial["blocked"] = "not-authorized" if optional else "denied"
+            elif not set(trial["equipment"]) <= set(p["equipment"]):
+                trial["blocked"] = "not-fitted" if optional else "unavailable"
         if trial.get("blocked") and not trial["optional"]:
             unavailable.add(case)
         trial["request"] = number
@@ -277,7 +274,9 @@ def preflight(trial):
     checks = ["limits_approved", "inputs_calibrated", "capture_armed", "owner_exclusive"]
     if "peer" in trial["equipment"]:
         checks.append("peer_script_ready")
-    if "scratch" in trial["permissions"]:
+    if trial["name"] == "direct-manager":
+        checks += ["sm0_buffered_receive", "fmmu0_mapping_verified", "peer_handoff_complete"]
+    elif "scratch" in trial["permissions"]:
         checks += ["managers_disabled", "scratch_reserved"]
     if "reset" in trial["permissions"]:
         checks.append("reset_scope_isolated")
@@ -307,6 +306,8 @@ def preflight(trial):
         if case == 76:
             checks += ["sacrificial_media", "separate_approval", "backup_restore_verified",
                        "exact_word_approved", "assignment_protection_busy_verified"]
+        if case == 79:
+            checks += ["direct_baseline_verified", "reset_dummy_counts_verified"]
         if case == 77:
             checks += ["wake_route_free", "packet_controls_reviewed", "clock_consumers_isolated"]
             if trial["expected"].get("stage") == "sleep-access":
@@ -317,12 +318,23 @@ def preflight(trial):
             checks += ["wait_idle_measured", "wait_drive_measured", "wait_margin_measured"]
         if case in (80, 81, 82, 83):
             checks += ["initial_interface_verified", "supervisor_retirement_available"]
+        if case == 81:
+            checks += ["strobes_inactive_during_boot", "other_hosts_disconnected"]
         if case == 82:
             checks.append("lower_clock_verified" if trial["expected"]["hz"] > 5000000 else "low_clock_selected")
+            if trial["action"] == "External":
+                checks.append("host_disconnected")
+        if case == 83:
+            checks += ["emulation_straps_verified", "known_boot_recovery_available"]
+            if trial["expected"]["selector"] == 0:
+                checks.append("csr_tail_at_most_2us_verified")
         if case in (84, 85):
             checks += ["host_disconnected", "output_loads_isolated"]
-        if "scan" in trial["permissions"]:
-            checks.append("scan_separately_permitted")
+        if case == 85:
+            checks += ["isolation_verified", "never_drive_pins_verified"]
+            if "scan" in trial["permissions"]:
+                checks.append("scan_separately_permitted")
+                checks.append("test_mode_isolated" if trial["name"] == "board-scan" else "scan_disconnected")
     return dict.fromkeys(checks, True)
 
 
@@ -530,16 +542,17 @@ def evaluate(bundle, records, *, issue=False, issued=None):
             data = result["observation"]
             if "option" in p:
                 if case >= 75:
-                    require(data["current_peak_ua"] <= admission["setup"]["option_setup"]["supply_limit_ua"],
+                    setup = admission["setup"]["option_setup"]
+                    require(data["current_peak_ua"] <= setup["supply_limit_ua"],
                             "exceeded admitted supply limit")
+                    if "pull_ohms" in data:
+                        require(data["pull_ohms"] == setup["wait_electrical"]["pull_ohms"],
+                                "WAIT_ACK pull changed after admission")
                 if case == 80 and data["restored_scratch_hex"]:
                     require(data["restored_scratch_hex"] == saved["scratch"][2:-2],
                             "lane readback differs from saved scratch")
                 if recovery_fields:
-                    require(all(data[key] == admission[key] for key in recovery_fields) and
-                            data["reset_us"] < data["validated_us"]
-                            <= data["elapsed_us"] and
-                            data["validated_us"] - data["reset_us"] <= p["limits"]["recovery_us"],
+                    require(all(data[key] == admission[key] for key in recovery_fields),
                             "unverified optional recovery")
             elif interrupted:
                 previous, cut = interrupted

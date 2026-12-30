@@ -47,6 +47,9 @@ class Options(unittest.TestCase):
                         continue
                     data = c.observation(profile, t)
                     c.compare_capture(profile, t, data)
+                    if "measured_hz" in data:
+                        with self.assertRaises(ValueError):
+                            c.compare_capture(profile, t, dict(data, measured_hz=profile["ceiling_hz"] + 1))
                     for key in ("current_peak_ua", "pad_contention_ps"):
                         if key in data:
                             wrong = dict(data, **{key: 10**9})
@@ -67,6 +70,8 @@ class Options(unittest.TestCase):
         self.assertEqual(set(counts), set(range(75, 86)))
         self.assertEqual(len([v for v in c.VARIANTS if v.startswith("emulation-")]), 12)
         self.assertEqual(len([v for v in c.VARIANTS if v.startswith("beckhoff-")]), 64)
+        self.assertEqual(len(c.VARIANTS), 234)
+        self.assertEqual(sum(counts.values()), 2537)
 
     def test_substituted_profile(self):
         for case in range(75, 86):
@@ -81,6 +86,110 @@ class Options(unittest.TestCase):
                 self.assertEqual(bad["first_failure"], 1)
                 self.assertTrue(all(row["status"] == "stopped" for row in bad["rows"][1:]))
                 self.assertNotEqual(old["seal"], new["seal"])
+                # Import a capture under the new outer tag. An otherwise
+                # identical trace must still identify its original source.
+                records = list(c.model_records(new))
+                records[6]["observation"] = c.observation(a, old["requests"][1])
+                self.assertEqual(c.evaluate(new, records)["first_failure"], 2)
+
+    def test_same_board_changed_wiring_or_image(self):
+        p = c.optional_profile("phy-9253")
+        original = c.freeze(p)
+        old_trace = c.observation(p, original["requests"][1])
+        for change in (dict(pins=dict(p["pins"], sck=18)), dict(image=p["image"][:-2] + "cc")):
+            with self.subTest(field=next(iter(change))):
+                b = c.freeze(dict(p, **change))
+                records = list(c.model_records(b))
+                report = c.evaluate(b, records)
+                self.assertIsNone(report["first_failure"])
+                self.assertEqual(records[6]["observation"]["capture"]["profile_ref"], report["profile_ref"])
+                records[6]["observation"] = old_trace
+                self.assertEqual(c.evaluate(b, records)["first_failure"], 2)
+
+    def test_single_latch_address_pins(self):
+        for variant, last in (("hbi-9252-88-fixed", 11), ("hbi-9254-90-open-drain", 14)):
+            p = c.optional_profile(variant)
+            for bit in range(8, last + 1):
+                key = f"ad{bit}"
+                with self.subTest(variant=variant, pin=key):
+                    self.assertEqual(p["directions"][key], "out")
+                    missing = deepcopy(p)
+                    del missing["pins"][key]
+                    with self.assertRaises(ValueError):
+                        c.freeze(missing)
+                    reversed_pin = deepcopy(p)
+                    reversed_pin["directions"][key] = "in"
+                    with self.assertRaises(ValueError):
+                        c.freeze(reversed_pin)
+
+    def test_isolation_and_permission(self):
+        for variant, name, permission in (
+                ("phy-9253", "phy-0-force-100-full-partner", "link"),
+                ("word-9252", "eeprom-write-once", "eeprom"),
+                ("word-9254", "eeprom-write-once", "power"),
+                ("wake-9253-irq", "wake-1-d1-link-down", "link"),
+                ("beckhoff-9253-000-5", "beckhoff-event", "irq"),
+                ("beckhoff-9253-000", "beckhoff-missing-final-ff", "bench"),
+                ("emulation-9254-0", "emulation-missing-answer", "bus-fault"),
+                ("digital-9254", "digital-link-loss", "link"),
+                ("board-9252-fiber", "board-power-loss", "power"),
+                ("board-9254-mii", "board-scan", "scan")):
+            p = c.optional_profile(variant)
+            p["approvals"].remove(permission)
+            b = c.freeze(p)
+            t = next(t for t in b["requests"] if t["name"] == name)
+            with self.subTest(variant=variant):
+                self.assertEqual(t["blocked"], "not-authorized")
+                self.assertNotIn("send", t)
+                self.assertNotIn(name, b["vectors"])
+                if p["adapter"].startswith("s3-"):
+                    table = board_header(b).split("campaignTrials[]{")[1].splitlines()
+                    self.assertEqual(table[t["request"]].strip(), "{},")
+                if permission == "bench":
+                    self.assertNotIn("LAN925X_BENCH_FRAME=ON", option_flags(p))
+                if variant == "phy-9253":
+                    self.assertEqual(b["requests"][-1]["blocked"], "unknown")
+                if variant == "emulation-9254-0":
+                    self.assertFalse(any(t.get("send") for t in b["requests"]
+                                         if "retire-revalidate" in t["name"]))
+                    self.assertEqual(c.evaluate(b, c.model_records(b))["baseline"], "blocked")
+        for variant in ("direct-9253-10", "emulation-9254-5", "lanes-9252-80-sqi"):
+            p = c.optional_profile(variant)
+            image = bytearray.fromhex(p["image"])
+            image[6] = 1
+            image[14] = c.image_crc(image)
+            p["image"] = image.hex()
+            with self.assertRaises(ValueError):
+                c.freeze(p)
+
+    def test_preflight_interlocks(self):
+        for variant, name, condition in (
+                ("word-9254", "eeprom-write-once", "sacrificial_media"),
+                ("word-9254", "eeprom-write-once", "backup_restore_verified"),
+                ("direct-9254-10", "direct-manager", "peer_handoff_complete"),
+                ("rates-9253-waitack", "rate-waitack-transfer", "wait_margin_measured"),
+                ("hbi-9254-93-push-pull", "hbi-first-read", "strobes_inactive_during_boot"),
+                ("emulation-9253-0", "emulation-initial", "csr_tail_at_most_2us_verified"),
+                ("board-9254-mii", "board-scan", "test_mode_isolated"),
+                ("board-9254-mii", "board-scan-boot", "scan_disconnected")):
+            b = c.freeze(c.optional_profile(variant))
+            records = list(c.model_records(b))
+            i = next(i for i, r in enumerate(records) if r["tag"]["name"] == name)
+            with self.subTest(variant=variant, condition=condition):
+                self.assertEqual(c.evaluate(b, records[:i+1], issue=True), records[i+1])
+                self.assertTrue(records[i]["preflight"][condition])
+                records[i]["preflight"][condition] = False
+                with self.assertRaises(ValueError):
+                    c.evaluate(b, records[:i+1], issue=True)
+        b = c.freeze(c.optional_profile("rates-9253-waitack"))
+        for key, bad in (("idle_mv", 2500), ("asserted_mv", 400), ("margin_ns", 5)):
+            records = list(c.model_records(b))
+            records[4]["setup"]["option_setup"]["wait_electrical"][key] = bad
+            with self.assertRaises(ValueError):
+                c.evaluate(b, records[:5], issue=True)
+        records = list(c.model_records(b))
+        records[6]["observation"]["pull_ohms"] = 9000
+        self.assertEqual(c.evaluate(b, records)["first_failure"], 2)
 
     def test_no_selector_before_setup(self):
         for name, key, wrong in (("rates-9254-waitack", "wait_electrical", {}),
@@ -100,10 +209,24 @@ class Options(unittest.TestCase):
             b = c.freeze(p)
             self.assertTrue(all("send" not in t for t in b["requests"][1:]))
             self.assertEqual(b["requests"][1]["blocked"], "not-fitted" if key == "equipment" else "not-authorized")
+
+    def test_exact_word_bounds(self):
         p = c.optional_profile("word-9254")
-        p["option"]["word"] = len(p["image"]) // 4
-        with self.assertRaises(ValueError):
-            c.freeze(p)
+        opt = p["option"]
+        end = len(p["image"]) // 4
+        for word in (opt["protected_words"], end - 1):
+            opt["word"] = word
+            b = c.freeze(p)
+            t = next(t for t in b["requests"] if t["name"] == "eeprom-write-once")
+            data = c.observation(p, t)
+            before = bytes.fromhex(p["image"])
+            at = 2 * word
+            self.assertEqual(bytes.fromhex(data["readback_hex"]),
+                             before[:at] + b"\xa5\x5a" + before[at + 2:])
+        for key, bad in (("word", end), ("word", 31), ("word", -1), ("protected_words", 0),
+                         ("protected_words", end), ("replacement", 0), ("replacement", 65536)):
+            with self.subTest(field=key, bad=bad), self.assertRaises(ValueError):
+                c.freeze(dict(p, option=dict(opt, **{key: bad})))
 
     def test_pme_output_conflicts(self):
         for part in (9253, 9254):
@@ -135,6 +258,8 @@ class Options(unittest.TestCase):
                     if ram:
                         frame = "0b5100800100" + "00" * 128 if selection == "long" else "0b51001000" + "00" * 16
                         self.assertEqual(data["mosi"], frame)
+                        self.assertTrue(data["write_hex"].startswith("02d1001f304152"))
+                        self.assertEqual(len(data["following_wait_ps"]), 31 if selection == "long" else 3)
                     elif t["name"] == "rate-waitack-stuck":
                         self.assertEqual(data["mosi"], "0b51001000")
                         self.assertEqual((data["payload_hex"], data["peer_hex"], data["wait_ack_ns"]), ("", "", -1))
@@ -149,6 +274,9 @@ class Options(unittest.TestCase):
                 # The declared measurement uncertainty leaves no margin at the exact limits.
                 bad = [("setup_ns", 0), ("hold_ns", 0), ("setup_ns", 10**9), ("hold_ns", 10**9)]
                 if ram:
+                    waits = data["following_wait_ps"]
+                    bad.extend([("following_wait_ps", waits[:-1]), ("following_wait_ps", [*waits[:-1], 610000]),
+                                ("write_hex", "025100" + data["payload_hex"])])
                     bad.extend([("internal_wait_ps", 450_000), ("internal_wait_ps", 610_000),
                                 ("internal_wait_ps", 620_000), ("write_to_read_ns", 490),
                                 ("write_to_read_ns", 10**10), ("mosi", "0b41" + data["mosi"][4:])])
@@ -193,7 +321,12 @@ class Options(unittest.TestCase):
             if variant == "direct-9253-10":
                 # The same 895 ns is within 1% when the board admits a faster clock.
                 p["ceiling_hz"] = 12_000_000
-                c.compare_capture(p, t, dict(data, internal_wait_ps=895_000))
+                with self.assertRaises(ValueError):
+                    c.compare_capture(p, t, data)
+                t = next(t for t in c.freeze(p)["requests"] if t["name"] == "direct-process-ram")
+                faster = dict(c.observation(p, t), internal_wait_ps=895_000,
+                              measured_hz=10_055_866, shortest_half_ps=49_722)
+                c.compare_capture(p, t, faster)
 
     def test_direct_transcripts(self):
         wait = "rates-9253-waitack"
@@ -264,6 +397,14 @@ class Options(unittest.TestCase):
         altered = deepcopy(records)
         altered[idx + 2]["after"]["eeprom_image"] = "00"
         self.assertEqual(c.evaluate(b, altered)["first_failure"], records[idx]["tag"]["request"])
+        for key in ("equipment_backup_hex", "readback_hex", "restored_hex"):
+            altered = deepcopy(records)
+            observation = altered[idx + 1]["observation"]
+            dump = bytearray.fromhex(observation[key])
+            dump[2 * b["profile"]["option"]["word"] + 2] ^= 1
+            observation[key] = dump.hex()
+            with self.subTest(corruption=key):
+                self.assertEqual(c.evaluate(b, altered)["first_failure"], records[idx]["tag"]["request"])
 
     def test_retirement_link_and_uncertain_mode(self):
         for variant in ("direct-9254-10", "rates-9253-waitack", "lanes-9252-80-sqi",
@@ -288,6 +429,44 @@ class Options(unittest.TestCase):
         with self.assertRaises(ValueError):
             transcript(b["profile"],b["requests"][1],records[6]["tag"],{},["unexpected HOST write"])
 
+    def test_equipment_import(self):
+        # Exercise the serial evidence schema entirely in memory. An
+        # equipment-only trial has an issued record but no host lines.
+        p = c.optional_profile("digital-9254")
+        p.update(source="serial", order="LAN9254-TEST", errata="test-review", partner="test-peer-A")
+        for key in ("board", "assembly", "schematic", "build", "profile", "run",
+                    "marking", "calibration", "recovery"):
+            p[key] = "test-only-" + key
+        with self.assertRaises(ValueError):
+            c.freeze(p)  # The pin map and medium are still synthetic.
+        p["option"].update(pin_map_ref="test-only-map", medium_ref="test-only-medium")
+        with self.assertRaises(ValueError):
+            c.freeze(dict(p, board=" Synthetic-A"))
+        b = c.freeze(p)
+        with self.assertRaises(ValueError):
+            list(c.model_records(b))
+        ledger, rows = {}, []
+        for t in b["requests"]:
+            tag = dict(c.identity(b, t), boot=10000 + t["request"], generation=0)
+            saved = c.saved_state(p, t)
+            rows.append(dict(event="admit", tag=tag, setup=c.observation(p, b["requests"][0]),
+                             preflight=t["preflight"], greeting="", saved=saved))
+            request = c.evaluate(b, rows, issue=True, issued=ledger.get)
+            self.assertEqual(request["commands"], [])
+            ledger[t["request"]] = request
+            rows.extend([request, dict(event="result", tag=tag, observation=c.observation(p, t),
+                                       elapsed_ms=7000, transcript=[]),
+                         dict(event="restore", tag=tag, before=saved, after=saved, isolated=True,
+                              retired=True, owner_released=True)])
+        report = c.evaluate(b, rows, issued=ledger.get)
+        self.assertEqual(report["baseline"], "compared")
+        self.assertFalse(report["physical_credit"])
+        rows[-2]["transcript"] = ["unexpected target activity"]
+        self.assertEqual(c.evaluate(b, rows, issued=ledger.get)["first_failure"], len(ledger))
+        rows[-2]["transcript"] = []
+        del ledger[2]
+        self.assertEqual(c.evaluate(b, rows, issued=ledger.get)["first_failure"], 2)
+
     def test_optional_transcript(self):
         b = c.freeze(c.optional_profile("beckhoff-9254-000"))
         p = b["profile"]
@@ -304,6 +483,23 @@ class Options(unittest.TestCase):
             with self.assertRaises(ValueError):
                 transcript(p,trial,tag,data,bad)
 
+    def test_missing_answer_keeps_outstanding_command(self):
+        p = c.optional_profile("emulation-9254-0")
+        b = c.freeze(p)
+        t = next(t for t in b["requests"] if t["name"] == "emulation-missing-answer")
+        tag = dict(c.identity(b,t), boot=87000, generation=0)
+        data = c.observation(p,t)
+        lines = [f"campaign {b['seal']} {p['firmware']} 87000 0", "SPI2 init=0 actual=20000 kHz",
+                 f"request {t['request']}", "eeprom 4 0", "eeprom 4 4", "peer ready", "eeprom 1 16",
+                 "op=93 phase=7 code=6 offset=768 tx=84 rx=84 native=0 cleanup=0 late=0 effect=1 "
+                 "generationChanged=0 invalidTime=0 deadlineReached=1 open=0000000100"]
+        transcript(p,t,tag,data,lines)
+        for before, after in (("open=0000000100", "open=0000000000"),
+                              ("deadlineReached=1", "deadlineReached=0"),
+                              ("code=6", "code=9"), ("native=0", "native=-1")):
+            with self.assertRaises(ValueError):
+                transcript(p,t,tag,data,[*lines[:-1], lines[-1].replace(before,after)])
+
     @unittest.skipUnless(EXERCISER, "requires registered exerciser target")
     def test_dispatcher_replay(self):
         run = subprocess.run([EXERCISER, "--option-replay"], capture_output=True, text=True, timeout=10)
@@ -314,14 +510,37 @@ class Options(unittest.TestCase):
         p = c.optional_profile("direct-9254-10")
         b = c.freeze(p)
         bodies = run.stdout.split("trial ")[1:]
-        self.assertEqual(len(bodies), 4)
-        for body, name in zip(bodies, ("startup-blocking", "user-ram", "process-ram", "interrupt-transfer")):
+        self.assertEqual(len(bodies), 5)
+        for body, name in zip(bodies, ("startup-blocking", "user-ram", "process-ram",
+                                       "interrupt-transfer", "interrupt-write")):
             t = next(t for t in b["requests"] if t["name"] == "direct-" + name)
             tag = dict(c.identity(b, t), boot=87000, generation=0)
             data = c.observation(p, t)
             transcript(p, t, tag, data, [f"campaign {b['seal']} {p['firmware']} 87000 0",
                                        "SPI2 init=0 actual=10000 kHz", f"request {t['request']}",
                                        *body.splitlines()[1:]])
+
+    @unittest.skipUnless(EXERCISER, "requires registered exerciser target")
+    def test_word_dispatcher_replay(self):
+        run = subprocess.run([EXERCISER, "--word-replay"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        if run.stdout == "EEPROM write disabled\n":
+            return
+        p = c.optional_profile("word-9254")
+        b = c.freeze(p)
+        bodies = run.stdout.split("trial ")[1:]
+        self.assertEqual(len(bodies), 5)
+        for body, name in zip(bodies, ("unowned", "write-once", "reload-once", "protected", "busy")):
+            t = next(t for t in b["requests"] if t["name"] == "eeprom-" + name)
+            tag = dict(c.identity(b,t), boot=87000, generation=0)
+            data = c.observation(p,t)
+            lines = [f"campaign {b['seal']} {p['firmware']} 87000 0", "SPI2 init=0 actual=20000 kHz",
+                     f"request {t['request']}", *body.splitlines()[1:]]
+            with self.subTest(name=name):
+                transcript(p,t,tag,data,lines)
+                short = lines[-1].split("tx=")[0] + "tx=7 rx=7 native=" + lines[-1].split("native=")[1]
+                with self.assertRaises(ValueError):
+                    transcript(p,t,tag,data,[*lines[:-1], short])
 
     def test_recovery_refused_before_issue(self):
         b = c.freeze(c.optional_profile("direct-9254-10"))
@@ -338,12 +557,36 @@ class Options(unittest.TestCase):
 
     def test_equipment_vectors(self):
         for variant, name, key, wrong in (
+                ("phy-9253", "phy-0-near-10-partner", "core_control_writes", [0x3300]),
+                ("phy-9253", "phy-0-near-10-partner", "decoded_cm", -1),
+                ("word-9253", "eeprom-busy", "validation_begins_us", -1),
+                ("phy-9252", "phy-1-refuse-link-up", "pdi_test_launches", 1),
+                ("wake-9252-irq", "wake-d3-access-reset-ctl", "mosi", "0300f800000000"),
                 ("digital-9254", "digital-walking-out", "peer_patterns", [0, 1, 2, 0]),
+                ("digital-9253", "digital-reset", "pads_after_reset_or_link", []),
+                ("digital-9252", "digital-link-loss", "active_ps", 1),
+                ("board-9254-copper", "board-boot", "active_ps", 500),
+                ("direct-9254-12", "direct-manager", "peer_image_hex", "00" * 16),
                 ("beckhoff-9253-010", "beckhoff-no-wait-byte", "address_to_data_ns", 240),
+                ("beckhoff-9253-010", "beckhoff-no-wait-byte", "mosi", "832624000000ff"),
+                ("beckhoff-9253-000-5", "beckhoff-event", "event_hex", "000000"),
                 ("lanes-9252-80-sqi", "lane-sqi-ambiguous", "transitions_hex", ["38", "ff"]),
+                ("lanes-9253-82-sqi", "lane-sqi-transfer-restore", "active_ps", 100000),
+                ("lanes-9253-82-sqi", "lane-sqi-transfer-restore", "shortest_half_ps", 5500),
+                ("direct-9253-10", "direct-wire", "receiver_margin_ps", 1000),
+                ("beckhoff-9254-000-5", "beckhoff-event", "cs_idle_ps", 50000),
+                ("hbi-9254-95-open-drain", "hbi-byte-enables", "index_words", [0xf80, 0xf81]),
+                ("hbi-9254-95-open-drain", "hbi-startup", "bootstrap_index_write_ns", 560),
+                ("hbi-9254-92-open-drain", "hbi-first-read", "bootstrap_strobe_ns", 240),
+                ("hbi-9254-93-open-drain", "hbi-first-read", "handshake", [1, 0]),
+                ("hbi-9254-93-open-drain", "hbi-first-write", "strobe_ns", 100),
+                ("hbi-9254-93-open-drain", "hbi-ram", "host_release_ns", 9),
                 ("hbi-9254-93-push-pull", "hbi-byte-enables", "user_ram", [[1, 0x10, 0xa5, 0x10]]),
                 ("wake-9253-irq", "wake-0-d1-near-match", "wake_edge_us", 1800),
                 ("emulation-9254-0", "emulation-reload", "bootstrap_commands", []),
+                ("emulation-9254-3", "emulation-reload", "payload_end_us", 105),
+                ("emulation-9254-5", "emulation-external-straps", "active_ps", -1),
+                ("emulation-9253-2", "emulation-reset-mid-load", "reset_during_load_us", 1),
                 ("board-9254-mii", "board-reset", "reset_hold_us", 1),
                 ("board-9252-fiber", "board-boot", "fx_strap_mv", [1500, 3300, 3300])):
             p = c.optional_profile(variant)
