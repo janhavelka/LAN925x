@@ -79,7 +79,7 @@ generated case reports, outside the dispatch queue.
 | 63 | [Boot an emulated EEPROM over the other host interfaces](prompt_63.md) | `emulation-modes` | 244961c3ffdbb6cf8bdcb230e1fbcbb3112afd78 | COMPLETE |
 | 64 | [Verify the complete library with every optional function](prompt_64.md) | `complete-evidence` | 5502750f037dba034d31898aa1b5deeb13901321 | COMPLETE |
 | 86 | [Implement the campaign runner and compatibility measurements](prompt_86.md) | `campaign-baseline` | 32941871d2e570727f2727efb2066f2636ef823d | COMPLETE |
-| 87 | [Implement the optional profiles and equipment procedures](prompt_87.md) | `campaign-options` | a6a92af7e82bfaf889228c932911d122ba455c46 | PARTIAL |
+| 87 | [Implement the optional profiles and equipment procedures](prompt_87.md) | `campaign-options` | 119a678441e387bc1794f0d3a1bf32944f15d37f | COMPLETE |
 
 ## Checkpoint format
 

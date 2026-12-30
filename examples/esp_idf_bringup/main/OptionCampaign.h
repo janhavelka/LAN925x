@@ -61,15 +61,34 @@ inline OperationResult scratch(Controller& chip, unsigned address, unsigned size
     return r;
 }
 
+inline OperationResult userScratch(Controller& chip, unsigned index, std::int64_t end) {
+    const auto original = chip.readUserRam(index,1,end,4);
+    if (original.detail.code != Code::Success || !original.value) return original.detail;
+    auto result = chip.writeUserRam(index,1,0xA5,end,4).detail;
+    if (result.code != Code::Success) return result;
+    const auto observed = chip.readUserRam(index,1,end,4);
+    if (observed.value != 0xA5) return observed.detail.code == Code::Success ?
+        OperationResult{Code::ConfigurationMismatch} : observed.detail;
+    result = chip.writeUserRam(index,1,*original.value,end,4).detail;
+    if (result.code != Code::Success) return result;
+    auto restored = chip.readUserRam(index,1,end,4);
+    if (restored.detail.code == Code::Success) {
+        if (restored.value != original.value) restored.detail.code = Code::ConfigurationMismatch;
+        else std::printf("user %u %u %u %u\n",index,unsigned(*original.value),
+                         unsigned(*observed.value),unsigned(*restored.value));
+    }
+    return restored.detail;
+}
+
 #if LAN925X_ENABLE_EEPROM_EMULATION
 template<class Observe, class Delay>
-OperationResult emulation(Controller& chip, const Settings& s, unsigned stage, std::int64_t end,
-                          Observe observe, Delay wait) {
-    if (stage == 8 || stage == 9) return {}; // No host operation for external straps or stopped owner.
+OperationResult serveEeprom(Controller& chip, const Settings& s, unsigned stage, std::int64_t end,
+                            Observe observe, Delay wait) {
     Controller::EepromEmulation work(chip);
     ConfigImage image{};
     for (unsigned i = 0; i < image.size(); ++i) image[i] = s.image[i];
     const unsigned count = stage == 0 || stage == 3 || stage == 6 || stage == 7 ? 2 : 1;
+    OperationResult last{};
     for (unsigned i = 0; i < count; ++i) {
         EepromEmulationResult r{};
         for (unsigned poll = 0; poll < 64; ++poll) {
@@ -105,11 +124,29 @@ OperationResult emulation(Controller& chip, const Settings& s, unsigned stage, s
             r = work.check();
         }
         if (r.detail.code != Code::Success) return r.detail;
+        last = r.detail;
     }
-    if (count != 2) return OperationResult{Code::Success};
+    if (count != 2) return last;
     auto idle = finish(work,work.poll(end,4));
-    if (idle.detail.code != Code::Success || idle.request) return idle.detail;
+    if (idle.detail.code != Code::Success) return idle.detail;
+    if (idle.request) {
+        idle.detail.code = Code::ConfigurationMismatch;
+        return idle.detail;
+    }
     return startup(chip,s,end,true);
+}
+
+template<class Observe, class Delay>
+OperationResult emulation(Controller& chip, const Settings& s, unsigned stage, std::int64_t end,
+                          Observe observe, Delay wait) {
+    if (stage >= 8) return {}; // External straps and the stopped owner are silent.
+    if (stage >= 1 && stage <= 5) {
+        const auto initial = serveEeprom(chip,s,0,end,observe,wait);
+        if (initial.code != Code::Success) return initial;
+        std::puts("peer ready");
+        if (std::fflush(stdout) || std::ferror(stdout)) return {};
+    }
+    return serveEeprom(chip,s,stage,end,observe,wait);
 }
 #endif
 
@@ -135,7 +172,7 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
             if (r.maintenance && r.maintenance->testActive) wait(2000);
             r = work.check();
         }
-        if (r.maintenance) {
+        if (r.detail.code == Code::Success && r.maintenance) {
             const auto& m = *r.maintenance;
             std::printf("phy %u %u %u %u\n",unsigned(m.action),m.faultType.value_or(255),
                         m.distance.value_or(255),m.matchedLength.value_or(255));
@@ -150,6 +187,8 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
             work.startWrite(s.word,s.words,s.original,s.replacement,end,32,4) : work.startReload(end,32,4));
         std::printf("word %lu %u %u %u\n",static_cast<unsigned long>(r.wordAddress),
                     r.before.value_or(0),r.after.value_or(0),unsigned(r.change.launch));
+        if (t.a == 4 && r.detail.code == Code::Success)
+            return startup(chip,s,end,true);
         return r.detail;
     }
 #endif
@@ -225,38 +264,65 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
 #endif
 #if LAN925X_ENABLE_PHY_MMD
     case 6: {
-        for (const auto dev : {MmdDevice::Pcs,MmdDevice::AutoNegotiation,MmdDevice::Vendor1}) {
-            for (const auto index : {5u,6u}) {
-                Controller::Mii work(chip);
-                auto r = finish(work,work.startMmdRead(MiiPhy::A,{dev,index},end,8,4));
-                if (r.detail.code != Code::Success) return r.detail;
-                std::printf("mmd %u %u %u\n",unsigned(dev),index,r.data.value_or(0));
-            }
+        // The cold/defaults trial performs a fixed sequence of independent
+        // MMD selections and claims. Allow time for their verified releases.
+        const auto mmdEnd = deadline(observe(),400000);
+        const auto phy = static_cast<MiiPhy>(t.b);
+        OperationResult result{};
+        constexpr MmdSelector fields[]{
+            {MmdDevice::Pcs,5}, {MmdDevice::Pcs,6}, {MmdDevice::AutoNegotiation,5},
+            {MmdDevice::AutoNegotiation,6}, {MmdDevice::Vendor1,5}, {MmdDevice::Vendor1,6},
+            {MmdDevice::Vendor1,8}, {MmdDevice::Pcs,20}, {MmdDevice::AutoNegotiation,60},
+            {MmdDevice::AutoNegotiation,61}, {MmdDevice::Pcs,22},
+        };
+        const unsigned count = t.c ? 11 : 7;
+        for (unsigned i = 0; i < count; ++i) {
+            const auto field = fields[i];
+            Controller::Mii work(chip);
+            const auto r = finish(work,field.index == 22 ? work.startConsumeWakeErrors(phy,mmdEnd,8,4) :
+                                  work.startMmdRead(phy,field,mmdEnd,8,4));
+            if (r.detail.code != Code::Success) return r.detail;
+            std::printf("mmd %u %lu %u\n",unsigned(field.device),static_cast<unsigned long>(field.index),
+                        r.data.value_or(0));
+            result = r.detail;
         }
-        return initial;
+        return result;
     }
 #endif
     case 7: {
-        const auto original = chip.readUserRam(1,1,end,4);
-        if (!original.value) return original.detail;
-        auto r = chip.writeUserRam(1,1,0xA5,end,4).detail;
-        if (r.code != Code::Success) return r;
-        const auto observed = chip.readUserRam(1,1,end,4);
-        if (observed.value != 0xA5) return observed.detail.code == Code::Success ?
-            OperationResult{Code::ConfigurationMismatch} : observed.detail;
-        r = chip.writeUserRam(1,1,*original.value,end,4).detail;
-        if (r.code != Code::Success) return r;
-        const auto restored = chip.readUserRam(1,1,end,4);
-        if (restored.value != original.value && restored.detail.code == Code::Success)
-            return OperationResult{Code::ConfigurationMismatch};
-        return restored.detail;
+        if (t.b) {
+            const auto even = userScratch(chip,0,end);
+            if (even.code != Code::Success) return even;
+        }
+        return userScratch(chip,1,end);
     }
     case 8: return scratch(chip,t.c ? t.c : 0x1100,t.b ? 128u : 16u,true,end);
     case 9: return campaign::handoff(chip,{Action::Manager,0,0,0},end,wait);
-    case 10: return chip.readIrq(end).detail;
+    case 10: {
+        const auto irq = chip.readIrq(end);
+        if (!irq.snapshot) return irq.detail;
+        const auto& snapshot = *irq.snapshot;
+        std::printf("irq %lu %lu\n",static_cast<unsigned long>(snapshot.status),
+                    static_cast<unsigned long>(snapshot.enabled));
+#if LAN925X_ENABLE_BECKHOFF_SPI
+        if (snapshot.beckhoffEvents)
+            std::printf("event %u %lu\n",unsigned(snapshot.beckhoffEvents->bytes),
+                        static_cast<unsigned long>(snapshot.beckhoffEvents->value));
+#endif
+        return irq.detail;
+    }
     case 11: {
         Controller::DcRead work(chip);
-        return finish(work,work.start(DcSource::System,end,4)).detail;
+        OperationResult result{};
+        for (unsigned sample = 0; sample < 2; ++sample) {
+            const auto time = finish(work,work.start(DcSource::System,end,4));
+            if (!time.sample) return time.detail;
+            std::printf("dc %llu\n",static_cast<unsigned long long>(
+                std::get<SystemTime<std::uint64_t>>(time.sample->value).ns));
+            result = time.detail;
+            if (!sample) wait(1000);
+        }
+        return result;
     }
     case 12:
         std::puts("cut armed");

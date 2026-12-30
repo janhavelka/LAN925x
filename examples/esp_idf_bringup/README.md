@@ -31,6 +31,39 @@ No console command can supply a raw frame, change a capability or select
 an omitted trial. The two fixed launch sequences require the additional
 bench build switch. Ordinary exerciser and undeclared builds remain separate.
 
+## Optional campaign builds
+
+Use the [same file-only runner](../../docs/campaign-baseline.md#offline-rehearsal).
+The [optional case matrix](../../docs/reports/prompt_87.md#case-coverage)
+lists the profile names and the equipment records each case needs.
+The following Windows example creates a synthetic workspace and compiles
+its selected application with the pinned SDK.
+
+```powershell
+$workspace = 'C:/esp/build/p87-direct'
+python tools/lan925x_hil.py --campaign sample --variant direct-9254-10 --workspace $workspace
+python tools/lan925x_hil.py --campaign prepare --workspace $workspace
+python tools/lan925x_hil.py --campaign simulate --workspace $workspace
+$switches = Get-Content "$workspace/build-flags.txt" | ForEach-Object { "-D$_" }
+& C:/esp/idf.cmd 6.1.1 -C examples/esp_idf_bringup -B "$workspace/app" -D IDF_TARGET=esp32s3 -D "SDKCONFIG=$workspace/sdkconfig" -D "LAN925X_BOARD=$workspace/BoardConfig.h" @switches build
+```
+
+For equipment-only profiles, the generated switch is
+`LAN925X_NO_DRIVER=ON`. Leave `LAN925X_BOARD` empty for those builds.
+The generated selector table includes only admitted S3 trials. The private
+`frozen.json` holds operator instructions, expected discrete vectors and
+limits. Enter independently observed values into the blank `worksheet.jsonl`
+and preserve the original instrument exports. The compare step checks units,
+the issued request, exact profile identity, raw target lines when applicable,
+and independent restoration. Keep the synthetic files labelled and private.
+
+An interrupted trial requires independently confirmed retirement and a reset
+record tied to the previous boot before issue can produce the recovery
+request. Enter `previous_boot` and `reset_us` in the recovery admission
+using the same time origin as the interrupted capture. A missing reply,
+unretired bus or failed restore closes that run. Use the independent
+supervisor for recovery.
+
 ## Board declaration
 
 Use a private header defining one `constexpr bringup::Board board`. See the

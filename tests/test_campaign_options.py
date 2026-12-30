@@ -2,6 +2,7 @@
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -10,6 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import campaign as c
 from campaign_capture import transcript
 from campaign_firmware import board_header, option_flags
+
+EXERCISER, DIRECT = "", "0"
+if len(sys.argv) >= 3 and not sys.argv[1].startswith("-") and sys.argv[2] in ("0", "1"):
+    EXERCISER, DIRECT = sys.argv[1:3]
+    del sys.argv[1:3]
 
 
 class Options(unittest.TestCase):
@@ -25,13 +31,16 @@ class Options(unittest.TestCase):
             with self.subTest(variant=name):
                 profile = c.optional_profile(name)
                 b = c.freeze(profile)
-                report = c.evaluate(b, c.model_records(b))
+                records = list(c.model_records(b))
+                report = c.evaluate(b, records)
                 self.assertEqual((report["variant"], report["part"], report["pdi"]), (name, part, pdi))
                 self.assertEqual(report["baseline"], "simulated")
                 self.assertFalse(report["physical_credit"])
                 self.assertEqual(set(report["proof"]), {"65", str(case)})
                 self.assertTrue(all(r["status"] in ("simulated", "unknown", "unsupported")
                                     for r in report["rows"]))
+                crossed = dict(records[4], tag=dict(records[4]["tag"], build="different-build"))
+                self.assertEqual(c.evaluate(b, [*records[:4], crossed])["first_failure"], 2)
                 for i, t in enumerate(b["requests"]):
                     if t.get("blocked"):
                         self.assertNotIn("send", t)
@@ -278,6 +287,89 @@ class Options(unittest.TestCase):
                     lines[:-1] + [lines[-1].replace("cleanup=0", "cleanup=-4")]):
             with self.assertRaises(ValueError):
                 transcript(p,trial,tag,data,bad)
+
+    @unittest.skipUnless(EXERCISER, "requires registered exerciser target")
+    def test_dispatcher_replay(self):
+        run = subprocess.run([EXERCISER, "--option-replay"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        if DIRECT == "0":
+            self.assertEqual(run.stdout, "")
+            return
+        p = c.optional_profile("direct-9254-10")
+        b = c.freeze(p)
+        bodies = run.stdout.split("trial ")[1:]
+        self.assertEqual(len(bodies), 4)
+        for body, name in zip(bodies, ("startup-blocking", "user-ram", "process-ram", "interrupt-transfer")):
+            t = next(t for t in b["requests"] if t["name"] == "direct-" + name)
+            tag = dict(c.identity(b, t), boot=87000, generation=0)
+            data = c.observation(p, t)
+            transcript(p, t, tag, data, [f"campaign {b['seal']} {p['firmware']} 87000 0",
+                                       "SPI2 init=0 actual=10000 kHz", f"request {t['request']}",
+                                       *body.splitlines()[1:]])
+
+    def test_recovery_refused_before_issue(self):
+        b = c.freeze(c.optional_profile("direct-9254-10"))
+        records = list(c.model_records(b))
+        idx = next(i for i, record in enumerate(records)
+                   if record["event"] == "admit" and "previous_boot" in record)
+        prefix = records[:idx+1]
+        self.assertEqual(c.evaluate(b, prefix, issue=True), records[idx+1])
+        for key, bad in (("previous_boot", 1), ("reset_us", 1000)):
+            altered = deepcopy(prefix)
+            altered[-1][key] = bad
+            with self.assertRaises(ValueError):
+                c.evaluate(b, altered, issue=True)
+
+    def test_equipment_vectors(self):
+        for variant, name, key, wrong in (
+                ("digital-9254", "digital-walking-out", "peer_patterns", [0, 1, 2, 0]),
+                ("beckhoff-9253-010", "beckhoff-no-wait-byte", "address_to_data_ns", 240),
+                ("lanes-9252-80-sqi", "lane-sqi-ambiguous", "transitions_hex", ["38", "ff"]),
+                ("hbi-9254-93-push-pull", "hbi-byte-enables", "user_ram", [[1, 0x10, 0xa5, 0x10]]),
+                ("wake-9253-irq", "wake-0-d1-near-match", "wake_edge_us", 1800),
+                ("emulation-9254-0", "emulation-reload", "bootstrap_commands", []),
+                ("board-9254-mii", "board-reset", "reset_hold_us", 1),
+                ("board-9252-fiber", "board-boot", "fx_strap_mv", [1500, 3300, 3300])):
+            p = c.optional_profile(variant)
+            b = c.freeze(p)
+            t = next(t for t in b["requests"] if t["name"] == name)
+            data = c.observation(p, t)
+            with self.subTest(variant=variant, trial=name):
+                c.compare_capture(p, t, data)
+                self.assertIn(name, b["vectors"])
+                with self.assertRaises(ValueError):
+                    c.compare_capture(p, t, dict(data, **{key: wrong}))
+        p = c.optional_profile("hbi-9254-93-push-pull")
+        b = c.freeze(p)
+        records = list(c.model_records(b))
+        records[4]["setup"]["option_setup"]["wait_electrical"]["active_high"] = False
+        with self.assertRaises(ValueError):
+            c.evaluate(b, records[:5], issue=True)
+        for variant, offset, bit in (("digital-9254", 1, 1), ("board-9252-fiber", 11, 0x80)):
+            p = c.optional_profile(variant)
+            image = bytearray.fromhex(p["image"])
+            image[offset] ^= bit
+            image[14] = c.image_crc(image)
+            p["image"] = image.hex()
+            with self.assertRaises(ValueError):
+                c.freeze(p)
+
+    def test_extended_phy_defaults(self):
+        for variant in ("wake-9252-irq", "wake-9253-irq", "wake-9254-irq"):
+            p = c.optional_profile(variant)
+            for t in (t for t in c.freeze(p)["requests"] if t["name"].startswith("wake-extended")):
+                data = c.observation(p, t)
+                self.assertEqual(data["mmd"][:7], [[3, 5, 136], [3, 6, 16384],
+                                 [7, 5, 136], [7, 6, 16384], [30, 5, 136],
+                                 [30, 6, 16384], [30, 8, 32768]])
+                self.assertEqual(data["mmd"][7:], [] if p["part"] == 9252 else
+                                 [[3, 20, 0], [7, 60, 0], [7, 61, 0], [3, 22, 0]])
+                raw = deepcopy(data)
+                raw["mmd"][0][2] |= 0x8000
+                c.compare_capture(p, t, raw)
+                raw["mmd"][0][2] ^= 8
+                with self.assertRaises(ValueError):
+                    c.compare_capture(p, t, raw)
 
 
 if __name__ == "__main__":

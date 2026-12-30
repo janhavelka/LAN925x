@@ -1,5 +1,6 @@
 #include "Exerciser.h"
 #include "Campaign.h"
+#include "OptionCampaign.h"
 #include "IrqModel.h"
 #include "SpiVectors.h"
 
@@ -713,6 +714,36 @@ void campaignPaths() {
     }
 }
 
+void optionalReplay() {
+#if LAN925X_ENABLE_DIRECT_SPI
+    constexpr Part part{Device::Lan9254,fixture::direct54};
+    using Code = OperationCode;
+    const options::Settings settings{1,0xc0,64,0,0,0,PinPackage::Tqfp80,0,0,nullptr};
+    std::size_t startupFrames{};
+    for (unsigned operation : {1u,7u,8u,12u}) {
+        std::printf("trial %u\n",operation);
+        Rig r(part,false,false,true);
+        r.m.core[0x0f81] = 0x10;
+        r.m.hooks.observing = [&] { r.m.bus.advance(1); };
+        if (operation == 12) r.m.fault(startupFrames + 1).lateAfter = 0;
+        const auto savedRam = r.m.ram;
+        Controller chip(r.m.port(),r.config.board.profile,r.config.startup);
+        const auto result = options::execute(chip,settings,{Action::Option,operation,0,0},
+            [&] { return r.m.bus.nowUs; }, [&](unsigned us) { r.m.bus.advance(us); });
+        report(result);
+        if (operation == 1) startupFrames = r.m.log.size();
+        if (operation == 12) {
+            check(result.code == Code::Deadline && r.m.log.size() == startupFrames + 1 &&
+                  r.m.log.back().requested == Bytes({0x0b,0x51,0,0x10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}),
+                  "late optional scratch save ends before any write");
+        } else {
+            check(result.code == Code::Success && r.m.core[0x0f81] == 0x10 &&
+                  r.m.ram == savedRam, "optional dispatcher verifies restoration");
+        }
+    }
+#endif
+}
+
 void console(Part part, bool fast) {
     Rig r(part,fast,false);
     std::string text;
@@ -738,6 +769,10 @@ void console(Part part, bool fast) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--option-replay") {
+        optionalReplay();
+        return failures ? 1 : 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--campaign-replay") {
         campaignReplay();
         return failures ? 1 : 0;

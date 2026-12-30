@@ -305,19 +305,30 @@ def option_transcript(p, t, tag, data, lines):
                 expected.append(f"wake {phy ^ 1} {data['phy_flags'][phy ^ 1]}")
     if op == 6:
         expected = ["mmd " + " ".join(map(str,row)) for row in data["mmd"]]
+    if op == 7:
+        expected = ["user " + " ".join(map(str, row)) for row in data["user_ram"]]
     if op == 8:
-        expected = ["data " + data["payload_hex"]] if "payload_hex" in data else body
+        expected = ["data " + (data["payload_hex"] if "payload_hex" in data else data["scratch_hex"])]
         require(len(expected) == 1 and re.fullmatch(r"data [0-9a-f]{32,256}",expected[0]),
                 "missing scratch readback")
     if op == 9:
         expected = ["map 8192 4096 16 4096 16 1 0",
                     "data " + bytes((31 + 17 * i) % 256 for i in range(16)).hex()]
+    if op == 10:
+        expected = ["irq " + " ".join(map(str, data["irq_causes"]))]
+        if t["case"] == 82:
+            event = bytes.fromhex(data["event_hex"])
+            expected.append(f"event {len(event)} {int.from_bytes(event, 'little')}")
+    if op == 11:
+        expected = [f"dc {target}" for target, _ in data["clock_pairs_ns"]]
     if op == 12:
         expected = ["cut armed"]
     if op in (13, 14) and status == "completed":
-        expected = ["data 2f405162"]
+        expected = ["data " + data["payload_hex"]]
     if op == 17:
-        expected = [f"termination {data['error_request']} {data['error_code']}"]
+        expected = [f"termination {data['error_count_before']} {data['error_count']} {data['error_code']}"]
     if op == 19:
-        expected = [f"eeprom {cmd} {address}" for cmd, address in zip(data["commands"], data["word_addresses"])]
+        bootstrap = ["eeprom 4 0", "eeprom 4 4", "peer ready"] if data["bootstrap_commands"] else []
+        expected = bootstrap + [f"eeprom {cmd} {address}"
+                                for cmd, address in zip(data["commands"], data["word_addresses"])]
     require(body == expected, "optional target data mismatch")

@@ -7,8 +7,9 @@ import sys
 
 from campaign_trials import trials, synthetic, compare, probe_vector, startup_vector
 from campaign_capture import blank, transcript
-from campaign_options import (OPTIONS_APPROVALS, OPTIONS_EQUIPMENT, VARIANTS, check_profile,
-                              admission_sample, check_admission, compare_option, definition, option_sample, option_trials,
+from campaign_options import (OPTIONS_APPROVALS, OPTIONS_EQUIPMENT, VARIANTS, admission_sample,
+                              check_admission, check_profile, compare_option, definition,
+                              MEASUREMENTS, needs_fresh_boot, option_sample, option_trials,
                               sample_option)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -259,8 +260,10 @@ def freeze(p):
         trial["preflight"] = preflight(trial)
         if not trial.get("blocked"):
             trial["send"] = commands(p, trial)
-    body = dict(profile=p, cases=groups, requests=requests,
-                vectors={} if optional else dict(probe_mosi=probe_vector(p), startup=startup_vector(p)),
+    vectors = dict(probe_mosi=probe_vector(p), startup=startup_vector(p)) if not optional else {
+        t["name"]: {key: value for key, value in option_sample(p, t).items() if key not in MEASUREMENTS}
+        for t in requests[1:] if not t.get("blocked")}
+    body = dict(profile=p, cases=groups, requests=requests, vectors=vectors,
                 outside=[c["id"] for c in cases if c["id"] not in selected_ids])
     return dict(**body, seal=digest(body))
 
@@ -397,8 +400,10 @@ def model_records(bundle):
         tag = dict(**identity(bundle, trial), boot=10000 + trial["request"], generation=0)
         greeting = f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0" if trial["send"] else ""
         saved = saved_state(p, trial)
+        recovery = (dict(previous_boot=tag["boot"] - 1, reset_us=1200)
+                    if needs_fresh_boot(trial) else {})
         yield dict(event="admit", tag=tag, setup=observation(p, bundle["requests"][0]),
-                   saved=saved, preflight=trial["preflight"].copy(), greeting=greeting)
+                   saved=saved, preflight=trial["preflight"].copy(), greeting=greeting, **recovery)
         yield request_for(trial, tag)
         yield dict(event="result", tag=tag, elapsed_ms=7000, observation=observation(p, trial))
         yield dict(event="restore", tag=tag, isolated=True, before=saved.copy(), after=saved.copy(),
@@ -412,8 +417,9 @@ def forms(bundle):
         tag = dict(**identity(bundle, t), boot=None, generation=0)
         p = bundle["profile"]
         saved = blank(saved_state(p, t))
+        recovery = dict(previous_boot=None, reset_us=None) if needs_fresh_boot(t) else {}
         yield dict(event="admit", tag=tag, setup=blank(observation(p, bundle["requests"][0])),
-                   saved=saved, preflight=blank(t["preflight"]), greeting=None)
+                   saved=saved, preflight=blank(t["preflight"]), greeting=None, **recovery)
         yield dict(event="request", tag=tag, commands=t["send"])
         result = dict(event="result", tag=tag, elapsed_ms=None, observation=blank(observation(p, t)))
         if p["source"] == "serial":
@@ -456,7 +462,8 @@ def evaluate(bundle, records, *, issue=False, issued=None):
                 require(record["event"] == event, f"out of order {event}")
                 return record
 
-            admission = take("admit", "setup", "preflight", "saved", "greeting")
+            recovery_fields = ("previous_boot", "reset_us") if needs_fresh_boot(trial) else ()
+            admission = take("admit", "setup", "preflight", "saved", "greeting", *recovery_fields)
             tag = admission["tag"]
             require(type(tag) is dict and type(tag.get("boot")) is int
                     and 0 < tag["boot"] < 2**64 and tag["boot"] not in boots, "stale boot")
@@ -476,6 +483,15 @@ def evaluate(bundle, records, *, issue=False, issued=None):
                     require(saved[channel] == saved_state(p, trial)[channel], "backup does not match image")
             greeting = f"campaign {tag['seal']} {p['firmware']} {tag['boot']} 0" if trial["send"] else ""
             require(admission["greeting"] == greeting, "wrong target greeting")
+            if recovery_fields:
+                require(last is not None and type(admission["previous_boot"]) is int and
+                        admission["previous_boot"] == last[0]["boot"] and
+                        type(admission["reset_us"]) is int and
+                        0 < admission["reset_us"] <= p["limits"]["recovery_us"] and
+                        last[1].get("retired_us", 0) <= admission["reset_us"],
+                        "independent reset or retirement missing before recovery request")
+            elif "option" in p and last and last[1].get("retired_us", 0):
+                raise ValueError("missing new boot after interruption")
             expected = request_for(trial, tag)
             if issue:
                 # Only an exact prefix ending in a fresh admission can issue.
@@ -499,14 +515,12 @@ def evaluate(bundle, records, *, issue=False, issued=None):
             row["metrics"] = compare_capture(p, trial, result["observation"])
             data = result["observation"]
             if "option" in p:
-                if "previous_boot" in data:
-                    require(last is not None and data["previous_boot"] == last[0]["boot"] and
-                            last[1].get("retired_us", 0) <= data["reset_us"] < data["validated_us"]
+                if recovery_fields:
+                    require(all(data[key] == admission[key] for key in recovery_fields) and
+                            data["reset_us"] < data["validated_us"]
                             <= data["elapsed_us"] and
                             data["validated_us"] - data["reset_us"] <= p["limits"]["recovery_us"],
                             "unverified optional recovery")
-                if last and last[1].get("retired_us", 0):
-                    require("previous_boot" in data, "missing new boot after interruption")
             elif interrupted:
                 previous, cut = interrupted
                 recovery = data["validated_us"] - cut["fault_us"]
@@ -543,6 +557,8 @@ def evaluate(bundle, records, *, issue=False, issued=None):
     require(not issue, "no fresh admission or prior trial incomplete")
     if failed is None:
         require(interrupted is None, "missing fresh validation")
+        require("option" not in p or not last or not last[1].get("retired_us", 0),
+                "missing optional fresh validation")
         sentinel = object()
         require(next(records, sentinel) is sentinel, "duplicate or unexpected result")
     groups = {int(i): v for i, v in bundle["cases"].items()}
@@ -572,9 +588,12 @@ def evaluate(bundle, records, *, issue=False, issued=None):
 
 
 def import_records(path):
+    # EEPROM maintenance has four copies of the admitted image. At 512 KiB
+    # each, their hex payload alone exceeds four million characters.
+    limit = 5_000_000
     with path.open(encoding="utf-8") as stream:
-        while line := stream.readline(4_000_001):
-            require(len(line) <= 4_000_000 and line.endswith("\n"), "truncated record")
+        while line := stream.readline(limit + 1):
+            require(len(line) <= limit and line.endswith("\n"), "truncated record")
             yield decode(line)
 
 
@@ -590,11 +609,14 @@ def campaign(mode, directory, variant=None):
         return
     bundle = freeze(read(profile))
     if mode == "prepare":
-        from campaign_firmware import board_header
+        from campaign_firmware import board_header, option_flags
         require(not raw.exists() and not frozen.exists(), "use a fresh workspace")
         write(frozen, bundle)
         with (directory / "BoardConfig.h").open("x", encoding="utf-8") as output:
             output.write(board_header(bundle))
+        if "option" in bundle["profile"]:
+            with (directory / "build-flags.txt").open("x", encoding="utf-8") as output:
+                output.writelines(flag + "\n" for flag in option_flags(bundle["profile"]))
         with (directory / "worksheet.jsonl").open("x", encoding="utf-8") as out:
             for record in forms(bundle):
                 out.write(encode(record) + "\n")

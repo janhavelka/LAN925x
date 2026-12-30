@@ -7,9 +7,12 @@ and [chip inventory](../reference/chip-inventory.json).
 
 | Prompt | Objective | Current state and evidence |
 | --- | --- | --- |
-| [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | PARTIAL [report](../reports/prompt_87.md) |
+| [87](87_campaign-options.md) | Implement the optional profiles and equipment procedures | COMPLETE [report](../reports/prompt_87.md) |
 | [88](88_campaign-rehearsal.md) | Rehearse all cases offline and freeze the HIL bundle | NOT_STARTED |
 | [89](89_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | NOT_STARTED |
+
+The [`campaign-options` evidence](../reports/prompt_87.md#local-verification)
+covers offline preparation of cases 75–85.
 
 ## HIL cases under 89
 

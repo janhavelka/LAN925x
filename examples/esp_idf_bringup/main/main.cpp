@@ -501,6 +501,10 @@ void optionalTrial(unsigned number) {
         const auto initial = options::startup(chip,optionSettings,until,true);
         std::printf("request %u\n",number);
         if (initial.code != OperationCode::Success) return report(initial);
+        const auto before = chip.readField(EscRegister::PdiErrorCount,until,4);
+        if (before.detail.code != OperationCode::Success || !before.value) return report(before.detail);
+        if (*before.value != 0) return report(OperationResult{OperationCode::ConfigurationMismatch});
+        if (std::fflush(stdout) || std::ferror(stdout)) return;
         const std::uint8_t tx[] = {0x83,0x26,0x2C,0xFF,0,0,0};
         std::uint8_t rx[sizeof tx]{};
         const auto port = owner.port();
@@ -511,7 +515,8 @@ void optionalTrial(unsigned number) {
         if (count.detail.code != OperationCode::Success || !count.value) return report(count.detail);
         const auto code = chip.readField(EscRegister::PdiErrorCode,until,4);
         if (code.detail.code != OperationCode::Success || !code.value) return report(code.detail);
-        std::printf("termination %lu %lu\n",static_cast<unsigned long>(*count.value),
+        std::printf("termination %lu %lu %lu\n",static_cast<unsigned long>(*before.value),
+                    static_cast<unsigned long>(*count.value),
                     static_cast<unsigned long>(*code.value));
         return report(code.detail);
     }
