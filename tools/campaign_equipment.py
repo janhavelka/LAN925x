@@ -1,5 +1,6 @@
 """Import bounded, independently timed campaign equipment exports."""
 
+from collections import deque
 from itertools import chain
 import re
 
@@ -15,14 +16,34 @@ MAX_STAMP = 2**63 - 1
 REFERENCE = re.compile(r"[ -~]{1,160}")
 ADAPTER = dict(scope="scope-or-logic", supervisor="power-or-supervisor",
                peer="ethercat-peer", **{"external-host": "external-host"})
-PEER = {"master", "receiver", "producer", "published_indices", "fmmu", "al_status_code"}
+PEER = {"master", "receiver", "producer", "published_indices", "published", "images_hex", "al_status_code",
+        "initial_hex", "changed_hex", "restored_hex", "request", "old_address", "new_address",
+        "expiry_us", "pdi_counters", "process_counters", "stopped_us", "continuing_us", "al",
+        "assignment", "locked", "reference_locked", "high", "low", "comparison_magnitude_ns", "owner",
+        "scratch_hex"}
 SUPERVISOR = {"fault_us", "retired_us", "last_edge_us", "sdk_retired", "supervisor_release",
               "isolated_before_scan", "outputs_inhibited", "release_failures", "current_peak_ua",
               "rail_mv", "analog_mv", "core_mv", "magnetics_mv", "uncertainty_mv",
-              "option_setup.peak_current_ua", "option_setup.supply_limit_ua"}
+              "option_setup.peak_current_ua", "option_setup.supply_limit_ua", "power_ps", "reset_exit_ps",
+              "reset_us", "rails_to_release_us", "reset_assert_us", "transitions_us", "idle_after_reset"}
 HOST = {"mosi", "frames", "frames_tx", "frames_rx", "payload_hex", "miso_hex", "data_hex", "addresses",
         "address_phases", "index_words", "be_levels", "data_words", "access_ns", "host_release_ns",
         "strobe_ns", "handshake", "wait", "wait_bytes", "ready_to_sample_ns", "address_to_data_ns"}
+INSTRUMENT_FIELDS = {
+    "counter": {"cycles", "gate_us", "clock_counts", "frequency_hz", "interval_us", "expiries_us"},
+    "isolated_irq": {"disconnected", "restored"},
+    "pins": {"levels_mv", "line_setup_ns", "line_hold_ns", "pin_order", "pin_edges", "package_pins",
+             "pad_patterns", "pads_after_reset_or_link", "output_final", "connections", "fx_strap_mv"},
+    "pulse": {"reference_ns", "trigger_ns", "load_edges", "latch0_ns", "assert_us", "repeat_assert_us",
+              "outvalid_edges", "input_sample_us", "clock_pairs_ns"},
+    "load": {"task_load", "irq_load", "cpu_us", "competing_bus_us", "cpu_pct", "bus_pct"},
+    "fault_injector": {"cut_at", "fault_us", "cause", "cut_address", "cut_bytes"},
+    "cable": {"cable", "cable_cm"},
+    "packet": {"packet_hex", "stimulus_us", "other_stimuli"},
+    "scan": {"jtag_id", "scan_disconnected"},
+    "partner": {"initial_links", "observed_links", "final_links", "forwarded", "peer_mbps",
+                "peer_full_duplex", "peer_errors"},
+}
 
 
 def channel(field, roles):
@@ -38,6 +59,9 @@ def channel(field, roles):
         return "partner"
     if "current" in roles and field in {"currents_ua", "current_peak_ua", "pre_access_ua"}:
         return "current"
+    for role, fields in INSTRUMENT_FIELDS.items():
+        if role in roles and field in fields:
+            return role
     return "supervisor" if field in SUPERVISOR else "scope"
 
 
@@ -46,6 +70,20 @@ def unit(field):
     return {"ps": "ps", "ns": "ns", "us": "us", "hz": "Hz", "mv": "mV", "ua": "uA",
             "ohms": "ohm", "pf": "pF", "mbps": "Mbit/s", "cm": "cm", "pct": "%",
             "hex": "hex"}.get(suffix, "worksheet")
+
+
+def required_stimuli(trial):
+    # Permissions can include recovery actions that need not occur. Require
+    # positive evidence for the drives central to these equipment procedures.
+    if trial["name"] == "digital-walking-in":
+        return ["pins"]
+    if trial["name"] == "reference" and trial["case"] == 68:
+        return ["scratch"]
+    if trial["name"] == "board-scan":
+        return ["scan"]
+    if expects_stop(trial) and "bus-fault" in trial["permissions"]:
+        return ["bus-fault"]
+    return []
 
 
 def contract(bundle, number):
@@ -66,9 +104,14 @@ def contract(bundle, number):
         fields = [f"{key}.{member}" for member in value] if key == "option_setup" else [key]
         for field in fields:
             roles[channel(field, roles)]["fields"][field] = unit(field)
+    if "reader" in roles and not roles["reader"]["fields"]:
+        # Optional preflight requires an independent image even when the
+        # operation's own result has no image field.
+        roles["reader"]["fields"]["preflight_image_hex"] = "hex"
     limits = p["limits"]
     actions = sorted(set(trial["permissions"]) - {"observe"})
-    return dict(result, roles=roles, actions=actions, target_commands=bool(trial["send"]),
+    return dict(result, roles=roles, actions=actions, required_stimuli=required_stimuli(trial),
+                target_commands=bool(trial["send"]),
                 preflight=trial["preflight"], restore=trial["restore_bytes"],
                 limits_ps=dict(setup=limits["startup_us"] * US, capture=limits["wait_ms"] * 1000 * US,
                                abort=limits["recovery_us"] * US, restore=limits["recovery_us"] * US,
@@ -95,7 +138,7 @@ def export_reader(directory):
         with path.open("rb") as stream:
             raw = stream.read(MAX_EXPORT + 1)
         total += len(raw)
-        c.require(len(raw) <= MAX_EXPORT and total <= MAX_TOTAL, "oversized equipment export")
+        c.require(0 < len(raw) <= MAX_EXPORT and total <= MAX_TOTAL, "empty or oversized equipment export")
         fingerprints[name] = cb.sha256(raw).hexdigest()
         return raw if binary else c.decode(raw.decode("utf-8"))
 
@@ -143,18 +186,20 @@ def checked_samples(samples, fields, markers, observation):
 
 
 def lifecycle(path, read, supervisor, limits, actions, p, trial, admission, request, observation):
-    source, timing, markers = supervisor
+    source, timing, markers, valid = supervisor
     c.keys(timing, ("setup_ps", "abort_ps", "restored_ps", "stop_available", "stimuli",
                     "isolated", "retired", "owner_released", "before", "after"), "missing supervisor lifecycle")
     setup, abort, restored = (timing[k] for k in ("setup_ps", "abort_ps", "restored_ps"))
     armed, start, end = (markers[k] for k in ("armed", "start", "end"))
     c.require(stamp(setup) and 0 <= start - setup <= limits["setup"] and setup <= armed
               and 0 < end - start <= limits["capture"] and stamp(restored)
-              and 0 <= restored - end <= limits["restore"] and timing["stop_available"] is True,
+              and 0 <= restored - end <= limits["restore"] and timing["stop_available"] is True
+              and valid[0] <= setup and restored <= valid[1],
               "equipment setup, capture, stop or restoration budget")
     stopped = trial["action"] in ("Cut", "Fault") or (trial["case"] >= 75 and expects_stop(trial))
     if stopped:
         # Worksheet microseconds are rounded down from the common trigger.
+        c.require(stamp(observation["fault_us"]), "invalid fault timestamp")
         fault_ps = observation["fault_us"] * US
         skew = limits["skew"]
         c.require(stamp(abort) and start <= abort <= end and end - abort <= limits["abort"]
@@ -176,15 +221,19 @@ def lifecycle(path, read, supervisor, limits, actions, p, trial, admission, requ
     stimuli = timing["stimuli"]
     c.require(type(stimuli) is list and len(stimuli) <= 64, "oversized equipment stimulus log")
     previous = start
+    seen = set()
     for item in stimuli:
         c.keys(item, ("action", "at_ps"), "invalid equipment stimulus")
-        c.require(item["action"] in actions and stamp(item["at_ps"]) and previous <= item["at_ps"] <= end,
-                  "unapproved or unordered equipment stimulus")
+        key = (item["action"], item["at_ps"])
+        c.require(item["action"] in actions and stamp(item["at_ps"]) and previous <= item["at_ps"] <= end
+                  and key not in seen, "unapproved, duplicate or unordered equipment stimulus")
+        seen.add(key)
         previous = item["at_ps"]
+    c.require(set(required_stimuli(trial)) <= {action for action, _ in seen}, "missing equipment stimulus")
     return {key: timing[key] for key in ("isolated", "retired", "owner_released", "before", "after")}
 
 
-def evidence(directory, bundle, trial, admission, request):
+def evidence(directory, bundle, trial, admission, request, *, duration_us=0):
     p = bundle["profile"]
     number = trial["request"]
     plan = contract(bundle, number)
@@ -204,6 +253,7 @@ def evidence(directory, bundle, trial, admission, request):
     c.keys(settings["instruments"], plan["roles"], "unavailable equipment channel")
     observation = {}
     clocks = []
+    instruments = set()
     supervisor = None
     common = ("tag", "fixture", "origin", "mode")
     for role, schema in plan["roles"].items():
@@ -215,7 +265,11 @@ def evidence(directory, bundle, trial, admission, request):
                   and row["role"] == role and row["adapter"] == schema["adapter"]
                   and all(c.encode(row[k]) == c.encode(settings[k]) for k in common),
                   "crossed equipment source, fixture, trial or time origin")
-        markers = checked_clock(row, settings["instruments"][role], plan["limits_ps"])
+        declared = settings["instruments"][role]
+        markers = checked_clock(row, declared, plan["limits_ps"])
+        identity = row["instrument"].strip().casefold()
+        c.require(identity not in instruments, "ambiguous equipment source")
+        instruments.add(identity)
         original = row["original_sha256"]
         if original is not None:
             c.require(type(original) is str and cb.HEX.fullmatch(original)
@@ -224,16 +278,32 @@ def evidence(directory, bundle, trial, admission, request):
         clocks.append((markers, row["uncertainty_ps"]))
         checked_samples(row["samples"], schema["fields"], row["markers_ps"], observation)
         if role == "supervisor":
-            supervisor = (row["origin"], row["lifecycle"], markers)
+            supervisor = (row["origin"], row["lifecycle"], markers, declared["valid_ps"])
+    if "preflight_image_hex" in observation:
+        c.require(observation.pop("preflight_image_hex") == p["image"], "wrong independent preflight image")
+    previous = -1
     for key in ("armed", "start", "end"):
-        # Require one time consistent with every calibrated interval.
-        c.require(max(markers[key]-error for markers, error in clocks) <=
-                  min(markers[key]+error for markers, error in clocks), "ambiguous equipment correlation or excessive skew")
+        # A common instant must exist and adjacent markers must be distinguishable.
+        lower = max(markers[key]-error for markers, error in clocks)
+        upper = min(markers[key]+error for markers, error in clocks)
+        c.require(previous < lower <= upper, "ambiguous equipment correlation or excessive skew")
+        previous = upper
     restore = lifecycle(directory, read, supervisor, plan["limits_ps"], plan["actions"], p,
                         trial, admission, request, observation)
-    _, _, markers = supervisor
+    _, _, markers, _ = supervisor
     span = markers["end"] - markers["start"]
-    c.require("elapsed_us" not in observation or observation["elapsed_us"] * US <= span + plan["limits_ps"]["skew"],
+    # Compare before rounding to the millisecond units of a result record.
+    # Admission and POR traces include time before the first host command.
+    if trial["case"] == 65:
+        for field in ("reset_us", "rails_to_release_us"):
+            c.require(stamp(observation[field]), "invalid admission timestamp")
+            duration_us = max(duration_us, observation[field])
+    if trial["action"] == "Probe":
+        power, last = observation["power_ps"], observation["frames"][-1]["cs_high_ps"]
+        c.require(type(power) is int and type(last) is int and last - power <= span + plan["limits_ps"]["skew"],
+                  "probe extends outside capture")
+    elapsed_us = observation.get("elapsed_us", 0)
+    c.require(stamp(elapsed_us) and max(duration_us, elapsed_us) * US <= span + plan["limits_ps"]["skew"],
               "acquired operation exceeds the correlated capture")
     elapsed = (span + 1000 * US - 1) // (1000 * US)
     result = dict(event="result", tag=tag, elapsed_ms=elapsed, observation=observation)
@@ -248,15 +318,19 @@ def evidence(directory, bundle, trial, admission, request):
 def import_trial(directory, bundle, number, cases):
     c.require("excluded" not in contract(bundle, number), "equipment trial is excluded")
     trial = bundle["requests"][number-1]
-    records = list(cb.checked_records(directory / "private.jsonl"))
+    log = directory / "private.jsonl"
+    records = deque(cb.checked_records(log), maxlen=2)
     c.require(len(records) >= 2, "missing equipment admission or issued request")
-    admission, request = records[-2:]
+    admission, request = records
     c.require(admission["event"] == "admit" and request["event"] == "request"
               and request["tag"]["request"] == number and request.get("acquisition") == "equipment",
               "equipment import needs the current request issued with --equipment")
     result, restored = evidence(directory, bundle, trial, admission, request)
-    report = c.evaluate(bundle, chain(records, (result, restored)), cases=cases, capture_directory=directory,
-                        issued=lambda n: c.read(directory / f"request-{n}.json"))
+    if bundle["profile"]["source"] == "serial":
+        report, _ = cb.attended_result(directory, bundle, None, cases, pending=(result, restored), offline=True)
+    else:
+        report = c.evaluate(bundle, chain(cb.checked_records(log), (result, restored)),
+                            cases=cases, capture_directory=directory)
     row = report["rows"][number-1]
     c.require(row["status"] in ("compared", "simulated"), "equipment comparison or restoration failed")
     c.write(directory / f"equipment-records-{number}.json", [result, restored], durable=True)

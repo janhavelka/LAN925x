@@ -272,6 +272,32 @@ class Transport(unittest.TestCase):
             report, _ = cb.attended_result(directory, bundle, auth, self.cases)
             self.assertEqual(report["first_failure"], 2)
 
+    def test_equipment_import_requires_permit_and_matches_serial_capture(self):
+        from test_campaign_equipment import export_samples
+
+        with tempfile.TemporaryDirectory() as work:
+            directory, bundle, auth, peer, invoke = self.fixture(Path(work).resolve(), equipment=True)
+            invoke()
+            admission, request = list(cb.checked_records(directory / "private.jsonl"))[-2:]
+            export_samples(directory, "scope-probe", bundle, admission, request, mode="recorded")
+            args = ["--campaign", "equipment-import", "--workspace", str(directory), "--request", "2"]
+            permit = directory / "permit-2.json"
+            original = permit.read_bytes()
+            permit.unlink()
+            with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                self.assertEqual(main(args), 1)
+                self.assertFalse((directory / "equipment-records-2.json").exists())
+                permit.write_bytes(original)
+                self.assertEqual(main(args), 0)
+            result, restored = c.read(directory / "equipment-records-2.json")
+            self.assertEqual(result["transcript"], c.read(directory / "serial-transcript-2.json"))
+            wire.append_private(directory, result)
+            wire.append_private(directory, restored)
+            report, _ = cb.attended_result(directory, bundle, auth, self.cases)
+            self.assertEqual(report["rows"][1]["status"], "compared")
+            self.assertFalse(report["physical_credit"])
+            self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION])
+
     def test_lost_reply_cannot_be_replayed_as_file_issuance(self):
         with tempfile.TemporaryDirectory() as work:
             directory, bundle, auth, peer, invoke = self.fixture(Path(work), {"lost"})

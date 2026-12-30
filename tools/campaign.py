@@ -555,6 +555,13 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
             if p["source"] == "serial":
                 require(issued is not None, "missing request ledger")
                 require(encode(issued(trial["request"])) == encode(request), "unissued or changed request")
+            elif capture_directory is not None:
+                # Ordinary model rehearsals have no issuance ledger. An explicit
+                # equipment request must match it even if the exports disappear.
+                ledger = capture_directory / f"request-{trial['request']}.json"
+                if "acquisition" in request or ledger.exists():
+                    require(ledger.is_file() and encode(read(ledger)) == encode(request),
+                            "unissued or changed model request")
             fields = ["transcript"] if p["source"] == "serial" else []
             result = take("result", "elapsed_ms", "observation", *fields, optional=("equipment",))
             require(encode(result["tag"]) == encode(tag) and type(result["elapsed_ms"]) is int
@@ -602,10 +609,11 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
             restored = take("restore", "isolated", "before", "after", "retired", "owner_released")
             equipment = capture_directory is not None and (capture_directory / f"equipment-{trial['request']}").exists()
             if request.get("acquisition") == "equipment" or equipment or "equipment" in result:
-                require(equipment, "missing private equipment exports")
+                require(equipment and request.get("acquisition") == "equipment", "missing equipment binding or exports")
                 from campaign_equipment import evidence as equipment_evidence
                 try:
-                    captured = equipment_evidence(capture_directory, bundle, trial, admission, request)
+                    captured = equipment_evidence(capture_directory, bundle, trial, admission, request,
+                                                  duration_us=row["metrics"].get("duration_us", 0))
                 except OSError as error:
                     raise ValueError("unavailable equipment input") from error
                 require(encode(captured) == encode((result, restored)), "changed equipment observation or restoration")
@@ -639,7 +647,8 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
         scope = [r for r in rows if r["case"] == i]
         statuses = sorted({r["status"] for r in scope})
         proof[str(i)] = dict(output=group["output"], results=statuses if i != 74 else [baseline],
-                             exclusions=[r["request"] for r in scope if "start_line" not in r],
+                             exclusions=[r["request"] for r in scope
+                                         if bundle["requests"][r["request"] - 1].get("blocked")],
                              inventory_entries=len(group["inventory"]))
     option_summary = {"variant": p["option"]["variant"]} if "option" in p else {}
     return dict(**option_summary, source=p["source"], physical_credit=False, profile_ref=digest(p), seal=bundle["seal"],
@@ -725,7 +734,11 @@ def campaign(mode, directory, variant=None, *, cases=None, equipment=False):
         with raw.open("x", encoding="utf-8") as out:
             for record in model_records(bundle):
                 out.write(encode(record) + "\n")
-    summary = evaluate(bundle, import_records(raw), issued=issued, cases=cases, capture_directory=directory)
+    if bundle["profile"]["source"] == "serial":
+        from campaign_bundle import attended_result
+        summary, _ = attended_result(directory, bundle, None, cases, offline=True)
+    else:
+        summary = evaluate(bundle, import_records(raw), issued=issued, cases=cases, capture_directory=directory)
     write(directory / "summary.json", summary)
     require(summary["first_failure"] is None, "campaign stopped, inspect private evidence")
     print(summary.get("variant", "compatibility"), summary["baseline"], len(summary["rows"]),

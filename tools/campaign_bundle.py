@@ -522,16 +522,16 @@ def check_permit(directory, auth, bundle, n, request, prefix):
               "missing separate authorization for this admission, action and boot")
 
 
-def attended_result(directory, bundle, auth, cases, *, issue=False, pending=None):
+def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), offline=False):
     # Bind approval to the exact saved state and all prior recovery evidence,
     # even when an edited admission would independently meet the limits.
+    c.require(not (offline and issue), "offline comparison cannot issue")
     prefix = sha256()
     admission = None
 
     def records():
         nonlocal admission
-        tail = () if pending is None else (pending,)
-        for row in chain(checked_records(directory / "private.jsonl"), tail):
+        for row in chain(checked_records(directory / "private.jsonl"), pending):
             prefix.update((c.encode(row) + "\n").encode())
             if isinstance(row, dict) and row.get("event") == "admit":
                 admission = prefix.hexdigest()
@@ -539,7 +539,20 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=None
 
     def issued(n):
         request = c.read(directory / f"request-{n}.json")
-        check_permit(directory, auth, bundle, n, request, admission)
+        if not offline:
+            check_permit(directory, auth, bundle, n, request, admission)
+        elif request.get("acquisition") == "equipment":
+            # A console-only replay may be a portable copy. An equipment
+            # import also needs the operator and the ordered admission permit.
+            try:
+                approval = c.read(directory / "authorization.json")
+                c.require(approval["profile_seal"] == bundle["seal"]
+                          and approval["fixture_ref"] == fixture_ref(bundle["profile"])
+                          and type(approval["operator"]) is str and approval["operator"].strip(),
+                          "wrong equipment authorization")
+                check_permit(directory, approval, bundle, n, request, admission)
+            except OSError as error:
+                raise ValueError("unavailable equipment approval") from error
         return request
 
     report = c.evaluate(bundle, records(), issue=issue, issued=issued, cases=cases, capture_directory=directory)

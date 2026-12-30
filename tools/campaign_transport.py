@@ -339,7 +339,7 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
     # Validate setup and recovery before opening. Only the real greeting is recorded.
     placeholder = next(i for i in range(1, len(boots) + 2) if i not in boots)
     test = admit(placeholder, f"campaign {bundle['seal']} {p['firmware']} {placeholder} 0")
-    cb.attended_result(directory, bundle, auth, cases, issue=True, pending=test)
+    cb.attended_result(directory, bundle, auth, cases, issue=True, pending=(test,))
     stop_file = directory / "serial-stop"
     if stopped is None:
         stopped = stop_file.exists
