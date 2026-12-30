@@ -27,6 +27,11 @@ manifest has no authorized fixtures. The queue and procedure paths have
 changed since that freeze. [93](93_integrated-rehearsal.md) must produce
 a new bundle before any measurements under 94.
 
+The [`fixture-build` review](../reports/prompt_89.md) verified three
+synthetic fixture entries and the default, driver-absent and diagnostic
+controls. The offline freeze preserves all 397 exclusions. No fixture
+has permission for physical work.
+
 ## HIL cases under 94
 
 The campaign records outcomes here. These are measurements, outside the

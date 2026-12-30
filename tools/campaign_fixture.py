@@ -12,6 +12,7 @@ import sys
 import campaign as c
 import campaign_bundle as cb
 from campaign_firmware import option_flags
+from campaign_options import digital_pads
 
 
 DECLARATION = "fixture-declaration.json"
@@ -22,8 +23,39 @@ FIRMWARE = "lan925x_bringup"
 SDK_REVISION = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
 TOOL_VERSIONS = {"cmake": "4.0.3", "ninja": "1.12.1", "xtensa-esp32s3-elf-g++": "15.2.0",
                  "xtensa-esp32s3-elf-ld": "2.45"}
-SPI_PADS = {part: dict(zip(("sck", "mosi", "miso", "cs", "irq"), pads)) for part, pads in
-            ((9252, (19, 17, 13, 50, 44)), (9253, (19, 17, 13, 50, 44)), (9254, (26, 21, 15, 63, 57)))}
+
+
+def fixed_pads(name, profile):
+    """Package pins, independent of the connector and controller numbering.
+
+    DS00001909A tables 3-1/3-2 and DS00003421B/DS00003422B table 3-1.
+    Board-level clock and bus groups still require the independent pin map.
+    """
+    part = profile["part"]
+    wide = part == 9254
+    if profile["pdi"] == 4:
+        return dict(zip(("io0", "io1", "io2", "io3", "outvalid"), digital_pads(part)))
+    if profile["adapter"] == "equipment":
+        return {"reset": 11, "signal-detect-a": 9, "signal-detect-b": 10,
+                "mii-rxclk": 49 if wide else 36}
+    if profile["adapter"].endswith("-hbi"):
+        data = ((21, 15, 14, 48, 62, 63, 49, 52, 53, 26, 30, 29, 28, 20, 19, 41) if wide else
+                (17, 13, 12, 35, 49, 50, 36, 39, 40, 19, 23, 22, 21, 16, 15, 33))
+        address = ((41, 32, 36, 33, 34, 12, 13, 17, 18, 23, 24, 25, 40, 42, 44, 45) if wide else
+                   (33, 25, 29, 26, 27))
+        # Separate-address LAN9254 routes BE[1:0] on dedicated pads.
+        be = (47, 64) if profile["pdi"] & 6 == 6 else address[3:5]
+        return {**{f"ad{i}": pad for i, pad in enumerate(data)},
+                **{f"a{i}": pad for i, pad in enumerate(address)},
+                "cs": 35 if wide else 28, "rd": 38 if wide else 31, "wr": 37 if wide else 30,
+                "ale-low": address[1], "ale-high": address[2], "end-sel": 46,
+                "be0": be[0], "be1": be[1], "wait": 10}
+    pads = (dict(sck=26, mosi=21, miso=15, cs=63, irq=57, sync0=43, sync1=22, sio2=14, sio3=48)
+            if wide else dict(sck=19, mosi=17, miso=13, cs=50, irq=44, sync0=34, sync1=18, sio2=12, sio3=35))
+    pads.update(wait=10, waitack=10, errled=9)
+    if name in cb.BASELINES:
+        pads["sync"] = pads["sync0" if cb.BASELINES[name][2] == 4 else "sync1"]
+    return pads
 
 
 def workspace(path):
@@ -89,7 +121,8 @@ def declared_profile(directory):
     c.require(not missing, "missing declarations: " + ", ".join(missing))
     expected = reference(name)
     p = dict(data["board"])
-    c.require(p["run"] == directory.name, "board.run must match the private workspace name")
+    c.require(p["run"] == directory.name and re.fullmatch(r"[a-zA-Z0-9_-]+", directory.name),
+              "board.run must match the private workspace name (letters, digits, _ or -)")
     for key in ("part", "pdi", "hz", "adapter"):
         c.require(p[key] == expected[key], f"selected profile conflicts with board.{key}")
     for field in ("silicon_reference", "clock_reference", "fitted_options", "recovery_equipment"):
@@ -98,8 +131,10 @@ def declared_profile(directory):
     eeprom = data["eeprom"]
     c.require(all(type(v) is str for v in eeprom.values()) and cb.HEX.fullmatch(eeprom["sha256"]),
               "EEPROM origin, path or hash")
-    image = (directory / eeprom["file"]).resolve()
-    c.require(not Path(eeprom["file"]).is_absolute() and image.is_relative_to(directory),
+    relative = Path(eeprom["file"])
+    c.require(not relative.anchor and ".." not in relative.parts, "use a relative EEPROM image path")
+    image = (directory / relative).resolve()
+    c.require(image.is_relative_to(directory) and image.is_file(),
               "EEPROM image must be inside the private workspace")
     with image.open("rb") as stream:
         content = stream.read(524289)
@@ -109,23 +144,28 @@ def declared_profile(directory):
         p["option"] = dict(p["option"], variant=name)
     else:
         _, _, route, pulse = cb.BASELINES[name]
-        c.require(content[3] & 0x44 == route and (content[4] == 0) == (pulse == 0),
+        c.require(content[3] & 0x44 == route and any(content[4:6]) == bool(pulse),
                   "EEPROM SYNC routing or pulse mode conflicts with the selected profile")
     pads, contacts, pins, directions = set(), set(), {}, {}
     host = expected["adapter"].startswith("s3-")
+    endpoint = "mcu_gpio" if host else "adapter_channel"
+    fixed = fixed_pads(name, expected)
     for signal, wire in data["wiring"].items():
         pad, connector = wire["esc_pad"], wire["connector"]
         c.require(type(pad) is int and 1 <= pad <= (80 if p["part"] == 9254 else 64),
                   f"invalid ESC pad for {signal}")
-        if "option" not in p and signal in SPI_PADS[p["part"]]:
-            c.require(pad == SPI_PADS[p["part"]][signal], f"ESC pad conflicts with {signal}")
         c.require(all(type(v) is str for v in connector.values()), f"invalid connector for {signal}")
         contact = (connector["reference"].strip().casefold(), connector["contact"].strip().casefold())
         c.require(pad not in pads and contact not in contacts, "conflicting ESC pad or connector contact")
+        c.require(signal not in fixed or pad == fixed[signal], f"ESC pad conflicts with {signal}")
         pads.add(pad)
         contacts.add(contact)
-        pins[signal] = wire["mcu_gpio" if host else "adapter_channel"]
+        c.require(type(wire[endpoint]) is int and wire[endpoint] not in pins.values(),
+                  f"conflicting or unsupported pins at wiring.{signal}.{endpoint}")
+        pins[signal] = wire[endpoint]
         directions[signal] = wire["direction"]
+        c.require(directions[signal] == expected["directions"][signal],
+                  f"selected profile conflicts with wiring.{signal}.direction")
     p.update(source="serial", image=content.hex(), pins=pins, directions=directions,
              safety=dict.fromkeys(c.SAFETY, True), approvals=data["planned_actions"],
              fixture_declaration_sha256=c.digest(data))
@@ -191,7 +231,20 @@ def sdk_inputs(idf, env):
                 python_packages=c.digest(dependencies))
 
 
-def inspect_build(directory, flags, selector, *, board=None):
+def enabled_definitions(command):
+    """Reject overrides, bare defines and non-boolean spellings in generated commands."""
+    definitions = re.findall(r'(?:^|\s)-([DU])\s*(LAN925X_\w+)(\S*)', command)
+    # Only these options are emitted as explicit zeroes by main/CMakeLists.txt.
+    # Others, including BOARD_DECLARED and EXERCISER, are tested with #ifdef.
+    optional = {"LAN925X_CAMPAIGN", "LAN925X_OPTION_CAMPAIGN", "LAN925X_CLI_MAINTENANCE", "LAN925X_BENCH_FRAME"}
+    c.require(all(kind == "D" and (value == "=1" or (value == "=0" and name in optional))
+                  for kind, name, value in definitions)
+              and len({name for _, name, _ in definitions}) == len(definitions),
+              "ambiguous compiled feature definitions")
+    return {name + "=ON" for _, name, value in definitions if value == "=1"}
+
+
+def inspect_build(directory, flags, selector, *, board=None, idf=None):
     build = directory / "app"
     cache = dict(re.findall(r"^([^#/\s][^:\n]*):\w+=(.*)$",
                             (build / "CMakeCache.txt").read_text(encoding="utf-8"), re.M))
@@ -207,6 +260,8 @@ def inspect_build(directory, flags, selector, *, board=None):
     description = c.read(build / "project_description.json")
     c.require(description["target"] == "esp32s3" and description["git_revision"] == "v6.1.1"
               and Path(description["project_path"]).resolve() == APP
+              and Path(description["build_dir"]).resolve() == build
+              and Path(description["config_file"]).resolve() == directory / "sdkconfig"
               and Path(description["config_defaults"]).resolve() == APP / "sdkconfig.defaults"
               and (description["app_bin"], description["app_elf"]) == (FIRMWARE + ".bin", FIRMWARE + ".elf"),
               "ESP-IDF project inputs changed")
@@ -220,22 +275,38 @@ def inspect_build(directory, flags, selector, *, board=None):
     commands = c.decode(commands_path.read_text(encoding="utf-8"))
     application, = (row["command"] for row in commands if Path(row["file"]).resolve() == APP / "main/main.cpp")
     library = [row["command"] for row in commands if Path(row["file"]).resolve().is_relative_to(c.ROOT / "src")]
-    def enabled(command):
-        return {name + "=ON" for name in re.findall(r"(?:^| )-D(LAN925X_\w+)=1(?= |$)", command)}
+    if idf is not None:
+        # Check the tools actually selected by CMake while the SDK is active.
+        c.require(Path(description["idf_path"]).resolve() == idf
+                  and Path(cache["PYTHON"]).resolve() == Path(sys.executable).resolve(),
+                  "compiled SDK or interpreter changed")
+        for key, name in (("CMAKE_COMMAND", "cmake"), ("CMAKE_MAKE_PROGRAM", "ninja"),
+                          ("CMAKE_LINKER", "xtensa-esp32s3-elf-ld")):
+            c.require(Path(cache[key]).resolve() == Path(shutil.which(name)).resolve(),
+                      "compiled SDK tool changed")
+        compiler = Path(shutil.which("xtensa-esp32s3-elf-g++")).resolve()
+        for command in [application, *library]:
+            token = re.match(r'^("[^"]+"|\S+)', command)
+            c.require(token and Path(token[0].strip('"')).resolve() == compiler, "compiled C++ tool changed")
+
+    response = build / "toolchain/cxxflags"
+    c.require("LAN925X_" not in response.read_text(encoding="utf-8"), "unexpected SDK feature override")
 
     expected_app = set(flags) - {"LAN925X_NO_DRIVER=ON"}
     if board:
         expected_app.add("LAN925X_BOARD_DECLARED=ON")
     expected_library = {flag for flag in flags if flag.startswith("LAN925X_ENABLE_")}
     # LAN925X_NO_DRIVER is selected by CMake omitting the library component.
-    c.require(enabled(application) == expected_app and all(enabled(command) == expected_library for command in library)
+    c.require(enabled_definitions(application) == expected_app
+              and all(enabled_definitions(command) == expected_library for command in library)
               and bool(library) != ("LAN925X_NO_DRIVER=ON" in flags), "compiled feature definitions changed")
     binary, image = cb.image_pair(build / FIRMWARE, flags)
     c.require((b"campaign %s %lu" in binary) == bool(selector)
               and (not selector or selector.encode() + b"\0" in binary), "stale firmware selector or seal")
     link_map = (build / (FIRMWARE + ".map")).read_text(encoding="utf-8", errors="replace")
     linked = link_map.split("Linker script and memory map", 1)[1].split("Cross Reference Table", 1)[0]
-    c.require(("campaignTrials" in linked) == bool(selector) and "spi_device_queue_trans" not in linked,
+    c.require(("campaignTrials" in linked) == ("campaignSeal" in linked) == bool(selector)
+              and "spi_device_queue_trans" not in linked,
               "unexpected compiled selector or queued transport")
     if not selector:
         if flags == CONTROLS["diagnostic"]:
@@ -246,6 +317,7 @@ def inspect_build(directory, flags, selector, *, board=None):
                       and "spi_bus_initialize" not in linked and "Controller.cpp.obj" not in linked,
                       "expected driver-inactive control")
     return image, dict(sdkconfig=cb.file_hash(directory / "sdkconfig"),
+                       cxxflags=cb.file_hash(response),
                        cache=cb.file_hash(build / "CMakeCache.txt"),
                        linked=cb.file_hash(build / (FIRMWARE + ".map")),
                        commands=commands_hash, project=cb.file_hash(build / "project_description.json"))
@@ -268,7 +340,7 @@ def compile_image(directory, idf, flags, selector=None, board=None):
     with (directory / "build.log").open("xb") as log:
         result = subprocess.run([*command, "build"], env=env, stdout=log, stderr=subprocess.STDOUT)
     c.require(result.returncode == 0, "compile failed, inspect the private build log")
-    image, inputs_used = inspect_build(directory, flags, selector, board=board)
+    image, inputs_used = inspect_build(directory, flags, selector, board=board, idf=idf)
     c.require(inputs == firmware_sources() and sdk == sdk_inputs(idf, env), "build inputs changed during compile")
     return dict(format=1, sdk=sdk, sources=inputs, build_inputs=inputs_used, image=image)
 
@@ -294,7 +366,20 @@ def verified_compile(directory, flags, selector=None, board=None):
     return receipt
 
 
-def verified_fixture(directory, bundle):
+def check_catalogue_sdk(receipt, tools):
+    sdk = receipt["sdk"]
+    c.require(tools["esp_idf"] == sdk["revision"] and tools["sdk_python"] == sdk["python"]
+              and tools["sdk_config_sha256"] == receipt["build_inputs"]["sdkconfig"],
+              "catalogue SDK or configuration mismatch")
+    for key, name in (("cmake", "cmake"), ("ninja", "ninja"),
+                      ("compiler", "xtensa-esp32s3-elf-g++"), ("linker", "xtensa-esp32s3-elf-ld")):
+        c.require(tools[key].casefold() == sdk["tools"][name]["version"].casefold(),
+                  "catalogue SDK tool mismatch")
+
+
+def verified_fixture(directory, bundle, tools=None):
+    directory = workspace(directory)
+    c.require("fixture_declaration_sha256" in bundle["profile"], "missing private fixture declaration")
     binding = c.read(directory / "fixture-build.json")
     c.keys(binding, ("format", "profile_seal", "control", "compile"), "fixture build receipt format")
     c.require(binding["format"] == 1 and binding["profile_seal"] == bundle["seal"], "stale fixture binding")
@@ -306,6 +391,8 @@ def verified_fixture(directory, bundle):
     else:
         c.require(type(binding["control"]) is str, "equipment requires the driver-absent control")
         receipt = verified_compile(workspace(Path(binding["control"])), CONTROLS["driver-absent"])
+    if tools is not None:
+        check_catalogue_sdk(receipt, tools)
     _, image = cb.image_pair(directory / "firmware", receipt["image"]["flags"])
     c.require(binding["compile"] == c.digest(receipt) and receipt["image"] == image,
               "fixture image or ELF changed")
@@ -315,7 +402,8 @@ def verified_fixture(directory, bundle):
 def build_fixture(directory, idf, control=None):
     bundle = cb.prepared(directory, cb.recipe_plan())
     c.require("fixture_declaration_sha256" in bundle["profile"], "prepare a fixture declaration first")
-    for name in ("firmware.bin", "firmware.elf", "fixture-build.json", "catalogue-entry.json"):
+    for name in ("firmware.bin", "firmware.elf", "fixture-build.json", "catalogue-entry.json",
+                 "authorization.json", "private.jsonl"):
         c.require(not (directory / name).exists(), "use a fresh fixture build")
     p = bundle["profile"]
     if p["adapter"].startswith("s3-"):

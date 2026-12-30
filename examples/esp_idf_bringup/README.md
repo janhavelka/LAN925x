@@ -17,12 +17,14 @@ add `-D LAN925X_ROOT=/absolute/path/to/component` before `build`.
 
 Use the [declaration tool](../../tools/campaign_fixture.py) with a new,
 private workspace outside the checkout. Use the same leaf name for
-`board.run` and the workspace. Select a compatibility profile such as
+`board.run` and the workspace (ASCII letters, digits, underscores or
+hyphens). List profile names with `python tools/lan925x_hil.py --campaign-plan`.
+Select a compatibility profile such as
 `compat-9254-40`, or one of the
 [optional profiles](../../docs/reports/prompt_87.md#case-coverage).
 
 ```powershell
-$workspace = 'C:/esp/build/private-sessions/RUN'
+$workspace = 'C:/esp/build/campaign-run/sessions/RUN'
 python tools/campaign_fixture.py template --workspace $workspace --profile compat-9254-40
 # Fill fixture-declaration.json and place the EEPROM image in the workspace.
 python tools/campaign_fixture.py check --workspace $workspace
@@ -34,10 +36,22 @@ from independent records. Give the schematic, silicon and clock references,
 fitted options, straps, idle levels, rail design values, clock and timing
 limits, isolation interlocks and recovery equipment. For each signal,
 record its ESC package pad, connector reference and contact, and MCU GPIO
-or external adapter channel in their own fields. Use the signal direction
-for the selected profile, which uses host direction for host interfaces.
-Review the mux and continuity against the schematic and the relevant
-package tables. Use an explicit empty list for an intentionally empty list.
+or external adapter channel in their own fields. Enter pad and GPIO or
+channel as integers, connector reference and contact as strings. Use
+`in`, `out` or `bidir` from the host perspective for host interfaces and
+the ESC perspective for board and digital I/O. Match `sync` to the output
+channel in EEPROM word 1. Word 2 is a 16-bit pulse width. Zero selects
+acknowledgement. Review the [mux](../../docs/hardware.md#connections-to-reserve)
+and continuity against the schematic and package tables. Board-level clock
+and MII groups need a separate pin map review.
+
+Enter references as strings, including each interlock, the fitted options
+and the recovery equipment. Use lists for `board.occupied`, `board.equipment`
+and `planned_actions`. The [base admission checks](../../tools/campaign.py)
+and [optional checks](../../tools/campaign_options.py) define the allowed
+equipment and action names. Include `scope` and `observe` respectively.
+Optional profiles also need `reader`. Use an empty list for unused GPIO
+reservations. Keep permission and observed readings out of this file.
 
 Enter an EEPROM path relative to the workspace, its SHA-256 and the image
 origin. The tool checks the file and the selected profile's PDI, EEPROM
@@ -48,9 +62,11 @@ The preparation writes `BoardConfig.h`, `build-flags.txt`, a blank
 `worksheet.jsonl` and an unsigned `authorization-template.json`.
 Keep these originals together. Use a fresh workspace for a changed setup.
 
-In the pinned ESP-IDF **6.1.1** environment, use its console Python
-with the installed CMake 4.0.3, Ninja 1.12.1 and Xtensa GCC 15.2.0 on
-`PATH`. The builder verifies the SDK revision and its submodules,
+In the pinned ESP-IDF **6.1.1** environment, use its console Python 3.12
+with the installed CMake 4.0.3, Ninja 1.12.1, Xtensa GCC 15.2.0 and
+GNU ld 2.45 on `PATH`. Set `IDF_PATH` to the SDK checkout in that shell
+or supply `--idf-path` to the compile commands. The builder verifies the
+SDK revision and its submodules,
 uses an isolated SDK configuration, disables component downloads and
 checks the generated board, feature definitions, image, ELF and selector.
 
@@ -59,20 +75,26 @@ python tools/campaign_fixture.py build --workspace $workspace
 python tools/campaign_fixture.py verify --workspace $workspace
 ```
 
-Build an equipment-only fixture with the same driver-absent control used
-by the private image catalogue. Keep this control workspace for subsequent
-verification. The default and diagnostic controls are available through
+For an equipment-only profile such as `digital-9254`, prepare a separate
+workspace as above. Use the following commands in place of the two build
+and verification lines above. Keep the driver-absent workspace in place
+for subsequent verification. The default and diagnostic controls use
 the same `control` command with their respective profile names.
 
 ```powershell
-$control = 'C:/esp/build/private-sessions/driver-absent'
+$control = 'C:/esp/build/controls/driver-absent'
 python tools/campaign_fixture.py control --profile driver-absent --workspace $control
 python tools/campaign_fixture.py build --workspace $workspace --driver-absent $control
 python tools/campaign_fixture.py verify --workspace $workspace
 ```
 
-Add the private `catalogue-entry.json` to the catalogue's `fixtures`
-list. Its paths are relative to the parent of the fixture workspace.
+For each control copy the `image` object from its `compile-receipt.json`
+into the corresponding `images` row of the [private catalogue](../../docs/campaign-rehearsal.md#rehearse-and-freeze).
+Add `path` pointing to that control's `app/lan925x_bringup` stem. Use
+the exact same driver-absent pair for every equipment fixture. Check
+the catalogue's tool versions and SDK configuration hash against the
+receipts. Add each private `catalogue-entry.json` object to the catalogue's
+`fixtures` list. Its paths are relative to the parent of the fixture workspace.
 Adjust the paths if the catalogue lives elsewhere. Stage the generated
 `firmware.bin` and `firmware.elf` together with the private receipts
 and build directory. Keep the declaration, images, worksheet, logs

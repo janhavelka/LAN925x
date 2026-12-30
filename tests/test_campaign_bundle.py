@@ -201,6 +201,22 @@ class BundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ELF do not match"):
                 cb.firmware_inputs(path / "test.json", {}, [])
 
+    def test_new_fixture_freeze_requires_declaration(self):
+        cases = cb.recipe_plan()
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work)
+            session, bundle = self.fixture(path, "old-session", cases, "direct-9254-12")
+            catalog = c.read(self.full / "test-catalogue.json")
+            catalog["images"] = {name: dict(catalog["images"][name], path=str(self.full / name))
+                                 for name in cb.CONTROLS}
+            control = catalog["images"]["driver-absent"]
+            (session / "firmware.bin").write_bytes(stub_image(INERT))
+            self.assertEqual(bundle["profile"]["source"], "serial")
+            catalog["fixtures"].append(dict(workspace=str(session), image=control))
+            c.write(path / "test.json", catalog)
+            with self.assertRaisesRegex(ValueError, "invalid fixture declaration"):
+                cb.firmware_inputs(path / "test.json", {}, cases)
+
     def test_attended_gate_and_restart(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work)

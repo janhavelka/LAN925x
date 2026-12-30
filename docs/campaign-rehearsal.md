@@ -52,6 +52,10 @@ empty list for a rehearsal-only freeze. The resulting manifest binds each
 reviewed profile seal to the binary and ELF hashes without recording paths.
 Use the [private fixture preparation workflow](../examples/esp_idf_bringup/README.md#private-fixture-preparation)
 to generate and verify the fixture catalogue entry from a blank declaration.
+New freezes require the private declaration and a checked compile receipt
+for every fixture. Older serial worksheets remain available for replay.
+Keep the build directories in place. The equipment entry must match both
+hashes of the catalogue's `driver-absent` control.
 
 The toolchain record names `source_revision`, `esp_idf`, `compiler`,
 `linker`, `python`, `cmake`, `ninja`, `platformio`, `sdk_python` and

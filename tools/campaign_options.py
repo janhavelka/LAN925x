@@ -74,6 +74,11 @@ def interface(case, selection, pdi):
     return "s3-spi2"
 
 
+def digital_pads(part):
+    """DIGIO[0:3] followed by OUTVALID in the case 84 acquisition order."""
+    return [49, 52, 53, 62, 63] if part == 9254 else [36, 39, 40, 49, 50]
+
+
 def pin_roles(case, selection, pdi):
     adapter = interface(case, selection, pdi)
     if adapter == "equipment":
@@ -780,7 +785,7 @@ def vectors(p, t):
         outputs = [i for i in range(4) if i not in inputs]
         walk = ([0, *(1 << i for i in (inputs if stage == "walking-in" else outputs)), 0]
                 if stage in ("walking-in", "walking-out") else [])
-        pads = [49, 52, 53, 62, 63] if part == 9254 else [36, 39, 40, 49, 50]
+        pads = digital_pads(part)
         repeat = stage in ("reset", "link-loss")
         return dict(config_hex=p["image"][:32], device_emulation=True, package_pins=pads,
                     inactive_during_fault=repeat, peer_after_reset_or_link=[[0,1,2,0],[0,4,8,0]] if repeat else [],

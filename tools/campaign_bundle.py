@@ -350,17 +350,17 @@ def firmware_inputs(catalog_path, bundles, cases):
               "invalid fixture catalogue")
     fixtures = {}
     for row in catalog["fixtures"]:
+        from campaign_fixture import verified_fixture
         c.keys(row, ("workspace", "image"), "fixture entry")
-        workspace = catalog_path.parent / row["workspace"]
+        workspace = (catalog_path.parent / row["workspace"]).resolve()
         bundle = prepared(workspace, cases)
         p = bundle["profile"]
-        c.require(p["source"] == "serial" and bundle["seal"] not in fixtures, "invalid fixture declaration")
+        # Older serial worksheets are replay inputs. They carry no evidence of
+        # the private wiring or the SDK build required for a new freeze.
+        c.require(p["source"] == "serial" and "fixture_declaration_sha256" in p
+                  and bundle["seal"] not in fixtures, "invalid fixture declaration")
         binary, image = checked_image(row["image"])
-        if "fixture_declaration_sha256" in p:
-            from campaign_fixture import verified_fixture
-            c.require(verified_fixture(workspace.resolve(), bundle) == image, "unverified fixture catalogue entry")
-        c.require(file_hash(workspace / "firmware.bin", 1_048_576) == image["sha256"],
-                  "changed staged fixture firmware")
+        c.require(verified_fixture(workspace, bundle, tools) == image, "unverified fixture catalogue entry")
         if p["adapter"].startswith("s3-"):
             flags = option_flags(p) if "option" in p else baseline_flags(bundle)
             c.require(image["flags"] == flags and b"campaign %s %lu" in binary
@@ -463,7 +463,7 @@ def prepared(directory, cases):
     declared = "fixture_declaration_sha256" in p
     if declared:
         from campaign_fixture import declared_profile
-        c.require(p == declared_profile(directory), "changed fixture declaration")
+        c.require(c.encode(p) == c.encode(declared_profile(directory)), "changed fixture declaration")
     bundle = c.freeze(p, cases)
     c.require(c.encode(c.read(directory / "frozen.json")) == c.encode(bundle), "changed attended profile")
     if declared:
@@ -494,7 +494,7 @@ def binding(directory, manifest, cases):
     c.require(image is not None, "fixture image is outside the reviewed bundle")
     if "fixture_declaration_sha256" in p:
         from campaign_fixture import verified_fixture
-        c.require(verified_fixture(directory, bundle) == image, "unverified fixture image")
+        c.require(verified_fixture(directory, bundle, manifest["toolchains"]) == image, "unverified fixture image")
     flags = option_flags(p) if "option" in p else baseline_flags(bundle)
     if p["adapter"].startswith("s3-"):
         c.require(image["flags"] == flags, "fixture feature mismatch")
