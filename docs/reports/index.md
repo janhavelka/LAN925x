@@ -88,7 +88,7 @@ generated case reports, outside the dispatch queue.
 | 88 | [Rehearse all cases offline and freeze the HIL bundle](prompt_88.md) | `campaign-bundle` | 04e36d8078bb4cabbf9f1b3af9b47a7065781375 | COMPLETE |
 | 89 | [Prepare private fixture declarations and verify the firmware build](prompt_89.md) | `fixture-build` | 03a4162a394cb19b7577306a17dde6b481107207 | COMPLETE |
 | 90 | [Connect the campaign runner to a bounded serial transport](prompt_90.md) | `campaign-transport` | 9de172e795f7494a98b9b52e38acdc859b77e33b | COMPLETE |
-| 91 | [Collect independent equipment and peer observations](prompt_91.md) | `equipment-observations` | 13ff35d0707a969df8160c0732d72de02dd3d484 | COMPLETE |
+| 91 | [Collect independent equipment and peer observations](prompt_91.md) | `equipment-observations` | 8691d15d5a51a239b0cbc7277846e6bc3454d08b | COMPLETE |
 
 ## Checkpoint format
 

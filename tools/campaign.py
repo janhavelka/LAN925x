@@ -622,7 +622,7 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
                     and saved == restored["before"] == restored["after"], "restoration failed")
             row["status"] = "simulated" if p["source"] == "model" else "compared"
             last = (tag, data)
-        except (ValueError, KeyError, TypeError, IndexError, ArithmeticError, AttributeError):
+        except (ValueError, KeyError, TypeError, IndexError, ArithmeticError, AttributeError, OSError):
             failed = trial["request"]
             blocked.add(case)
             row["status"] = "failed"

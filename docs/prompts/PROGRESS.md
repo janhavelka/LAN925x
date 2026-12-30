@@ -38,6 +38,12 @@ parser and fake streams. Eight interrupted processes left their
 attempts reserved. Replay requires the recorded serial exchange.
 The synthetic build and replay carry no physical credit.
 
+The [`equipment-observations` review](../reports/prompt_91.md) checked
+the instrument map for 4,987 applicable requests and preserved all 397
+frozen exclusions. Eight synthetic imports passed. Missing observations
+and failed restoration stopped dependent trials. Real calibration,
+clock alignment and independent stop evidence remain open.
+
 ## HIL cases under 94
 
 The campaign records outcomes here. These are measurements, outside the

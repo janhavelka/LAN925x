@@ -16,7 +16,8 @@ from lan925x_hil import main
 from test_campaign_fixture import declaration
 
 
-PROFILES = {"admission": (None, 1), "scope-probe": (None, 2), "peer": ("digital-9254", 2),
+PROFILES = {"admission": (None, 1), "scope-probe": (None, 2), "silent-range": (None, 104),
+            "difference": (None, 222), "peer": ("digital-9254", 2), "sleep-access": ("wake-9254-irq", 76),
             "external-host": ("direct-9254-12", 2), "external-abort": ("direct-9254-12", 10)}
 
 
@@ -44,6 +45,10 @@ def readings(scenario, p, number):
                                input_setup_ps=4800, input_hold_ps=5700))
         return dict(requested_hz=40000000, task_load=False, irq_load=False, rejected=False, writes=0,
                     edges=432, frames=frames, power_ps=-25700000000, reset_exit_ps=0)
+    if scenario == "silent-range":
+        return dict(rejected=True, edges=0, peer_writes=0)
+    if scenario == "difference":
+        return dict(peer_ns=100, raw=0x80000064, offset_ns=100)
 
     capture = {k: p[k] for k in ("source", "run", "profile", "board", "assembly", "part", "design",
                                  "silicon", "adapter", "build", "firmware", "pdi", "hz")}
@@ -60,6 +65,17 @@ def readings(scenario, p, number):
                     peer_patterns=[0, 1, 2, 0], pad_patterns=[0, 1, 2, 0], input_mask=3, output_mask=12,
                     input_event="frame", output_event="frame-end", outvalid_active_high=True, update_us=0,
                     input_sample_us=11, watchdog_us=0, outvalid_edges=0, output_final=0, restore_drives=0)
+    if scenario == "sleep-access":
+        return dict(data, stage="sleep-access", mode=3, register="byte-test", active_ps=3100000,
+                    setup_ns=23, hold_ns=22, mosi="030064000000ff", miso_hex="00000000",
+                    response="silent", cs_wake=True, other_stimuli=0, pre_access_ua=89731,
+                    wake_time_us=1531, host_edges=0, frames=1, reset_confirmed=True,
+                    sleep_gate_us=1000, sleep_cycles=0, measured_hz=20000000, shortest_half_ps=25000,
+                    receiver_margin_ps=5100, cs_setup_ps=900000, cs_hold_ps=950000, cs_idle_ps=975000,
+                    startup=[[320, 1, 128], [321, 1, 0], [336, 1, 0], [272, 2, 1], [1282, 2, 64],
+                             [0, 1, 192], [1, 1, 3], [2, 2, 0], [4, 1, 8], [5, 1, 8], [6, 1, 8],
+                             [3584, 2, 22136], [3588, 2, 192]],
+                    preflight_image_hex="80" + "00"*13 + "e9" + "00"*113)
     data.update(stage="wire", address=0, active_ps=4850000, setup_ns=23, hold_ns=22,
                 mosi="033064000000ff", payload_hex="21436587", peer_hex="21436587", setcfg_hex="",
                 write_hex="", following_wait_ps=[], internal_wait_ps=0, write_to_read_ns=0,
@@ -130,10 +146,19 @@ def export_samples(directory, scenario, bundle, admission, request, mode="simula
             record["original_sha256"] = cb.sha256(raw).hexdigest()
         if role == "supervisor":
             abort = trigger + observed["fault_us"] * eq.US if scenario == "external-abort" else None
-            action = {"peer": "pins", "external-abort": "bus-fault"}.get(scenario)
+            stimuli = []
+            if scenario == "peer":
+                stimuli.append(dict(action="pins", at_ps=trigger+eq.US))
+            if scenario == "difference":
+                stimuli.append(dict(action="clock", at_ps=trigger+eq.US))
+            if scenario in ("external-host", "external-abort", "sleep-access"):
+                stimuli.append(dict(action="external-host", at_ps=trigger+1100*eq.US if scenario == "sleep-access"
+                                    else trigger+eq.US))
+            if abort:
+                stimuli.append(dict(action="bus-fault", at_ps=abort))
             record["lifecycle"] = dict(setup_ps=1000*eq.US, abort_ps=abort, restored_ps=end+500*eq.US,
                                        stop_available=True, isolated=True, retired=True, owner_released=True,
-                                       stimuli=[dict(action=action, at_ps=abort or trigger+eq.US)] if action else [],
+                                       stimuli=stimuli,
                                        before=admission["saved"], after=admission["saved"])
         c.write(folder / (role + ".json"), record)
     c.write(folder / "setup.json", dict(common, calibration_set=bundle["profile"]["calibration"], instruments=instruments))
@@ -173,8 +198,8 @@ class Equipment(unittest.TestCase):
                 plan = c.decode(self.invoke(directory, number, "equipment-plan")[0])
                 self.assertEqual(set(plan["roles"]), {p.stem for p in folder.glob("*.json")} - {"setup", "authority"})
                 self.assertEqual(plan["target_commands"], bool(request["commands"]))
-                if scenario == "scope-probe":
-                    self.assertEqual(request["commands"], ["campaign", "86 10002 2 CONFIRM"])
+                if scenario in ("scope-probe", "difference", "silent-range"):
+                    self.assertEqual(request["commands"], ["campaign", f"86 {10000+number} {number} CONFIRM"])
                 else:
                     self.assertEqual(request["commands"], [])
                 if scenario == "peer" or scenario.startswith("external-"):
@@ -193,12 +218,27 @@ class Equipment(unittest.TestCase):
                     self.assertEqual(report["rows"][0]["metrics"]["rail_mv"], 3291)
                 elif scenario == "scope-probe":
                     self.assertEqual(report["rows"][1]["metrics"]["margin_ps"], 4100)
+                elif scenario == "silent-range":
+                    self.assertEqual(candidate[0]["observation"], dict(rejected=True, edges=0))
+                elif scenario == "difference":
+                    self.assertEqual(candidate[0]["observation"], dict(peer_ns=100, raw=0x80000064))
                 else:
                     self.assertEqual(report["rows"][number-1]["metrics"]["current_peak_ua"], 151234)
                 exported = c.encode(cb.reports_for([report], self.cases, "simulated"))
                 for private in ("private-source", "private-cal-", "fake-common-trigger", "private-operator",
                                 "markers_ps", "equipment-", "peer_patterns", "valid_ps", "0b00640400"):
                     self.assertNotIn(private, exported)
+
+    def test_supplemental_instrument_disagreements(self):
+        for scenario, role, field, wrong in (("silent-range", "peer", "peer_writes", 1),
+                                              ("difference", "pulse", "offset_ns", -100),
+                                              ("sleep-access", "counter", "sleep_cycles", 1)):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as work:
+                directory = Path(work).resolve() / scenario
+                _, number, folder, _ = example(directory, scenario, self.cases)
+                self.replace(folder / (role + ".json"),
+                             lambda d: next(s for s in d["samples"] if s["field"] == field).update(value=wrong))
+                self.invoke(directory, number, status=1)
 
     def test_wrong_inputs_stop_the_trial(self):
         mutations = (
@@ -305,6 +345,47 @@ class Equipment(unittest.TestCase):
                          lambda d: d["lifecycle"].update(abort_ps=d["lifecycle"]["abort_ps"] + eq.US + 201))
             self.assertIn("abort", self.invoke(directory, number, status=1)[1])
 
+    def test_out_of_window_and_unexpected_activity(self):
+        for scenario in ("external-abort", "scope-probe", "peer"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as work:
+                directory = Path(work).resolve() / scenario
+                _, number, folder, _ = example(directory, scenario, self.cases)
+                if scenario == "external-abort":
+                    self.replace(folder / "supervisor.json", lambda d: d["lifecycle"]["stimuli"][-1]
+                                 .update(at_ps=d["lifecycle"]["abort_ps"] + eq.US))
+                elif scenario == "scope-probe":
+                    # Preserve every timing difference, including power to CS,
+                    # but displace the entire trace from the reset reference.
+                    def displace(row):
+                        for sample in row["samples"]:
+                            if sample["field"] in ("power_ps", "reset_exit_ps"):
+                                sample["value"] += 10**14
+                            if sample["field"] == "frames":
+                                for frame in sample["value"]:
+                                    for key in ("cs_low_ps", "cs_high_ps"):
+                                        frame[key] += 10**14
+                                    for key in ("edges_ps", "sample_ps", "valid_ps"):
+                                        frame[key] = [v + 10**14 for v in frame[key]]
+                    for role in ("scope", "supervisor"):
+                        self.replace(folder / (role + ".json"), displace)
+                else:
+                    c.write(folder / "console.json", ["unexpected activity"])
+                self.invoke(directory, number, status=1)
+                self.assertFalse((directory / f"equipment-records-{number}.json").exists())
+
+    def test_repeated_request_cannot_reuse_an_earlier_success(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work).resolve() / "admission"
+            bundle, number, _, _ = example(directory, "admission", self.cases)
+            log = directory / "private.jsonl"
+            admission, request = cb.checked_records(log)
+            result = eq.evidence(directory, bundle, bundle["requests"][0], admission, request)
+            with log.open("a", encoding="utf-8") as out:
+                for row in (*result, admission, request):
+                    out.write(c.encode(row) + "\n")
+            self.invoke(directory, number, status=1)
+            self.assertFalse((directory / "equipment-records-1.json").exists())
+
     def test_active_drive_and_reader_are_independent_inputs(self):
         for fault in ("missing-drive", "duplicate-drive", "wrong-image", "bad-fault-time"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as work:
@@ -355,6 +436,12 @@ class Equipment(unittest.TestCase):
                 else:
                     cases.add(trial["case"])
                     self.assertTrue(set(trial["equipment"]) <= plan["roles"].keys())
+                    for role, schema in plan["roles"].items():
+                        if role != "supervisor":
+                            self.assertTrue(schema["fields"], (role, trial["name"]))
+                    if trial["expected"].get("stage") in ("sleep-access", "no-wait-byte"):
+                        self.assertIn("mosi", plan["roles"]["external-host"]["fields"])
+                        self.assertIn("external-host", plan["required_stimuli"])
                     self.assertEqual(plan["target_commands"], trial["action"] != "External")
                     self.assertTrue(set(plan["required_stimuli"]) <= set(plan["actions"]))
                     if trial["action"] == "Refresh":

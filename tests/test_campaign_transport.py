@@ -298,6 +298,51 @@ class Transport(unittest.TestCase):
             self.assertFalse(report["physical_credit"])
             self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION])
 
+    def test_offline_copy_cannot_drop_equipment_from_an_approved_request(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory, bundle, auth, _, _ = self.fixture(Path(work))
+            request = c.read(directory / "request-1.json")
+            permit = directory / "permit-1.json"
+            original = c.read(permit)
+            # Retain the equipment permit but supply a stripped journal,
+            # request and result with no acquisition marker or exports.
+            approved = cb.permit_for(auth, bundle, dict(request, acquisition="equipment"),
+                                     original["through_admission"])
+            permit.write_text(c.encode(approved), encoding="utf-8")
+            with redirect_stderr(StringIO()):
+                self.assertEqual(main(["--campaign", "replay", "--workspace", str(directory)]), 1)
+            report = c.read(directory / "summary.json")
+            self.assertEqual(report["first_failure"], 1)
+            self.assertEqual(report["rows"][1]["status"], "stopped")
+            self.assertEqual(report["proof"]["66"]["exclusions"], [])
+
+    def test_file_equipment_import_requires_matching_console_lines(self):
+        from test_campaign_equipment import export_samples
+
+        with tempfile.TemporaryDirectory() as work:
+            directory, bundle, auth, peer, _ = self.fixture(Path(work).resolve())
+            admission = c.read(directory / "serial-admission.json")
+            admission["tag"]["boot"] = 53
+            admission["greeting"] = peer.greeting.decode("ascii").strip()
+            wire.append_private(directory, admission)
+            request, prefix = cb.attended_result(directory, bundle, auth, self.cases, issue=True)
+            request["acquisition"] = "equipment"
+            c.write(directory / "permit-2.json", cb.permit_for(auth, bundle, request, prefix))
+            c.write(directory / "request-2.json", request)
+            wire.append_private(directory, request)
+            folder = export_samples(directory, "scope-probe", bundle, admission, request, mode="recorded")
+            args = ["--campaign", "equipment-import", "--workspace", str(directory), "--request", "2"]
+            lines = (peer.greeting + FIXTURE_RESPONSE).decode("ascii").splitlines()
+            console = folder / "console.json"
+            with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                self.assertEqual(main(args), 1)
+                c.write(console, lines[:-1])
+                self.assertEqual(main(args), 1)
+                console.write_text(c.encode(lines), encoding="utf-8")
+                self.assertEqual(main(args), 0)
+            self.assertEqual(c.read(directory / "equipment-records-2.json")[0]["transcript"], lines)
+            self.assertEqual(peer.opened, 0)
+
     def test_lost_reply_cannot_be_replayed_as_file_issuance(self):
         with tempfile.TemporaryDirectory() as work:
             directory, bundle, auth, peer, invoke = self.fixture(Path(work), {"lost"})

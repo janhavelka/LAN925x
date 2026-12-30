@@ -541,9 +541,9 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), 
         request = c.read(directory / f"request-{n}.json")
         if not offline:
             check_permit(directory, auth, bundle, n, request, admission)
-        elif request.get("acquisition") == "equipment":
-            # A console-only replay may be a portable copy. An equipment
-            # import also needs the operator and the ordered admission permit.
+        elif request.get("acquisition") == "equipment" or (directory / f"permit-{n}.json").exists():
+            # A portable console-only replay may lack permits. Never ignore
+            # a retained permit if an acquisition marker has been stripped.
             try:
                 approval = c.read(directory / "authorization.json")
                 c.require(approval["profile_seal"] == bundle["seal"]
