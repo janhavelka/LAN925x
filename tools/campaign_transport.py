@@ -203,7 +203,13 @@ def check_capture(directory, request, lines, wait_ms):
     received(lines[:1], LINE)
     c.require(last - selector < GREETING * 1_000_000_000, "late serial greeting")
     take("awaiting-permit")
+    awaiting = last
     take("issued", request=n, digest=c.digest(request))
+    if request.get("workflow") == "operator":
+        decision = c.read(directory / f"operator-decision-{n}.json")
+        c.require(awaiting <= decision["displayed_ns"] <= decision["decision_ns"] <= last
+                  and decision["decision_ns"] < decision["deadline_ns"] <= selector + CONFIRM * 1_000_000_000 + 2,
+                  "operator decision falls outside the serial exchange")
     confirmation, count = sent(request["commands"][1], True)
     c.require(last - selector < CONFIRM * 1_000_000_000, "late serial confirmation")
     received(lines[1:], RESPONSE)
@@ -297,7 +303,8 @@ class Exchange:
 
 
 def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
-                 factory=None, clock=time.monotonic, sleep=time.sleep, stopped=None, equipment=False):
+                 factory=None, clock=time.monotonic, sleep=time.sleep, stopped=None, equipment=False,
+                 approve=None):
     settings = c.read(directory / "serial-endpoint.json")
     c.require(type(endpoint) is str and endpoint.strip() and endpoint == endpoint.strip()
               and settings == dict(endpoint=endpoint, fixture_ref=auth["fixture_ref"], reset_lines_isolated=True)
@@ -309,6 +316,9 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
     c.require(type(number) is int and 1 <= number <= len(bundle["requests"]), "invalid trial ordinal")
     trial = bundle["requests"][number - 1]
     c.require(trial["action"] != "External" and p["adapter"].startswith("s3-"), "equipment trial uses file issuance")
+    cb.check_paused(directory, number)
+    if (directory / f"operator-admission-{number}.json").exists():
+        c.require(approve is not None, "request belongs to the guided workflow")
 
     def check_authority():
         c.require(claim.is_file() and c.read(claim) == owner, "complete file admission before serial")
@@ -376,22 +386,31 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             request = dict(c.request_for(trial, admission["tag"]), transport="serial")
             if equipment:
                 request["acquisition"] = "equipment"
+            if approve is not None:
+                request["workflow"] = "operator"
             prefix = history.hexdigest()
             c.require(len(request["commands"]) == 2 and request["commands"][0] == "campaign",
                       "wrong serial request framing")
             line = request["commands"][1].encode("ascii") + b"\n"
             c.require(not permit.exists(), "permit predates serial greeting review")
-            c.write(pending, dict(file=permit.name, authorization=cb.permit_for(auth, bundle, request, prefix)),
-                    durable=True)
+            authorization = cb.permit_for(auth, bundle, request, prefix)
+            c.write(pending, dict(file=permit.name, authorization=authorization), durable=True)
             log("awaiting-permit")
-            while not permit.exists():
+            def poll():
                 c.require(not exchange.read(handshake), "unexpected bytes before confirmation")
                 exchange.pause(handshake)
+
+            if approve is not None:
+                approve(request, authorization, handshake, poll)
+            while not permit.exists():
+                poll()
             exchange.check(handshake)
             # A separately produced permit must still cover the current journal.
             current, current_prefix = cb.attended_result(directory, bundle, auth, cases, issue=True)
             if equipment:
                 current["acquisition"] = "equipment"
+            if approve is not None:
+                current["workflow"] = "operator"
             c.require(dict(current, transport="serial") == request and current_prefix == prefix,
                       "changed serial admission")
             c.require(not exchange.read(handshake), "unexpected bytes before confirmation")

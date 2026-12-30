@@ -250,7 +250,7 @@ def checked_samples(samples, fields, markers, observation):
         previous = time
 
 
-def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observation):
+def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observation, *, measurement):
     source, timing, markers, valid = supervisor
     limits, actions = plan["limits_ps"], plan["actions"]
     c.keys(timing, ("setup_ps", "abort_ps", "restored_ps", "stop_available", "stimuli",
@@ -258,10 +258,11 @@ def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observ
     setup, abort, restored = (timing[k] for k in ("setup_ps", "abort_ps", "restored_ps"))
     armed, start, end = (markers[k] for k in ("armed", "start", "end"))
     c.require(stamp(setup) and 0 <= start - setup <= limits["setup"] and setup <= armed
-              and 0 < end - start <= limits["capture"] and stamp(restored)
-              and 0 <= restored - end <= limits["restore"] and timing["stop_available"] is True
-              and valid[0] <= setup and restored <= valid[1],
-              "equipment setup, capture, stop or restoration budget")
+              and 0 < end - start <= limits["capture"] and timing["stop_available"] is True
+              and valid[0] <= setup, "equipment setup, capture or stop budget")
+    if not measurement:
+        c.require(stamp(restored) and 0 <= restored - end <= limits["restore"] and restored <= valid[1],
+                  "equipment restoration budget")
     stopped = trial["action"] in ("Cut", "Fault") or (trial["case"] >= 75 and expects_stop(trial))
     if stopped:
         # Worksheet microseconds are rounded down from the common trigger.
@@ -314,7 +315,7 @@ def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observ
     return {key: timing[key] for key in ("isolated", "retired", "owner_released", "before", "after")}
 
 
-def evidence(directory, bundle, trial, admission, request, *, duration_us=0):
+def evidence(directory, bundle, trial, admission, request, *, duration_us=0, measurement=False):
     p = bundle["profile"]
     number = trial["request"]
     plan = contract(bundle, number)
@@ -336,6 +337,7 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0):
     clocks = []
     instruments = set()
     supervisor = None
+    measured_supervisor = None
     common = ("tag", "fixture", "origin", "mode")
     for role, schema in plan["roles"].items():
         row = read(role + ".json")
@@ -359,6 +361,9 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0):
         clocks.append((markers, row["uncertainty_ps"]))
         checked_samples(row["samples"], schema["fields"], row["markers_ps"], observation)
         if role == "supervisor":
+            timing = {k: v for k, v in row["lifecycle"].items()
+                      if k not in ("restored_ps", "isolated", "retired", "owner_released", "after")}
+            measured_supervisor = c.digest(dict(row, lifecycle=timing))
             supervisor = (row["origin"], row["lifecycle"], markers, declared["valid_ps"])
     previous = -1
     for key in ("armed", "start", "end"):
@@ -367,7 +372,8 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0):
         upper = min(markers[key]+error for markers, error in clocks)
         c.require(previous < lower <= upper, "ambiguous equipment correlation or excessive skew")
         previous = upper
-    restore = lifecycle(directory, read, supervisor, plan, p, trial, admission, request, observation)
+    restore = lifecycle(directory, read, supervisor, plan, p, trial, admission, request, observation,
+                        measurement=measurement)
     check_extra_channels(p, trial, observation)
     _, _, markers, _ = supervisor
     span = markers["end"] - markers["start"]
@@ -399,6 +405,10 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0):
     # console activity on a silent control. Stop at the first extra entry.
     with scandir(folder) as entries:
         c.require(all(entry.name in hashes for entry in entries), "unexpected equipment export")
+    if request.get("workflow") == "operator":
+        sources = dict(hashes)
+        sources["supervisor.json"] = measured_supervisor
+        result["measurement"] = c.digest(dict(result=result.copy(), sources=sources))
     result["equipment"] = c.digest(hashes)
     return result, dict(event="restore", tag=tag, **restore)
 

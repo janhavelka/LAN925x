@@ -551,6 +551,8 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
                 expected["transport"] = "serial"
             if isinstance(request, dict) and request.get("acquisition") == "equipment":
                 expected["acquisition"] = "equipment"
+            if isinstance(request, dict) and request.get("workflow") == "operator":
+                expected["workflow"] = "operator"
             require(encode(request) == encode(expected), "wrong command")
             if p["source"] == "serial":
                 require(issued is not None, "missing request ledger")
@@ -563,7 +565,7 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
                     require(ledger.is_file() and encode(read(ledger)) == encode(request),
                             "unissued or changed model request")
             fields = ["transcript"] if p["source"] == "serial" else []
-            result = take("result", "elapsed_ms", "observation", *fields, optional=("equipment",))
+            result = take("result", "elapsed_ms", "observation", *fields, optional=("equipment", "measurement"))
             require(encode(result["tag"]) == encode(tag) and type(result["elapsed_ms"]) is int
                     and 0 < result["elapsed_ms"] <= p["limits"]["wait_ms"], "lost or late result")
             row["metrics"] = compare_capture(p, trial, result["observation"])
@@ -617,6 +619,12 @@ def evaluate(bundle, records, *, issue=False, issued=None, cases=None, capture_d
                 except OSError as error:
                     raise ValueError("unavailable equipment input") from error
                 require(encode(captured) == encode((result, restored)), "changed equipment observation or restoration")
+                if request.get("workflow") == "operator":
+                    measured = capture_directory / f"operator-measurement-{trial['request']}.json"
+                    require(read(measured) == dict(request=digest(request), measurement=result["measurement"]),
+                            "missing or changed operator measurement")
+            else:
+                require("measurement" not in result, "unexpected operator measurement")
             require(encode(restored["tag"]) == encode(tag) and restored["isolated"] is True
                     and restored["retired"] is True and restored["owner_released"] is True
                     and saved == restored["before"] == restored["after"], "restoration failed")

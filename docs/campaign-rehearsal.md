@@ -84,6 +84,73 @@ the synthetic and attended files in separate directories.
 
 ## Attended use
 
+### Guided operator workflow
+
+The [operator CLI](../tools/campaign_operator.py) displays the frozen
+scope, connections, limits, equipment, exclusions, prerequisite reviews
+and current recovery state. Its output describes evidence and pending
+actions. The approval prompt is a separate step for the current request.
+
+```powershell
+$handoff = @('--campaign','operator','--workspace',$session,'--bundle',$bundle,'--bundle-digest',$seal)
+python tools/lan925x_hil.py @handoff --step status
+```
+
+Prepare the fixture and authorization first. Arrange the equipment,
+confirm reset-line isolation, arm the independent stop and assemble the
+admission, saved state and preflight checks before starting the selector.
+Use `operator-admission.json` for a file-only trial with a complete
+independent admission. For a firmware trial use `serial-admission.json`
+with null boot and greeting, and the reviewed `serial-endpoint.json`.
+The preview validates the draft and binds it to the current evidence.
+
+```powershell
+python tools/lan925x_hil.py @handoff --step admit
+python tools/lan925x_hil.py @handoff --step run --live
+# For a firmware trial, use --step run --live --port ENDPOINT.
+```
+
+The file path presents the current trial and boot before authorizing its
+equipment request. It sends zero console commands. The firmware path
+opens the admitted endpoint and sends the passive selector once. It
+displays the actual boot and request with the eligible actions. Enter
+`y` to approve the displayed request or `n` to deny it. Queued
+terminal input is discarded. The host retains its eight-second window
+from selector start through confirmation. The firmware retains its
+ten-second window after emitting its greeting. A late or absent decision
+expires. `operator-decision-N.json` binds the decision and its timing
+to the permit, fixture and boot. The private serial journal supplies the
+selector, issuance and confirmation timestamps on the same clock.
+
+Put the original measurements in the [private equipment
+layout](campaign-baseline.md#import-independent-equipment-exports).
+The measurement step checks the captured values and fixes their
+evidence digest. The supervisor's restoration fields can still be null
+at this stage. Complete independent restoration and release under the
+equipment procedure, then enter the observed restoration fields and
+collect both records. Collection checks that the measurement still
+matches. The operator and reviewer use different names. The reviewer
+signs the exact restored evidence at the boundary before the next request.
+
+```powershell
+python tools/lan925x_hil.py @handoff --step measure
+python tools/lan925x_hil.py @handoff --step collect
+python tools/lan925x_hil.py @handoff --step review --reviewer REVIEWER
+python tools/lan925x_hil.py @handoff --step pause
+python tools/lan925x_hil.py @handoff --step resume
+```
+
+Pause records the reviewed boundary. Resume verifies that fixture and
+evidence before allowing another admission. Use `--step finish` after
+the last independently reviewed restoration. On interruption, use
+`--step status` for the first failure, outstanding requests, restore
+channels and independent recovery checks. Retain the decisions, claim,
+transcript and original equipment records. Use the independent stop for
+equipment. The `serial-stop` file additionally requests host-side
+cancellation. A failed or uncertain trial stays stopped.
+
+### File issuance
+
 This procedure belongs to [94](prompts/94_hil-campaign.md). Before any
 connection, agree on the fixture, exact scope and timed recovery plan.
 Use one authoritative bundle directory for all issued requests. Create

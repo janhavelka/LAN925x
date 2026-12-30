@@ -186,10 +186,12 @@ if(LAN925X_BUILD_TESTS)
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_transport.py" $<TARGET_FILE:lan925x_exerciser_tests>)
     add_test(NAME campaign_equipment COMMAND "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_equipment.py")
+    add_test(NAME campaign_operator COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_operator.py" $<TARGET_FILE:lan925x_exerciser_tests>)
     set_tests_properties(campaign_baseline campaign_options PROPERTIES TIMEOUT 90)
     set_tests_properties(campaign_rehearsal PROPERTIES TIMEOUT 120)
     set_tests_properties(campaign_fixture campaign_transport PROPERTIES TIMEOUT 30)
-    set_tests_properties(campaign_equipment PROPERTIES TIMEOUT 60)
+    set_tests_properties(campaign_equipment campaign_operator PROPERTIES TIMEOUT 60)
     add_executable(lan925x_dc_tests tests/test_dc.cpp)
     target_link_libraries(lan925x_dc_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME dc_snapshots COMMAND lan925x_dc_tests)

@@ -12,7 +12,7 @@ and [chip inventory](../reference/chip-inventory.json).
 | [89](89_fixture-configuration.md) | Prepare private fixture declarations and verify the firmware build | COMPLETE [report](../reports/prompt_89.md) |
 | [90](90_campaign-transport.md) | Connect the campaign runner to a bounded serial transport | COMPLETE [report](../reports/prompt_90.md) |
 | [91](91_equipment-adapters.md) | Collect independent equipment and peer observations | COMPLETE [report](../reports/prompt_91.md) |
-| [92](92_operator-workflow.md) | Guide the operator through approvals, execution and recovery | NOT_STARTED |
+| [92](92_operator-workflow.md) | Guide the operator through approvals, execution and recovery | COMPLETE [report](../reports/prompt_92.md) |
 | [93](93_integrated-rehearsal.md) | Rehearse the complete operator workflow and freeze the tested bundle | NOT_STARTED |
 | [94](94_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | NOT_STARTED |
 

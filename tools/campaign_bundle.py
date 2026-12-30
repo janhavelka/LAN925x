@@ -518,8 +518,12 @@ def permit_for(auth, bundle, request, prefix):
 
 
 def check_permit(directory, auth, bundle, n, request, prefix):
-    c.require(c.read(directory / f"permit-{n}.json") == permit_for(auth, bundle, request, prefix),
+    expected = permit_for(auth, bundle, request, prefix)
+    c.require(c.read(directory / f"permit-{n}.json") == expected,
               "missing separate authorization for this admission, action and boot")
+    if request.get("workflow") == "operator":
+        from campaign_operator import check_decision
+        check_decision(directory, auth, request, expected)
 
 
 def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), offline=False):
@@ -541,7 +545,8 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), 
         request = c.read(directory / f"request-{n}.json")
         if not offline:
             check_permit(directory, auth, bundle, n, request, admission)
-        elif request.get("acquisition") == "equipment" or (directory / f"permit-{n}.json").exists():
+        elif ("workflow" in request or request.get("acquisition") == "equipment"
+              or (directory / f"permit-{n}.json").exists()):
             # A portable console-only replay may lack permits. Never ignore
             # a retained permit if an acquisition marker has been stripped.
             try:
@@ -559,10 +564,14 @@ def attended_result(directory, bundle, auth, cases, *, issue=False, pending=(), 
     return report, admission
 
 
-def check_prerequisites(directory, bundle, auth, manifest, cases):
+def prerequisite_cases(bundle, cases):
     local = set(map(int, bundle["cases"]))
-    required = {d for case in cases if case["id"] in local for d in case["depends_on"]
-                if d in CASES and d not in local}
+    return {d for case in cases if case["id"] in local for d in case["depends_on"]
+            if d in CASES and d not in local}
+
+
+def check_prerequisites(directory, bundle, auth, manifest, cases):
+    required = prerequisite_cases(bundle, cases)
     c.keys(auth["prerequisites"], [str(d) for d in required], "missing prior case review")
     for n in required:
         session = auth["prerequisites"][str(n)]
@@ -582,7 +591,8 @@ def check_prerequisites(directory, bundle, auth, manifest, cases):
         c.keys(signoff, ("bundle", "evidence", "reviewer"), "invalid prior case review")
         c.require(type(signoff["reviewer"]) is str, "invalid reviewer")
         reviewer = signoff["reviewer"].strip().casefold()
-        c.require(reviewer and reviewer != permission["operator"].strip().casefold()
+        c.require(reviewer and reviewer not in (permission["operator"].strip().casefold(),
+                                                auth["operator"].strip().casefold())
                   and signoff["bundle"] == manifest["seal"] and signoff["evidence"] == c.digest(scoped),
                   "missing independent prerequisite signoff")
     return required
@@ -607,8 +617,18 @@ def publish_attended(directory, summary, manifest, cases):
     publish(review, reports, cases, "compared")
 
 
+def check_paused(directory, number):
+    pause = directory / f"operator-pause-{number}.json"
+    if pause.exists():
+        resume = directory / f"operator-resume-{number}.json"
+        c.require(resume.is_file() and c.read(resume) == c.read(pause), "operator workflow is paused")
+
+
 def issue_request(directory, bundle, auth, claim, owner, request, prefix):
     n = request["tag"]["request"]
+    check_paused(directory, n)
+    if (directory / f"operator-admission-{n}.json").exists():
+        c.require(request.get("workflow") == "operator", "request belongs to the guided workflow")
     path = directory / f"request-{n}.json"
     c.require(not path.exists(), "issued request is still unresolved; never repeat it")
     c.require((n == 1) != claim.exists(), "inconsistent fixture claim or missing request history")
@@ -624,21 +644,30 @@ def issue_request(directory, bundle, auth, claim, owner, request, prefix):
     c.write(path, request, durable=True)
 
 
-def attend(directory, manifest_path, expected, finish=False, inspect=False, *, endpoint=None, equipment=False):
+def session_paths(directory, manifest_path, expected):
     cases = recipe_plan()
     manifest_path = manifest_path.resolve()
     manifest = verify_manifest(manifest_path, expected, cases)
     directory = directory.resolve()
     c.require(directory.parent == (manifest_path.parent / "sessions").resolve() and
               re.fullmatch(r"[a-zA-Z0-9_-]+", directory.name), "use a named workspace under bundle sessions")
+    return directory, manifest, cases
+
+
+def fixture_claim(directory, bundle, auth):
+    claim = directory.parent / ".fixture-claims" / (auth["fixture_ref"] + ".json")
+    owner = dict(bundle=auth["bundle"], session=directory.name, profile_seal=bundle["seal"])
+    if claim.exists():
+        c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
+    return claim, owner
+
+
+def attend(directory, manifest_path, expected, finish=False, inspect=False, *, endpoint=None, equipment=False):
+    directory, manifest, cases = session_paths(directory, manifest_path, expected)
     bundle, auth = binding(directory, manifest, cases)
     dependencies = check_prerequisites(directory, bundle, auth, manifest, cases)
     c.require(not (directory / "review.json").exists(), "attended profile closed")
-    claims = directory.parent / ".fixture-claims"
-    claim = claims / (auth["fixture_ref"] + ".json")
-    owner = dict(bundle=manifest["seal"], session=directory.name, profile_seal=bundle["seal"])
-    if claim.exists():
-        c.require(c.read(claim) == owner, "fixture has another open or uncertain session")
+    claim, owner = fixture_claim(directory, bundle, auth)
     if endpoint is not None:
         from campaign_transport import serial_trial
         c.require("fixture_declaration_sha256" in bundle["profile"], "serial requires a verified fixture declaration")

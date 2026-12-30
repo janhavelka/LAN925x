@@ -89,6 +89,7 @@ generated case reports, outside the dispatch queue.
 | 89 | [Prepare private fixture declarations and verify the firmware build](prompt_89.md) | `fixture-build` | 03a4162a394cb19b7577306a17dde6b481107207 | COMPLETE |
 | 90 | [Connect the campaign runner to a bounded serial transport](prompt_90.md) | `campaign-transport` | 9de172e795f7494a98b9b52e38acdc859b77e33b | COMPLETE |
 | 91 | [Collect independent equipment and peer observations](prompt_91.md) | `equipment-observations` | 8691d15d5a51a239b0cbc7277846e6bc3454d08b | COMPLETE |
+| 92 | [Guide the operator through approvals, execution and recovery](prompt_92.md) | `operator-workflow` | 5f56638caffe5948c529cc780b9cc375f7527bcc | COMPLETE |
 
 ## Checkpoint format
 

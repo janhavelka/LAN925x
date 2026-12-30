@@ -428,12 +428,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--campaign", choices=("sample", "prepare", "simulate", "issue", "replay",
-                                            "rehearse", "freeze", "attend", "equipment-plan", "equipment-import"),
+                                            "rehearse", "freeze", "attend", "equipment-plan", "equipment-import",
+                                            "operator"),
                       help="prepare, rehearse, freeze or review campaign records")
     parser.add_argument("--workspace", type=Path, help="private campaign directory")
     parser.add_argument("--variant", help="profile for campaign sample or single-profile rehearsal")
     parser.add_argument("--request", type=int, help="frozen request number for an equipment command")
     parser.add_argument("--equipment", action="store_true", help="bind issued request to equipment exports")
+    parser.add_argument("--step", choices=("status", "admit", "run", "measure", "collect", "review", "pause", "resume", "finish"),
+                        help="guided operator step")
+    parser.add_argument("--reviewer", help="independent reviewer for the restored boundary")
     parser.add_argument("--artifacts", type=Path, help="verified firmware catalogue for campaign freeze")
     parser.add_argument("--bundle", type=Path, help="reviewed manifest for attended campaign")
     parser.add_argument("--bundle-digest", help="reviewed manifest seal from the handoff")
@@ -465,6 +469,14 @@ def main(argv=None):
             flags["--artifacts"] = args.artifacts
         if args.campaign in ("equipment-plan", "equipment-import"):
             flags["--request"] = args.request
+        if args.campaign == "operator":
+            flags.update({"--step": args.step, "--bundle": args.bundle, "--bundle-digest": args.bundle_digest})
+            if args.step == "run":
+                flags["--live"] = args.live
+                if args.port:
+                    flags["--port"] = args.port
+            if args.step == "review":
+                flags["--reviewer"] = args.reviewer
         if args.equipment and args.campaign in ("issue", "attend") and not args.finish:
             flags["--equipment"] = True
         if args.campaign == "attend":
@@ -488,6 +500,10 @@ def main(argv=None):
                 else:
                     attend(args.workspace, args.bundle, args.bundle_digest, args.finish, args.inspect,
                            endpoint=args.port, equipment=args.equipment)
+            elif args.campaign == "operator":
+                from campaign_operator import command as operator_command
+                operator_command(args.workspace, args.bundle, args.bundle_digest, args.step,
+                                 endpoint=args.port, reviewer=args.reviewer)
             elif args.campaign in ("equipment-plan", "equipment-import"):
                 from campaign_bundle import prepared, recipe_plan
                 from campaign_equipment import contract, import_trial
@@ -503,12 +519,15 @@ def main(argv=None):
             else:
                 from campaign import campaign
                 campaign(args.campaign, args.workspace, args.variant, equipment=args.equipment)
+        except KeyboardInterrupt:
+            print("Campaign interrupted", file=sys.stderr)
+            return 1
         except (OSError, ValueError, KeyError, IndexError, TypeError, RecursionError) as error:
             print(f"Campaign refused: {error}", file=sys.stderr)
             return 1
         return 0
     if any((args.workspace, args.variant, args.artifacts, args.bundle, args.bundle_digest, args.live,
-            args.finish, args.inspect, args.request is not None, args.equipment)):
+                args.finish, args.inspect, args.request is not None, args.equipment, args.step, args.reviewer)):
         parser.error("campaign options require --campaign")
     if args.campaign_plan:
         if len(argv) != 1:
