@@ -714,6 +714,53 @@ void campaignPaths() {
     }
 }
 
+void optionalControls() {
+#if LAN925X_ENABLE_EEPROM_WRITE || (LAN925X_ENABLE_WAKE && LAN925X_ENABLE_POWER)
+    const options::Settings settings{1,0xc0,64,48,0,0x5aa5,PinPackage::Tqfp80,1,0,nullptr};
+    using Code = OperationCode;
+    for (unsigned test = 0; test < 6; ++test) {
+        Rig r(parts[2],false,false,true);
+        auto& m = r.m;
+        Controller chip(m.port(),r.config.board.profile,r.config.startup);
+        const auto run = [&](Trial t) {
+            return options::execute(chip,settings,t,[&] { return m.bus.nowUs; },
+                [&](unsigned us) { m.bus.advance(us); });
+        };
+#if LAN925X_ENABLE_EEPROM_WRITE
+        if (test < 4) {
+            m.eeprom.resize(128);
+            m.eeprom[0] = 128;
+            m.core[0x500] = 1;
+            m.core[0x502] |= 1;
+            if (test == 0) m.core[0x500] = 0;
+            const auto outcome = run({Action::Option,test == 3 ? 4u : 3u,unsigned(test < 2),0});
+            check(m.eepromWrites == unsigned(test == 2) && m.eepromReloads == unsigned(test == 3) &&
+                  (test >= 2 ? outcome.code == Code::Success : outcome.code != Code::Success),
+                  "refusal control cannot become an EEPROM change");
+            if (test == 3) {
+                ++m.generation;
+                check(options::startup(chip,settings,m.bus.nowUs + 60000,true).code == Code::Success,
+                      "new generation validates the completed reload");
+            }
+        }
+#endif
+#if LAN925X_ENABLE_WAKE && LAN925X_ENABLE_POWER
+        if (test == 4) {
+            const auto result = run({Action::Option,5,0,57});
+            check(result.code == Code::Success && (m.phys[0][0] & 0x800) &&
+                  (m.phys[1][0] & 0x800) && !m.asleep && chip.state() == AccessState::Ready,
+                  "D3 powers down both PHYs before entry and validates after wake");
+        } else if (test == 5) {
+            m.phys[0][30] = 0x100;
+            const auto result = run({Action::Option,5,0,4});
+            check(result.code == Code::Success && !(m.phys[0][30] & 0x3fe) &&
+                  m.enabled == irq::power && (m.config & 256), "masked wake replaces the live mask");
+        }
+#endif
+    }
+#endif
+}
+
 void optionalReplay() {
 #if LAN925X_ENABLE_DIRECT_SPI
     constexpr Part part{Device::Lan9254,fixture::direct54};
@@ -769,6 +816,7 @@ void console(Part part, bool fast) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 1) optionalControls();
     if (argc == 2 && std::string_view(argv[1]) == "--option-replay") {
         optionalReplay();
         return failures ? 1 : 0;

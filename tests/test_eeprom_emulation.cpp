@@ -1,6 +1,7 @@
 #include <LAN925x/Controller.h>
 
 #if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+#include "OptionCampaign.h"
 #include "support/ChipModel.h"
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
 #include "support/ParallelModel.h"
@@ -103,6 +104,57 @@ struct Model {
 };
 
 constexpr StartupBoard board{0x5678,0,std::nullopt,0,0};
+
+// Script a peer independently of the dispatcher. Advance only after an
+// actual acknowledgement. Read back the entire DATA register each time.
+void campaignEmulation(Device device, Map map) {
+    ConfigImage config{};
+    ConfigArea fields{};
+    fields.pdiConfig = MicrochipSpiConfig{};
+    check(encodeConfigArea(device,0x80,fields,config).ok(), "campaign configuration");
+    Bytes image(128);
+    std::copy(config.begin(),config.end(),image.begin());
+    for (unsigned i = 32; i < 40; ++i) image[i] = Byte(i);
+    const bringup::options::Settings settings{1,4,64,0,0,0,PinPackage::Qfn64,0,0,image.data()};
+    for (unsigned stage = 0; stage <= 8; ++stage) {
+        Model m(map);
+        m.chip.core[0x141] = 0;
+        Controller owner(m.port(),profile(device),board);
+        unsigned seen{};
+        bool peer{};
+        m.request(4,0);
+        m.chip.hooks.observing = [&] {
+            if (seen == m.answers) return;
+            ++seen;
+            if (!peer || stage == 3) {
+                const auto at = image.begin() + (seen % 2 ? 0 : 8);
+                check(m.ack == 0x400 && m.captured == Bytes(at,at+8), "complete bootstrap or reload fragment");
+                if (seen % 2) m.request(4,4);
+                else m.loaded();
+            } else if (stage == 1) {
+                check(m.ack == 0x100 && m.captured == Bytes(image.begin()+32,image.begin()+40),
+                      "all eight peer read bytes");
+            } else check(m.ack == (stage == 2 ? 0x200u : 0x900u), "peer write or checksum answer");
+        };
+        auto wait = [&](unsigned us) {
+            m.chip.bus.advance(us);
+            if (us == 100 && seen == 2 && !peer && stage >= 1 && stage <= 5) {
+                peer = true;
+                m.loading = stage == 3;
+                m.request(stage == 3 ? 4 : stage == 2 ? 2 : 1,stage == 3 ? 0 : 16,0x5aa5);
+            }
+            if (stage == 6 && us == 1000) ++m.chip.generation;
+        };
+        const auto result = bringup::options::execute(owner,settings,{bringup::Action::Option,19,stage,0},
+            [&] { return m.chip.bus.nowUs; },wait);
+        m.chip.hooks.observing();
+        const unsigned expected[]{2,3,3,4,2,3,1,2,0};
+        const auto code = stage == 4 ? Code::Deadline : stage == 6 ? Code::Invalidated :
+                          stage == 8 ? Code::InvalidRequest : Code::Success;
+        check(result.code == code && seen == expected[stage] && m.answers == seen &&
+              (stage != 8 || m.chip.log.empty()), "campaign service stops at the expected peer answer");
+    }
+}
 
 EepromEmulationResult run(Model& m, Work& op, EepromEmulationResult r) {
     for (unsigned i = 0; i < 64 && r.detail.code == Code::Pending; ++i) {
@@ -761,6 +813,7 @@ int main(int argc, char**) {
     for (const auto map : {compat53,compat54}) {
         const auto device = map.part == 0x9253 ? Device::Lan9253 : Device::Lan9254;
         if (argc == 1) {
+            campaignEmulation(device,map);
             bootAndRuntime(device,map);
             refusals(device,map);
             missingAnswer(device,map);

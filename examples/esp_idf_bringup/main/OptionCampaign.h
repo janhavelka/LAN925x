@@ -24,7 +24,7 @@ inline OperationResult startup(Controller& chip, const Settings& s, std::int64_t
     return Fixture::validate(finish(work,work.start(end,{8,8,4})),s.straps);
 }
 
-inline OperationResult scratch(Controller& chip, unsigned address, unsigned size, bool restore,
+inline OperationResult scratch(Controller& chip, unsigned address, unsigned size,
                                std::int64_t end) {
     std::uint8_t saved[128]{}, data[128]{};
     if (size > sizeof saved) return {};
@@ -47,7 +47,6 @@ inline OperationResult scratch(Controller& chip, unsigned address, unsigned size
     r = get(data);
     if (r.code != Code::Success) return r;
     campaign::bytes(data,size);
-    if (!restore) return r;
     for (unsigned i = 0; i < size; ++i) {
         if (data[i] != static_cast<std::uint8_t>(address + 17 * i + 31 * (address >> 12))) {
             r.code = Code::ConfigurationMismatch;
@@ -112,17 +111,24 @@ OperationResult serveEeprom(Controller& chip, const Settings& s, unsigned stage,
             for (unsigned sample = 0; sample < 65 && observe() < end; ++sample) wait(1000);
             return work.check().detail;
         }
-        if (stage == 5) r = work.finish(EepromEmulatedError::Checksum);
-        else if (cmd == EepromEmulatedCommand::Reload) r = work.supplyConfiguration(image);
-        else if (cmd == EepromEmulatedCommand::Read) r = work.supply(s.image + 2 * word,2);
-        else {
+        const auto complete = [&](EepromEmulationResult step) {
+            while (step.detail.code == Code::Pending) {
+                if (step.checkAfterUs && *step.checkAfterUs > observe()) wait(5);
+                step = work.check();
+            }
+            return step;
+        };
+        if (cmd == EepromEmulatedCommand::Write) {
             if (r.request->writeWord != 0x5aa5) return {};
-            r = work.finish();
+        } else if (stage != 5) {
+            if (s.words - word < 4) return {};
+            r = complete(cmd == EepromEmulatedCommand::Reload ?
+                         work.supplyConfiguration(image) : work.supply(s.image + 2 * word,8));
+            if (r.detail.code != Code::Success) return r.detail;
         }
-        while (r.detail.code == Code::Pending) {
-            if (r.checkAfterUs && *r.checkAfterUs > observe()) wait(5);
-            r = work.check();
-        }
+        // DATA staging leaves the request open. Acknowledge once, only
+        // after all eight bytes have retired or for the explicit error.
+        r = complete(stage == 5 ? work.finish(EepromEmulatedError::Checksum) : work.finish());
         if (r.detail.code != Code::Success) return r.detail;
         last = r.detail;
     }
@@ -152,7 +158,9 @@ OperationResult emulation(Controller& chip, const Settings& s, unsigned stage, s
 
 template<class Observe, class Delay>
 OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe observe, Delay wait) {
-    const auto end = deadline(observe(),60000);
+    // Multiple MMD claims for a filter and the stimulus interval share
+    // one absolute bound. No operation gets a fresh deadline on each poll.
+    const auto end = deadline(observe(),t.a == 5 || t.a == 6 ? 400000 : 60000);
     if (t.a == 15) return chip.writeUserRam(0,1,0x55,end,4).detail;
     if (t.a == 16) return chip.probeHost(end,4).detail;
     if (t.a == 18) return {}; // The other interface is never driven.
@@ -174,8 +182,9 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
         }
         if (r.detail.code == Code::Success && r.maintenance) {
             const auto& m = *r.maintenance;
-            std::printf("phy %u %u %u %u\n",unsigned(m.action),m.faultType.value_or(255),
-                        m.distance.value_or(255),m.matchedLength.value_or(255));
+            std::printf("phy %u %u %u %u %u\n",unsigned(m.action),unsigned(m.faultType.value_or(255)),
+                        unsigned(m.distance.value_or(255)),unsigned(m.matchedLength.value_or(255)),
+                        unsigned(m.faultType ? r.data.value_or(0) : 0));
         }
         return r.detail;
     }
@@ -183,12 +192,17 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
 #if LAN925X_ENABLE_EEPROM_WRITE
     case 3: case 4: {
         Controller::EepromMaintenance work(chip);
-        const auto r = finish(work,t.a == 3 ?
-            work.startWrite(s.word,s.words,s.original,s.replacement,end,32,4) : work.startReload(end,32,4));
+        auto r = t.a == 3 ? work.startWrite(s.word,s.words,s.original,s.replacement,end,32,4) :
+                            work.startReload(end,32,4);
+        while (r.detail.code == Code::Pending) {
+            // A negative control can only inspect the initial ownership,
+            // busy and write-enable checks. Never proceed to a claim if
+            // the fixture unexpectedly permits a write.
+            if (t.b && r.configuration) return OperationResult{Code::Invalidated};
+            r = work.check();
+        }
         std::printf("word %lu %u %u %u\n",static_cast<unsigned long>(r.wordAddress),
                     r.before.value_or(0),r.after.value_or(0),unsigned(r.change.launch));
-        if (t.a == 4 && r.detail.code == Code::Success)
-            return startup(chip,s,end,true);
         return r.detail;
     }
 #endif
@@ -200,6 +214,13 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
         const auto cause = t.c % 16;
         const auto phy = static_cast<MiiPhy>(t.b);
         const SleepRequest sleep{mode,mode == PowerMode::D1 || mode == PowerMode::D2,mode == PowerMode::D3};
+        if (mode == PowerMode::D3) {
+            Controller::Mii mi(chip);
+            for (auto port : {MiiPhy::A,MiiPhy::B}) {
+                const auto down = finish(mi,mi.startPhyPowerDown(port,true,end,8,4));
+                if (down.detail.code != Code::Success) return down.detail;
+            }
+        }
         if (mode != PowerMode::D0) {
             const auto r = finish(power,power.startSelect(sleep,end));
             if (r.detail.code != Code::Success) return r.detail;
@@ -221,9 +242,19 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
             case 5: route.sources = wake::energy; break;
             case 6: route.sources = wake::linkUp; break;
             case 7: route.sources = wake::linkDown; break;
+            case 10: route.sources = wake::broadcast; break;
+            case 11: route.sources = wake::address; break;
             default: break;
             }
-            if (route.sources) {
+            if (route.route.pin == WakePin::Irq) {
+                auto irqResult = chip.setIrqSources(irq::power,end);
+                if (irqResult.code != Code::Success) return irqResult;
+                irqResult = chip.configureIrq(IrqPin::OpenDrainLow,true,0,false,end);
+                if (irqResult.code != Code::Success) return irqResult;
+            }
+            // Zero sources actively clears the mask for the negative
+            // controls. Do not rely on settings left by a previous run.
+            {
                 auto armed = finish(sources,sources.startArm(route,end,8,4));
                 if (armed.detail.code != Code::Success) return armed.detail;
                 if (cause == 8) {
@@ -266,7 +297,6 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
     case 6: {
         // The cold/defaults trial performs a fixed sequence of independent
         // MMD selections and claims. Allow time for their verified releases.
-        const auto mmdEnd = deadline(observe(),400000);
         const auto phy = static_cast<MiiPhy>(t.b);
         OperationResult result{};
         constexpr MmdSelector fields[]{
@@ -279,8 +309,8 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
         for (unsigned i = 0; i < count; ++i) {
             const auto field = fields[i];
             Controller::Mii work(chip);
-            const auto r = finish(work,field.index == 22 ? work.startConsumeWakeErrors(phy,mmdEnd,8,4) :
-                                  work.startMmdRead(phy,field,mmdEnd,8,4));
+            const auto r = finish(work,field.index == 22 ? work.startConsumeWakeErrors(phy,end,8,4) :
+                                  work.startMmdRead(phy,field,end,8,4));
             if (r.detail.code != Code::Success) return r.detail;
             std::printf("mmd %u %lu %u\n",unsigned(field.device),static_cast<unsigned long>(field.index),
                         r.data.value_or(0));
@@ -296,7 +326,7 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
         }
         return userScratch(chip,1,end);
     }
-    case 8: return scratch(chip,t.c ? t.c : 0x1100,t.b ? 128u : 16u,true,end);
+    case 8: return scratch(chip,t.c ? t.c : 0x1100,t.b ? 128u : 16u,end);
     case 9: return campaign::handoff(chip,{Action::Manager,0,0,0},end,wait);
     case 10: {
         const auto irq = chip.readIrq(end);
@@ -324,17 +354,34 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
         }
         return result;
     }
-    case 12:
+    case 12: {
         std::puts("cut armed");
         if (std::fflush(stdout) || std::ferror(stdout)) return {};
-        return scratch(chip,t.c ? t.c : 0x1100,16,false,end);
+        // Only the separately selected direct write may change the peer's
+        // saved scratch bytes. A missed read trigger cannot reach a write.
+        std::uint8_t data[16]{};
+        if (t.b == 2) {
+            for (unsigned i = 0; i < sizeof data; ++i) data[i] = std::uint8_t(31 + 17 * i);
+            Controller::FifoWrite write(chip);
+            return finish(write,write.startScratch({0x1100,16,SmDirection::PdiWrite},
+                {0x1100,16,{nullptr,data,16}},end,16)).detail;
+        }
+        Controller::FifoRead read(chip);
+        return finish(read,read.startScratch({0x1100,16,SmDirection::PdiRead},
+            {0x1100,16,{data,nullptr,16}},end,16)).detail;
+    }
 #if LAN925X_ENABLE_MULTI_LANE
     case 13: case 14: {
         if (t.b) {
             const auto entry = chip.setSqi(true,end);
-            if (entry.code != Code::Success) return entry;
+            if (entry.code != Code::Success || t.a == 14) return entry;
+        } else if (t.a == 14) {
+            std::uint8_t data[4]{};
+            Controller::FifoRead read(chip);
+            return finish(read,read.startScratch({0x1100,4,SmDirection::PdiRead},
+                {0x1100,4,{data,nullptr,4}},end,16)).detail;
         }
-        auto r = scratch(chip,0x1100,4,true,end);
+        auto r = scratch(chip,0x1100,4,end);
         if (r.code != Code::Success || !t.b) return r;
         return chip.setSqi(false,end);
     }

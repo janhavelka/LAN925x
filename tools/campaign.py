@@ -53,7 +53,10 @@ def decode(text):
 
 
 def read(path):
-    require(path.stat().st_size <= 4_000_000, "oversized campaign input")
+    # Six exact-word trials each freeze four full-image comparisons
+    # plus a single original profile. Retain the smaller request bound.
+    limit = 28_000_000 if path.name == "frozen.json" else 4_000_000
+    require(path.stat().st_size <= limit, "oversized campaign input")
     return decode(path.read_text(encoding="utf-8"))
 
 
@@ -297,14 +300,25 @@ def preflight(trial):
     case = trial["case"]
     if case >= 75:
         checks += ["image_from_independent_reader", "directions_measured", "current_limit_set"]
+        if "bench" in trial["permissions"]:
+            checks += ["frames_reviewed", "isolated_raw_access"]
+        if case == 75:
+            checks += ["companion_link_verified", "cable_identified", "link_and_detection_verified"]
         if case == 76:
-            checks += ["sacrificial_media", "separate_approval", "backup_restore_verified"]
+            checks += ["sacrificial_media", "separate_approval", "backup_restore_verified",
+                       "exact_word_approved", "assignment_protection_busy_verified"]
         if case == 77:
             checks += ["wake_route_free", "packet_controls_reviewed", "clock_consumers_isolated"]
+            if trial["expected"].get("stage") == "sleep-access":
+                checks += ["host_disconnected", "controller_closed"]
+            elif "cause" in trial["expected"]:
+                checks += ["stale_flags_cleared", "other_sources_masked", "receivers_quiescent"]
         if trial["expected"].get("option") == "waitack" or trial["expected"].get("wait") not in (None, "fixed"):
             checks += ["wait_idle_measured", "wait_drive_measured", "wait_margin_measured"]
         if case in (80, 81, 82, 83):
             checks += ["initial_interface_verified", "supervisor_retirement_available"]
+        if case == 82:
+            checks.append("lower_clock_verified" if trial["expected"]["hz"] > 5000000 else "low_clock_selected")
         if case in (84, 85):
             checks += ["host_disconnected", "output_loads_isolated"]
         if "scan" in trial["permissions"]:
@@ -515,6 +529,12 @@ def evaluate(bundle, records, *, issue=False, issued=None):
             row["metrics"] = compare_capture(p, trial, result["observation"])
             data = result["observation"]
             if "option" in p:
+                if case >= 75:
+                    require(data["current_peak_ua"] <= admission["setup"]["option_setup"]["supply_limit_ua"],
+                            "exceeded admitted supply limit")
+                if case == 80 and data["restored_scratch_hex"]:
+                    require(data["restored_scratch_hex"] == saved["scratch"][2:-2],
+                            "lane readback differs from saved scratch")
                 if recovery_fields:
                     require(all(data[key] == admission[key] for key in recovery_fields) and
                             data["reset_us"] < data["validated_us"]

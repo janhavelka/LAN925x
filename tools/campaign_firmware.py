@@ -66,8 +66,9 @@ def option_flags(profile):
         features.append("MULTI_LANE")
     if case == 83:
         features.append("EEPROM_EMULATION")
+    bench = ["LAN925X_BENCH_FRAME=ON"] if case == 82 and "bench" in profile["approvals"] else []
     return ["LAN925X_EXERCISER=ON", "LAN925X_CAMPAIGN=ON", "LAN925X_OPTION_CAMPAIGN=ON",
-            *(f"LAN925X_ENABLE_{feature}=ON" for feature in features)]
+            *bench, *(f"LAN925X_ENABLE_{feature}=ON" for feature in features)]
 
 
 def options_header(bundle):
@@ -93,7 +94,7 @@ def options_header(bundle):
         lines.append("    " + fmt(image_bytes[start:start+16]) + ",")
     lines.append("};")
     width = "std::nullopt" if case == 83 else str(p["address_bytes"])
-    config = "std::nullopt" if part == 9252 else str(image[2])
+    config = "std::nullopt" if hbi or part == 9252 else str(image[2])
     emulation = ", " + selection if case == 83 else ""
     lines.append(f'constexpr lan925x::StartupBoard optionStartup'
                  f'{{{p["silicon"]}, {p["chip_mode"]}, {width}, {config}{emulation}}};')
@@ -115,7 +116,7 @@ def options_header(bundle):
     else:
         spi = {128: "Compatibility", 130: "Direct", 5: "Beckhoff"}[pdi]
         lines.extend([
-            'constexpr auto optionSpi = [] {',
+            'const auto optionSpi = [] {' if case in (79, 82) or pdi == 5 else 'constexpr auto optionSpi = [] {',
             f'    bringup::Board b{{{{lan925x::Device::Lan{part}, lan925x::SpiPdi::{spi}, {p["design"]}, {p["mode"]},',
             f'                      {p["hz"]}, {p["ceiling_hz"]}, true}},',
             '                      ' + fmt(pins[k] for k in ("sck", "mosi", "miso", "cs")) + '};'])
@@ -124,7 +125,7 @@ def options_header(bundle):
                          f' {str(bool(image[2] & 16)).lower()}, 1000}};')
         if case == 79:
             if selection == "long":
-                lines.insert(lines.index('constexpr auto optionSpi = [] {'),
+                lines.insert(lines.index('const auto optionSpi = [] {'),
                              "static std::uint8_t optionTx[512], optionRx[512];")
                 lines.append('    b.profile.longFrames = lan925x::DirectBuffers{optionTx,optionRx,sizeof optionTx};')
             if selection in ("setcfg", "higher"):
@@ -141,7 +142,7 @@ def options_header(bundle):
             lines.append(f'constexpr bringup::LaneBoard optionBoard{{optionSpi, {pins["sio2"]}, {pins["sio3"]},'
                          f' lan925x::LaneFormat::{LANES[selection]}, optionStartup}};')
         else:
-            lines.append('constexpr auto optionBoard = optionSpi;')
+            lines.append('const auto optionBoard = optionSpi;')
     route = {"irq": 1, "errled": 2, "waitack": 3, "sync0": 4, "sync1": 5}.get(selection, 0) if case == 77 else 0
     original = int.from_bytes(image[opt["word"]*2:opt["word"]*2+2], "little")
     lines.extend([

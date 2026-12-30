@@ -58,12 +58,15 @@ class Options(unittest.TestCase):
                     counts[case] += i != 0
                 header = board_header(b)
                 self.assertEqual("campaignSeal" in header, profile["adapter"].startswith("s3-"))
+                if profile["adapter"] == "s3-hbi":
+                    self.assertIn(", std::nullopt", next(line for line in header.splitlines()
+                                                         if "optionStartup{" in line))
                 if not profile["adapter"].startswith("s3-"):
                     self.assertEqual(option_flags(profile), ["LAN925X_NO_DRIVER=ON"])
                     self.assertFalse(any(t.get("send") for t in b["requests"]))
         self.assertEqual(set(counts), set(range(75, 86)))
         self.assertEqual(len([v for v in c.VARIANTS if v.startswith("emulation-")]), 12)
-        self.assertEqual(len([v for v in c.VARIANTS if v.startswith("beckhoff-")]), 32)
+        self.assertEqual(len([v for v in c.VARIANTS if v.startswith("beckhoff-")]), 64)
 
     def test_substituted_profile(self):
         for case in range(75, 86):
@@ -135,6 +138,10 @@ class Options(unittest.TestCase):
                     elif t["name"] == "rate-waitack-stuck":
                         self.assertEqual(data["mosi"], "0b51001000")
                         self.assertEqual((data["payload_hex"], data["peer_hex"], data["wait_ack_ns"]), ("", "", -1))
+                    elif t["name"] == "direct-interrupt-transfer":
+                        self.assertEqual(data["mosi"], "0b51001000" + "00" * 16)
+                    elif t["name"] == "direct-interrupt-write":
+                        self.assertEqual(data["mosi"], "02d1001f30415263748596a7b8c9daebfc0d1e")
                     else:
                         self.assertEqual(data["mosi"], "033064000000ff")
                         self.assertEqual((data["internal_wait_ps"], data["write_to_read_ns"]), (0, 0))
@@ -194,7 +201,7 @@ class Options(unittest.TestCase):
                 (wait, "rate-waitack-transfer", 17, 0x1100, 21, 1),
                 (wait, "rate-waitack-stuck", 17, 0x1100, 5, 12),
                 (wait, "rate-waitack-retire-revalidate", 92, 0x0E04, 120, 1),
-                ("rates-9254-setcfg", "rate-setcfg-reset-defaults", 92, 0x0E04, 161, 1),
+                ("rates-9254-setcfg", "rate-setcfg-reset-defaults", 92, 0x0E04, 113, 1),
                 ("rates-9254-long", "rate-long-transfer", 17, 0x1100, 134, 1),
                 ("direct-9254-10", "direct-interrupt-transfer", 17, 0x1100, 21, 6)):
             p = c.optional_profile(variant)
@@ -224,7 +231,16 @@ class Options(unittest.TestCase):
                 bad.extend([dict(size=count + 1), dict(size=count + 217)])
             if code == 6:
                 write = dict(operation=18, phase=22, size=19)
+                with self.assertRaises(ValueError):
+                    check(**write, flags="0000010000")
+                write_trial = next(r for r in b["requests"] if r["name"] == "direct-interrupt-write")
+                old_t, old_lines = t, lines
+                t = write_trial
+                lines = [*lines[:2], f"request {t['request']}", "cut armed"]
                 check(**write, flags="0000010000")
+                with self.assertRaises(ValueError):
+                    check(**write)
+                t, lines = old_t, old_lines
                 bad.extend([write, dict(status=9), dict(status=7, generation=1, deadline=0), dict(deadline=0)])
             for changes in bad:
                 with self.subTest(trial=name, changes=changes), self.assertRaises(ValueError):

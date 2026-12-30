@@ -455,11 +455,22 @@ void optionalTrial(unsigned number) {
         report(OperationResult{});
         return;
     }
-    const auto run = [&](Controller& chip) {
+    const auto run = [&](Controller& chip, auto advanceGeneration) {
         std::printf("request %u\n",number);
         if (std::fflush(stdout) || std::ferror(stdout)) return;
-        report(options::execute(chip,optionSettings,t,[] { return esp_timer_get_time(); },
-                                [](unsigned us) { esp_rom_delay_us(us); }));
+        auto result = options::execute(chip,optionSettings,t,[] { return esp_timer_get_time(); },
+                                       [](unsigned us) { esp_rom_delay_us(us); });
+        if (t.a == 4 && result.code == OperationCode::Success) {
+            // A completed reload revokes the old generation. Only a
+            // confirmed release may advance the owner and start again.
+            if (!advanceGeneration()) return;
+            std::puts("generation 1");
+            result = options::startup(chip,optionSettings,deadline(esp_timer_get_time(),60000),true);
+        }
+#if LAN925X_OPTION_HBI
+        std::printf("parallel reset %u\n",unsigned(result.open.parallelResetRequired));
+#endif
+        report(result);
     };
 #if LAN925X_OPTION_HBI
     static const std::uint32_t generation{};
@@ -476,7 +487,7 @@ void optionalTrial(unsigned number) {
 #else
     Controller chip(binding,optionBoard.designRevision,optionBoard.startup);
 #endif
-    run(chip);
+    run(chip,[] { return false; });
 #else
     static S3 sdk;
     static S3Port owner(sdk);
@@ -493,24 +504,31 @@ void optionalTrial(unsigned number) {
         {nullptr,[](void*, bool, std::int64_t) { return OperationResult{OperationCode::Success}; }},2};
     Controller chip(endpoints,optionStartup);
 #else
-    Controller chip(owner.port(),optionBoard.profile,optionStartup);
+    auto profile = optionBoard.profile;
+#if LAN925X_ENABLE_DIRECT_RATES
+    // Verify the reset defaults without reprogramming the dummy counts.
+    if (t.a == 1 && t.c == 1) profile.setConfig = false;
 #endif
-#if LAN925X_ENABLE_BECKHOFF_SPI
+    Controller chip(owner.port(),profile,optionStartup);
+#endif
+#if LAN925X_ENABLE_BECKHOFF_SPI && LAN925X_BENCH_FRAME
     if (t.a == 17) {
-        const auto until = deadline(esp_timer_get_time(),2000);
+        const auto until = deadline(esp_timer_get_time(),60000);
         const auto initial = options::startup(chip,optionSettings,until,true);
         std::printf("request %u\n",number);
         if (initial.code != OperationCode::Success) return report(initial);
         const auto before = chip.readField(EscRegister::PdiErrorCount,until,4);
         if (before.detail.code != OperationCode::Success || !before.value) return report(before.detail);
         if (*before.value != 0) return report(OperationResult{OperationCode::ConfigurationMismatch});
-        if (std::fflush(stdout) || std::ferror(stdout)) return;
+        if (!chip.invalidate() || std::fflush(stdout) || std::ferror(stdout)) return;
         const std::uint8_t tx[] = {0x83,0x26,0x2C,0xFF,0,0,0};
         std::uint8_t rx[sizeof tx]{};
         const auto port = owner.port();
         const auto outcome = port.exchange(port.context,tx,rx,sizeof tx,until);
         if (outcome.nativeError || outcome.cleanupError || outcome.sent != sizeof tx ||
-            outcome.received != sizeof tx) return;
+            outcome.received != sizeof tx || esp_timer_get_time() >= until) return;
+        const auto validated = options::startup(chip,optionSettings,until,true);
+        if (validated.code != OperationCode::Success) return report(validated);
         const auto count = chip.readField(EscRegister::PdiErrorCount,until,4);
         if (count.detail.code != OperationCode::Success || !count.value) return report(count.detail);
         const auto code = chip.readField(EscRegister::PdiErrorCode,until,4);
@@ -522,7 +540,7 @@ void optionalTrial(unsigned number) {
     }
 #endif
 #endif
-    run(chip);
+    run(chip,[&] { return owner.afterReset(++sdk.generation); });
 #endif
 }
 #endif

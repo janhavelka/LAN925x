@@ -41,6 +41,7 @@ def variants():
                 yield f"hbi-{part}-{pdi:02x}-{wait}", 81, part, pdi, wait
         if part != 9252:
             for mode, late, high in product(range(4), range(2), range(2)):
+                yield f"beckhoff-{part}-{mode}{late}{high}-5", 82, part, 5, f"{mode}{late}{high}"
                 yield f"beckhoff-{part}-{mode}{late}{high}", 82, part, 5, f"{mode}{late}{high}"
             for selector, pdi in enumerate((128, 0x95 if part == 9253 else 0x97, 0x91, 0x93, 130, 5)):
                 yield f"emulation-{part}-{selector}", 83, part, pdi, str(selector)
@@ -130,6 +131,7 @@ def sample_option(base, name, crc):
     case, part, pdi, selection = VARIANTS[name]
     p = base(part, 20000000)
     hz = (int(selection) * 1000000 if case == 78 else
+          5000000 if case == 82 and name.endswith("-5") else
           13333333 if case == 79 and selection == "higher" else
           10000000 if pdi in (130, 5) else 20000000 if pdi == 128 else 0)
     if case in (84, 85):
@@ -181,13 +183,16 @@ def check_profile(p, reference, crc):
             "pin direction or routing")
     pins = list(p["pins"].values())
     require(all(type(i) is int and i > 0 for i in pins) and len(set(pins)) == len(pins), "duplicate pin")
+    require(all(type(i) is int and 0 <= i <= 48 and i not in range(22, 26) for i in p["occupied"])
+            and len(p["occupied"]) == len(set(p["occupied"])), "invalid occupied pins")
     if p["adapter"].startswith("s3-"):
         forbidden = [*p["occupied"], 0, 3, 19, 20, *range(22, 38), 43, 44, 45, 46]
         require(not set(pins).intersection(forbidden) and max(pins) <= 48
                 and (not p["debugger"] or not set(pins).intersection(range(39, 43))), "unsafe host pins")
     for key in ("pin_map_ref", "medium_ref"):
-        require(type(opt[key]) is str and opt[key].strip() and
-                (p["source"] == "model" or opt[key] != reference["option"][key]), "missing independent reference")
+        require(type(opt[key]) is str and opt[key].strip().lower() not in ("", "unknown", "none", "tbd", "?") and
+                (p["source"] == "model" or not opt[key].strip().lower().startswith("synthetic")),
+                "missing independent reference")
     limits = opt["limits"]
     require(type(limits) is dict and limits.keys() == OPTION_LIMITS.keys()
             and all(type(v) is int and 0 < v <= OPTION_LIMITS[k] for k, v in limits.items()),
@@ -203,6 +208,8 @@ def check_profile(p, reference, crc):
             and not image[15] and not any(image[12:14])
             and not (image[10] | image[11]) & (127 if part == 9252 else 63)
             and (case != 84 or int.from_bytes(image[6:8], "little") == 2), "invalid optional image")
+    if 0x88 <= pdi <= 0x97:
+        require(not any(image[6:8]), "unreviewed HBI byte enables, post or delay")
     if case == 85 and selection == "fiber":
         require(not image[11] & 0x80, "MI link detection must stay disabled on fiber")
     if case == 77:
@@ -282,6 +289,13 @@ def option_trials(p):
                          "FASTREAD at 1100 through CS release. Expect one dummy byte and no data clocks. "
                          "Time assertion from that edge. Enter -1 for ACK, zero for both core waits "
                          "and measure release after CS rises.")
+            elif expected["stage"] == "interrupt-transfer":
+                step += " Capture the first scratch save at 1100. Delay its reply beyond the deadline. " \
+                        "Confirm the complete frame retired with no following write. Enter zero for both waits."
+            elif expected["stage"] == "interrupt-write":
+                step += (" Capture the sole DWORD write frame at 1100 after the peer saves the range. "
+                         "Delay its reply beyond the deadline. Record possible commitment, verify through the "
+                         "peer and restore externally after retirement. Enter zero for both read waits.")
             else:
                 step += " Decode the first successful BYTE_TEST before any SETCFG. Enter zero for both core waits."
         action = "Option" if operation and adapter.startswith("s3-") else "External"
@@ -327,10 +341,10 @@ def option_trials(p):
                       "verify the backup byte for byte before removing and restoring power. "
                       "Hold the operation at its before-state for refusal controls. A lost reply prohibits repetition.",
                       dict(stage=name, word=opt["word"], word_count=len(p["image"])//4),
-                      operation=operation, **scope)
+                      operation=operation, a=int(operation == 3 and name != "write-once"), **scope)
     elif case == 77:
         causes = ("cs", "magic", "filter", "near-match", "masked", "energy",
-                  "link-up", "link-down", "simultaneous", "manual")
+                  "link-up", "link-down", "simultaneous", "manual", "broadcast", "address")
         for port, state, (index, cause) in product((0, 1), range(4), enumerate(causes)):
             if (state == 3) != (cause == "manual") or (state == 0 and cause == "cs"):
                 continue
@@ -338,12 +352,23 @@ def option_trials(p):
                       f"Prepare D{state} and separately observe PHY {port} through {selection}. "
                       f"Inject only {cause}; for simultaneous apply both ports on the same trigger. "
                       "Use the supplied Ethernet bytes without FCS (let the generator append FCS). "
+                      "Start with cleared PHY flags and the other port masked. In D3 verify both PHY "
+                      "power-down writes. Time CS/manual wake at the first ignored BYTE_TEST. "
                       "Do not use a polling read to detect wake. Observe PME and clocks independently "
                       "until the explicit recovery access, then verify the new startup.",
                       dict(port=port, state=state, cause=cause, route=selection),
                       operation=5, a=port, b=state * 16 + index,
-                      equipment=("current", "packet", "partner", "counter"), permissions=("power", "reset"),
+                      equipment=("current", "packet", "partner", "counter"),
+                      permissions=("power", "reset", "irq" if selection == "irq" else "pins"),
                       restore=(("pmt_irq", 12), ("phy_wake", 24), ("phy_control", 4)))
+        for state, register in product(range(1, 4), ("byte-test", "hw-cfg", "pmt-ctrl")):
+            yield add(f"wake-d{state}-access-{register}",
+                      f"Use the isolated external SPI fixture with the host disconnected. Select D{state} "
+                      "with both PHYs powered down for D3. Confirm sleep and clock gating, then send only "
+                      f"the reviewed {register} frame. Record the four MISO bytes and whether the part "
+                      "answered and woke on CS. Retire and reset independently before a fresh startup.",
+                      dict(stage="sleep-access", mode=state, register=register),
+                      equipment=("current", "counter", "pins"), permissions=("power", "reset", "bench"))
         for port in (0, 1):
             yield add(f"wake-extended-defaults-{port}",
                       "Start with a cold, isolated PHY. Read the MMD defaults before enabling the "
@@ -353,14 +378,16 @@ def option_trials(p):
     elif case == 78:
         for name, op in (("wire", 1), ("startup-blocking", 1), ("startup-stepped", 1), ("user-ram", 7),
                          ("process-ram", 8), ("manager", 9), ("interrupt", 10), ("clock", 11),
-                         ("interrupt-transfer", 12), ("retire-revalidate", 1)):
+                         ("interrupt-transfer", 12), ("retire-revalidate", 1),
+                         ("interrupt-write", 12), ("write-retire-revalidate", 1)):
             yield add("direct-" + name,
                       f"Repeat the compatibility {name} method in the direct map at {p['hz']} Hz. "
                       "Decode the independent wire trace. For a cut, isolate and independently retire before reset.",
-                      dict(stage=name, address=0x1100 if name in ("process-ram", "interrupt-transfer") else 0),
-                      operation=op, a=int(name == "startup-stepped"),
+                      dict(stage=name, address=0x1100 if op in (8, 12) else 0),
+                      operation=op, a=2 if name == "interrupt-write" else int(name == "startup-stepped"),
                       equipment=("peer", "pulse", "fault_injector") if op == 12 else ("peer", "pulse"),
-                      permissions=("scratch", "handoff", "irq", "clock", "reset"),
+                      permissions=("scratch", "handoff", "irq", "clock", "reset") +
+                                  (("bus-fault",) if op == 12 else ()),
                       restore=(("scratch", 18), ("manager", 23)))
     elif case == 79:
         for stage in {"setcfg": ("transfer", "reset-defaults"), "long": ("transfer",),
@@ -370,7 +397,8 @@ def option_trials(p):
                       f"Enable only {selection}. Capture {stage} and decode data, dummy and idle periods. "
                       "Measure WAIT drive, polarity and pull resistance with reset held and released before use.",
                       dict(option=selection, stage=stage), operation=12 if stage == "stuck" else
-                      1 if stage != "transfer" else 8, a=int(selection == "long"), equipment=("peer", "fault_injector"),
+                      1 if stage != "transfer" else 8, a=int(selection == "long" or stage == "stuck"),
+                      b=int(stage == "reset-defaults"), equipment=("peer", "fault_injector"),
                       permissions=("scratch", "reset", "bus-fault"), restore=(("scratch", 130),))
     elif case == 80:
         for stage, op in (("entry", 13), ("transfer-restore", 13), ("exit", 13),
@@ -380,7 +408,8 @@ def option_trials(p):
                       "turnaround. Restore scratch before leaving this mode. If entry/exit is uncertain, "
                       "inhibit the bus until independent reset restores serial SPI.",
                       dict(format=selection, stage=stage), operation=op, a=int(selection == "sqi"),
-                      equipment=("pins", "peer", "fault_injector"), permissions=("lane-change", "scratch", "reset"),
+                      equipment=("pins", "peer", "fault_injector"),
+                      permissions=("lane-change", "scratch", "reset", "bus-fault"),
                       restore=(("scratch", 6),))
     elif case == 81:
         for stage, op in (("first-write", 15), ("first-read", 16), ("startup", 1),
@@ -393,7 +422,7 @@ def option_trials(p):
                       "Keep every other host isolated and restore the scratch bytes. "
                       "The first-write control must leave both strobes inactive.",
                       dict(stage=stage, width=16 if pdi & 1 else 8, wait=selection), operation=op,
-                      a=int(stage == "byte-enables"),
+                      a=int(stage in ("byte-enables", "cut-dword")),
                       equipment=("peer", "fault_injector"), permissions=("scratch", "reset", "bus-fault"),
                       optional=unsupported, blocked="unsupported" if unsupported else None,
                       restore=(("scratch", 18),))
@@ -406,9 +435,10 @@ def option_trials(p):
                       "For the external no-wait control clock 83 26 24, hold CS active with SCK idle "
                       "for at least 240 ns, then clock 00 00 00 FF and compare BYTE_TEST. "
                       "Use no Microchip frame to discover the PDI.",
-                      dict(stage=stage, mode=int(selection[0]), late=bool(int(selection[1])),
+                      dict(stage=stage, hz=p["hz"], mode=int(selection[0]), late=bool(int(selection[1])),
                            select_high=bool(int(selection[2]))), operation=op, equipment=("peer", "fault_injector"),
-                      permissions=("scratch", "bus-fault"), restore=(("scratch", 18),))
+                      permissions=("scratch", "bus-fault") + (("bench",) if op == 17 or not op else ()),
+                      restore=(("scratch", 18),))
     elif case == 83:
         stages = ("initial", "network-read", "network-write", "reload", "missing-answer", "error-answer",
                   "reset-mid-load", "retire-revalidate", "external-straps", "host-stopped")
@@ -417,6 +447,8 @@ def option_trials(p):
                       f"Capture {stage} from the first request to the last completed answer or fault. "
                       "For a network read, write, reload or answer fault, let the fresh boot load both "
                       "halves first. At 'peer ready', request word 16 or the two reload fragments. "
+                      "For the write supply A5 5A. For a read compare eight bytes beginning at word 16. "
+                      "Record every 0502 acknowledgement and all eight DATA bytes for each reload half. "
                       "Compare all answer bytes and the loaded image through the independent peer.",
                       dict(stage=stage, selector=int(selection)), operation=0 if stage == "host-stopped" else 19,
                       a=index,
@@ -467,9 +499,13 @@ def observed_startup(p):
     if p["pdi"] == 5:
         fields[2][3] = 0x33
     if 0x88 <= p["pdi"] <= 0x97:
-        fields[2][3] = 255
-        if p["pdi"] >= 0x90:
-            fields.insert(3, [0x152, 2, 0, 7])
+        # Parallel startup always reads 0150 and 0152, even where
+        # LAN9252 has no documented extended bits to compare.
+        if p["part"] == 9252:
+            fields.insert(2, [0x150, 1, 0, 0xfc])
+        else:
+            fields[2][3] = 255
+        fields.insert(3, [0x152, 2, 0, 0 if p["part"] == 9252 else 7])
     if not p["external"]:
         for field in fields:
             if field[0] == 0x502:
@@ -479,7 +515,7 @@ def observed_startup(p):
 
 def phy_bmcr(action):
     return {3: 0, 4: 0x100, 5: 0x2000, 6: 0x2100, 7: 0x4100,
-            8: 0x6100, 9: 0x100, 10: 0x2100}.get(action, 0x1000)
+            8: 0x6100, 9: 0x100, 10: 0x2100, 11: 0x2100, 12: 0x2100}.get(action, 0x3100)
 
 
 def wake_stimulus(cause):
@@ -490,7 +526,23 @@ def wake_stimulus(cause):
         if cause == "near-match":
             payload[-1] ^= 1
         return (header + payload).hex()
-    return (header + bytes(range(46))).hex() if cause == "filter" else ""
+    if cause == "broadcast":
+        header = b"\xff" * 6 + header[6:]
+    return (header + bytes(range(46))).hex() if cause in ("filter", "broadcast", "address") else ""
+
+
+def hbi_phases(pdi, addresses, width):
+    """Address pins for little-endian BYTE_TEST, including index pair 1."""
+    kind, unit = pdi & 6, width // 8
+    if kind == 4 and addresses:
+        # Index 0 signature, HBI_CFG, index 1 pointer, then data 1.
+        pins = [*range(0, 2, unit), 0x1c, *range(8, 12, unit)]
+        pins.extend(12 + i * unit for i in range(len(addresses)))
+        return [[a] for a in pins]
+    if kind == 6:
+        return [[a] for a in addresses]
+    encoded = [a // unit for a in addresses]
+    return [[a >> 8, a & 255] if kind == 2 else [a] for a in encoded]
 
 
 def vectors(p, t):
@@ -501,11 +553,11 @@ def vectors(p, t):
     if case == 75:
         action = exp["action"]
         fault = {"open": 1, "short": 2}.get(exp["cable"], 0)
-        return dict(target_link=[1, 0, 1], companion_link=[1, 1, 1], companion_errors=[5, 5, 5],
-                    control=[0x1000, phy_bmcr(action), 0x1000], mi_detection=[0, 0, 0],
+        return dict(target_link=[1, int(action == 13), 1], companion_link=[1, 1, 1], companion_errors=[5, 5, 5],
+                    control=[0x3100, phy_bmcr(action), 0x3100], mi_detection=[0, 0, 0],
                     test_us=2600, link_restore_us=30000,
-                    tdr_raw=(fault << 9) | (10 if fault else 0), cable_cm=1000 if fault else 0,
-                    decoded_cm=1000 if fault else 0, matched_raw=10 if action == 13 else 0,
+                    tdr_raw=(fault << 9) | (0x10a if fault else 0), cable_cm=1000 if fault or action == 13 else 0,
+                    decoded_cm=1000 if fault or action == 13 else 0, matched_raw=10 if action == 13 else 0,
                     frames_tx=16 if 7 <= action <= 10 else 0, frames_rx=16 if 7 <= action <= 10 else 0)
     if case == 76:
         before = bytes.fromhex(p["image"])
@@ -519,6 +571,12 @@ def vectors(p, t):
                     startup=observed_startup(p) if stage in ("reload-once", "cold-restore") else [],
                     validation_begins_us=30000 if stage in ("reload-once", "cold-restore") else 0)
     if case == 77:
+        if stage == "sleep-access":
+            address = {"byte-test": 0x64, "hw-cfg": 0x74, "pmt-ctrl": 0x84}[exp["register"]]
+            return dict(mosi=f"0300{address:02x}000000" + ("00" if part == 9252 else "ff"),
+                        miso_hex="00000000", response="silent", cs_wake=True, other_stimuli=0,
+                        pre_access_ua=90000, wake_time_us=1500, host_edges=0, frames=1,
+                        reset_confirmed=True, startup=observed_startup(p))
         if exp.get("phy_defaults"):
             defaults = [[dev, index, value, mask] for dev in (3, 7, 30)
                         for index, value, mask in ((5, 0x0088, 0x00ff), (6, 0x4000, 0xe000))]
@@ -528,13 +586,15 @@ def vectors(p, t):
             return dict(mmd_defaults=defaults, mmd=[item[:3] for item in defaults])
         state, cause, port = exp["state"], exp["cause"], exp["port"]
         wakes = cause not in ("near-match", "masked")
-        bits = {"magic": 1 << 8, "filter": 1 << 8, "energy": 1 << 7,
+        bits = {"magic": 1 << 8, "filter": 1 << 8, "broadcast": 1 << 8, "address": 1 << 8, "energy": 1 << 7,
                 "link-up": 1 << 9, "link-down": 1 << 4, "simultaneous": 1 << 8}
         status = bits.get(cause, 0)
         return dict(packet_hex=wake_stimulus(cause), gate_us=1000,
                     currents_ua=[145000, 90000 if state else 143000, 145000],
                     clock_counts=[25000, 0 if state == 3 and part != 9252 else 25000, 25000],
                     state_codes=[0, state, 0], pin_edges=int(bool(status)),
+                    phy_power_down=[state == 3, state == 3], other_sources_masked=True,
+                    powered_irq=selection == "irq" and state != 3,
                     phy_flags=[status if port == 0 or cause == "simultaneous" else 0,
                                status if port == 1 or cause == "simultaneous" else 0],
                     classified="ambiguous" if cause == "simultaneous" else cause if wakes else "none",
@@ -551,6 +611,13 @@ def vectors(p, t):
             mosi, payload = direct_frame(address, size), pattern(address, size).hex()
         elif stage == "stuck":
             mosi, payload = "0b51001000", ""
+        elif stage == "interrupt-transfer":
+            mosi, payload = direct_frame(0x1100, 16), ""
+            address = 0x1100
+        elif stage == "interrupt-write":
+            address = 0x1100
+            payload = pattern(address, 16).hex()
+            mosi = "02d100" + payload
         else:
             mosi, payload = "033064000000ff", "21436587"
         if case == 79 and selection == "setcfg" and stage == "transfer":
@@ -562,6 +629,9 @@ def vectors(p, t):
                       internal_wait_ps=ceil(9 * 10**12 / p["hz"]) + 2 * p["limits"]["uncertainty_ps"] if ram else 0,
                       write_to_read_ns=2500 if ram else 0,
                       extra_clock_edges=0, fallback_frames=0)
+        if case == 79:
+            checks.update(reset_counts_verified=stage == "reset-defaults",
+                          config_writes=int(bool(cfg)))
         if case == 78:
             checks.update(startup=observed_startup(p), region=address,
                           user_ram=[[1, 0x10, 0xa5, 0x10]] if stage == "user-ram" else [],
@@ -584,16 +654,19 @@ def vectors(p, t):
         dummy = {"dual-data": 1, "dual-io": 2, "quad-data": 1, "quad-io": 4, "sqi": 3}[selection]
         prefix = (f"{command:02x}" + ("5100" if pdi == 130 else "0000") +
                   ("" if part == 9252 else "04") + "00" * dummy)
+        write = {"dual-data": 0x32, "dual-io": 0xb2, "quad-data": 0x62, "quad-io": 0xe2, "sqi": 2}[selection]
         return dict(command=command, lane_widths=[4 if selection == "sqi" else 1,
                     width if selection.endswith("-io") or selection == "sqi" else 1, width],
                     pin_order=list(range(width)), read_prefix_hex=prefix if payload else "",
+                    write_hex=f"{write:02x}" + ("d100" if pdi == 130 else "0020") + payload if payload else "",
+                    line_setup_ns=[20]*width, line_hold_ns=[20]*width, line_turnaround_ns=[30]*width,
                     payload_hex=payload, peer_hex=payload,
                     mode_path=(["spi", "unknown"] if ambiguous else ["reset", "spi"] if fallback
                                else ["spi", selection, "spi"]),
                     transitions_hex=(["38"] if ambiguous else [] if fallback else ["38", "ff"])
                     if selection == "sqi" else [],
                     fallback_frames=0, contention_ns=0, turnaround_ns=30, dummy_clocks=6 if selection == "sqi" else 8,
-                    restored_scratch_hex="" if ambiguous else "10203040",
+                    restored_scratch_hex="" if ambiguous else "00000000",
                     startup=observed_startup(p) if fallback else [])
     if case == 81:
         width = exp["width"]
@@ -602,9 +675,15 @@ def vectors(p, t):
         values = [0x21, 0x43, 0x65, 0x87] if width == 8 else [0x4321, 0x8765]
         no_cycles = stage == "first-write"
         cut = stage == "cut-dword"
-        addresses = [] if no_cycles else [addr + i * unit for i in range(1 if cut else len(values))]
+        addresses = [] if no_cycles else [addr + i * unit for i in range(len(values))]
+        waited = not no_cycles and selection != "fixed" and pdi >= 0x90
         return dict(addresses=addresses, data_words=[] if no_cycles else values[:len(addresses)],
-                    handshake=[] if no_cycles or selection == "fixed" else [1, 0],
+                    address_phases=hbi_phases(pdi, addresses, width),
+                    cut_address=(0x1100 if pdi >= 0x90 else 0) if cut else -1,
+                    cut_bytes=unit if cut else 0, parallel_reset_required=cut,
+                    handshake=[1, 0] if waited else [],
+                    ack_ns=260 if waited else 0, wait_release_ns=5 if waited else 0,
+                    access_ns=275 if waited else 25 if addresses else 0,
                     first_is_read=not no_cycles, contention_ns=0, strobe_ns=720 if addresses else 0,
                     setup_ns=30 if addresses else 0, recovery_ns=40 if addresses else 0,
                     release_ns=5 if addresses else 0, be_levels=[2, 1] if stage == "byte-enables" and width == 16 else [],
@@ -631,25 +710,31 @@ def vectors(p, t):
                     scratch_hex=pattern(0x1100, 16).hex() if stage == "ram" else "")
     if case == 83:
         good_load = stage in ("initial", "reload", "retire-revalidate")
-        answer = p["image"][:32] if good_load else (p["image"][64:68] if stage == "network-read"
+        answer = p["image"][:32] if good_load else (p["image"][64:80] if stage == "network-read"
                                                   else "a55a" if stage == "network-write" else "")
         requests = {"initial": [4, 4], "reload": [4, 4], "retire-revalidate": [4, 4],
                     "network-read": [1], "network-write": [2], "reset-mid-load": [4, 4],
                     "error-answer": [1], "missing-answer": [1], "host-stopped": [1]}.get(stage, [])
         runtime = stage in ("network-read", "network-write", "reload", "missing-answer", "error-answer")
+        acknowledgements = {"missing-answer": [], "host-stopped": [], "error-answer": [0x900],
+                            "reset-mid-load": [0x400]}.get(stage, [cmd << 8 for cmd in requests])
         return dict(bootstrap_commands=[4, 4] if runtime else [],
+                    acknowledgements=acknowledgements, bootstrap_ack=[0x400, 0x400] if runtime else [],
+                    bootstrap_end_us=100 if runtime else 0, bootstrap_access_us=110 if runtime else 0,
                     bootstrap_image_hex=p["image"][:32] if runtime else "",
                     commands=requests, word_addresses=([0, 4] if len(requests) == 2 else [16] if requests else []),
                     payload_hex=answer, peer_hex=answer, error=0x0800 if stage == "error-answer" else 0,
                     payload_end_us=100 if good_load else 0, next_access_us=110 if good_load else 0,
                     loaded=observed_startup(p) if good_load else [],
+                    network_while_stopped=stage == "host-stopped",
                     host_edges_after_stop=0, bootstrap_pdi=pdi, loaded_pdi=pdi)
     if case == 84:
         inputs = [i for i in range(4) if not int.from_bytes(bytes.fromhex(p["image"])[6:8], "little") & 1 << (i // 2)]
         outputs = [i for i in range(4) if i not in inputs]
         walk = ([0, *(1 << i for i in (inputs if stage == "walking-in" else outputs)), 0]
                 if stage in ("walking-in", "walking-out") else [])
-        return dict(config_hex=p["image"][:32], device_emulation=True,
+        pads = [49, 52, 53, 62, 63] if part == 9254 else [36, 39, 40, 49, 50]
+        return dict(config_hex=p["image"][:32], device_emulation=True, package_pins=pads,
                     peer_address=0x0F00 if stage == "walking-out" else
                     0x1000 if stage == "walking-in" else 0, peer_patterns=walk, pad_patterns=walk,
                     input_mask=sum(1 << i for i in inputs), output_mask=sum(1 << i for i in outputs),
@@ -675,7 +760,8 @@ def vectors(p, t):
 
 def expects_stop(t):
     stage = t["expected"].get("stage")
-    return stage in ("interrupt-transfer", "stuck", "ambiguous", "cut-dword", "reset-mid-load", "missing-answer")
+    return stage in ("interrupt-transfer", "interrupt-write", "stuck", "ambiguous", "cut-dword",
+                     "reset-mid-load", "missing-answer")
 
 
 def expected_terminal(t):
@@ -698,6 +784,10 @@ def option_sample(p, t):
     terminal = expected_terminal(t)
     case = t["case"]
     active_ps = max(2000000, len(values.get("mosi", "")) * 4 * 10**12 // max(1, p["hz"]))
+    if case == 82 and not values["mosi"] or case == 81 and not values["addresses"]:
+        active_ps = 0
+    elif case == 82:
+        active_ps += 2_500_000
     if case in (78, 79):
         # Include CS setup and hold plus slack for the two timestamp errors.
         active_ps += 2_100_000 if p["adapter"] == "s3-spi2" else 100_000
@@ -719,7 +809,7 @@ def option_sample(p, t):
     if needs_fresh_boot(t):
         data.update(previous_boot=10000 + t["request"] - 1, reset_us=1200, validated_us=32000)
     if case == 75 and t["expected"].get("refusal"):
-        data.update(control=[0x1000]*3, target_link=[1]*3,
+        data.update(control=[0x3100]*3, target_link=[1]*3,
                     mi_detection=[int(t["expected"]["refusal"] == "mi-detection")]*3,
                     tdr_raw=0, cable_cm=0, decoded_cm=0)
     return data
@@ -737,7 +827,9 @@ MEASUREMENTS = {
     "ready_to_sample_ns", "interaccess_ns", "payload_end_us", "next_access_us", "update_us",
     "input_sample_us", "watchdog_us", "frequency_hz", "isolation_ohms", "previous_boot", "reset_us",
     "validated_us", "user_ram", "clock_pairs_ns", "companion_errors", "tdr_raw", "matched_raw", "mmd",
-    "fx_strap_mv",
+    "fx_strap_mv", "line_setup_ns", "line_hold_ns", "line_turnaround_ns", "restored_scratch_hex",
+    "ack_ns", "wait_release_ns", "access_ns", "bootstrap_end_us", "bootstrap_access_us",
+    "network_while_stopped", "miso_hex", "response", "cs_wake", "pre_access_ua", "wake_time_us",
 }
 
 
@@ -801,7 +893,7 @@ def compare_option(p, t, data):
     ns = 2 * p["limits"]["uncertainty_ps"] / 1000
     require(0 < data["elapsed_us"] <= p["limits"]["wait_ms"] * 1000 and
             0 < data["current_peak_ua"] <= limits["current_max_ua"], "operation duration or current limit")
-    if (t["action"] != "External" or case == 78) and expected_terminal(t) != "refused":
+    if case <= 83 and expected_terminal(t) != "refused" and t["expected"].get("stage") != "host-stopped":
         require(data["setup_ns"] - ns >= limits["input_setup_ns"] and
                 data["hold_ns"] - ns >= limits["input_hold_ns"] and
                 0 < data["active_ps"] <= data["elapsed_us"] * 1000000, "pin timing or missing activity")
@@ -818,7 +910,7 @@ def compare_option(p, t, data):
                 len(data["user_ram"]) == len(sample["user_ram"]) and
                 all(0 <= before == after <= 255 and value == 0xa5
                     for _, before, value, after in data["user_ram"]), "User RAM readback or restoration")
-    if case == 75 and data["cable"] in ("open", "short"):
+    if case == 75 and data["cable"] in ("open", "short", "matched"):
         require(0 < data["cable_cm"] <= 15000 and 0 <= data["decoded_cm"] <= 15000 and
                 abs(data["decoded_cm"] - data["cable_cm"]) <= limits["cable_error_cm"], "TDR cable comparison")
     if case == 75:
@@ -827,10 +919,24 @@ def compare_option(p, t, data):
         counters = data["companion_errors"]
         require(len(counters) == 3 and 0 <= counters[0] <= 0xff and counters == [counters[0]] * 3 and
                 0 <= data["matched_raw"] <= (15 if data["action"] == 13 else 0) and
-                0 <= data["tdr_raw"] <= 0xffff and (data["tdr_raw"] & 0x600) == (sample["tdr_raw"] & 0x600) and
+                0 <= data["tdr_raw"] <= 0xffff and (data["tdr_raw"] & 0x8700) == (sample["tdr_raw"] & 0x8700) and
                 (sample["tdr_raw"] != 0 or data["tdr_raw"] == 0), "PHY raw diagnostics or companion errors")
     if case == 76 and stage in ("reload-once", "cold-restore"):
         require(0 < data["validation_begins_us"] < data["elapsed_us"], "missing fresh validation")
+    if case == 77 and stage == "sleep-access":
+        raw = data["miso_hex"]
+        require(len(raw) == 8 and bytes.fromhex(raw).hex() == raw and
+                0 < data["pre_access_ua"] <= min(limits["sleep_max_ua"], data["current_peak_ua"]),
+                "missing sleep register capture")
+        observed = int.from_bytes(bytes.fromhex(raw), "little")
+        if data["response"] == "silent":
+            require(observed in (0, 0xffffffff), "driven data on silent frame")
+        else:
+            require(data["response"] == "answered" and 0 < observed < 0xffffffff and
+                    (data["register"] != "byte-test" or observed == 0x87654321),
+                    "invalid sleep response")
+        require(0 < data["wake_time_us"] <= min(limits["wake_max_us"], data["elapsed_us"])
+                if data["cs_wake"] else data["wake_time_us"] == -1, "invalid CS wake observation")
     if case == 77 and "mmd" in data:
         require(len(data["mmd"]) == len(sample["mmd_defaults"]) and
                 all(len(row) == 3 and row[:2] == [device, index] and 0 <= row[2] <= 0xffff and
@@ -880,25 +986,48 @@ def compare_option(p, t, data):
                      data["wait_assert_ns"] + ns < data["wait_ack_ns"] <= limits["wait_max_ns"] - ns),
                     "unmeasured or invalid WAIT_ACK")
     if case == 80:
-        require(data["turnaround_ns"] - ns >= limits["input_setup_ns"], "lane turnaround")
+        for key, lower in (("line_setup_ns", "input_setup_ns"), ("line_hold_ns", "input_hold_ns"),
+                           ("line_turnaround_ns", "input_setup_ns")):
+            require(len(data[key]) == len(data["pin_order"]) and
+                    all(limits[lower] <= n - ns and n <= data["elapsed_us"] * 1000 for n in data[key]),
+                    "missing or short lane margin")
+        require(data["turnaround_ns"] == min(data["line_turnaround_ns"]), "lane turnaround")
+        restored = data["restored_scratch_hex"]
+        require(len(restored) == len(sample["restored_scratch_hex"]) and bytes.fromhex(restored).hex() == restored,
+                "missing lane scratch restoration")
+    if stage in ("first-write", "wrong-interface"):
+        require(not data["active_ps"], "activity on refused interface")
     if case == 81 and data["addresses"]:
         need = (320 if data["width"] == 16 else 240) if pdi >= 0x90 and selection == "fixed" else 32
         require(data["strobe_ns"] - ns >= need and data["setup_ns"] - ns >= 10 and
                 data["recovery_ns"] - ns >= 13 and 0 <= data["release_ns"] <= limits["release_max_ns"] - ns
+                and 0 < data["access_ns"] <= data["strobe_ns"] - ns
+                and data["strobe_ns"] + data["recovery_ns"] <= data["elapsed_us"] * 1000
                 and (stage != "posted-read" or data["posted_gap_ns"] - ns >=
                      (580 if data["width"] == 16 else 440)), "HBI strobes or turnaround")
+        if data["handshake"]:
+            require(10 + ns <= data["ack_ns"] <= limits["wait_max_ns"] - ns and
+                    data["access_ns"] - data["ack_ns"] >= 5 + ns and
+                    0 <= data["wait_release_ns"] <= limits["release_max_ns"] - ns, "HBI WAIT timing")
+        else:
+            require(data["ack_ns"] == data["wait_release_ns"] == 0, "unexpected HBI handshake")
     if case == 82 and stage != "wrong-interface":
-        require(data["ready_to_sample_ns"] - ns >= limits["input_setup_ns"] and
+        require(data["active_ps"] >= len(data["mosi"]) * 4 * 10**12 / p["hz"] +
+                data["address_to_data_ns"] * 1000 and
+                data["ready_to_sample_ns"] - ns >= limits["input_setup_ns"] and
                 data["interaccess_ns"] - ns >= limits["interaccess_ns"] and
                 (data["address_to_data_ns"] - ns >= 240 if stage == "no-wait-byte"
                  else data["address_to_data_ns"] == 0), "Beckhoff data or CS margin")
-    if case == 83 and data["loaded"]:
-        require(0 < data["payload_end_us"] < data["next_access_us"] <= data["elapsed_us"]
-                and data["next_access_us"] - data["payload_end_us"] >= (3 if pdi != 128 else 5),
-                "emulation transition timing")
+    if case == 83:
+        for active, start, stop in ((data["bootstrap_commands"], "bootstrap_end_us", "bootstrap_access_us"),
+                                    (data["loaded"], "payload_end_us", "next_access_us")):
+            require(0 < data[start] < data[stop] <= data["elapsed_us"]
+                    and data[stop] - data[start] >= (3 if pdi != 128 else 5)
+                    if active else data[start] == data[stop] == 0, "emulation transition timing")
+        require(stage == "host-stopped" or not data["network_while_stopped"], "unexpected stopped host")
     if case == 84:
         for key in ("update_us", "input_sample_us", "watchdog_us"):
-            require(0 < data[key] <= limits["wake_max_us"] if sample[key] else data[key] == 0,
+            require(0 < data[key] <= min(limits["wake_max_us"], data["elapsed_us"]) if sample[key] else data[key] == 0,
                     "digital event timing")
     if case == 85:
         require(abs(data["frequency_hz"] - 25000000) <= 25 * limits["clock25_error_ppm"]

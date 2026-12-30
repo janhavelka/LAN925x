@@ -238,27 +238,47 @@ def option_transcript(p, t, tag, data, lines):
     operation, phase, code, offset, tx, rx, native, cleanup, late, effect, generation, clock, deadline = (
         int(value) for value in match.groups()[:-1])
     flags = match.group(14)
-    require(0 <= operation <= 101 and 0 <= phase <= 34 and 0 <= offset <= 65535
-            and 0 <= rx <= tx <= 500000 and not (cleanup or clock), "invalid optional result")
+    parallel = p["adapter"] == "s3-hbi"
+    require(0 <= operation <= 96 and 0 <= phase <= 23 and 0 <= offset <= 65535
+            and max(rx, tx) <= 500000 and not (cleanup or clock), "invalid optional result")
     status = data["terminal"]
+    stage = t["expected"].get("stage")
+    # Unlike SPI, parallel reads only increment RX. The campaign build
+    # enables emulation without LaneMode, so its Poll and Finish are 93/95.
+    startup = 3 if p["pdi"] == 128 or 0x88 <= p["pdi"] < 0x90 else 92
+    expected_op = {
+        1: startup, 2: 75, 3: 65, 4: startup, 5: startup if data.get("state") == 3 else 87,
+        6: 69 if p["part"] == 9252 else 70, 7: 6, 8: 17, 9: 17, 10: 20, 11: 32,
+        12: 18 if a == 2 else 17, 13: 93 if a else 17, 14: 93 if a else 17,
+        15: 7, 16: 1, 17: 4, 18: 0,
+        19: 0 if silent else startup if data.get("loaded") else 93 if status == "interrupted" else 95,
+    }
+    require(operation == expected_op[op], "wrong optional operation")
     clean = not (native or late or generation or deadline or "1" in flags)
     if status == "completed":
         require(code == 1 and clean, "failed or unretired optional result")
-        require(tx > 0, "missing optional operation traffic")
+        require(phase and effect and (rx + tx > 0 if parallel else tx == rx > 0),
+                "missing or partial optional operation traffic")
+        if parallel and op == 16:
+            require(tx == 0 and rx >= 12 and rx % 4 == 0, "wrong HBI probe counts")
     elif status == "refused":
-        require(code in (0, 12, 16, 17) and clean
-                and (not silent and op != 15 or not (operation or phase or tx or effect)),
-                "optional refusal performed unsafe traffic")
+        if silent or op == 15 or data.get("refusal") == "link-up":
+            require(clean and code == (12 if op == 15 else 0)
+                    and not (phase or offset or tx or rx or effect), "refusal performed unsafe traffic")
+        else:
+            required = {"unowned": 17, "protected": 12, "busy": 16}.get(stage, 17)
+            require(clean and code == required and phase and effect and tx == rx > 0,
+                    "missing refusal observation")
     else:
-        require(status == "interrupted" and code in (5, 6, 7, 8, 9, 12, 16, 17)
-                and not (flags[0] == "1" or flags[1] == "1"), "interruption without retirement")
+        require(status == "interrupted" and code in (6, 7, 8, 9, 12) and effect and tx + rx > 0
+                and flags[:2] == "00", "interruption without retirement")
     if t["case"] in (78, 79) and op in (1, 8, 12):
         require(effect and tx == rx > 0, "missing direct frame")
         if op == 1:
             # DirectStartup ends with the Product ID strap pair. The host
             # probe and 13 core reads take at least 113 bytes. WAIT adds
             # PMT_CTRL and SETCFG adds the command and its confirmation.
-            minimum = 113 + {"waitack": 7, "setcfg": 48}.get(data.get("option"), 0)
+            minimum = 113 + (7 if data.get("option") == "waitack" else 0)
             # OptionCampaign allows seven retries each for BYTE_TEST and
             # HW_CFG, and seven more DL/EEPROM status pairs (7 + 9 bytes).
             require((operation, phase, offset) == (92, 21, 0x0E04) and
@@ -272,8 +292,8 @@ def option_transcript(p, t, tag, data, lines):
         else:
             # Each fits one S3 transaction. A late polling_end reports
             # the full count. optionalTrial never advances the generation.
-            require(offset == 0x1100 and (operation, phase, tx, flags) in (
-                (17, 21, 21, "0000000000"), (18, 22, 19, "0000010000")),
+            require(offset == 0x1100 and (phase, tx, flags) == (
+                    (22, 19, "0000010000") if a == 2 else (21, 21, "0000000000")),
                 "missing interrupted scratch traffic or possible write")
             require(code == 6 and deadline and not (native or generation), "inconsistent direct interruption")
     body = lines[len(prefix):-1]
@@ -282,7 +302,7 @@ def option_transcript(p, t, tag, data, lines):
         raw = data["tdr_raw"]
         fault = raw >> 9 & 3
         expected.append(f"phy {data['action']} {fault if fault else 255} "
-                        f"{raw & 255 if fault else 255} {data['matched_raw'] if data['action'] == 13 else 255}")
+                        f"{raw & 255 if fault else 255} {data['matched_raw'] if data['action'] == 13 else 255} {raw}")
     if op in (3, 4):
         # The independent programmer remains the authority for the full image.
         commands = data["commands"]
@@ -292,10 +312,9 @@ def option_transcript(p, t, tag, data, lines):
             new = int.from_bytes(bytes.fromhex(data["readback_hex"][i:i+4]), "little")
             expected = [f"word {data['word']} {old} {new} 2"]
         elif commands == [4]:
-            expected = ["word 0 0 0 2"]
+            expected = ["word 0 0 0 2", "generation 1"]
         else:
-            require(len(body) == 1 and re.fullmatch(r"word \d+ \d+ \d+ 0",body[0]), "refused EEPROM launch")
-            expected = body
+            expected = [f"word {data['word']} 0 0 0"]
     if op == 5:
         expected = ["stimulus"]
         if data["state"] != 3:
@@ -331,4 +350,6 @@ def option_transcript(p, t, tag, data, lines):
         bootstrap = ["eeprom 4 0", "eeprom 4 4", "peer ready"] if data["bootstrap_commands"] else []
         expected = bootstrap + [f"eeprom {cmd} {address}"
                                 for cmd, address in zip(data["commands"], data["word_addresses"])]
+    if parallel and not silent:
+        expected.append(f"parallel reset {int(data.get('parallel_reset_required', False))}")
     require(body == expected, "optional target data mismatch")
