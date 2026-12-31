@@ -7,7 +7,9 @@ from io import StringIO
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -23,23 +25,58 @@ from lan925x_hil import main
 
 
 class Decision:
-    def __init__(self, clock, delay=1.5, answer=True, overrun=0, on_answer=None):
+    def __init__(self, clock, delay=1.5, answer=True, overrun=0, on_answer=None, skip=False):
         self.clock, self.delay, self.answer, self.overrun = clock, delay, answer, overrun
-        self.on_answer = on_answer
+        self.on_answer, self.skip = on_answer, skip
         self.shown = []
 
     def begin(self, challenge):
         self.shown.append(challenge)
         delay = self.delay(challenge) if callable(self.delay) else self.delay
         self.ready = self.clock() + delay
+        if self.skip:  # One long sleep instead of thousands of polls.
+            self.clock.wake = lambda: setattr(self.clock, "now", max(self.clock.now, self.ready))
 
     def poll(self):
         if self.clock() < self.ready:
             return None
-        self.clock.now += self.overrun
+        if self.overrun:
+            self.clock.now += self.overrun
         if self.on_answer:
             self.on_answer()
         return self.answer
+
+
+class Console:
+    """Host keyboard. `typed` arrives after the prompt, the first `y` was queued before it."""
+
+    def __init__(self, name, clock, typed):
+        self.name, self.clock, self.typed, self.buffer = name, clock, typed, "y\n"
+        clock.wake = self.type
+
+    def type(self):
+        self.clock.now += 0 if self.typed else 5  # Nothing else follows.
+        self.buffer, self.typed = self.buffer + self.typed, ""
+
+    def key(self):
+        key, self.buffer = self.buffer[0], self.buffer[1:]
+        return key
+
+    def flush(self, *_):
+        self.buffer = ""
+
+    def line(self, _, size):
+        data, self.buffer = self.buffer[:size], self.buffer[size:]
+        return data.encode()
+
+    def patches(self):
+        # A canonical POSIX terminal is readable only after a submitted line.
+        stream = SimpleNamespace(isatty=lambda: True, fileno=lambda: 0)
+        modules = dict(msvcrt=SimpleNamespace(kbhit=lambda: bool(self.buffer), getwch=self.key),
+                       termios=SimpleNamespace(tcflush=self.flush, TCIFLUSH=0),
+                       select=SimpleNamespace(select=lambda *_: ([0] if "\n" in self.buffer else [], [], [])))
+        return (patch.object(op, "os", SimpleNamespace(name=self.name, read=self.line)),
+                patch.object(op, "sys", SimpleNamespace(stdin=stream, stdout=stream)), patch.dict(sys.modules, modules))
 
 
 class OperatorTests(unittest.TestCase):
@@ -388,6 +425,31 @@ class OperatorTests(unittest.TestCase):
             for status in (work.status(), self.command_status(work)):
                 self.assertEqual((status["state"], status["recovery"]), ("closed", None))
 
+    def test_stop_during_publication_keeps_the_claim(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work = self.reviewed_session(root)
+            claim, owner = cb.fixture_claim(root, work.bundle, work.auth)
+            stop = root / "serial-stop"
+            publish = cb.publish_attended
+
+            def interrupt(*args):
+                publish(*args)
+                stop.touch()
+
+            with (patch.object(cb, "publish_attended", side_effect=interrupt),
+                  self.assertRaisesRegex(ValueError, "operator stop requested")):
+                self.finish(work)
+            self.assertEqual(c.read(claim), owner)
+            self.assertTrue((root / "review.json").exists())
+            status = work.status()
+            self.assertEqual((status["state"], status["recovery"]["reason"]), ("stopped", "stop requested"))
+            stop.unlink()
+            self.assertEqual(work.status()["next_action"], "finish the reviewed session")
+            self.finish(work)
+            self.assertFalse(claim.exists())
+            self.assertEqual(work.status()["state"], "closed")
+
     def test_finish_rechecks_marker_and_claim_before_release(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve() / "session"
@@ -730,6 +792,12 @@ class OperatorTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.serial(restart, peer, Decision(clock))
                 self.assertEqual(peer.opened, 0)
+                if fault == "draft":
+                    with self.assertRaises(FileExistsError):
+                        restart.run("admit")
+                    row["setup"]["rail_mv"] -= 1
+                    path.write_text(c.encode(row), encoding="utf-8")
+                    self.assertEqual(restart.status()["state"], "action-approval")
 
     def test_measurement_preserves_original_and_rejects_known_failure(self):
         for fault in ("failed", "changed", "malformed"):
@@ -775,6 +843,210 @@ class OperatorTests(unittest.TestCase):
                 self.assertEqual(n["outcome"], "expired" if late else "approved")
                 self.assertEqual((work.directory / "permit-2.json").exists(), not late)
                 self.assertEqual((work.directory / "request-2.json").exists(), not late)
+
+    def test_decision_with_the_default_clock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            scripted, _ = self.initial(Path(temp).resolve() / "session")
+            work = op.Workflow(scripted.directory, scripted.bundle, scripted.auth, self.cases)
+            work.run("admit")
+            choice = Decision(work.clock, delay=.4)
+            work.run("run", terminal=choice)
+            row = c.read(work.directory / "operator-decision-1.json")
+            self.assertEqual(row["outcome"], "approved")
+            self.assertGreaterEqual(row["decision_ns"] - row["displayed_ns"], 400_000_000)
+            self.assertEqual(work.status()["state"], "measurement")
+
+    def test_default_clock_advances_within_one_poll(self):
+        for old in (True, False):
+            with self.subTest(old=old), tempfile.TemporaryDirectory() as temp:
+                scripted, _ = self.initial(Path(temp).resolve() / "session")
+                clocks = fixture_transport.HostClocks()
+                work = clocks.load(op).Workflow(scripted.directory, scripted.bundle, scripted.auth, self.cases,
+                                                sleep=clocks.sleep, **(dict(clock=clocks.coarse) if old else {}))
+                work.run("admit")
+                choice = Decision(work.clock, delay=.4)
+                if old:
+                    with self.assertRaisesRegex(ValueError, "clock stalled"):
+                        work.run("run", terminal=choice)
+                else:
+                    work.run("run", terminal=choice)
+                self.assertEqual(work.status()["state"], "stopped" if old else "measurement")
+
+    def test_prompt_and_keys_fit_the_terminal(self):
+        cases = {"nt": {"y": "approved", "Y": "denied", "\r": "denied", " y": "denied"},
+                 "posix": {"y\n": "approved", " y\t\n": "approved", "Y\n": "denied", "\n": "denied", "y": "expired",
+                           # The first part of a long line looks like y.
+                           " " * 63 + "yes\n": "denied", "y" + " " * 63 + "n\n": "denied"}}
+        for name, keys in cases.items():
+            for typed, outcome in keys.items():
+                with self.subTest(name=name, typed=typed), tempfile.TemporaryDirectory() as temp:
+                    work, clock = self.initial(Path(temp).resolve() / "session")
+                    work.run("admit")
+                    system, streams, modules = Console(name, clock, typed).patches()
+                    out = StringIO()
+                    with system, streams, modules, redirect_stdout(out):
+                        if outcome == "approved":
+                            work.run("run")
+                        else:
+                            with self.assertRaisesRegex(ValueError, "denied, expired"):
+                                work.run("run")
+                    self.assertEqual(c.read(work.directory / "operator-decision-1.json")["outcome"], outcome)
+                    prompt = out.getvalue().splitlines()[1]
+                    self.assertTrue(prompt.startswith("Press y to" if name == "nt" else "Type y and press Enter to"),
+                                    prompt)
+
+    def slow_replay(self, clock, seconds):
+        evaluate = cb.attended_result
+
+        def slow(*args, **kwargs):
+            clock.now += seconds() if callable(seconds) else seconds
+            return evaluate(*args, **kwargs)
+
+        return patch.object(cb, "attended_result", side_effect=slow)
+
+    def attempt(self, path, root):
+        """The next request on the serial or the file path, and the call that runs it."""
+        if path == "serial":
+            work, clock, peer = self.after_admission(root)
+            return work, clock, peer, partial(self.serial, work, peer)
+        work, clock = self.initial(root / "session")
+        return work, clock, None, lambda choice: work.run("run", terminal=choice)
+
+    def test_reserve_covers_a_slower_replay_and_durable_records(self):
+        # The answer comes 20 ms before the limit, so its own two records end after it.
+        for first, second, record, completes in ((1.5, 3, .03, True), (.01, .01, .03, True),
+                                                 (1.5, 4, .01, False), (.01, .01, .2, False)):
+            for path in ("serial", "file"):
+                with (self.subTest(path=path, first=first, second=second, record=record),
+                      tempfile.TemporaryDirectory() as temp):
+                    work, clock, peer, run = self.attempt(path, Path(temp).resolve())
+                    n = work.status()["trial"]["request"]
+                    work.run("admit")
+                    replay = [first]
+                    choice = Decision(clock, delay=lambda row: row["available_s"] - .02, skip=True,
+                                      on_answer=lambda: replay.append(second))
+
+                    def timed(_):
+                        clock.now += record if len(replay) == 2 else 0
+
+                    with self.slow_replay(clock, lambda: replay[-1]), patch.object(c.os, "fsync", side_effect=timed):
+                        if completes:
+                            run(choice)
+                        else:
+                            with self.assertRaises(ValueError):
+                                run(choice)
+                    root = work.directory
+                    self.assertEqual(replay, [first, second])
+                    self.assertEqual(c.read(root / f"operator-decision-{n}.json")["outcome"], "approved")
+                    self.assertEqual(work.status()["state"], "measurement" if completes else "stopped")
+                    if path == "serial":
+                        self.assertEqual(len(peer.tx), 2 if completes else 1)
+                    else:
+                        self.assertEqual((root / "operator-issuance-1.json").exists(), completes)
+
+    def test_file_issuance_stores_the_checked_time(self):
+        for returned, result in ((59.999, 0), (60, 1), (60.001, 1)):
+            with self.subTest(returned=returned), tempfile.TemporaryDirectory() as temp:
+                work, clock = self.initial(Path(temp).resolve() / "session")
+                root = work.directory
+                work.run("admit")
+                choice = Decision(clock)
+                issue, stopping = cb.issue_request, work.stopping
+                issued = False
+
+                def slow_issue(*args):
+                    nonlocal issued
+                    issue(*args)
+                    clock.now = choice.ready - choice.delay + returned
+                    issued = True
+
+                def slow_stop():
+                    clock.now += .002 if issued else 0
+                    return stopping()
+
+                args = ["--campaign", "operator", "--workspace", str(root), "--bundle", "synthetic-bundle",
+                        "--bundle-digest", "a" * 64, "--step", "run", "--live"]
+                with (patch.object(cb, "session_paths", return_value=(root, {}, self.cases)),
+                      patch.object(cb, "binding", return_value=(work.bundle, work.auth)),
+                      patch.object(cb, "issue_request", side_effect=slow_issue),
+                      patch.object(work, "stopping", side_effect=slow_stop),
+                      patch.object(op, "Workflow", return_value=work), patch.object(op, "Terminal", return_value=choice),
+                      redirect_stdout(StringIO()), redirect_stderr(StringIO())):
+                    self.assertEqual(main(args), result)
+                receipt = root / "operator-issuance-1.json"
+                self.assertEqual(receipt.exists(), not result)
+                if not result:
+                    self.assertAlmostEqual(c.read(receipt)["issued_ns"] / 1e9, choice.ready - choice.delay + returned)
+                self.assertEqual(work.status()["state"], "stopped" if result else "measurement")
+
+    def test_available_time_excludes_the_replay_after_approval(self):
+        for path, window in (("serial", 8), ("file", 60)):
+            for late in (False, True):
+                with self.subTest(path=path, late=late), tempfile.TemporaryDirectory() as temp:
+                    work, clock, _, run = self.attempt(path, Path(temp).resolve())
+                    n = work.status()["trial"]["request"]
+                    work.run("admit")
+                    choice = Decision(clock, delay=lambda row: row["available_s"] - .025, overrun=.06 if late else 0,
+                                      skip=True)
+                    with self.slow_replay(clock, 1.5):
+                        if late:
+                            with self.assertRaises(ValueError):
+                                run(choice)
+                        else:
+                            run(choice)
+                    # The serial window has already paid for the greeting.
+                    shown = choice.shown[0]["available_s"]
+                    self.assertTrue(window - 3.7 < shown <= window - 3.5, shown)
+                    root = work.directory
+                    row = c.read(root / f"operator-decision-{n}.json")
+                    self.assertEqual(row["outcome"], "expired" if late else "approved")
+                    self.assertEqual((root / f"request-{n}.json").exists(), not late)
+                    # The recorded limit and the later issuance pass the replay.
+                    self.assertEqual(work.status()["state"], "stopped" if late else "measurement")
+                    if path == "file" and not late:
+                        issued = c.read(root / "operator-issuance-1.json")["issued_ns"]
+                        self.assertGreater(issued, row["deadline_ns"])
+                        self.assertLess(issued, row["displayed_ns"] + window*10**9)
+
+    def test_too_little_time_for_a_decision_uses_nothing_up(self):
+        for path, seconds in (("serial", 2.3), ("file", 28.3)):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temp:
+                work, clock, _, run = self.attempt(path, Path(temp).resolve())
+                work.run("admit")
+                before = {p.name: p.read_bytes() for p in work.directory.iterdir() if p.is_file()}
+                choice = Decision(clock)
+                with self.slow_replay(clock, seconds), self.assertRaisesRegex(ValueError, "too little time"):
+                    run(choice)
+                self.assertEqual(choice.shown, [])
+                self.assertEqual({p.name: p.read_bytes() for p in work.directory.iterdir() if p.is_file()}, before)
+                self.assertEqual(work.status()["state"], "action-approval")
+                run(choice)
+                self.assertEqual(work.status()["state"], "measurement")
+
+    def test_guided_session_refuses_the_import_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work, clock = self.initial(Path(temp).resolve() / "session", observe_only=True)
+            root = work.directory
+            work.run("admit")
+            work.run("run", terminal=Decision(clock))
+            args = ["--campaign", "equipment-import", "--workspace", str(root), "--request", "1"]
+            run = work.run
+            refused = []
+
+            def import_first(step):
+                # The import before collect has every export and would write the records.
+                error = StringIO()
+                with redirect_stderr(error), redirect_stdout(StringIO()):
+                    self.assertEqual(main(args), 1)
+                self.assertIn("--step status ", error.getvalue())
+                self.assertFalse((root / "equipment-records-1.json").exists())
+                refused.append(step)
+                run(step)
+
+            with patch.object(work, "run", side_effect=import_first):
+                self.collect(work, "admission")
+            self.assertEqual(refused, ["measure", "collect"])
+            self.assertEqual(work.status()["completed"], [1])
 
     def test_intrusive_denial_and_incomplete_prerequisite(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -851,6 +1123,8 @@ class OperatorTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         self.serial(work, peer, choice)
                 self.assertEqual(len(peer.tx), 1 if fault in ("edited", "review-edited") else 2)
+                if fault == "cancel":
+                    (root / "serial-stop").unlink()  # A stopped trial stays stopped without the file.
                 restart = op.Workflow(root, work.bundle, work.auth, self.cases, clock=clock, sleep=clock.sleep)
                 status = restart.status()
                 self.assertEqual(status["first_failure"], 2)

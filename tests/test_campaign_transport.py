@@ -1,11 +1,14 @@
 """Paired byte streams and a monotonic fake clock for the attended console."""
 
 from contextlib import redirect_stderr, redirect_stdout
+from importlib.util import module_from_spec, spec_from_file_location
+import inspect
 from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -38,6 +41,29 @@ class Clock:
     def sleep(self, seconds):
         self.now += seconds
         self.wake()
+
+
+class HostClocks:
+    """The two Windows clocks before Python 3.13, moved only by controlled sleeps."""
+
+    now = 1000.
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def coarse(self):
+        return int(self.now * 64) / 64
+
+    def fine(self):
+        return round(self.now, 7)
+
+    def load(self, module):
+        """A copy of the module whose default arguments use these clocks."""
+        spec = spec_from_file_location("timed_" + module.__name__, module.__file__)
+        copy = module_from_spec(spec)
+        with patch.object(time, "monotonic", self.coarse), patch.object(time, "perf_counter", self.fine):
+            spec.loader.exec_module(copy)
+        return copy
 
 
 class Peer:
@@ -600,6 +626,174 @@ class Transport(unittest.TestCase):
             self.assertEqual(main([*args, "--live"]), 1)
             transport.assert_not_called()
 
+    def test_wait_with_the_default_clock(self):
+        clock = inspect.signature(wire.serial_trial).parameters["clock"].default
+        exchange = wire.Exchange(None, clock, time.sleep, lambda: False, None)
+        for _ in range(40):
+            exchange.pause(clock() + 60)
+
+    def test_default_clock_advances_within_one_poll(self):
+        clocks = HostClocks()
+        timed = clocks.load(wire)
+
+        def wait(clock):
+            exchange = timed.Exchange(None, clock, clocks.sleep, lambda: False, None)
+            for _ in range(40):
+                exchange.pause(clock() + 60)
+
+        with self.assertRaisesRegex(ValueError, "clock stalled"):
+            wait(clocks.coarse)
+        wait(inspect.signature(timed.serial_trial).parameters["clock"].default)
+
+    def test_spawned_worker_shares_the_deadline_clock(self):
+        # The child imports this instead of pySerial and returns its own clock.
+        module = ("import time\n"
+                  "class Serial:\n"
+                  "    is_open = False\n"
+                  "    def __init__(self, **options): pass\n"
+                  "    def open(self): self.is_open = True\n"
+                  "    def read(self, size): return repr(time.perf_counter()).encode()\n"
+                  "    def close(self): self.is_open = False\n")
+        clock = inspect.signature(wire.serial_trial).parameters["clock"].default
+        with tempfile.TemporaryDirectory() as work:
+            Path(work, "serial.py").write_text(module, encoding="utf-8")
+            with patch.object(sys, "path", [work, *sys.path]):
+                stream = wire.SerialEndpoint("fake-endpoint")
+                try:
+                    stream.open(clock() + 60, lambda: None)
+                    before = clock()
+                    child = float(stream.call("read", None, clock() + 60, lambda: None))
+                    self.assertLessEqual(before, child)
+                    self.assertLessEqual(child, clock())
+                    # A deadline that has passed here has also passed there.
+                    stream.commands.send(("read", None, clock()))
+                    with self.assertRaisesRegex(OSError, "TimeoutError"):
+                        stream.reply("read", clock() + 60, lambda: None)
+                finally:
+                    stream.close(clock() + 60, lambda: None)
+
+    def test_replay_time_is_reserved_from_the_approval(self):
+        # Two replays of 1.5 s and the allowance leave 4.5 s for a separate
+        # permit. A third replay runs after it, before the confirmation.
+        for replay, published, sent in ((1.5, 4.4, 2), (1.5, 4.6, 1), (2.3, 0, 0)):
+            with self.subTest(replay=replay, published=published), tempfile.TemporaryDirectory() as work:
+                directory, _, _, peer, invoke = self.fixture(Path(work))
+                evaluate, approve = cb.attended_result, peer.clock.wake
+
+                def slow(*args, **kwargs):
+                    peer.clock.now += replay
+                    return evaluate(*args, **kwargs)
+
+                def publish():
+                    if peer.clock() >= started + published:
+                        approve()
+
+                call = peer.call
+
+                def timed(action, data, until, cancel):
+                    nonlocal started
+                    if data == wire.SELECTOR:
+                        started = peer.clock()
+                    return call(action, data, until, cancel)
+
+                started = float("inf")
+                peer.call, peer.clock.wake = timed, publish
+                with patch.object(cb, "attended_result", side_effect=slow):
+                    if sent == 2:
+                        invoke()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "stopped" if sent else "too little time"):
+                            invoke()
+                self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION][:sent])
+                if sent == 1:
+                    self.assertAlmostEqual(peer.clock(), started + 4.5 + .01)
+                if not sent:
+                    # Nothing is used up. The same admission can run once the replay is faster.
+                    self.assertEqual(peer.opened, 0)
+                    self.assertFalse((directory / "transport-2.jsonl").exists())
+                    published = 0
+                    invoke()
+                    self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION])
+
+    def test_permit_found_after_a_late_wake_is_refused(self):
+        # The permit appears during one long wait. Only the time when the
+        # runner wakes and finds it differs.
+        for wake, sent in ((-.001, 2), (0, 1), (.001, 1), (.101, 1)):
+            with self.subTest(wake=wake), tempfile.TemporaryDirectory() as work:
+                directory, _, _, peer, invoke = self.fixture(Path(work))
+                evaluate, approve, call = cb.attended_result, peer.clock.wake, peer.call
+                limit = float("inf")
+
+                def slow(*args, **kwargs):
+                    peer.clock.now += 1.5
+                    return evaluate(*args, **kwargs)
+
+                def limited(action, data, until, cancel):
+                    nonlocal limit
+                    limit = until
+                    return call(action, data, until, cancel)
+
+                def publish():
+                    if (directory / "pending-permit-2.json").exists():
+                        peer.clock.now = limit + wake
+                        approve()
+
+                peer.call, peer.clock.wake = limited, publish
+                with patch.object(cb, "attended_result", side_effect=slow):
+                    if sent == 2:
+                        invoke()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "stopped"):
+                            invoke()
+                self.assertTrue((directory / "permit-2.json").exists())
+                self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION][:sent])
+                self.assertEqual((peer.opened, peer.closed), (1, 1))
+                self.assertEqual((directory / "request-2.json").exists(), sent == 2)
+                events = [row["event"] for row in c.import_records(directory / "transport-2.jsonl")]
+                self.assertEqual(events[-1], "captured" if sent == 2 else "stopped")
+                self.assertEqual("issued" in events, sent == 2)
+
+    def test_pending_permit_shows_its_limit_to_another_process(self):
+        seen = []
+        for replay in (.5, 1.5):
+            with self.subTest(replay=replay), tempfile.TemporaryDirectory() as work:
+                directory, _, _, peer, invoke = self.fixture(Path(work))
+                evaluate, approve = cb.attended_result, peer.clock.wake
+                pending = directory / "pending-permit-2.json"
+                found = None
+
+                def slow(*args, **kwargs):
+                    peer.clock.now += replay
+                    return evaluate(*args, **kwargs)
+
+                def publish():
+                    # Use nearly all the time shown. approve() reads only the authorization.
+                    nonlocal found
+                    if pending.exists() and found is None:
+                        found = peer.clock()
+                        peer.clock.now = (c.read(pending)["deadline_ns"] - 20_000_000) / 1e9
+                        approve()
+
+                peer.clock.wake = publish
+                with patch.object(cb, "attended_result", side_effect=slow):
+                    invoke()
+                self.assertEqual(peer.tx, [wire.SELECTOR, CONFIRMATION])
+                row = c.read(pending)
+                selector = next(event["monotonic_ns"] for event in c.import_records(directory / "transport-2.jsonl")
+                                if event["event"] == "write")
+                self.assertEqual(row["file"], "permit-2.json")
+                self.assertAlmostEqual((row["deadline_ns"] - selector) / 1e9, 7.5 - 2*replay)
+                self.assertAlmostEqual(row["available_s"], row["deadline_ns"] / 1e9 - (found - wire.POLL))
+                self.assertEqual(row["authorization"], c.read(directory / "permit-2.json"))
+                seen.append(row["authorization"])
+        # The timing stays outside the approved object and its digest.
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[0].keys(), {"bundle", "operator", "actions", "request", "through_admission"})
+        before = time.perf_counter_ns()
+        other = subprocess.check_output([sys.executable, "-I", "-c", "import time; print(time.perf_counter_ns())"],
+                                        timeout=30)
+        self.assertTrue(before <= int(other) <= time.perf_counter_ns())
+
     def test_worker_deadline_and_native_cleanup(self):
         events = []
 
@@ -628,7 +822,7 @@ class Transport(unittest.TestCase):
             requests.append(("close", None, 3))
             replies = []
             with patch.dict(sys.modules, {"serial": SimpleNamespace(Serial=FakeSerial)}), \
-                    patch.object(wire.time, "monotonic", return_value=1):
+                    patch.object(wire.time, "perf_counter", return_value=1):
                 wire.serial_worker("fake", SimpleNamespace(recv=iter(requests).__next__),
                                    SimpleNamespace(send=replies.append))
             if expired:

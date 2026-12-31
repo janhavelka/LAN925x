@@ -151,7 +151,11 @@ python tools/lan925x_hil.py --campaign equipment-import --workspace $session --r
 Add `--equipment` when inspecting and issuing the file request, or
 when selecting the serial workflow. A model uses the same flag with
 `--campaign issue`. This binds the acquisition requirement to the
-issued request and, for attended work, its permit.
+issued request and, for attended work, its permit. The import refuses a
+request issued without the option, and the same request cannot be issued
+again. In a [guided session](campaign-rehearsal.md#guided-operator-workflow)
+use the `measure` and `collect` steps. The import command refuses a
+guided request.
 Place only the planned files in `equipment-N/` within the private session.
 Use one directory per request. Import
 uses the current admission and issued request at the end of

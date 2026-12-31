@@ -18,9 +18,28 @@ FINAL_REPLY_MS = 50
 OPEN = 2
 GREETING = 2
 CONFIRM = 8  # Host budget starts before selector TX. Firmware allows ten seconds.
+MIN_DECISION = 3  # Required before opening. The greeting still comes off it, normally milliseconds.
+ISSUE_ALLOWANCE = .5  # Up to seven durable records and the dispatch after the answer.
 CLOSE = 1
 SELECTOR = b"campaign\n"
 HELLO = re.compile(rb"campaign ([0-9a-f]{64}) ([1-9][0-9]{0,9}) ([1-9][0-9]{0,19}) 0\r?")
+
+
+# Deadlines use time.perf_counter. Before Python 3.13 time.monotonic advances
+# in 15.6 ms steps on Windows, longer than one POLL. The spawned worker compares
+# the parent's deadlines, so the clock needs one reference point in all processes.
+
+
+def replay_reserve(window, measured):
+    """Time to keep after the decision, when the measured checks run again.
+
+    Twice the measurement covers the repeated input checks and a slower second
+    replay. ISSUE_ALLOWANCE covers the durable records and the dispatch. A
+    longer delay still meets the hard limit of the window.
+    """
+    reserve = 2 * measured + ISSUE_ALLOWANCE
+    c.require(window - reserve >= MIN_DECISION, "evidence replay leaves too little time for the decision")
+    return reserve
 
 
 def serial_worker(endpoint, inputs, outputs):
@@ -36,7 +55,7 @@ def serial_worker(endpoint, inputs, outputs):
                     closing, port = port, None
                     if closing is not None and closing.is_open:
                         closing.close()
-                elif failed or time.monotonic() >= until:
+                elif failed or time.perf_counter() >= until:
                     raise TimeoutError()
                 elif action == "open" and port is None:
                     import serial
@@ -45,14 +64,14 @@ def serial_worker(endpoint, inputs, outputs):
                     port.dtr = False
                     port.rts = False
                     port.port = endpoint
-                    if time.monotonic() >= until:
+                    if time.perf_counter() >= until:
                         raise TimeoutError()
                     port.open()
                 elif action == "read":
                     result = port.read(CHUNK)
                 elif action == "write":
-                    port.write_timeout = max(0, until - time.monotonic())
-                    if time.monotonic() >= until:
+                    port.write_timeout = max(0, until - time.perf_counter())
+                    if time.perf_counter() >= until:
                         raise TimeoutError()
                     result = port.write(value)
                 else:
@@ -87,7 +106,7 @@ class SerialEndpoint:
 
     def reply(self, action, until, cancel):
         while True:
-            remaining = until - time.monotonic()
+            remaining = until - time.perf_counter()
             if remaining <= 0:
                 raise TimeoutError("serial worker deadline")
             cancel()
@@ -110,7 +129,7 @@ class SerialEndpoint:
 
     def call(self, action, value, until, cancel):
         cancel()
-        if time.monotonic() >= until:
+        if time.perf_counter() >= until:
             raise TimeoutError("serial worker deadline")
         self.commands.send((action, value, until))
         return self.reply(action, until, cancel)
@@ -127,13 +146,13 @@ class SerialEndpoint:
                     self.call("close", None, until - .25, cancel)
                 except (OSError, EOFError) as failure:
                     error = failure
-                self.child.join(max(0, until - .25 - time.monotonic()))
+                self.child.join(max(0, until - .25 - time.perf_counter()))
         finally:
             for pipe in (*self.child_pipes, self.commands, self.replies):
                 pipe.close()
             if self.child.pid is not None and self.child.is_alive():
                 self.child.kill()
-                self.child.join(max(0, until - time.monotonic()))
+                self.child.join(max(0, until - time.perf_counter()))
                 reason = ("serial worker forced close" if not self.child.is_alive()
                           else "serial worker retirement unconfirmed")
                 raise OSError(f"{error}, {reason}" if error else reason) from error
@@ -316,7 +335,7 @@ class Exchange:
 
 
 def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
-                 factory=None, clock=time.monotonic, sleep=time.sleep, stopped=None, equipment=False,
+                 factory=None, clock=time.perf_counter, sleep=time.sleep, stopped=None, equipment=False,
                  approve=None, validate=None):
     settings = c.read(directory / "serial-endpoint.json")
     c.require(type(endpoint) is str and endpoint.strip() and endpoint == endpoint.strip()
@@ -348,6 +367,7 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
     issued = directory / f"request-{number}.json"
     c.require(not any(path.exists() for path in (issued, journal, pending, permit, capture)),
               "serial attempt already reserved, approved or issued")
+    replayed = clock()
     history = cb.sha256()
     boots = set()
     for row in cb.checked_records(directory / "private.jsonl"):
@@ -366,6 +386,7 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
     placeholder = next(i for i in range(1, len(boots) + 2) if i not in boots)
     test = admit(placeholder, f"campaign {bundle['seal']} {p['firmware']} {placeholder} 0")
     cb.attended_result(directory, bundle, auth, cases, issue=True, pending=(test,))
+    reserve = replay_reserve(CONFIRM, clock() - replayed)
     stop_file = directory / "serial-stop"
     if stopped is None:
         stopped = stop_file.exists
@@ -410,18 +431,25 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             line = request["commands"][1].encode("ascii") + b"\n"
             c.require(not permit.exists(), "permit predates serial greeting review")
             authorization = cb.permit_for(auth, bundle, request, prefix)
-            c.write(pending, dict(file=permit.name, authorization=authorization), durable=True)
+            decide_by = handshake - reserve
+            # A separate publisher has no other view of the reserve.
+            c.write(pending, dict(file=permit.name, authorization=authorization,
+                                  available_s=max(0, decide_by - clock()), deadline_ns=round(decide_by * 1e9)),
+                    durable=True)
             log("awaiting-permit")
+
             def poll():
-                c.require(not exchange.read(handshake), "unexpected bytes before confirmation")
-                exchange.pause(handshake)
+                c.require(not exchange.read(decide_by), "unexpected bytes before confirmation")
+                exchange.pause(decide_by)
 
             decision = {}
             if approve is not None:
-                decision["decision"] = approve(request, authorization, handshake, poll)
+                decision["decision"] = approve(request, authorization, decide_by, poll)
             while not permit.exists():
                 poll()
-            exchange.check(handshake)
+            # A late wake can find a separate permit after its limit. The operator's
+            # answer has met it already, only its durable records may end later.
+            exchange.check(decide_by if approve is None else handshake)
             # A separately produced permit must still cover the current journal.
             current, current_prefix = cb.attended_result(directory, bundle, auth, cases, issue=True)
             if equipment:

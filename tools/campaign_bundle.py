@@ -791,7 +791,8 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False, *, e
     closed = review.exists()
     c.require(not closed or (finish and endpoint is None), "attended profile closed")
     claim, owner = fixture_claim(directory, bundle, auth)
-    if guided_session(directory):
+    guided = guided_session(directory)
+    if guided:
         c.require(finish, "continue through the guided operator workflow")
         from campaign_operator import Workflow
         Workflow(directory, bundle, auth, cases).run("finish")
@@ -814,6 +815,8 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False, *, e
         retain_report(review, marker)
         c.require(summary["first_failure"] is None, "profile stopped; retain records for independent recovery")
         c.require(c.read(claim) == owner, "fixture claim changed before release")
+        # The first check ran before the publication, which can take a while.
+        c.require(not guided or not (directory / "serial-stop").exists(), "operator stop requested")
         claim.unlink()
         print("Profile compared; physical review required")
         return

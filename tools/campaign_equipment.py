@@ -2,7 +2,7 @@
 
 from collections import deque
 from itertools import chain
-from os import scandir
+from os import fstat, scandir
 import re
 
 import campaign as c
@@ -201,9 +201,12 @@ def export_reader(directory):
         path = directory / name
         c.require(path.is_file() and path.resolve() == path, "missing or linked equipment export")
         with path.open("rb") as stream:
-            raw = stream.read(MAX_EXPORT + 1)
+            # A fixed MAX_EXPORT request allocates 8 MB for every small file.
+            size = fstat(stream.fileno()).st_size
+            raw = stream.read(min(size, MAX_EXPORT) + 1)
         total += len(raw)
         c.require(0 < len(raw) <= MAX_EXPORT and total <= MAX_TOTAL, "empty or oversized equipment export")
+        c.require(len(raw) == size, "equipment export changed while reading")
         fingerprints[name] = cb.sha256(raw).hexdigest()
         return raw if binary else c.decode(raw.decode("utf-8"))
 
@@ -433,7 +436,7 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0, mea
     return result, dict(event="restore", tag=tag, **restore)
 
 
-def import_trial(directory, bundle, number, cases):
+def import_trial(directory, bundle, number, cases, *, guided=False):
     c.require("excluded" not in contract(bundle, number), "equipment trial is excluded")
     trial = bundle["requests"][number-1]
     log = directory / "private.jsonl"
@@ -447,6 +450,9 @@ def import_trial(directory, bundle, number, cases):
     c.require(admission["event"] == "admit" and request["event"] == "request"
               and request["tag"]["request"] == number and request.get("acquisition") == "equipment",
               "equipment import needs the current request issued with --equipment")
+    if request.get("workflow") == "operator" and not guided:
+        # An early import would leave the records file and fail the only collect attempt.
+        raise ValueError("guided session, --campaign operator --step status shows the next step, not equipment-import")
     result, restored = evidence(directory, bundle, trial, admission, request)
     lengths = [len(c.encode(row)) + 1 for row in (result, restored)]
     c.require(max(lengths) <= 5_000_000 and count + 2 <= cb.MAX_RECORDS

@@ -166,6 +166,19 @@ been qualified.
   then. A closed session keeps its status after another session claims
   the fixture. Repeat rehearsal and freeze the changed campaign inputs
   before attended work.
+- Campaign waits and decisions use `time.perf_counter`. With the coarse
+  Windows `time.monotonic` before Python 3.13 about one wait in three
+  stopped the session. The approval prompt and a separate permit now leave
+  time for the replay and the durable records before confirmation. The
+  runner refuses a permit it finds later. It refuses before it opens the
+  port if less than three seconds would remain.
+- `pending-permit-N.json` shows this limit for a separate publisher as
+  `available_s` and `deadline_ns`. The approved object is unchanged.
+- Guided file issuance stores the time that it checked. The guided
+  `finish` checks for `serial-stop` again before it releases the claim.
+  The approval prompt fits the keyboard input of the platform.
+- `equipment-import` refuses a request of the guided workflow, where its
+  records file made the later `collect` step fail.
 - A byte-order mismatch, READY loss or clock regression now revokes
   earlier validation. Callers must advance the generation and repeat
   startup after a chip, digital or core reset or a possible EEPROM reload.

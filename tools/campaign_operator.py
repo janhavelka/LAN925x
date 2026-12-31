@@ -9,7 +9,7 @@ import campaign_bundle as cb
 from campaign_capture import transcript
 from campaign_equipment import contract, evidence, export_reader, import_trial
 from campaign_fixture import declared_profile
-from campaign_transport import CONFIRM, append_private, check_capture, serial_trial
+from campaign_transport import CONFIRM, append_private, check_capture, replay_reserve, serial_trial
 
 
 FILE_DECISION_S = 60
@@ -60,7 +60,8 @@ def check_decision(directory, auth, request, permit):
     if "transport" not in request and (directory / f"request-{number}.json").exists():
         receipt = c.read(directory / f"operator-issuance-{number}.json")
         c.require(receipt == dict(decision=decision, issued_ns=receipt["issued_ns"])
-                  and type(receipt["issued_ns"]) is int and times[1] <= receipt["issued_ns"] < times[2],
+                  and type(receipt["issued_ns"]) is int
+                  and times[1] <= receipt["issued_ns"] < times[0] + limit * 1_000_000_000 + 1,
                   "changed or expired file issuance")
     return decision
 
@@ -85,7 +86,8 @@ class Terminal:
         else:
             import termios
             termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
-        print("Enter y to approve this request or n to deny it.", flush=True)
+        print("Press y to approve this request or any other key to deny it." if os.name == "nt" else
+              "Type y and press Enter to approve this request. Any other line denies it.", flush=True)
 
     def poll(self):
         if os.name == "nt":
@@ -99,12 +101,14 @@ class Terminal:
             import select
             if not select.select([sys.stdin], [], [], 0)[0]:
                 return None
-            value = os.read(sys.stdin.fileno(), 64).decode("ascii", errors="replace").strip()
+            value = os.read(sys.stdin.fileno(), 64).decode("ascii", errors="replace")
+            # A longer line arrives in parts. Its first part must not approve.
+            value = value.strip() if value.endswith("\n") else ""
         return value == "y"
 
 
 class Workflow:
-    def __init__(self, directory, bundle, auth, cases, *, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, directory, bundle, auth, cases, *, clock=time.perf_counter, sleep=time.sleep):
         self.directory, self.bundle, self.auth, self.cases = directory, bundle, auth, cases
         self.clock, self.sleep = clock, sleep
         self.raw = directory / "private.jsonl"
@@ -363,6 +367,7 @@ class Workflow:
         approval = self.directory / f"permit-{n}.json"
         c.require(not decision.exists() and not approval.exists(), "request already decided")
         displayed = self.clock()
+        decided = None
         outcome = "interrupted"
         try:
             terminal.begin(dict(request=n, case=request["tag"]["case"], boot=request["tag"]["boot"],
@@ -375,7 +380,8 @@ class Workflow:
                 answer = terminal.poll()
                 if answer is not None:
                     c.require(type(answer) is bool, "invalid operator response")
-                    outcome = ("approved" if answer else "denied") if self.clock() < deadline else "expired"
+                    decided = self.clock()
+                    outcome = ("approved" if answer else "denied") if decided < deadline else "expired"
                     break
                 before = self.clock()
                 poll()
@@ -388,10 +394,11 @@ class Workflow:
             row = dict(fixture=self.auth["fixture_ref"], boot=request["tag"]["boot"],
                        permit=c.digest(permit), preparation=c.digest(prepared), outcome=outcome,
                        displayed_ns=round(displayed*1e9),
-                       decision_ns=round(self.clock()*1e9), deadline_ns=round(deadline*1e9))
+                       decision_ns=round((self.clock() if decided is None else decided)*1e9),
+                       deadline_ns=round(deadline*1e9))
             c.write(decision, row, durable=True)
-        c.require(outcome == "approved" and self.clock() < deadline and not self.stopping(),
-                  "operator decision denied, expired or interrupted")
+        # The deadline ends the decision. The callers limit the work after it.
+        c.require(outcome == "approved" and not self.stopping(), "operator decision denied, expired or interrupted")
         c.write(approval, permit, durable=True)
         return c.digest(row)
 
@@ -433,7 +440,7 @@ class Workflow:
                     c.write(self.directory / f"operator-measurement-{n}.json",
                             dict(request=c.digest(request), measurement=result["measurement"]), durable=True)
                 else:
-                    result = import_trial(self.directory, self.bundle, n, self.cases)
+                    result = import_trial(self.directory, self.bundle, n, self.cases, guided=True)
                     c.require(self.records() == records, "private records changed during restoration")
                     for row in result:
                         append_private(self.directory, row)
@@ -468,7 +475,9 @@ class Workflow:
             c.write(self.admission_path(n), saved, durable=True)
             return
         c.require(step == "run", "unknown operator step")
+        replayed = self.clock()
         draft, declared_endpoint = self.check_draft(trial, records, saved)
+        replay = self.clock() - replayed
         c.require((declared_endpoint or {}).get("endpoint") == endpoint, "select the admitted endpoint for this request")
         terminal = terminal or Terminal()
         if endpoint is not None:
@@ -478,12 +487,14 @@ class Workflow:
                          approve=lambda req, perm, until, poll: self.decide(req, perm, until, poll, terminal, saved))
             return
         c.require(not trial["send"], "firmware request requires the admitted serial endpoint")
+        reserve = replay_reserve(FILE_DECISION_S, replay)
         append_private(self.directory, draft)
         request, prefix = cb.attended_result(self.directory, self.bundle, self.auth, self.cases, issue=True)
         request.update(workflow="operator", acquisition="equipment")
         until = self.clock() + FILE_DECISION_S
-        approval = self.decide(request, cb.permit_for(self.auth, self.bundle, request, prefix), until,
-                               lambda: self.sleep(min(POLL_S, max(0, until - self.clock()))), terminal, saved)
+        decide_by = until - reserve
+        approval = self.decide(request, cb.permit_for(self.auth, self.bundle, request, prefix), decide_by,
+                               lambda: self.sleep(min(POLL_S, max(0, decide_by - self.clock()))), terminal, saved)
         current, current_prefix = cb.attended_result(self.directory, self.bundle, self.auth, self.cases, issue=True)
         self.check_inputs(saved, c.read(self.directory / "operator-admission.json"), None,
                           history_digest(self.records()[:-1]))
@@ -492,9 +503,10 @@ class Workflow:
                   and cb.check_permit(self.directory, self.auth, self.bundle, n, request, prefix) == approval
                   and self.clock() < until and not self.stopping(), "file authority, admission or timing changed")
         cb.issue_request(self.directory, self.bundle, self.auth, claim, owner, request, prefix)
-        c.require(self.clock() < until and not self.stopping(), "file issuance stopped or late")
+        issued = self.clock()
+        c.require(issued < until and not self.stopping(), "file issuance stopped or late")
         c.write(self.directory / f"operator-issuance-{n}.json",
-                dict(decision=approval, issued_ns=round(self.clock()*1e9)), durable=True)
+                dict(decision=approval, issued_ns=round(issued*1e9)), durable=True)
         append_private(self.directory, request)
 
 

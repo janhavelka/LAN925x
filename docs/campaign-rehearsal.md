@@ -164,15 +164,38 @@ rehearsal before adding builds. Budget separately for the matrix and
 the original exports. The importer bounds each export at 8 MB and
 the exports for one acquisition at 32 MB.
 
-The [scripted timing evidence](reports/prompt_92.md#local-verification)
-measured 1.430 to 7.956 simulated seconds from run start through
-confirmation. In the near-expiry run the selector window took 7.918
-seconds, including 7.735 seconds for the decision. Capture and close took
-14.997 more simulated seconds. Keep setup and review outside these
-approval windows. The [integrated run](reports/prompt_93.md) took 18.480
+The [scripted timing evidence](reports/prompt_93.md#integrated-controls-and-timing)
+measured 1.430 to 7.423 simulated seconds from run start through
+confirmation. In the near-expiry run the selector window took 7.385
+seconds, including 7.202 seconds for the decision. Capture and close took
+15.010 more simulated seconds. Keep setup and review outside these
+approval windows. The [integrated run](reports/prompt_93.md) took 18.490
 simulated seconds from the start of the serial step through close with a
 3.350-second decision delay. Budget separately for acquisition, restoration
 and independent review on the actual equipment. A late decision must expire.
+
+A real session leaves less time for the decision. After each approval the
+runner replays all earlier evidence and checks the inputs again within the
+eight seconds. It measures this work before opening the port and reserves
+twice the measured time. Another half second covers the durable records
+and the dispatch after the answer. The prompt shows the rest as
+`available_s`. A [separately published permit](#serial-firmware-capture)
+has the same limit. The greeting also takes its time from this window,
+normally milliseconds. On the quiet development PC one replay took 1.0 to
+1.1 seconds with 267 completed compatibility requests. The prompt before the
+last request showed 5.4 to 5.5 seconds. An approval at that limit was
+confirmed at most 6.5 seconds after the selector. With 59 completed
+requests the prompt showed 7.1 seconds. While large builds ran beside the
+session, one replay took 13 to 23 seconds and the runner refused the
+request. Run nothing else on the PC during a session.
+
+Every replay reads the original exports again. With 1 MB per request the
+last prompt showed 5.0 seconds. With 8 MB per request the replay took
+3.3 seconds and the runner refused the last request. It refuses if less than
+three seconds would remain, before it opens the port or reserves the
+attempt, so the same admission can run later. Plan the export sizes and
+the PC for the last request of a session. A file request makes the same
+reservation within its 60 seconds.
 
 ## Attended use
 
@@ -209,6 +232,9 @@ Use `operator-admission.json` for a file-only trial with a complete
 independent admission. For a firmware trial use `serial-admission.json`
 with null boot and greeting, and the reviewed `serial-endpoint.json`.
 The preview validates the draft and binds it to the current evidence.
+Leave the draft and the endpoint file unchanged after `admit`. An edit shows
+`stopped` and `admit` cannot be repeated. Only the exact admitted content
+continues.
 
 ```powershell
 python tools/lan925x_hil.py @handoff --step admit
@@ -224,8 +250,13 @@ and issuance must finish within 60 seconds. Keep `operator-issuance-N.json`
 with the decision and permit. It binds the original decision digest and
 issuance time even before a measurement arrives. The firmware path
 opens the admitted endpoint and sends the passive selector once. It
-displays the actual boot and request with the eligible actions. Enter
-`y` to approve the displayed request or `n` to deny it. Use an interactive
+displays the actual boot and request with the eligible actions. Only a
+lowercase `y` approves the displayed request. On Windows the first key
+decides without Enter, and any other key denies the request. On Linux and
+macOS type `y` and press Enter. The runner reads the submitted line and
+ignores spaces around the `y`. Any other line, also an empty one, denies
+the request. A `y` without Enter lets it expire. A denied or expired
+request stops the trial for good. Use an interactive
 terminal for input and output. Keys queued before the challenge finishes
 printing are discarded. The host retains its eight-second window
 from selector start through confirmation. The firmware retains its
@@ -243,6 +274,11 @@ equipment procedure, then enter the observed restoration fields and
 collect both records. Collection checks that the measurement still
 matches. The operator and reviewer use different names. The reviewer
 signs the exact restored evidence at the boundary before the next request.
+
+`measure` and `collect` are single attempts. First check that every planned
+file is in `equipment-N` and, for `collect`, that every restoration field is
+filled. A missing file or field stops the trial for good. These steps
+replace `equipment-import`, which refuses a guided request.
 
 ```powershell
 python tools/lan925x_hil.py @handoff --step measure
@@ -264,6 +300,10 @@ effects even when no response arrived. Retain the decisions, claim,
 transcript and original equipment records. Use the independent stop for
 equipment. The `serial-stop` file additionally requests host-side
 cancellation. A failed or uncertain trial stays stopped.
+If the file is left over after the last reviewed restoration, the
+independent reviewer may remove it once the reason for the stop is
+resolved. It must be gone before `finish`. Removing it never continues a
+stopped trial.
 
 ### File issuance
 
@@ -307,8 +347,13 @@ case must pass on the same fixture.
 Run the file workflow once per fresh admission with the retained seal.
 
 ```powershell
-python tools/lan925x_hil.py --campaign attend --live --workspace C:/esp/build/campaign-run/sessions/RUN --bundle C:/esp/build/campaign-run/campaign-bundle.json --bundle-digest REVIEWED_SEAL
+python tools/lan925x_hil.py --campaign attend --live --equipment --workspace C:/esp/build/campaign-run/sessions/RUN --bundle C:/esp/build/campaign-run/campaign-bundle.json --bundle-digest REVIEWED_SEAL
 ```
+
+`--equipment` binds the request to the [export import](campaign-baseline.md#import-independent-equipment-exports).
+The import refuses a request issued without it, and the same request cannot
+be issued again. Keep the option with `--inspect` and `--port`. Only
+`--finish` runs without it.
 
 For manual file issuance, use the passive `campaign`
 console selector to obtain the boot greeting for a firmware trial. The
@@ -362,9 +407,21 @@ quiet, ready console once after checking the bundle, fixture, claim,
 prerequisites and admission. Opening and checking for queued input have
 a two-second budget. The separate two-second greeting budget starts
 before the one `campaign` line. The runner records the actual greeting
-and writes `pending-permit-N.json` for the separate approval. The
-request digest includes `"transport": "serial"` alongside the usual
-`event`, `tag` and `commands` fields. Check it against the planned
+and writes `pending-permit-N.json` for the separate approval. Next to
+`file` and `authorization` this file shows the time for the permit.
+`available_s` is the rest in seconds when the file was written.
+`deadline_ns` is the limit on the runner's clock. Another Python process
+on the same PC can compare it with `time.perf_counter_ns()`. This is
+QueryPerformanceCounter on Windows and `CLOCK_MONOTONIC` on Linux, with
+one reference point for all processes. The value is not valid on another
+PC, after a restart or in a separate Linux time namespace. The runner
+looks for the permit about every 10 milliseconds and must find it before
+the limit. Leave time for that and for writing the file. A permit found
+later stops the attempt before confirmation, even if it was written in
+time. The timing is not part of the approved object or its digest. The
+request digest includes `"transport": "serial"` and
+`"acquisition": "equipment"` alongside the usual `event`, `tag` and
+`commands` fields. Check it against the planned
 commands with the actual boot from the admission. An authorized process
 publishes the approved `authorization` object as `permit-N.json`
 atomically. An existing permit before the greeting is refused.
@@ -376,7 +433,8 @@ one confirmation. Both manual and guided issuance compare the persisted
 history through the appended request with the approved admission and
 expected request. A mismatch stops the attempt before confirmation.
 Keep the claim, request and stopped journal. The host allows eight
-seconds from selector start through confirmation. The [guided workflow](#guided-operator-workflow)
+seconds from selector start through confirmation. The runner must find the
+permit before the time [reserved for the replay](#rehearse-and-freeze). The [guided workflow](#guided-operator-workflow)
 includes the terminal decision in this window. Keep each guided session
 on that path through independent review and closure.
 
@@ -444,8 +502,9 @@ other closed sessions, also after `review.json` exists. A deleted, cut or
 changed file in `campaign-review` is replaced before the claim is
 released. The marker must match the replay first. Guided status continues
 to prescribe `finish` until the release. A `serial-stop` file blocks the
-guided `finish`, and status shows `stopped` with that request while the
-claim is held. A failed session keeps its claim for independent recovery.
+guided `finish`, also when it appears while the reports are published.
+Status shows `stopped` with that request while the claim is held. Repeat
+`finish` after the reviewer has removed the file. A failed session keeps its claim for independent recovery.
 
 The reports remain comparison records until the independent physical
 review under 94. The operator checks the archived evidence before
