@@ -65,7 +65,9 @@ def source_inputs():
                 "docs/reference/boards.md", "docs/reference/README.md", ".github/workflows/ci.yml",
                 "docs/prompts/COMMON.md", "docs/prompts/COVERAGE.md", "docs/prompts/SEQUENCE.json",
                 "docs/reference/chip-inventory.json", "docs/reference/sources.json",
-                "docs/reports/prompt_64.md", "docs/reports/prompt_86.md", "docs/reports/prompt_87.md")
+                "docs/reports/prompt_64.md", "docs/reports/prompt_86.md", "docs/reports/prompt_87.md",
+                "docs/reports/prompt_88.md", "docs/reports/prompt_89.md", "docs/reports/prompt_90.md",
+                "docs/reports/prompt_91.md", "docs/reports/prompt_92.md")
     paths = {c.ROOT / name for name in explicit}
     for directory in roots:
         for parent, subdirs, files in walk(c.ROOT / directory):
@@ -319,9 +321,19 @@ def image_pair(base, flags, expected=None):
 
 def firmware_inputs(catalog_path, bundles, cases):
     catalog = c.read(catalog_path)
-    c.keys(catalog, ("toolchains", "images", "fixtures"), "firmware catalogue")
+    fields = ("toolchains", "images", "fixtures")
+    if "provenance" in catalog:
+        fields += ("provenance",)
+    c.keys(catalog, fields, "firmware catalogue")
     tools = catalog["toolchains"]
     check_tools(tools)
+    provenance = {}
+    if "provenance" in catalog:
+        paths = catalog["provenance"]
+        keys = ("sdk_config_sha256", "sdk_dependencies_sha256", "component_sha256")
+        c.keys(paths, keys, "firmware provenance catalogue")
+        provenance = {key: file_hash(catalog_path.parent / paths[key]) for key in keys}
+        c.require(all(digest == tools[key] for key, digest in provenance.items()), "changed firmware provenance")
     c.keys(catalog["images"], set(bundles) | set(CONTROLS), "missing or unknown firmware configuration")
 
     def checked_image(row):
@@ -369,7 +381,7 @@ def firmware_inputs(catalog_path, bundles, cases):
         else:
             c.require(image == result["driver-absent"], "equipment profile requires the driver-absent image")
         fixtures[bundle["seal"]] = image
-    return tools, result, fixtures
+    return tools, result, fixtures, provenance
 
 
 def baseline_flags(bundle):
@@ -393,7 +405,7 @@ def check_reports(directory, outputs):
     return fingerprints
 
 
-def freeze_campaign(directory, catalogue):
+def bundle_inputs(directory, catalogue, *, synthetic=False):
     cases = recipe_plan()
     bundles, reports, recipes, inventory = {}, [], {}, []
     for name, p in profiles():
@@ -418,9 +430,19 @@ def freeze_campaign(directory, catalogue):
     outputs["trial-inventory.json"] = inventory
     outputs["rehearsal.json"] = rehearsal_record(cases, len(reports))
     fingerprints = check_reports(directory, outputs)
-    tools, images, fixtures = firmware_inputs(catalogue, bundles, cases)
+    tools, images, fixtures, provenance = firmware_inputs(catalogue, bundles, cases)
     body = dict(format=3, sources=source_inputs(), plan=c.digest(cases), recipes=recipes, reports=fingerprints,
                 toolchains=tools, images=images, fixtures=fixtures)
+    if synthetic:
+        c.require(fixtures, "synthetic freeze requires a verified fixture")
+        body["synthetic"] = True
+    if provenance:
+        body["provenance"] = provenance
+    return body
+
+
+def freeze_campaign(directory, catalogue, *, synthetic=False):
+    body = bundle_inputs(directory, catalogue, synthetic=synthetic)
     payload = dict(body, seal=c.digest(body))
     c.write(directory / "campaign-bundle.json", payload)
     print(payload["seal"])
@@ -428,8 +450,13 @@ def freeze_campaign(directory, catalogue):
 
 def verify_manifest(path, expected, cases):
     m = c.read(path)
-    c.keys(m, ("format", "sources", "plan", "recipes", "reports", "toolchains", "images", "fixtures", "seal"),
-           "bundle fields")
+    fields = ("format", "sources", "plan", "recipes", "reports", "toolchains", "images", "fixtures", "seal")
+    if isinstance(m, dict) and "synthetic" in m:
+        fields += ("synthetic",)
+        c.require(m["synthetic"] is True, "invalid synthetic bundle marker")
+    if isinstance(m, dict) and "provenance" in m:
+        fields += ("provenance",)
+    c.keys(m, fields, "bundle fields")
     c.require(HEX.fullmatch(expected) and m["format"] == 3 and
               m["seal"] == expected == c.digest({k: v for k, v in m.items() if k != "seal"}),
               "changed campaign bundle")
@@ -438,6 +465,11 @@ def verify_manifest(path, expected, cases):
     c.keys(m["recipes"], names, "incomplete rehearsal recipes")
     c.keys(m["images"], names | set(CONTROLS), "incomplete firmware matrix")
     check_tools(m["toolchains"])
+    if "provenance" in m:
+        keys = ("sdk_config_sha256", "sdk_dependencies_sha256", "component_sha256")
+        c.keys(m["provenance"], keys, "incomplete firmware provenance")
+        c.require(all(m["provenance"][key] == m["toolchains"][key] for key in keys),
+                  "changed firmware provenance")
     for row in m["recipes"].values():
         c.keys(row, ("seal", "procedure_sha256", "worksheet_sha256", "evidence_sha256", "summary_sha256"),
                "incomplete recipe")
@@ -452,6 +484,13 @@ def verify_manifest(path, expected, cases):
     for name, fingerprint in m["reports"].items():
         c.require(file_hash(path.parent / name) == fingerprint, "changed rehearsal reports")
     return m
+
+
+def verify_campaign(directory, catalogue, expected):
+    manifest = verify_manifest(directory / "campaign-bundle.json", expected, recipe_plan())
+    body = bundle_inputs(directory, catalogue, synthetic=manifest.get("synthetic", False))
+    c.require(c.digest(body) == expected, "changed frozen rehearsal inputs")
+    print(expected)
 
 
 def fixture_ref(p):
@@ -683,6 +722,7 @@ def session_paths(directory, manifest_path, expected):
     cases = recipe_plan()
     manifest_path = manifest_path.resolve()
     manifest = verify_manifest(manifest_path, expected, cases)
+    c.require(not manifest.get("synthetic"), "synthetic bundle cannot authorize attended work")
     directory = directory.resolve()
     c.require(directory.parent == (manifest_path.parent / "sessions").resolve() and
               re.fullmatch(r"[a-zA-Z0-9_-]+", directory.name), "use a named workspace under bundle sessions")

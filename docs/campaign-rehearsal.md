@@ -1,10 +1,10 @@
 # Campaign rehearsal and attended handoff
 
-This guide describes the file-based workflow verified in [88](reports/prompt_88.md).
-Its rehearsal bundle has no authorized fixtures and predates the new
-queue. Complete [89–92](prompts/README.md#campaign-preparation-and-measurement)
-and verify a new [integrated rehearsal and freeze](prompts/93_integrated-rehearsal.md)
-before using the attended procedure.
+The [integrated rehearsal](reports/prompt_93.md) covers the fixture, serial
+transport, equipment and guided operator workflows with fake endpoints.
+It supersedes the [historical rehearsal freeze](reports/prompt_88.md).
+Before attended work, independently review each actual private declaration,
+its build and a new freeze. Keep the synthetic and attended workspaces separate.
 
 The [case specifications](prompts/README.md#hil-cases) own the procedures.
 The [baseline worksheets](campaign-baseline.md) describe capture channels
@@ -61,13 +61,24 @@ hashes of the catalogue's `driver-absent` control.
 The toolchain record names `source_revision`, `esp_idf`, `compiler`,
 `linker`, `python`, `cmake`, `ninja`, `platformio`, `sdk_python` and
 the SHA-256 values `sdk_config_sha256`, `sdk_dependencies_sha256` and
-`component_sha256`. Keep the underlying version and dependency reports
-beside the catalogue. Once the source review and local checks pass, freeze
-the verified artifacts and replay the recorded rehearsal.
+`component_sha256`. In the catalogue's `provenance` object, map these
+three SHA-256 field names to the local configuration, SDK dependency
+inventory and component input inventory files. Keep those files and the
+underlying version reports beside the catalogue. Once the source review
+and local checks pass, freeze the verified artifacts and replay the
+recorded rehearsal.
 
 ```powershell
 python tools/lan925x_hil.py --campaign freeze --workspace C:/esp/build/campaign-run --artifacts C:/esp/build/artifacts.json
+python tools/lan925x_hil.py --campaign verify --workspace C:/esp/build/campaign-run --artifacts C:/esp/build/artifacts.json --bundle-digest REVIEWED_SEAL
 ```
+
+For fake fixture entries, append `--synthetic` to the freeze command.
+That manifest permits offline verification and refuses both attended
+interfaces. A separate rehearsal-only catalogue uses `"fixtures": []`.
+Keep both seals with their catalogues. The verifier replays the profile
+records, recomputes the cases and workload, and checks the private build
+receipts, binary and ELF pairs, and the original seal.
 
 Record the printed format 3 seal independently of `campaign-bundle.json`.
 Keep the 21 case reports, campaign summary, trial inventory and
@@ -81,6 +92,22 @@ manifest require a new freeze. Confirm each new board image offline and
 repeat affected checks for changes to source, timing, adapter or limits.
 Retain the previous manifest and sessions when making a new freeze. Keep
 the synthetic and attended files in separate directories.
+
+The private storage plan includes the 243 profile workspaces, the 24
+aggregate JSON reports, both manifests and catalogues, and the pinned
+binary, ELF, link map, configuration and build receipts. Keep per-session
+admissions, decisions, permits, raw transcripts and original instrument
+exports alongside the review and restoration records. Check free space
+for the retained SDK outputs and export size before setup. Record the
+seal outside the workspace and review redacted reports before sharing.
+
+The [scripted timing evidence](reports/prompt_92.md#local-verification)
+measured 1.430 to 7.956 simulated seconds from run start through
+confirmation. In the near-expiry run the selector window took 7.918
+seconds, including 7.735 seconds for the decision. Capture and close took
+14.997 more simulated seconds. Keep setup and review outside these
+approval windows. Plan separate time for acquire, restore and independent
+review based on the actual equipment. A late decision must expire.
 
 ## Attended use
 

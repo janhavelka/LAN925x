@@ -13,7 +13,7 @@ and [chip inventory](../reference/chip-inventory.json).
 | [90](90_campaign-transport.md) | Connect the campaign runner to a bounded serial transport | COMPLETE [report](../reports/prompt_90.md) |
 | [91](91_equipment-adapters.md) | Collect independent equipment and peer observations | COMPLETE [report](../reports/prompt_91.md) |
 | [92](92_operator-workflow.md) | Guide the operator through approvals, execution and recovery | COMPLETE [report](../reports/prompt_92.md) |
-| [93](93_integrated-rehearsal.md) | Rehearse the complete operator workflow and freeze the tested bundle | NOT_STARTED |
+| [93](93_integrated-rehearsal.md) | Rehearse the complete operator workflow and freeze the tested bundle | COMPLETE [report](../reports/prompt_93.md) |
 | [94](94_hil-campaign.md) | Qualify the frozen build in one attended HIL campaign | NOT_STARTED |
 
 The [`campaign-options` evidence](../reports/prompt_87.md#local-verification)
@@ -23,9 +23,8 @@ optional trials and kept 120 exclusions explicit. All bench results remain open.
 The [`campaign-bundle` evidence](../reports/prompt_88.md) covers the 21-case
 offline rehearsal and format 3 freeze. All 243 profiles were checked,
 with 4,987 simulated comparisons and 397 exclusions. The rehearsal
-manifest has no authorized fixtures. The queue and procedure paths have
-changed since that freeze. [93](93_integrated-rehearsal.md) must produce
-a new bundle before any measurements under 94.
+manifest has no authorized fixtures. The [integrated freeze](../reports/prompt_93.md)
+supersedes these manifests and preserves the rehearsal evidence.
 
 The [`fixture-build` review](../reports/prompt_89.md) verified three
 synthetic fixture entries and the default, driver-absent and diagnostic
@@ -50,6 +49,11 @@ Changed inputs, denial, expiry, lost replies and failed restoration
 prevented another issue. The last accepted confirmation returned
 7.918 seconds after selector start on a fake clock. Real operator
 timing and physical recovery remain unverified.
+
+The [`integrated-bundle` review](../reports/prompt_93.md) verified the
+rehearsal-only seal and the synthetic fixture seal. An omitted case
+kept the aggregate incomplete. Actual private fixture declarations,
+builds and a verified new bundle remain prerequisites for physical entry.
 
 ## HIL cases under 94
 

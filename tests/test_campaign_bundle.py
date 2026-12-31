@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import campaign as c
@@ -31,6 +32,8 @@ class SourceTests(unittest.TestCase):
         inputs = cb.source_inputs()
         for item in plan["prompts"] + plan["hil_cases"]:
             self.assertIn("docs/prompts/" + item["file"], inputs)
+        for number in range(88, 93):
+            self.assertIn(f"docs/reports/prompt_{number}.md", inputs)
 
 
 class BundleTests(unittest.TestCase):
@@ -72,6 +75,31 @@ class BundleTests(unittest.TestCase):
             if main(["--campaign", "freeze", "--workspace", str(path), "--artifacts", str(catalogue)]):
                 raise ValueError("test freeze failed")
         cls.frozen = c.read(path / "campaign-bundle.json")
+
+    def test_verify_rederives_private_inputs_and_refuses_synthetic_attendance(self):
+        body = {key: value for key, value in deepcopy(self.frozen).items() if key != "seal"}
+        cases = cb.recipe_plan()
+        catalogue = self.full / "test-catalogue.json"
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work)
+            for name in cb.REPORTS:
+                shutil.copyfile(self.full / name, path / name)
+            body["synthetic"] = True
+            body["fixtures"]["1" * 64] = body["images"]["default"]
+            seal = c.digest(body)
+            manifest = path / "campaign-bundle.json"
+            c.write(manifest, dict(body, seal=seal))
+            self.assertTrue(cb.verify_manifest(manifest, seal, cases)["synthetic"])
+            with self.assertRaisesRegex(ValueError, "synthetic bundle cannot authorize"):
+                cb.session_paths(path / "sessions" / "test", manifest, seal)
+            args = ["--campaign", "verify", "--workspace", str(path),
+                    "--artifacts", str(catalogue), "--bundle-digest", seal]
+            with patch.object(cb, "bundle_inputs", return_value=deepcopy(body)) as inputs:
+                self.assertEqual(self.invoke(args, 0).strip(), seal)
+                inputs.assert_called_once_with(path, catalogue, synthetic=True)
+                body["recipes"]["compat-9254-40"]["evidence_sha256"] = "0" * 64
+                inputs.return_value = body
+                self.invoke(args, 1)
 
     def invoke(self, args, status):
         out, err = StringIO(), StringIO()

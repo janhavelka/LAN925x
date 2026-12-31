@@ -428,7 +428,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--campaign", choices=("sample", "prepare", "simulate", "issue", "replay",
-                                            "rehearse", "freeze", "attend", "equipment-plan", "equipment-import",
+                                            "rehearse", "freeze", "verify", "attend", "equipment-plan", "equipment-import",
                                             "operator"),
                       help="prepare, rehearse, freeze or review campaign records")
     parser.add_argument("--workspace", type=Path, help="private campaign directory")
@@ -438,7 +438,8 @@ def main(argv=None):
     parser.add_argument("--step", choices=("status", "admit", "run", "measure", "collect", "review", "pause", "resume", "finish"),
                         help="guided operator step")
     parser.add_argument("--reviewer", help="independent reviewer for the restored boundary")
-    parser.add_argument("--artifacts", type=Path, help="verified firmware catalogue for campaign freeze")
+    parser.add_argument("--artifacts", type=Path, help="verified firmware catalogue for campaign freeze or verification")
+    parser.add_argument("--synthetic", action="store_true", help="freeze fake fixtures for rehearsal only")
     parser.add_argument("--bundle", type=Path, help="reviewed manifest for attended campaign")
     parser.add_argument("--bundle-digest", help="reviewed manifest seal from the handoff")
     parser.add_argument("--live", action="store_true", help="explicit attended request issuance")
@@ -465,8 +466,12 @@ def main(argv=None):
         flags = {"--campaign": args.campaign, "--workspace": args.workspace}
         if args.campaign in ("sample", "rehearse") and args.variant:
             flags["--variant"] = args.variant
-        if args.campaign == "freeze":
+        if args.campaign in ("freeze", "verify"):
             flags["--artifacts"] = args.artifacts
+        if args.campaign == "freeze" and args.synthetic:
+            flags["--synthetic"] = True
+        if args.campaign == "verify":
+            flags["--bundle-digest"] = args.bundle_digest
         if args.campaign in ("equipment-plan", "equipment-import"):
             flags["--request"] = args.request
         if args.campaign == "operator":
@@ -491,12 +496,14 @@ def main(argv=None):
                 or any(argv.count(key) != 1 for key in flags)):
             parser.error("invalid campaign arguments; attend requires --live, --bundle and --bundle-digest")
         try:
-            if args.campaign in ("rehearse", "freeze", "attend"):
-                from campaign_bundle import rehearse, freeze_campaign, attend
+            if args.campaign in ("rehearse", "freeze", "verify", "attend"):
+                from campaign_bundle import attend, freeze_campaign, rehearse, verify_campaign
                 if args.campaign == "rehearse":
                     rehearse(args.workspace, args.variant)
                 elif args.campaign == "freeze":
-                    freeze_campaign(args.workspace, args.artifacts)
+                    freeze_campaign(args.workspace, args.artifacts, synthetic=args.synthetic)
+                elif args.campaign == "verify":
+                    verify_campaign(args.workspace, args.artifacts, args.bundle_digest)
                 else:
                     attend(args.workspace, args.bundle, args.bundle_digest, args.finish, args.inspect,
                            endpoint=args.port, equipment=args.equipment)
@@ -526,7 +533,7 @@ def main(argv=None):
             print(f"Campaign refused: {error}", file=sys.stderr)
             return 1
         return 0
-    if any((args.workspace, args.variant, args.artifacts, args.bundle, args.bundle_digest, args.live,
+    if any((args.workspace, args.variant, args.artifacts, args.synthetic, args.bundle, args.bundle_digest, args.live,
                 args.finish, args.inspect, args.request is not None, args.equipment, args.step, args.reviewer)):
         parser.error("campaign options require --campaign")
     if args.campaign_plan:
