@@ -52,11 +52,13 @@ timing and physical recovery remain unverified.
 
 The [`integrated-bundle` review](../reports/prompt_93.md) independently
 verified the rehearsal-only seal and three synthetic fixture bindings under
-a separate seal. All 21 cases retained the same 4,987 simulated comparisons
-and 397 exclusions. Omitting one case prevented completion. Manual and
-guided admission both require a declaration and a verified compile receipt.
-Neither seal authorizes physical work. Actual private declarations, builds,
-authority and a newly reviewed freeze remain prerequisites for entry.
+a separate seal. It was repeated after repairs in the driver and the
+operator tools. The first freeze is superseded. All 21 cases retained the
+same 4,987 simulated comparisons and 397 exclusions. Omitting one case
+prevented completion. Manual and guided admission both require a declaration
+and a verified compile receipt. Neither seal authorizes physical work.
+Actual private declarations, builds, authority and a newly reviewed freeze
+remain prerequisites for entry.
 
 ## HIL cases under 94
 

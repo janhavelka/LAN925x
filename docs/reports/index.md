@@ -90,7 +90,7 @@ generated case reports, outside the dispatch queue.
 | 90 | [Connect the campaign runner to a bounded serial transport](prompt_90.md) | `campaign-transport` | 9de172e795f7494a98b9b52e38acdc859b77e33b | COMPLETE |
 | 91 | [Collect independent equipment and peer observations](prompt_91.md) | `equipment-observations` | 8691d15d5a51a239b0cbc7277846e6bc3454d08b | COMPLETE |
 | 92 | [Guide the operator through approvals, execution and recovery](prompt_92.md) | `operator-workflow` | 2e10277385adf4dc7f2420f1d223c80fab1beeba | COMPLETE |
-| 93 | [Rehearse the complete operator workflow and freeze the tested bundle](prompt_93.md) | `integrated-bundle` | f654e75bd5ba7a14a9e0e96541a3b34de6b3e05c | COMPLETE |
+| 93 | [Rehearse the complete operator workflow and freeze the tested bundle](prompt_93.md) | `integrated-bundle` | 4ccffa789f2d410f20c6b60236fc6937869b1aa6 | COMPLETE |
 
 ## Checkpoint format
 

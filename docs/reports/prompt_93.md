@@ -1,7 +1,7 @@
 # Prompt 93 — Rehearse the complete operator workflow and freeze the tested bundle
 
 Status: COMPLETE
-Revision: f654e75bd5ba7a14a9e0e96541a3b34de6b3e05c
+Revision: 4ccffa789f2d410f20c6b60236fc6937869b1aa6
 Output: integrated-bundle
 Checks: PASS
 
@@ -11,80 +11,69 @@ The offline rehearsal covered all 21 cases with zero physical credit.
 Neither bundle grants physical authority. No device discovery, port access,
 provisioning, flashing or physical measurements took place.
 
-The independent review covered the two commits since
-`f3ebb26174fcf3876693f6505f29e59f7a210e62`, including the first implementation
-at `58da4288c2c4fd0a23e05a9fb301fc1572110242`. The revision above is the
-interrupted review checkpoint. The tested changes on top of it tighten
-`binding` in [campaign_bundle.py](../../tools/campaign_bundle.py), update
-the [bundle tests](../../tests/test_campaign_bundle.py) and complete the
-[operator handoff](../campaign-rehearsal.md). This report, the index and
-the ledger record the review outside the frozen source map.
+This run replaces the freeze of `f654e75bd5ba7a14a9e0e96541a3b34de6b3e05c`.
+A later audit of the driver and the campaign tools found defects that the
+first rehearsal had missed. Their repairs changed driver sources, case
+instructions and the operator tools, so every image, package, session and
+seal was made again from the revision above. This report, the index and the
+ledger stay outside the frozen source map.
 
-### Independent findings
+### Corrections since the first freeze
 
-- `C:/esp/build/p93v/before.log` records that the first implementation
-  accepted a missing provenance inventory, a synthetic catalogue without
-  the synthetic switch and a changed SDK receipt with a locally refreshed
-  binding. The checkpoint requires three
-  provenance files and matching catalogue scope. It pins the digest returned
-  by `verified_fixture_inputs` and verifies it again on admission. The
-  offline CLI rebuilds the inputs against the separately retained seal.
-- The checkpoint's manual file path still accepted a legacy worksheet in
-  a hand-built test manifest with a placeholder receipt. The normal freeze
-  already refused it. `legacy-before.log` and `legacy-after.log` reproduce
-  the difference without issuing a request. Manual issuance, prerequisite
-  review and guided use now all require the declaration and verified build.
-  Offline replay remains available. The manual tests use declared fixtures,
-  separate permission observations and stub SDK outputs. The independent
-  rehearsal used actual compile-only artifacts.
-- The earlier evidence under `C:/esp/build/p93` and `p93v` remains historical.
-  At the checkpoint four covered files differed from the interrupted
-  review's seals even in a clean copy. The package changelog had changed
-  too. The review repeated both freezes, both package configurations and
-  the affected checks.
-  No new chip operation, external code, restricted input or shipped
-  dependency was introduced.
+- `40b0754cd6dd4dd319948f43d8be5fc39edaa02b` repairs the campaign defects
+  and seven driver findings. The [changelog](../../CHANGELOG.md) lists them.
+- A fresh reader followed the [handoff](../campaign-rehearsal.md) and stopped
+  at the approval prompt. The runner timed its waits with `time.monotonic`.
+  With the pinned Python 3.12.10 on Windows that clock moves in steps of
+  15.6 ms, and 99 of 300 short waits ended the session. Every earlier
+  rehearsal had used a fake clock. The tools now use `time.perf_counter`,
+  a registered test runs with the real clock.
+- The evidence replay after an approval took part of the eight seconds
+  without a reservation. The runner now measures it first and refuses
+  before it opens the port if too little time would remain.
+- Two independent reviews of the repair and a separate check of each
+  finding led to the remaining corrections in the revision above: a permit
+  found after its limit, an export that changes while it is read, a partly
+  received answer, a stop during the last step and `equipment-import` inside
+  a guided session are refused.
 
-The original run under `C:/esp/build/p93` used source map
-`df20867c70773e49e2e465880c7bc6aa387572095c5002603b5c4890971c7994`.
-Its rehearsal seal
-`dbc39815c38d9660852e51172fbc6752409ce48db65c5e2b75502594a646e7b5`
-and two-fixture seal
-`27088e3eda58cd223176de6d295e2e6115f214b4b2e0911d4dfa9d713ddea6aa`
-are superseded. Keep them with their original source copy.
+The seals of the first freeze
+`07916ea65088d5289337b59e6924dbd6e5e2c21a8004f2bb9950995670688139` and
+`e99705677ae26822f00b0cf52fb8060ff8710ee6c1ec40911475094c3b978a69` and the
+older evidence under `C:/esp/build/p93` and `p93r` are superseded. Keep them
+with their original source copies.
 
 ### Reviewed freezes
 
-Audit paths refer to the private workspace `C:/esp/build/p93r`.
-`clean` is a tracked-file export of the revision plus the reviewed edits,
-with the checkout line endings from `.gitattributes`. Twelve files in the
-original working directory had different line endings. Verification uses
-the clean copy at the original build path. The source map covers 286 files,
-including case instructions, test vectors, acceptance limits, the workflow
-and reports 88–92. Its canonical SHA-256 is
-`27eb70cecd434283ee18568eca2110c5ad48fc66dc81142e1975f34d518200dd`.
+Audit paths refer to the private workspace `C:/esp/build/p93b`.
+`clean` is a tracked-file export of the revision with the checkout line
+endings from `.gitattributes`. Verification uses this copy at the original
+build path. The source map covers 296 files, including case instructions,
+test vectors, acceptance limits, the workflow and reports 88–92. Its
+canonical SHA-256 is
+`b4e542d50eef6b58e465e762978fd54ef9f3291206e1d8d566348b2226f423dd`.
 
 | Format 3 manifest | Verified seal | Scope |
 | --- | --- | --- |
-| `off/campaign-bundle.json` | `07916ea65088d5289337b59e6924dbd6e5e2c21a8004f2bb9950995670688139` | Empty fixture catalogue |
-| `syn/campaign-bundle.json` | `e99705677ae26822f00b0cf52fb8060ff8710ee6c1ec40911475094c3b978a69` | Three synthetic bindings, both attended interfaces refused |
+| `off/campaign-bundle.json` | `ad8ba7f64a50014ee1c819eeb07c8524383105f7ac6e8a65ccdb2d69b5d1f789` | Empty fixture catalogue |
+| `syn/campaign-bundle.json` | `6d47f13eb1a488580f20b63693a94851f813d2341d4c49096bb940664da3bde3` | Three synthetic bindings, both attended interfaces refused |
 
 `freeze-off.log` and `freeze-syn.log` record separate CLI freezes and
 verification. Each binds 243 recipes, 24 report hashes and 246 binary
-and ELF pairs. The plan digest is
-`27d2254fe608611aa2c3f16af1c4f22870b461c81ff8df5ad7d10b6d24745c21`.
-Only the case filenames changed in the plan since [88](prompt_88.md).
-The recipe and report maps still match its independently verified bundle.
-The trial inventory SHA-256 is
-`347b0d9525f8cbc544ee69504aba173e4173e64e6fff05a4b77bff6eaed9f281`.
+and ELF pairs. The plan digest
+`27d2254fe608611aa2c3f16af1c4f22870b461c81ff8df5ad7d10b6d24745c21` is the
+one of the first freeze. All 246 images differ from it. Of the recipes 21
+differ, through expected values of cases 65 and 71 and instructions of cases
+71, 72, 76 and 85. The trial inventory SHA-256 is
+`d7b993ae4fda8a625bbe5065482eab8ad9c7156d3e20cad08b24446e0169c05e`.
 
 ### Coverage and independent review
 
-`compare.log` checks the producer reports at the reviewed revisions below.
-`coverage.py`, `coverage.json` and `timing.log` reconcile the case register,
-feature map, inventory, dependencies, selector slots, commands, evidence
-and restoration. The 5,384 rows are unchanged across 243 profiles.
-There are 3,691 target selections, 1,296 equipment comparisons and 397
+`compare.log` checks the producer reports at the reviewed revisions below,
+all five are unchanged. `coverage.py`, `coverage.log` and `timing.log`
+reconcile the case register, feature map, inventory, dependencies, selector
+slots, commands, evidence and restoration. There are 5,384 rows across 243
+profiles: 3,691 target selections, 1,296 equipment comparisons and 397
 exclusions (314 unsupported, 68 pin routes, 13 pulse modes and two unknown
 signal-quality rows). Case 74 derives its clock and prerequisite digests
 within each of nine compatibility profiles. Removing case 85 alone left
@@ -104,7 +93,7 @@ These figures cannot predict physical runtime.
 | Reviewed stage | Evidence checked |
 | --- | --- |
 | [88](prompt_88.md) `34857196b2a86903e01f27a56063ad0ab617ebcd` | Replayed the complete plan, compared all 21 case files and checked each excluded slot for absence of a command. |
-| [89](prompt_89.md) `3e6bd01a52a6c6b644c568a7a99a626e4c3c493f` | `prepare.log` records three blank declarations refused, then filled and prepared without permission. Verified the compatibility build and two separate equipment sessions against their SDK receipts. |
+| [89](prompt_89.md) `3e6bd01a52a6c6b644c568a7a99a626e4c3c493f` | `prepare.log` records three blank declarations refused, then filled and prepared without permission. The compatibility build and two separate equipment sessions match their SDK receipts. |
 | [90](prompt_90.md) `13ff35d0707a969df8160c0732d72de02dd3d484` | Compiled parser and fake streams covered bad greetings, stale or conflicting permits, partial writes, lost replies and cancellation. The retained replay preserved failure 3 and nine exclusions. All 265 later stopped requests stayed stopped. |
 | [91](prompt_91.md) `5f56638caffe5948c529cc780b9cc375f7527bcc` | `retained.log` rechecked six prior compile receipts and eight archived equipment exports. Fresh guided acquisition kept measurement, restoration and review separate. |
 | [92](prompt_92.md) `f3ebb26174fcf3876693f6505f29e59f7a210e62` | `interruptions.log` and `restart.log` cover silence, denial, keyboard cancellation, late validation, exits at both writes and a changed transcript. A new Python process retained the claim, first failure and outstanding request 2 in all seven cases. Attempts to continue left the evidence unchanged. |
@@ -123,14 +112,33 @@ omission. Simulation and preparation earned zero physical credit.
 - The compatibility session paused and resumed after review, then sent
   one selector and one approved confirmation. The scripted 3.350-second
   delay took 3.360 seconds with polling. Selector through confirmation
-  took 3.470 seconds. Response and close took another 15 seconds, for
-  18.480 simulated seconds including open. Both requests were measured,
+  took 3.470 seconds. Response and close took another 15.010 seconds, for
+  18.490 simulated seconds including open. Both requests were measured,
   restored and independently reviewed. The partial profile stayed open.
 - The peer session completed two reviewed file requests. The observation
   session closed after one reviewed request with seven explicit exclusions.
   Both sent zero console bytes. The redacted profile and campaign reports
   agreed with the underlying admission and restoration. The aggregate
   remained incomplete with no physical credit.
+
+`operator-timing.log` holds the scripted approvals on a fake clock, which
+advances 5 ms per replay, 10 ms per input check and 0.149 seconds until the
+greeting is complete:
+
+| Run | Decision after | Selector to confirmation | Run start to confirmation |
+| --- | --- | --- | --- |
+| Prompt answer | 1.209 s | 1.392 s | 1.430 s |
+| Deliberate answer | 3.354 s | 3.537 s | 3.575 s |
+| Slow answer | 6.006 s | 6.189 s | 6.227 s |
+| Near expiry | 7.202 s | 7.385 s | 7.423 s |
+| Late answer | 7.353 s | expired, no confirmation | |
+
+`realclock.log` repeats the prompt with the real clock, real waits and a
+separate worker process in place of the serial library. The prompt showed
+7.46 seconds. An approval 0.15 seconds before that limit was confirmed
+7.356 seconds after the selector. A late answer sent no confirmation. The
+[handoff](../campaign-rehearsal.md) gives the shorter times at the end of a
+complete session.
 
 The 24 refusals in `negative.log` cover source, instructions, vectors,
 coverage, the synthetic marker, case output, replay bytes, worksheet order,
@@ -145,32 +153,28 @@ Restoring the original inputs restored verification against the original seal.
   `051e4c4eb20346e043cdd47bc388fde75ff8af63`, SDK tool fingerprints,
   dependencies, receipts and package contents. The combined component
   inventory SHA-256 is
-  `10079b65cd20e1460acf2a5ea41b87298a311d23f8d5ed2e3bb46eece3910d0e`.
+  `5ccc47b35ef796a23da2667e863cafc5d2a7e2372f50d35d5a2702500b7940e0`.
   The build used the pinned console Python and process-local tool paths.
   The compatibility fixture, default, driver-absent and diagnostic controls
   were freshly compiled. Both equipment sessions bind the driver-absent pair.
-- `matrix-audit.log` rechecks the retained 243-profile matrix, three earlier
-  controls and fixture smoke build, including image pairs, link maps,
-  generated headers, options, 28 SDK submodule pins and 12 Arduino hashes.
-  Relative to the earlier package, only the changelog and root CMake input
-  changed. The CMake changes register host tests after the SDK component
-  return. The effective embedded sources matched after line-ending checks.
-  The matrix and new control binary/ELF pairs occupy about 1.14 GB,
-  excluding build trees. A rehearsal uses about 77 MB and the compatibility
-  workspace about 111 MB.
+- `images.log` checks all 246 image pairs and link maps of the matrix. The
+  243 profiles and three controls were built from
+  `40b0754cd6dd4dd319948f43d8be5fc39edaa02b`. No file under `src`, `include`,
+  `examples` or `cmake` changed after it. The binary and ELF pairs occupy
+  about 2.1 GB, a rehearsal about 80 MB and the compatibility workspace
+  about 111 MB. `arduino.log` records three images from the extracted
+  package.
 - `pack-default.log` and `pack-all.log` record 93 files per PlatformIO
   and ESP-IDF extraction and eight passing isolated consumers across
   target and source-list builds. The disabled client and archive audits passed.
-- `focus-final.log` records all ten focused bundle tests. Strict GCC C++17
-  passed 73 default Release tests, 74 all-feature Release tests and
-  74 all-feature Debug trapping UBSan tests. See `host-*/results.xml`,
-  `host-*/coverage.csv`, `host-*.log` and `budget-*.log`. The two Release
-  archive audits passed. The budget example reported 592 and 640 bytes.
-- `repository.log`, `repository-regressions.log`, `promptset.log` and
-  `whitespace.log` record repository validation, all 23 repository
-  regressions, prompt metadata, queue inspection and diff checks.
-  `crosscheck.log` independently checks the final source and manifest
-  hashes and the private inputs against both seals.
+- Strict GCC C++17 passed 73 default Release tests, 74 all-feature Release
+  tests and 74 all-feature Debug trapping UBSan tests on the frozen copy. See
+  `host-*/results.xml`, `host-*/coverage.csv` and `host-*.log`. The two
+  Release archive audits passed. The budget example reported 592 and 640 bytes.
+- The seven campaign test files passed with Python 3.12.10 (128 tests, four
+  skipped). Repository validation, all repository regressions, prompt
+  metadata and diff checks passed. `crosscheck.log` independently checks the
+  final source and manifest hashes and the private inputs against both seals.
 
 ### Open inputs
 
