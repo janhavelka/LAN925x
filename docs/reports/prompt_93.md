@@ -90,6 +90,11 @@ rates agreed (33,884.84 and 134,648.26 bytes/s) with zero deadline misses.
 The model assigned 7,000 ms per comparison, 34,909 seconds in total.
 These figures cannot predict physical runtime.
 
+In the table, `retained.log` of stage 91 and the retained replay of stage 90
+belong to the review of the first freeze under `C:/esp/build/p93r`. They were
+not repeated, because both reports and their inputs are unchanged. The other
+logs come from this run.
+
 | Reviewed stage | Evidence checked |
 | --- | --- |
 | [88](prompt_88.md) `34857196b2a86903e01f27a56063ad0ab617ebcd` | Replayed the complete plan, compared all 21 case files and checked each excluded slot for absence of a command. |
