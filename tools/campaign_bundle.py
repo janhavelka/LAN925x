@@ -481,8 +481,7 @@ def prepared(directory, cases):
     return bundle
 
 
-def binding(directory, manifest, cases):
-    bundle = prepared(directory, cases)
+def session_authorization(directory, manifest, bundle):
     p = bundle["profile"]
     c.require(p["source"] == "serial" and p["run"] == directory.name, "distinct attended session required")
     auth = c.read(directory / "authorization.json")
@@ -491,6 +490,13 @@ def binding(directory, manifest, cases):
     c.require(type(auth["operator"]) is str and auth["operator"].strip() and
               (auth["bundle"], auth["profile_seal"], auth["fixture_ref"]) ==
               (manifest["seal"], bundle["seal"], fixture_ref(p)), "authorization identity mismatch")
+    return auth
+
+
+def binding(directory, manifest, cases):
+    bundle = prepared(directory, cases)
+    auth = session_authorization(directory, manifest, bundle)
+    p = bundle["profile"]
     image = manifest["fixtures"].get(bundle["seal"])
     c.require(image is not None, "fixture image is outside the reviewed bundle")
     if "fixture_declaration_sha256" in p:
@@ -588,15 +594,19 @@ def prerequisite_cases(bundle, cases):
             if d in CASES and d not in local}
 
 
+def prerequisite_directory(directory, session):
+    c.require(type(session) is str and re.fullmatch(r"[a-zA-Z0-9_-]+", session)
+              and session != directory.name, "invalid prerequisite session")
+    prior = (directory.parent / session).resolve()
+    c.require(prior.parent == directory.parent, "invalid prerequisite workspace")
+    return prior
+
+
 def check_prerequisites(directory, bundle, auth, manifest, cases):
     required = prerequisite_cases(bundle, cases)
     c.keys(auth["prerequisites"], [str(d) for d in required], "missing prior case review")
     for n in required:
-        session = auth["prerequisites"][str(n)]
-        c.require(type(session) is str and re.fullmatch(r"[a-zA-Z0-9_-]+", session)
-                  and session != directory.name, "invalid prerequisite session")
-        prior = (directory.parent / session).resolve()
-        c.require(prior.parent == directory.parent, "invalid prerequisite workspace")
+        prior = prerequisite_directory(directory, auth["prerequisites"][str(n)])
         earlier, permission = binding(prior, manifest, cases)
         c.require(permission["fixture_ref"] == auth["fixture_ref"] and n in earlier["cases"],
                   "prerequisite belongs to another fixture or case")

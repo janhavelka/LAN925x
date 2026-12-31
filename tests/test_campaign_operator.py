@@ -1,7 +1,9 @@
 """Exercise the operator steps with scripted decisions and independent fake captures."""
 
 from contextlib import redirect_stderr, redirect_stdout
+from hashlib import sha256
 from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -44,8 +46,11 @@ class OperatorTests(unittest.TestCase):
         cls.cases = cb.recipe_plan()
         fixture_transport.Transport.setUpClass()
 
-    def initial(self, directory):
-        data = declaration(directory, "compat-9254-40")
+    def initial(self, directory, *, observe_only=False):
+        data = declaration(directory, "digital-9254" if observe_only else "compat-9254-40")
+        if observe_only:
+            data["planned_actions"] = ["observe"]
+            data["board"]["equipment"] = ["reader", "scope"]
         data["board"]["firmware"] = 86
         (directory / DECLARATION).write_text(c.encode(data), encoding="utf-8")
         with patch.object(cb, "recipe_plan", return_value=self.cases):
@@ -72,9 +77,19 @@ class OperatorTests(unittest.TestCase):
             values = readings(name, profile, n)
             if name == "admission":
                 values["safety"] = dict(values["safety"], permission=True)
+                if "option" in profile:
+                    values.update(pin_map_ref=profile["option"]["pin_map_ref"],
+                                  medium_ref=profile["option"]["medium_ref"],
+                                  idle_cs=profile["idle_levels"]["cs"], idle_sck=profile["idle_levels"]["sck"],
+                                  option_setup=dict(reader_hex=profile["image"], pin_directions=profile["directions"],
+                                                    pin_channels=profile["pins"], peak_current_ua=151234,
+                                                    supply_limit_ua=175000, wait_electrical={}))
             return values
         with patch("test_campaign_equipment.readings", side_effect=observed):
             folder = export_samples(work.directory, scenario, work.bundle, admission, request, mode="recorded")
+        authority = folder / "authority.json"
+        if authority.exists():
+            authority.write_text(c.encode(dict(c.read(authority), operator=work.auth["operator"])), encoding="utf-8")
         supervisor = folder / "supervisor.json"
         restored = supervisor.read_bytes()
         acquired = c.read(supervisor)
@@ -107,11 +122,31 @@ class OperatorTests(unittest.TestCase):
     def serial(self, work, peer, terminal):
         work.run("run", endpoint="fake-endpoint", terminal=terminal, factory=lambda _: peer)
 
+    def check_approval(self, work, choice, commands, actions):
+        def encoded(data):
+            return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+
+        history = work.records()
+        request = dict(event="request", tag=history[-2]["tag"], commands=commands,
+                       workflow="operator", acquisition="equipment")
+        if commands:
+            request["transport"] = "serial"
+        self.assertEqual(history[-1], request)
+        expected = dict(bundle=work.auth["bundle"], operator=work.auth["operator"], actions=actions,
+                        request=sha256(encoded(request)).hexdigest(),
+                        through_admission=sha256(b"".join(encoded(row)+b"\n" for row in history[:-1])).hexdigest())
+        self.assertEqual(c.read(work.directory / "permit-2.json"), expected)
+        digest = sha256(encoded(expected)).hexdigest()
+        self.assertEqual(choice.shown[0]["permit"], digest)
+        self.assertEqual(c.read(work.directory / "operator-decision-2.json")["permit"], digest)
+
     def test_external_then_serial_and_reviewed_pause_resume(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve() / "session"
             work, clock = self.initial(root)
             self.assertEqual(work.status()["state"], "admission")
+            with self.assertRaisesRegex(ValueError, "reviewed restoration"):
+                work.run("pause")
             external = Decision(clock, delay=2.)
             args = ["--campaign", "operator", "--workspace", str(root), "--bundle", "synthetic-bundle",
                     "--bundle-digest", "a" * 64]
@@ -143,6 +178,7 @@ class OperatorTests(unittest.TestCase):
             choice = Decision(clock, delay=3.35)
             self.serial(work, peer, choice)
             self.assertEqual(peer.tx, [b"campaign\n", b"86 53 2 CONFIRM\n"])
+            self.check_approval(work, choice, ["campaign", "86 53 2 CONFIRM"], ["observe"])
             self.assertEqual(choice.shown[0]["boot"], 53)
             permit = c.read(root / "permit-2.json")
             request = c.read(root / "request-2.json")
@@ -173,6 +209,125 @@ class OperatorTests(unittest.TestCase):
             self.assertEqual(public["case-66.json"]["profiles"][0]["trials"][0], report["rows"][1])
             for label in ("private-operator", "private-reviewer", "fake-endpoint", "private-source", "displayed_ns"):
                 self.assertNotIn(label, c.encode(public))
+
+    def test_finish_requires_review_and_preserves_exclusions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work, clock = self.initial(root, observe_only=True)
+            status = work.status()
+            self.assertEqual(status["scope"], [65, 84])
+            self.assertIn("peer", status["missing_equipment"])
+            self.assertEqual(status["connections"], c.read(root / DECLARATION)["wiring"])
+            self.assertEqual(status["limits"], work.bundle["profile"]["limits"])
+            work.run("admit")
+            work.run("run", terminal=Decision(clock))
+            self.collect(work, "admission")
+            with self.assertRaisesRegex(ValueError, "independent review"):
+                work.run("finish")
+            claim, _ = cb.fixture_claim(root, work.bundle, work.auth)
+            self.assertTrue(claim.is_file())
+            work.run("review", reviewer="independent")
+            manifest = dict(seal=work.auth["bundle"])
+            with (patch.object(cb, "session_paths", return_value=(root, manifest, self.cases)),
+                  patch.object(cb, "binding", return_value=(work.bundle, work.auth)), redirect_stdout(StringIO())):
+                op.command(root, root, manifest["seal"], "finish")
+            self.assertFalse(claim.exists())
+            self.assertEqual(work.status()["state"], "closed")
+            report = c.read(root / "case-84.json")
+            self.assertEqual(report["profiles"][0]["proof"]["exclusions"], list(range(2, 9)))
+            self.assertFalse(report["profiles"][0]["passed"])
+            review = root / "operator-review-1.json"
+            review.write_text(c.encode(dict(c.read(review), reviewer="substitute")), encoding="utf-8")
+            self.assertEqual(work.status()["state"], "stopped")
+
+    def test_external_peer_observation_and_file_decision_integrity(self):
+        for edit in (False, True):
+            with self.subTest(edit=edit), tempfile.TemporaryDirectory() as temp:
+                work, clock, peer = self.after_admission(Path(temp).resolve(), profile="digital-9254")
+                root = work.directory
+                c.write(root / "operator-admission.json", self.admission(work.bundle, 2, 53, ""))
+                work.run("admit")
+                choice = Decision(clock, delay=4.5)
+                work.run("run", terminal=choice, factory=lambda _: self.fail("opened a port"))
+                self.assertEqual(peer.tx, [])
+                self.check_approval(work, choice, [], ["observe", "pins", "reset"])
+                if edit:
+                    # Still in the valid time range, but no longer the issued decision.
+                    path = root / "operator-decision-2.json"
+                    path.write_text(c.encode(dict(c.read(path), decision_ns=1)), encoding="utf-8")
+                    self.assertEqual(work.status()["first_failure"], 2)
+                    with self.assertRaises(ValueError):
+                        work.run("measure")
+                    continue
+                self.collect(work, "peer")
+                replay, _ = cb.attended_result(root, work.bundle, None, work.cases, offline=True)
+                public = cb.reports_for([replay], work.cases, "compared")["case-84.json"]
+                trial = public["profiles"][0]["trials"][0]
+                self.assertEqual(trial["status"], "compared")
+                self.assertEqual(trial["evidence"], c.digest(work.records()[-4:]))
+                self.assertFalse(public["physical_credit"])
+                self.assertNotIn("private-source", c.encode(public))
+                self.assertEqual(work.records()[-2]["transcript"], [])
+
+    def test_changed_draft_before_open_and_changed_fixture_during_decision(self):
+        for fault in ("draft", "wiring", "prerequisite", "closure"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
+                work, clock, peer = self.after_admission(Path(temp).resolve())
+                root = work.directory
+                if fault == "prerequisite":
+                    prior = root.parent / "prior"
+                    prior.mkdir()
+                    evidence = dict(bundle=work.auth["bundle"], evidence="a"*64)
+                    c.write(prior / "review.json", evidence)
+                    signoff = prior / "case-72-review.json"
+                    c.write(signoff, dict(evidence, reviewer="independent"))
+                    work.auth["prerequisites"] = {"72": "prior"}
+                    (root / "authorization.json").write_text(c.encode(work.auth), encoding="utf-8")
+                work.run("admit")
+                original = op.serial_trial
+
+                def reopen(*args, **kwargs):
+                    if fault == "draft":
+                        path = root / "serial-admission.json"
+                        row = c.read(path)
+                        row["setup"]["rail_mv"] += 1
+                        path.write_text(c.encode(row), encoding="utf-8")
+                    return original(*args, **kwargs)
+
+                def edit():
+                    if fault == "wiring":
+                        path = root / DECLARATION
+                        row = c.read(path)
+                        row["wiring"]["cs"]["connector"]["contact"] = "changed"
+                        path.write_text(c.encode(row), encoding="utf-8")
+                    elif fault == "prerequisite":
+                        signoff.write_text(c.encode(dict(evidence, reviewer="replacement")), encoding="utf-8")
+
+                choice = Decision(clock, on_answer=edit)
+                if fault == "closure":
+                    self.serial(work, peer, choice)
+                    c.write(root / "review.json", {})
+                else:
+                    with patch.object(op, "serial_trial", side_effect=reopen), self.assertRaises(ValueError):
+                        self.serial(work, peer, choice)
+                    self.assertEqual(peer.tx, [] if fault == "draft" else [b"campaign\n"])
+                    self.assertFalse((root / "request-2.json").exists())
+                status = work.status()
+                self.assertEqual(status["state"], "stopped")
+                self.assertEqual(status["first_failure"], 2)
+                self.assertTrue(status["recovery"]["reason"])
+                if fault == "wiring":
+                    out = StringIO()
+                    manifest = dict(seal=work.auth["bundle"])
+                    with (patch.object(cb, "session_paths", return_value=(root, manifest, self.cases)),
+                          redirect_stdout(out)):
+                        op.command(root, root, manifest["seal"], "status")
+                    recovery = c.decode(out.getvalue())
+                    self.assertTrue(recovery["blockers"])
+                    self.assertEqual(recovery["completed"], [1])
+                    self.assertEqual(recovery["outstanding"], [2])
+                    self.assertEqual(recovery["first_failure"], 2)
+                    self.assertFalse(recovery["permission_granted"])
 
     def test_file_approval_cannot_outlive_its_draft_or_window(self):
         for fault in ("draft", "expired", "replay"):
@@ -338,8 +493,16 @@ class OperatorTests(unittest.TestCase):
             c.write(work.directory / "operator-admission.json", self.admission(work.bundle, 2, 53, ""))
             work.run("admit")
             choice = Decision(clock, answer=False)
-            with self.assertRaisesRegex(ValueError, "denied"):
-                work.run("run", terminal=choice, factory=lambda _: self.fail("opened a port"))
+            error = StringIO()
+            with (patch.object(cb, "session_paths", return_value=(work.directory, {}, self.cases)),
+                  patch.object(cb, "binding", return_value=(work.bundle, work.auth)),
+                  patch.object(op, "Workflow", return_value=work), patch.object(op, "Terminal", return_value=choice),
+                  patch.object(op, "serial_trial", side_effect=AssertionError("opened a port")),
+                  redirect_stderr(error), self.assertRaisesRegex(ValueError, "denied")):
+                op.command(work.directory, work.directory, "reviewed", "run")
+            stopped = c.decode(error.getvalue())
+            self.assertEqual(stopped["recovery"]["reason"], "operator decision denied")
+            self.assertFalse(stopped["permission_granted"])
             self.assertIn("pins", choice.shown[0]["actions"])
             self.assertFalse((work.directory / "permit-2.json").exists())
             self.assertEqual(work.status()["first_failure"], 2)

@@ -8,11 +8,26 @@ import campaign as c
 import campaign_bundle as cb
 from campaign_capture import transcript
 from campaign_equipment import contract, evidence, export_reader, import_trial
+from campaign_fixture import declared_profile
 from campaign_transport import CONFIRM, append_private, check_capture, serial_trial
 
 
 FILE_DECISION_S = 60
 POLL_S = .01
+
+
+def prerequisite_reviews(directory, auth):
+    """Pin the independently checked signoffs, even across a pause or restart."""
+    reviews = {}
+    for case, session in auth["prerequisites"].items():
+        c.require(case in map(str, cb.CASES), "invalid prerequisite case")
+        prior = cb.prerequisite_directory(directory, session)
+        review = c.read(prior / f"case-{case}-review.json")
+        c.require(independent(review["reviewer"], auth["operator"]) and review["bundle"] == auth["bundle"]
+                  and c.read(prior / "review.json") == dict(bundle=auth["bundle"], evidence=review["evidence"]),
+                  "changed prerequisite signoff")
+        reviews[case] = c.digest(review)
+    return reviews
 
 
 def check_decision(directory, auth, request, permit):
@@ -31,7 +46,8 @@ def check_decision(directory, auth, request, permit):
     prepared = c.read(directory / f"operator-admission-{number}.json")
     c.require(row["preparation"] == c.digest(prepared) and prepared["authorization"] == c.digest(auth)
               and prepared["next_request"] == number and prepared["profile"] == request["tag"]["seal"]
-              and prepared["fixture"] == auth["fixture_ref"] and prepared["bundle"] == auth["bundle"],
+              and prepared["fixture"] == auth["fixture_ref"] and prepared["bundle"] == auth["bundle"]
+              and prepared["prerequisites"] == prerequisite_reviews(directory, auth),
               "changed operator preparation")
     cb.check_paused(directory, number, {k: v for k, v in prepared.items() if k not in ("endpoint", "admission")})
     review = prepared["review"]
@@ -40,16 +56,24 @@ def check_decision(directory, auth, request, permit):
         prior = c.read(directory / f"operator-review-{review['request']}.json")
         c.require(c.digest(prior) == review["sha256"] and prior["evidence"] == prepared["evidence"]
                   and independent(prior["reviewer"], auth["operator"]), "changed independent boundary review")
-    return c.digest(row)
+    decision = c.digest(row)
+    if "transport" not in request and (directory / f"request-{number}.json").exists():
+        receipt = c.read(directory / f"operator-issuance-{number}.json")
+        c.require(receipt == dict(decision=decision, issued_ns=receipt["issued_ns"])
+                  and type(receipt["issued_ns"]) is int and times[1] <= receipt["issued_ns"] < times[2],
+                  "changed or expired file issuance")
+    return decision
 
 
 class Terminal:
     """Poll a real terminal only after displaying this request's challenge."""
 
     def __init__(self):
-        c.require(sys.stdin.isatty(), "operator approval requires an interactive terminal")
+        c.require(sys.stdin.isatty() and sys.stdout.isatty(), "operator approval requires an interactive terminal")
 
     def begin(self, challenge):
+        # A key queued while the boot and request were still printing is stale.
+        print(c.encode(challenge), flush=True)
         if os.name == "nt":
             import msvcrt
             # Refuse a continuously preloaded keyboard buffer.
@@ -61,7 +85,6 @@ class Terminal:
         else:
             import termios
             termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
-        print(c.encode(challenge), flush=True)
         print("Enter y to approve this request or n to deny it.", flush=True)
 
     def poll(self):
@@ -93,10 +116,15 @@ class Workflow:
         try:
             records = self.records()
             invalid = not all(isinstance(row, dict) for row in records)
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             records, invalid = [], True
-        summary, _ = cb.attended_result(self.directory, self.bundle, self.auth, self.cases)
-        compared = [row["request"] for row in summary["rows"] if row["status"] == "compared"]
+        try:
+            summary, _ = cb.attended_result(self.directory, self.bundle, self.auth, self.cases)
+            compared = [row["request"] for row in summary["rows"] if row["status"] == "compared"]
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            # A damaged final review or trailing record can invalidate the
+            # whole replay. Never present an empty session as ready to issue.
+            summary, compared, invalid = None, [], True
         trial = next((t for t in self.bundle["requests"] if not t.get("blocked") and
                       t["request"] not in compared), None)
         tail = records[len(compared)*4:]
@@ -115,6 +143,8 @@ class Workflow:
             outstanding = [n for n in range(number, len(self.bundle["requests"])+1)
                            if any(name in files for name in
                                   (f"request-{n}.json", f"transport-{n}.jsonl", f"operator-decision-{n}.json",
+                                   f"operator-issuance-{n}.json", f"operator-supervisor-{n}.json",
+                                   f"pending-permit-{n}.json", f"serial-transcript-{n}.json",
                                    f"permit-{n}.json", f"operator-measurement-{n}.json", f"operator-stop-{n}.json"))]
             if invalid or tail or outstanding or refused.exists():
                 state = "stopped"
@@ -132,13 +162,21 @@ class Workflow:
                         if request.get("transport") == "serial" or journal.exists():
                             lines = c.read(self.directory / f"serial-transcript-{number}.json")
                             check_capture(self.directory, request, lines, self.bundle["profile"]["limits"]["wait_ms"])
-                    except (OSError, ValueError, KeyError, TypeError, IndexError):
+                    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
                         pass  # Keep a disputed request stopped.
                     else:
                         recorded = self.directory / f"operator-measurement-{number}.json"
                         snapshot = self.directory / f"operator-supervisor-{number}.json"
                         if recorded.is_file() == snapshot.is_file():
                             state, failure = ("restoration" if recorded.exists() else "measurement"), None
+        closed = self.directory / "review.json"
+        if closed.exists():
+            try:
+                c.require(state == "complete" and c.read(closed) == dict(bundle=self.auth["bundle"],
+                                                                        evidence=c.digest(summary)),
+                          "incomplete or changed session review")
+            except (OSError, ValueError, TypeError):
+                state, failure = "stopped", trial["request"] if trial else compared[-1]
         return state, trial, records, compared, failure, outstanding
 
     def boundary(self, records, compared, *, reviewer=None):
@@ -184,18 +222,19 @@ class Workflow:
                 state, failure = "stopped", failure or n or compared[-1]
         if state == "ready" and n is not None:
             pause = self.directory / f"operator-pause-{n}.json"
-            if pause.exists() and not (self.directory / f"operator-resume-{n}.json").exists():
-                state = "paused"
-            else:
-                try:
-                    saved = self.boundary_record(n, records, compared)
+            try:
+                saved = self.boundary_record(n, records, compared)
+                if pause.exists() and not (self.directory / f"operator-resume-{n}.json").exists():
+                    c.require(compared and c.encode(c.read(pause)) == c.encode(saved), "invalid paused boundary")
+                    state = "paused"
+                else:
                     cb.check_paused(self.directory, n, saved)
                     state = "admission"
                     if self.admission_path(n).exists():
                         self.check_draft(trial, records, saved)
                         state = "action-approval"
-                except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                    state, failure = "stopped", n
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                state, failure = "stopped", n
         actions = {"admission": "prepare and validate admission", "action-approval": "review and decide current request",
                    "measurement": "validate the independent measurement",
                    "restoration": "validate independent restoration and release",
@@ -204,7 +243,14 @@ class Workflow:
                    "stopped": "isolate and retain records for independent recovery", "closed": "review retained report"}
         if closed and state == "complete":
             state = "closed"
-        detail = c.read(self.directory / "fixture-declaration.json") if "fixture_declaration_sha256" in p else {}
+        detail = {}
+        if "fixture_declaration_sha256" in p:
+            try:
+                declaration = c.read(self.directory / "fixture-declaration.json")
+                c.require(c.digest(declaration) == p["fixture_declaration_sha256"], "changed declaration")
+                detail = declaration
+            except (OSError, ValueError, TypeError):
+                blockers = [*blockers, "fixture wiring must be reverified"]
         failed = self.bundle["requests"][failure-1] if failure else None
         blocked = blockers and failure is None
         return dict(state="blocked" if blocked else state, permission_granted=False,
@@ -221,12 +267,30 @@ class Workflow:
                     exclusions=[dict(request=t["request"], reason=t["blocked"],
                                      missing_equipment=sorted(set(t["equipment"]) - set(p["equipment"])))
                                 for t in self.bundle["requests"] if t.get("blocked")],
-                    recovery=dict(supervisor=p["recovery"], checks=failed["instructions"][-1],
+                    recovery=dict(reason=self.failure_reason(failure), supervisor=p["recovery"],
+                                  checks=failed["instructions"][-1],
                                   restore=failed["restore_bytes"],
                                   independent_checks=["verify isolation", "confirm retirement and release",
                                                       "compare saved state", "review evidence before recovery"])
                     if failed else None,
                     physical_credit=False)
+
+    def failure_reason(self, n):
+        decision = self.directory / f"operator-decision-{n}.json"
+        if decision.exists():
+            try:
+                outcome = c.read(decision)["outcome"]
+                if outcome in ("denied", "expired", "interrupted"):
+                    return "operator decision " + outcome
+            except (OSError, ValueError, KeyError, TypeError):
+                return "invalid operator decision"
+        if (self.directory / f"operator-stop-{n}.json").exists():
+            return "equipment measurement or restoration failed"
+        if self.stopping():
+            return "stop requested"
+        if (self.directory / f"transport-{n}.jsonl").exists():
+            return "unresolved exchange or evidence, inspect the private transport journal"
+        return "missing, changed or incomplete request or boundary evidence"
 
     def admission_path(self, n):
         return self.directory / f"operator-admission-{n}.json"
@@ -237,7 +301,22 @@ class Workflow:
     def boundary_record(self, n, records, compared):
         return dict(profile=self.bundle["seal"], fixture=self.auth["fixture_ref"], bundle=self.auth["bundle"],
                     authorization=c.digest(self.auth), evidence=history_digest(records), next_request=n,
+                    prerequisites=prerequisite_reviews(self.directory, self.auth),
                     review=self.boundary(records, compared))
+
+    def check_inputs(self, saved, draft, endpoint, prior):
+        # The transport reopens these files after the admission preview. Bind
+        # what it actually read to the approved setup before opening and TX.
+        c.require(saved["admission"] == c.digest(draft) and saved["endpoint"] == c.digest(endpoint)
+                  and saved["evidence"] == prior and not (self.directory / "review.json").exists()
+                  and c.read(self.directory / "authorization.json") == self.auth
+                  and saved["prerequisites"] == prerequisite_reviews(self.directory, self.auth)
+                  and c.encode(declared_profile(self.directory)) == c.encode(self.bundle["profile"]),
+                  "fixture, authority or admitted inputs changed")
+        firmware = self.auth["firmware_sha256"]
+        if firmware is not None:
+            c.require(cb.file_hash(self.directory / "firmware.bin", 1_048_576) == firmware,
+                      "changed fixture firmware")
 
     def check_draft(self, trial, records, saved):
         draft, endpoint = self.draft(trial, records)
@@ -253,7 +332,8 @@ class Workflow:
         draft = c.read(source)
         if firmware:
             endpoint = c.read(self.directory / "serial-endpoint.json")
-            c.require(endpoint == dict(endpoint=endpoint.get("endpoint"), fixture_ref=self.auth["fixture_ref"],
+            c.require(isinstance(endpoint, dict)
+                      and endpoint == dict(endpoint=endpoint.get("endpoint"), fixture_ref=self.auth["fixture_ref"],
                                       reset_lines_isolated=True)
                       and endpoint["reset_lines_isolated"] is True and type(endpoint["endpoint"]) is str
                       and endpoint["endpoint"].strip() == endpoint["endpoint"] and endpoint["endpoint"],
@@ -310,6 +390,7 @@ class Workflow:
         return c.digest(row)
 
     def run(self, step, *, endpoint=None, reviewer=None, terminal=None, factory=None):
+        c.require(not (self.directory / "review.json").exists(), "attended profile closed")
         state, trial, records, compared, _, _ = self.state()
         claim, owner = cb.fixture_claim(self.directory, self.bundle, self.auth)
         if compared or state == "restoration" or state == "measurement":
@@ -361,6 +442,8 @@ class Workflow:
         c.require((n == 1) != claim.exists(), "inconsistent fixture claim or missing request history")
         saved = self.boundary_record(n, records, compared)
         pause = self.directory / f"operator-pause-{n}.json"
+        if step in ("pause", "resume"):
+            c.require(compared, "pause and resume require a reviewed restoration")
         if step == "pause":
             c.write(pause, saved, durable=True)
             return
@@ -385,6 +468,7 @@ class Workflow:
         if endpoint is not None:
             serial_trial(self.directory, self.bundle, self.auth, self.cases, claim, owner, endpoint,
                          factory=factory, clock=self.clock, sleep=self.sleep, equipment=True,
+                         validate=lambda row, settings, prior: self.check_inputs(saved, row, settings, prior),
                          approve=lambda req, perm, until, poll: self.decide(req, perm, until, poll, terminal, saved))
             return
         c.require(not trial["send"], "firmware request requires the admitted serial endpoint")
@@ -395,12 +479,16 @@ class Workflow:
         approval = self.decide(request, cb.permit_for(self.auth, self.bundle, request, prefix), until,
                                lambda: self.sleep(min(POLL_S, max(0, until - self.clock()))), terminal, saved)
         current, current_prefix = cb.attended_result(self.directory, self.bundle, self.auth, self.cases, issue=True)
+        self.check_inputs(saved, c.read(self.directory / "operator-admission.json"), None,
+                          history_digest(self.records()[:-1]))
         c.require(dict(current, workflow="operator", acquisition="equipment") == request
-                  and current_prefix == prefix and c.read(self.directory / "authorization.json") == self.auth
-                  and c.digest(c.read(self.directory / "operator-admission.json")) == saved["admission"]
+                  and current_prefix == prefix
                   and cb.check_permit(self.directory, self.auth, self.bundle, n, request, prefix) == approval
                   and self.clock() < until and not self.stopping(), "file authority, admission or timing changed")
         cb.issue_request(self.directory, self.bundle, self.auth, claim, owner, request, prefix)
+        c.require(self.clock() < until and not self.stopping(), "file issuance stopped or late")
+        c.write(self.directory / f"operator-issuance-{n}.json",
+                dict(decision=approval, issued_ns=round(self.clock()*1e9)), durable=True)
         append_private(self.directory, request)
 
 
@@ -418,17 +506,27 @@ def independent(reviewer, operator):
 def command(directory, path, seal, step, *, endpoint=None, reviewer=None):
     directory, manifest, cases = cb.session_paths(directory, path, seal)
     if step == "status":
-        bundle = cb.prepared(directory, cases)
         blockers = []
         auth = None
         try:
             bundle, auth = cb.binding(directory, manifest, cases)
+            c.require("fixture_declaration_sha256" in bundle["profile"], "verified fixture declaration required")
             cb.check_prerequisites(directory, bundle, auth, manifest, cases)
             cb.fixture_claim(directory, bundle, auth)
         except (OSError, ValueError, KeyError, TypeError) as error:
             blockers.append(str(error))
         if auth is None:
-            auth = dict(operator="", fixture_ref=cb.fixture_ref(bundle["profile"]), bundle=manifest["seal"])
+            # Keep recovery guidance available when the live declaration or
+            # build no longer validates. This fallback never authorizes work.
+            bundle = c.freeze(c.read(directory / "profile.json"), cases)
+            c.require(c.encode(bundle) == c.encode(c.read(directory / "frozen.json")), "changed frozen profile")
+            try:
+                # Replay with the retained identity so a live setup failure
+                # does not falsely invalidate every earlier comparison.
+                auth = cb.session_authorization(directory, manifest, bundle)
+            except (OSError, ValueError, KeyError, TypeError):
+                auth = dict(operator="", fixture_ref=cb.fixture_ref(bundle["profile"]), bundle=manifest["seal"],
+                            prerequisites={})
         print(c.encode(Workflow(directory, bundle, auth, cases).status(blockers=blockers)))
         return
     bundle, auth = cb.binding(directory, manifest, cases)
@@ -436,7 +534,18 @@ def command(directory, path, seal, step, *, endpoint=None, reviewer=None):
     cb.check_prerequisites(directory, bundle, auth, manifest, cases)
     c.require(not (directory / "review.json").exists(), "attended profile closed")
     workflow = Workflow(directory, bundle, auth, cases)
-    workflow.run(step, endpoint=endpoint, reviewer=reviewer)
+    try:
+        workflow.run(step, endpoint=endpoint, reviewer=reviewer)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, KeyboardInterrupt):
+        # Show recovery while the operator is present. A broken terminal or
+        # unreadable log must not hide the original interruption.
+        try:
+            status = workflow.status()
+            if status["state"] == "stopped":
+                print(c.encode(status), file=sys.stderr)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError):
+            pass
+        raise
     if step == "finish":
         cb.attend(directory, path, seal, finish=True)
     else:

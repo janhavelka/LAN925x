@@ -44,6 +44,13 @@ frozen exclusions. Eight synthetic imports passed. Missing observations
 and failed restoration stopped dependent trials. Real calibration,
 clock alignment and independent stop evidence remain open.
 
+The [`operator-workflow` review](../reports/prompt_92.md) checked a
+scripted firmware confirmation and a file-only peer observation.
+Changed inputs, denial, expiry, lost replies and failed restoration
+prevented another issue. The last accepted confirmation returned
+7.918 seconds after selector start on a fake clock. Real operator
+timing and physical recovery remain unverified.
+
 ## HIL cases under 94
 
 The campaign records outcomes here. These are measurements, outside the

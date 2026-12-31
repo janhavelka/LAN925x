@@ -99,6 +99,9 @@ python tools/lan925x_hil.py @handoff --step status
 Prepare the fixture and authorization first. Arrange the equipment,
 confirm reset-line isolation, arm the independent stop and assemble the
 admission, saved state and preflight checks before starting the selector.
+Keep the prerequisite sessions, their closed reports and their independent
+case signoffs available. Admission pins the signoff digests together with
+the current fixture, operator, reviewed boundary and draft.
 Use `operator-admission.json` for a file-only trial with a complete
 independent admission. For a firmware trial use `serial-admission.json`
 with null boot and greeting, and the reviewed `serial-endpoint.json`.
@@ -111,11 +114,15 @@ python tools/lan925x_hil.py @handoff --step run --live
 ```
 
 The file path presents the current trial and boot before authorizing its
-equipment request. It sends zero console commands. The firmware path
+equipment request. It sends zero console commands. The file decision
+and issuance must finish within 60 seconds. Keep `operator-issuance-N.json`
+with the decision and permit. It binds the original decision digest and
+issuance time even before a measurement arrives. The firmware path
 opens the admitted endpoint and sends the passive selector once. It
 displays the actual boot and request with the eligible actions. Enter
-`y` to approve the displayed request or `n` to deny it. Queued
-terminal input is discarded. The host retains its eight-second window
+`y` to approve the displayed request or `n` to deny it. Use an interactive
+terminal for input and output. Keys queued before the challenge finishes
+printing are discarded. The host retains its eight-second window
 from selector start through confirmation. The firmware retains its
 ten-second window after emitting its greeting. A late or absent decision
 expires. `operator-decision-N.json` binds the decision and its timing
@@ -140,11 +147,13 @@ python tools/lan925x_hil.py @handoff --step pause
 python tools/lan925x_hil.py @handoff --step resume
 ```
 
-Pause records the reviewed boundary. Resume verifies that fixture and
+Pause is available only after independent review of a restored request
+and before the next action. Resume verifies that fixture and
 evidence before allowing another admission. Use `--step finish` after
 the last independently reviewed restoration. On interruption, use
 `--step status` for the first failure, outstanding requests, restore
-channels and independent recovery checks. Retain the decisions, claim,
+channels and independent recovery checks. A stopped exchange can have
+effects even when no response arrived. Retain the decisions, claim,
 transcript and original equipment records. Use the independent stop for
 equipment. The `serial-stop` file additionally requests host-side
 cancellation. A failed or uncertain trial stays stopped.
@@ -257,8 +266,9 @@ The runner rechecks authority and the exact admission, saves
 `request-N.json` and appends the request after the admission in
 `private.jsonl`. It verifies the saved issuance before sending the
 one confirmation. The host allows eight seconds from selector start
-through confirmation. Operator timing and interaction remain part of
-[92](prompts/92_operator-workflow.md).
+through confirmation. The [guided workflow](#guided-operator-workflow)
+includes the terminal decision in this same window. Keep each guided
+session on that path through independent review and closure.
 
 The response capture is bounded by the profile's wait limit, 256 KiB
 and 1,024 bytes per line. The existing firmware uses an idle console

@@ -307,7 +307,7 @@ class Exchange:
 
 def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
                  factory=None, clock=time.monotonic, sleep=time.sleep, stopped=None, equipment=False,
-                 approve=None):
+                 approve=None, validate=None):
     settings = c.read(directory / "serial-endpoint.json")
     c.require(type(endpoint) is str and endpoint.strip() and endpoint == endpoint.strip()
               and settings == dict(endpoint=endpoint, fixture_ref=auth["fixture_ref"], reset_lines_isolated=True)
@@ -321,6 +321,7 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
     c.require(trial["action"] != "External" and p["adapter"].startswith("s3-"), "equipment trial uses file issuance")
     cb.check_paused(directory, number)
     c.require(approve is not None or not cb.guided_session(directory), "request belongs to the guided workflow")
+    c.require(approve is None or (equipment and validate is not None), "incomplete guided setup")
 
     def check_authority():
         c.require(claim.is_file() and c.read(claim) == owner, "complete file admission before serial")
@@ -337,13 +338,16 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
     issued = directory / f"request-{number}.json"
     c.require(not any(path.exists() for path in (issued, journal, pending, permit, capture)),
               "serial attempt already reserved, approved or issued")
-    check_authority()
     history = cb.sha256()
     boots = set()
     for row in cb.checked_records(directory / "private.jsonl"):
         history.update((c.encode(row) + "\n").encode())
         if row["event"] == "admit":
             boots.add(row["tag"]["boot"])
+    prior = history.hexdigest()
+    check_authority()
+    if validate:
+        validate(draft, settings, prior)
 
     def admit(boot, greeting):
         return dict(draft, tag=dict(draft["tag"], boot=boot), greeting=greeting)
@@ -419,6 +423,7 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             c.require(not exchange.read(handshake), "unexpected bytes before confirmation")
             check_authority()
             if decision:
+                validate(draft, settings, prior)
                 c.require(cb.check_permit(directory, auth, bundle, number, request, prefix) == decision["decision"],
                           "operator decision changed before issuance")
             exchange.check(handshake)
@@ -437,6 +442,7 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
                 current_history = cb.sha256()
                 for row in cb.checked_records(directory / "private.jsonl"):
                     current_history.update((c.encode(row) + "\n").encode())
+                validate(draft, settings, prior)
                 c.require(approval == decision["decision"] and current_history.digest() == history.digest(),
                           "operator decision or private journal changed during issuance")
             response_deadline = clock() + p["limits"]["wait_ms"] / 1000
