@@ -47,7 +47,7 @@ operations for the declared PDI. The host interrupt controller has its own map.
 
 | Bit in 0x0220 | Meaning | Operation that can consume it |
 | --- | --- | --- |
-| 0 | AL Control written with Device Emulation off | [Consume both bytes once](../architecture.md#link-and-al-registers) at `0x0120`. Keep both bytes out of generic dumps. |
+| 0 | AL Control written with Device Emulation off | [Consume the word once](../architecture.md#link-and-al-registers) at `0x0120`, the low byte alone on an 8-bit direct host bus. Keep both bytes out of generic dumps. |
 | 1 | PDI-controlled DC latch event | Check [LATCH status](../architecture.md#latch-capture), consume selected edge times and recheck pending flags under a caller-supplied bound. ECAT event bit 0 belongs to network-controlled units. |
 | 2, 3 | SYNC0, SYNC1 routed by `0x0151` bits 3 and 7 respectively | Only for zero pulse length, use [startAcknowledge](../architecture.md#sync-pulses) to read the matching byte at `0x098E` or `0x098F` and release that signal. |
 | 4 | One or more SyncManager activations changed | Read +6 through [consumeActivation](../architecture.md#syncmanagers-and-fmmus) for a known manager or use [the explicit sweep](../architecture.md#one-pass). Pass captured values and any uncertainty to the stack. |
@@ -143,7 +143,7 @@ subtract one from the other.
 | Cyclic unit control | `0x0980` | Read-only for the PDI. Bit 0 assigns SYNC control. Bits 4 and 5 assign latch 0 and 1. Bit 4 is always 1 when the PDI controls system time. |
 | Activation and cycles | `0x0981`, `0x09A0/4` | PDI writes require `0x0980[0]` set. SYNC0 interval zero selects single shot. The SYNC1 value is relative to SYNC0. Both use ns. |
 | Activation status | `0x0984` | Bits 0 and 1 mark pending first SYNC0 and SYNC1 pulses. Bit 2 records a start outside the selected horizon at activation. |
-| Next pulses | `0x0990`, `0x0998` | Read each as independent 64-bit system ns. Neither describes a PDI latch. [SYNC pulse operations](../architecture.md#sync-pulses) only read these fields. The separate [SYNC start option](../architecture.md#clock-controls) writes `0x0990` with `0x0980[0]` clear under the disputed ECAT assignment rule below. |
+| Next pulses | `0x0990`, `0x0998` | Read each as independent 64-bit system ns. Neither describes a PDI latch, so a direct host bus reads the lower word twice. [SYNC pulse operations](../architecture.md#sync-pulses) only read these fields. The separate [SYNC start option](../architecture.md#clock-controls) writes `0x0990` with `0x0980[0]` clear under the disputed ECAT assignment rule below. |
 | Pulse length | `0x0982–0x0983` | Nonzero values use 10 ns units. Zero selects acknowledge mode. Separate the two one-byte status reads. |
 | Latch controls and status | `0x09A8/9`, `0x09AE/F` | Both edges are always captured. Control bits 0 and 1 set the mode of the rising and falling edge: 0 continuous, 1 single event. Status bits 0 and 1 flag single events only. Bit 2 samples pin state. |
 | Latch 0 rising / falling | `0x09B0` / `0x09B8` | Each time is 64 bits. Reading a time may clear its event according to ownership. |

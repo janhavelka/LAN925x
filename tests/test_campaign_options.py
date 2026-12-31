@@ -1,6 +1,7 @@
 """Offline case 75–85 coverage and independent rejection controls."""
 from collections import Counter
 from copy import deepcopy
+from itertools import product
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import campaign as c
 from campaign_capture import transcript
 from campaign_firmware import board_header, option_flags
+from campaign_options import check_direct_frame
 
 EXERCISER, DIRECT = "", "0"
 if len(sys.argv) >= 3 and not sys.argv[1].startswith("-") and sys.argv[2] in ("0", "1"):
@@ -328,6 +330,78 @@ class Options(unittest.TestCase):
                               measured_hz=10_055_866, shortest_half_ps=49_722)
                 c.compare_capture(p, t, faster)
 
+    def test_direct_interval_admission(self):
+        # The largest uncertainty that leaves one passing value of the nine-clock interval.
+        for variant, largest, first, last in (
+                ("direct-9253-12", 187, 750374, 750376), ("direct-9254-12", 187, 750374, 750376),
+                ("rates-9253-higher", 168, 675337, 675339), ("rates-9254-higher", 168, 675337, 675339),
+                ("direct-9253-10", 225, 900450, 900450), ("direct-9254-10", 225, 900450, 900450)):
+            p = c.optional_profile(variant)
+            p["limits"]["uncertainty_ps"] = largest
+            ram = next(t for t in c.freeze(p)["requests"] if t["args"][:1] == [8])
+            data = c.observation(p, ram)
+            for value in (first, last):
+                c.compare_capture(p, ram, dict(data, internal_wait_ps=value))
+            for value in (first - 1, last + 1):
+                with self.subTest(variant=variant, value=value), self.assertRaisesRegex(ValueError, "first sample"):
+                    c.compare_capture(p, ram, dict(data, internal_wait_ps=value))
+            p["limits"]["uncertainty_ps"] = largest + 1
+            with self.subTest(variant=variant), self.assertRaisesRegex(
+                    ValueError, f"{ram['name']}: no first sample interval .*the largest that works is {largest}$"):
+                c.freeze(p)
+            if variant == "direct-9253-12":
+                p["limits"]["uncertainty_ps"] = largest
+                for value, reason in ((2667041, ""), (2668962, ""), (2667040, "early following"),
+                                      (2668963, "unexpected clock stop")):
+                    capture = dict(data, following_wait_ps=[data["following_wait_ps"][0], value, value])
+                    if not reason:
+                        c.compare_capture(p, ram, capture)
+                    else:
+                        with self.subTest(value=value), self.assertRaisesRegex(ValueError, reason):
+                            c.compare_capture(p, ram, capture)
+        # A higher admitted clock lowers the bound, so more uncertainty fits.
+        p = c.optional_profile("direct-9254-10")
+        p["ceiling_hz"] = 12_000_000
+        p["limits"]["uncertainty_ps"] = 449
+        c.freeze(p)
+        p["limits"]["uncertainty_ps"] = 450
+        with self.assertRaisesRegex(ValueError, "the largest that works is 449$"):
+            c.freeze(p)
+        p["limits"].update(uncertainty_ps=1, clock_error_ppm=1)
+        p["ceiling_hz"] = 10_000_000
+        with self.assertRaisesRegex(ValueError, "no uncertainty works$"):
+            c.freeze(p)
+        # Declared clock stops have no upper bound, and register frames have no such interval.
+        for variant in ("rates-9254-pause", "rates-9254-waitack", "lanes-9254-82-sqi", "word-9254"):
+            p = c.optional_profile(variant)
+            p["limits"]["uncertainty_ps"] = 400
+            with self.subTest(variant=variant):
+                c.freeze(p)
+
+    def test_direct_interval_agreement(self):
+        # Admission refuses exactly the profiles for which the comparison accepts no interval.
+        for variant in ("direct-9253-12", "rates-9254-long", "rates-9254-higher"):
+            for ppm, uncertainty in product((1, 50, 1000), (1, 9, 10, 187, 188, 999)):
+                p = c.optional_profile(variant)
+                p["limits"].update(uncertainty_ps=uncertainty, clock_error_ppm=ppm)
+                with patch("campaign.check_intervals"):
+                    t = next(t for t in c.freeze(p)["requests"] if t["args"][:1] == [8])
+                data = c.observation(p, t)
+                shortest = 9 * 10**12 // p["hz"]
+                accepted = 0
+                for value in range(shortest, shortest + 2010):
+                    try:
+                        check_direct_frame(p, t, dict(data, internal_wait_ps=value), "", 2 * uncertainty / 1000)
+                        accepted += 1
+                    except ValueError:
+                        pass
+                with self.subTest(variant=variant, ppm=ppm, uncertainty=uncertainty):
+                    if accepted:
+                        c.admit(p)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "no first sample interval"):
+                            c.admit(p)
+
     def test_direct_transcripts(self):
         wait = "rates-9253-waitack"
         for variant, name, op, address, count, code in (
@@ -378,6 +452,33 @@ class Options(unittest.TestCase):
             for changes in bad:
                 with self.subTest(trial=name, changes=changes), self.assertRaises(ValueError):
                     check(**changes)
+
+    def test_word_readback_repeats(self):
+        p = c.optional_profile("word-9254")
+        b = c.freeze(p)
+        t = next(t for t in b["requests"] if t["name"] == "eeprom-write-once")
+        tag = dict(c.identity(b,t), boot=53, generation=0)
+        data = c.observation(p,t)
+        def lines(count):
+            return [f"campaign {b['seal']} {p['firmware']} 53 0", "SPI2 init=0 actual=20000 kHz",
+                    f"request {t['request']}", f"word 48 0 23205 2 {count}",
+                    "op=65 phase=7 code=1 offset=768 tx=8400 rx=8400 native=0 cleanup=0 late=0 effect=1 "
+                    "generationChanged=0 invalidTime=0 deadlineReached=0 open=0000000000"]
+        for count in (0, 1, 15):
+            trace = dict(data,commands=[1, 2] + [1] * (1 + count))
+            with self.subTest(count=count):
+                c.compare_capture(p,t,trace)
+                transcript(p,t,tag,trace,lines(count))
+                with self.assertRaises(ValueError):
+                    transcript(p,t,tag,trace,lines(count ^ 1))
+        for commands in ([1, 2], [1, 2, 1, 2, 1], [1, 2, 1, 4], [1, 2] + [1] * 17, [1, 1, 2, 1],
+                         [1, 2, True]):
+            trace = dict(data,commands=commands)
+            with self.subTest(commands=commands):
+                with self.assertRaises(ValueError):
+                    c.compare_capture(p,t,trace)
+                with self.assertRaises(ValueError):
+                    transcript(p,t,tag,trace,lines(len(commands)-3))
 
     def test_partial_lost_and_restoration(self):
         b = c.freeze(c.optional_profile("word-9254"))
@@ -468,20 +569,57 @@ class Options(unittest.TestCase):
         self.assertEqual(c.evaluate(b, rows, issued=ledger.get)["first_failure"], 2)
 
     def test_optional_transcript(self):
-        b = c.freeze(c.optional_profile("beckhoff-9254-000"))
-        p = b["profile"]
-        trial = next(t for t in b["requests"] if t["name"] == "beckhoff-wrong-interface")
-        tag = dict(c.identity(b,trial), boot=87000, generation=0)
-        data = c.observation(p,trial)
-        lines = [f"campaign {b['seal']} {p['firmware']} 87000 0", f"request {trial['request']}",
-                 "op=0 phase=0 code=0 offset=0 tx=0 rx=0 native=0 cleanup=0 late=0 effect=0 "
-                 "generationChanged=0 invalidTime=0 deadlineReached=0 open=0000000000"]
-        transcript(p,trial,tag,data,lines)
-        for bad in (lines[:-1], lines[:1] + ["SPI2 init=0 actual=10000 kHz"] + lines[1:],
-                    lines[:-1] + [lines[-1].replace("tx=0", "tx=8")],
-                    lines[:-1] + [lines[-1].replace("cleanup=0", "cleanup=-4")]):
-            with self.assertRaises(ValueError):
-                transcript(p,trial,tag,data,bad)
+        printed = []
+        if EXERCISER:
+            run = subprocess.run([EXERCISER, "--refusal-replay"], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            printed = run.stdout.splitlines()
+        tail = ("offset=0 tx=0 rx=0 native=0 cleanup=0 late=0 effect=0 "
+                "generationChanged=0 invalidTime=0 deadlineReached=0 open=0000000000")
+        for variant in c.VARIANTS:
+            if not variant.startswith(("beckhoff-", "emulation-")):
+                continue
+            p = c.optional_profile(variant)
+            if not p["adapter"].startswith("s3-"):
+                continue
+            b = c.freeze(p)
+            op, code = (1, 3) if variant.startswith("beckhoff-") else (93, 0)
+            t = next(t for t in b["requests"] if t["name"].endswith(("wrong-interface", "external-straps")))
+            tag = dict(c.identity(b,t), boot=87000, generation=0)
+            data = c.observation(p,t)
+            prefix = [f"campaign {b['seal']} {p['firmware']} 87000 0", f"request {t['request']}"]
+            result = f"op={op} phase=0 code={code} {tail}"
+            with self.subTest(variant=variant):
+                if len(printed) == 3:
+                    actual = printed[0 if op == 1 else 2 if p["adapter"] == "s3-hbi" else 1]
+                    # The all-features host build inserts LaneMode before EmulationPoll.
+                    if op == 93 and actual.startswith("op=94 "):
+                        self.assertEqual(actual, f"op=94 phase=0 code=0 {tail}")
+                        with self.assertRaises(ValueError):
+                            transcript(p,t,tag,data,[*prefix, actual])
+                    else:
+                        self.assertEqual(actual, result)
+                        transcript(p,t,tag,data,[*prefix, actual])
+                transcript(p,t,tag,data,[*prefix, result])
+                traffic = tail.replace("tx=0 rx=0", "tx=28 rx=28").replace("effect=0", "effect=1")
+                accepted = f"op={op} phase=7 code=1 {traffic}"
+                with self.assertRaises(ValueError):
+                    transcript(p,t,tag,dict(data,terminal="completed"),[*prefix, accepted])
+                for bad in (prefix, prefix[:1] + ["SPI2 init=0 actual=10000 kHz", prefix[-1], result],
+                            [*prefix, "op=0 phase=0 code=0 " + tail],
+                            [*prefix, f"op={op} phase=0 code=1 {tail}"],
+                            [*prefix, result.replace("tx=0", "tx=8")],
+                            [*prefix, result.replace("cleanup=0", "cleanup=-4")]):
+                    with self.assertRaises(ValueError):
+                        transcript(p,t,tag,data,bad)
+                if op == 93:
+                    stopped = next(t for t in b["requests"] if t["name"] == "emulation-host-stopped")
+                    quiet = c.observation(p,stopped)
+                    self.assertEqual(stopped["action"], "External")
+                    self.assertEqual(quiet["terminal"], "completed")
+                    transcript(p,stopped,{},quiet,[])
+                    with self.assertRaises(ValueError):
+                        transcript(p,stopped,{},quiet,[result])
 
     def test_missing_answer_keeps_outstanding_command(self):
         p = c.optional_profile("emulation-9254-0")
@@ -534,9 +672,12 @@ class Options(unittest.TestCase):
             t = next(t for t in b["requests"] if t["name"] == "eeprom-" + name)
             tag = dict(c.identity(b,t), boot=87000, generation=0)
             data = c.observation(p,t)
+            if name == "write-once":
+                data["commands"] = [1, 2, 1, 1, 1, 1]
             lines = [f"campaign {b['seal']} {p['firmware']} 87000 0", "SPI2 init=0 actual=20000 kHz",
                      f"request {t['request']}", *body.splitlines()[1:]]
             with self.subTest(name=name):
+                self.assertEqual(len(lines[3].split()), 6)
                 transcript(p,t,tag,data,lines)
                 short = lines[-1].split("tx=")[0] + "tx=7 rx=7 native=" + lines[-1].split("native=")[1]
                 with self.assertRaises(ValueError):

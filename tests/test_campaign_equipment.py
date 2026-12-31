@@ -240,6 +240,35 @@ class Equipment(unittest.TestCase):
                              lambda d: next(s for s in d["samples"] if s["field"] == field).update(value=wrong))
                 self.invoke(directory, number, status=1)
 
+    def test_supervisor_calibration_includes_lifecycle_uncertainty(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work).resolve() / "admission"
+            bundle, _, folder, request = example(directory, "admission", self.cases)
+            admission = next(cb.checked_records(directory / "private.jsonl"))
+            path = folder / "supervisor.json"
+            supervisor = c.read(path)
+            timing = supervisor["lifecycle"]
+            restored = timing["restored_ps"]
+            setup = c.read(folder / "setup.json")
+            instrument = setup["instruments"]["supervisor"]
+            self.assertEqual(instrument["uncertainty_ps"], 100)
+            self.assertNotEqual(instrument["offset_ps"], 0)
+            for phase in ("open", "measured", "collect"):
+                timing["restored_ps"] = None if phase == "open" else restored
+                path.write_text(c.encode(supervisor), encoding="utf-8")
+                for edge in ("setup", "restore"):
+                    for margin in (0, 99, 100):
+                        with self.subTest(phase=phase, edge=edge, margin=margin):
+                            instrument["valid_ps"] = [timing["setup_ps"] - (margin if edge == "setup" else 1000),
+                                                      restored + (margin if edge == "restore" else 1000)]
+                            (folder / "setup.json").write_text(c.encode(setup), encoding="utf-8")
+                            args = (directory, bundle, bundle["requests"][0], admission, request)
+                            if margin < 100 and (edge == "setup" or phase != "open"):
+                                with self.assertRaisesRegex(ValueError, "setup|restoration"):
+                                    eq.evidence(*args, measurement=phase != "collect")
+                            else:
+                                eq.evidence(*args, measurement=phase != "collect")
+
     def test_wrong_inputs_stop_the_trial(self):
         mutations = (
             ("missing", "scope.json", None),
@@ -385,6 +414,24 @@ class Equipment(unittest.TestCase):
                     out.write(c.encode(row) + "\n")
             self.invoke(directory, number, status=1)
             self.assertFalse((directory / "equipment-records-1.json").exists())
+
+    def test_only_one_external_drive_during_sleep_access(self):
+        for scenario in ("sleep-access", "external-host"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as work:
+                directory = Path(work).resolve() / scenario
+                _, number, folder, _ = example(directory, scenario, self.cases)
+                path = folder / "supervisor.json"
+                original = path.read_bytes()
+                supervisor = c.read(path)
+                drives = supervisor["lifecycle"]["stimuli"]
+                self.assertEqual([d["action"] for d in drives], ["external-host"])
+                drives.append(dict(drives[0], at_ps=drives[0]["at_ps"] + eq.US))
+                path.write_text(c.encode(supervisor), encoding="utf-8")
+                if scenario == "sleep-access":
+                    self.invoke(directory, number, status=1)
+                    self.assertFalse((directory / f"equipment-records-{number}.json").exists())
+                    path.write_bytes(original)
+                self.invoke(directory, number)
 
     def test_active_drive_and_reader_are_independent_inputs(self):
         for fault in ("missing-drive", "duplicate-drive", "wrong-image", "bad-fault-time"):

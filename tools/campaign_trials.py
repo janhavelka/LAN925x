@@ -214,10 +214,10 @@ def clock_trials(p):
                 "a low DWORD wrap. Capture two coherent system and local pairs with a calibrated reference.",
                 dict(reference_locked=True), **scope)
     for negative in (False, True):
-        smaller = int(negative == (p["part"] == 9252))
         yield trial(71, "difference-" + ("behind" if negative else "ahead"), "Difference",
-                    "Peer impose a signed 100 ns difference. Compare register 092C to the peer sign.",
-                    dict(peer_ns=-100 if negative else 100, raw=(smaller << 31) | 100), **scope)
+                    "Record the filter depth. Hold the signed 100 ns difference until consecutive peer "
+                    "readings of 092C are steady before the request. Record the raw mean and check its sign.",
+                    dict(peer_ns=-100 if negative else 100), **scope)
     for channel in (0, 1):
         output = bool(image[3] & (4 << (4 * channel)))
         timed = any(image[4:6])
@@ -285,9 +285,19 @@ def service_trials(p):
         unavailable = (name == "gpo" and (not pads["gpio0"] or p["chip_mode"] >= 2 or not image[6] & 1)
                        or name == "led" and (not pads["run"] or image[10] & 64))
         levels = [1, 0, 1] if name == "led" and not pads["run_active_high"] else [0, 1, 0]
-        yield trial(72, name, "Pin", "Use an isolated RUN LED or GPIO0. Start at automatic inactive LED and "
-                    "low GPO. Drive one benign load (RUN override 15), measure pad levels, restore. "
-                    "Deny unconnected GPIO1.",
+        step = ("Use an isolated RUN LED or GPIO0. Start at automatic inactive LED and "
+                "low GPO. Drive one benign load (RUN override 15), measure pad levels, restore.")
+        if name == "forbidden-pin":
+            # The driver checks MII ownership first, then the connection and output pair together.
+            other = ("In this CHIP_MODE the MII owns the GPIO bank and refuses the request first."
+                     if p["chip_mode"] >= 2 else
+                     "This image leaves output pair 0 disabled, which also refuses the request."
+                     if not image[6] & 1 else "")
+            step = ("Request GPIO1 high with a well-formed mask and value through a port without a bus. "
+                    "Expect a refusal and no change on any pad. " +
+                    (other + " The connection check of GPIO1 stays unproven here." if other else
+                     "Only the missing connection of GPIO1 can refuse it."))
+        yield trial(72, name, "Pin", step,
                     dict(direction="out", levels=levels if name != "forbidden-pin" else [],
                          rejected=name == "forbidden-pin"), args=(("led", "gpo", "forbidden-pin").index(name),),
                     equipment=["pins"], permissions=["pins"],
@@ -593,6 +603,9 @@ def synthetic(p, t):
     elif action == "Rollover":
         data.update(system_ns=[0x800000000 - 500000, 0x800000000 + 600000],
                     local_ns=[2**32 - 400000, 600000], reference_ns=[0, 1100000], trigger_ns=[0, 1000000])
+    elif action == "Difference":
+        sign = int((data["peer_ns"] < 0) == (p["part"] == 9252))
+        data.update(raw=(sign << 31) | 100)
     elif action in ("Latch", "Pulse"):
         reference = [1000 + i * 1000000 for i in range(5)]
         delay = limits["cable_ns"] + limits["probe_ns"]
@@ -699,6 +712,16 @@ def load_frames(p, data, grants):
     raise ValueError("missing FIFO completion")
 
 
+def check_competition(limits, cpu, bus):
+    require(0 < bus <= cpu, "missing or inconsistent competition")
+    uncertainty = 2 * limits["uncertainty_ps"] / 10**6
+    for measured, duty in ((cpu, "cpu_load_pct"), (bus, "bus_load_pct")):
+        # Match the integer delays in the compiled campaign settings.
+        requested = limits["period_us"] * limits[duty] // 100
+        require(requested - 1 <= measured and measured - requested + uncertainty <= limits["timer_error_us"],
+                "competition duration")
+
+
 def workload(p, data):
     limits = p["limits"]
     times = data["samples_us"]
@@ -718,10 +741,8 @@ def workload(p, data):
             require(cursor <= low < high <= end and high-low >= wire_us(p, n), "CS order or duration")
             bus += high - low
             cursor = high
-        for samples, duty in (("cpu_us", "cpu_pct"), ("competing_bus_us", "bus_pct")):
-            require(abs(data[samples][i] * 100 - data[duty] * limits["period_us"]) < 100
-                    and 0 < data[samples][i] <= start - scheduled,
-                    "missing competition")
+        check_competition(limits, data["cpu_us"][i], data["competing_bus_us"][i])
+        require(data["cpu_us"][i] <= start - scheduled, "competition overlaps operation")
         require(scheduled == times[0][0] + i * limits["period_us"]
                 and 0 <= scheduled and previous <= start and scheduled <= start < end and 0 < bus <= end - start
                 and bus * p["hz"] >= data["length"] * 8000000,
@@ -872,16 +893,23 @@ def compare(p, trial, data):
                     and abs(((second - first) % 2**32 if key == "local_ns" else second - first)
                             - (ref1 - ref0)) + uncertainty <= limits["jitter_ns"], "rollover")
         return dict(duration_us=max(data[key][1] - data[key][0] for key in ("reference_ns","trigger_ns")) / 1000)
+    elif action == "Difference":
+        raw = data["raw"]
+        require(raw >> 31 == int((data["peer_ns"] < 0) == (p["part"] == 9252)), "092C direction")
+        require(abs((raw & 0x7fffffff) - 100) + uncertainty <= min(50, limits["jitter_ns"]),
+                "092C mean difference")
     elif action in ("Latch", "Pulse"):
         ref, edges = data["reference_ns"], data["edges_ns"]
-        require(len(ref) == 5 and all(b - a == 1000000 for a, b in zip(ref, ref[1:])), "reference")
+        require(len(ref) == 5 and all(a < b and abs(b - a - 1000000) + uncertainty <= limits["jitter_ns"]
+                                      for a, b in zip(ref, ref[1:])), "reference")
         if action == "Latch":
             require(data["consumes"] == 1 and 0 <= data["captured_ns"] < 2**64
                     and len(edges) == (2 if name.endswith("-pending") else 1)
                     and abs(data["captured_ns"] + limits["probe_ns"] - edges[0]) + uncertainty
                     <= min(50, limits["jitter_ns"]), "latch")
             if len(edges) == 2:
-                require(edges[1] - edges[0] == 100, "pending edge")
+                require(abs(edges[1] - edges[0] - 100) + uncertainty <= min(50, limits["jitter_ns"]),
+                        "pending edge")
             ref = ref[:1]
             edges = edges[:1]
         elif name.endswith("-ack"):
@@ -977,8 +1005,7 @@ def compare(p, trial, data):
                     and data["cut_at"] == "first-write" and data["idle_after_reset"]
                     and data["peer_prefix_hex"] == pattern(4352, 4).hex(), "missing cut or peer evidence")
         if trial["case"] == 73:
-            for key, pct in (("cpu_us", "cpu_load_pct"), ("competing_bus_us", "bus_load_pct")):
-                require(abs(data[key] * 100 - limits[pct] * limits["period_us"]) < 100, "unloaded fault")
+            check_competition(limits, data["cpu_us"], data["competing_bus_us"])
         return dict(recovery_us=duration, duration_us=duration) if action == "Reset" else dict(duration_us=duration)
     elif name in ("remap", "repeat", "user-ram"):
         return dict(duration_us=500000 if name == "remap" else 10000)

@@ -1,6 +1,7 @@
 """Import the complete, ordered one-shot firmware transcript. No transport here."""
 import re
 
+from campaign_options import verify_read_repeats
 from campaign_trials import load_frames, require
 
 
@@ -246,14 +247,17 @@ def option_transcript(p, t, tag, data, lines):
     # Unlike SPI, parallel reads only increment RX. The campaign build
     # enables emulation without LaneMode, so its Poll and Finish are 93/95.
     startup = 3 if p["pdi"] == 128 or 0x88 <= p["pdi"] < 0x90 else 92
+    emulation = startup if data.get("loaded") else 93 if status == "interrupted" else 95
     expected_op = {
         1: startup, 2: 75, 3: 65, 4: startup, 5: startup if data.get("state") == 3 else 87,
         6: 69 if p["part"] == 9252 else 70, 7: 6, 8: 17, 9: 17, 10: 20, 11: 32,
         12: 18 if a == 2 else 17, 13: 93 if a else 17, 14: 93 if a else 17,
-        15: 7, 16: 1, 17: 4, 18: 0,
-        19: 0 if silent else startup if data.get("loaded") else 93 if status == "interrupted" else 95,
+        15: 7, 16: 1, 17: 4, 18: 1,
+        19: 0 if a == 9 else 93 if a == 8 else emulation,
     }
     require(operation == expected_op[op], "wrong optional operation")
+    if op == 18 or op == 19 and a == 8:
+        require(status == "refused", "declaration control accepted")
     clean = not (native or late or generation or deadline or "1" in flags)
     if status == "completed":
         require(code == 1 and clean, "failed or unretired optional result")
@@ -263,7 +267,7 @@ def option_transcript(p, t, tag, data, lines):
             require(tx == 0 and rx >= 12 and rx % 4 == 0, "wrong HBI probe counts")
     elif status == "refused":
         if silent or op == 15 or data.get("refusal") == "link-up":
-            require(clean and code == (12 if op == 15 else 0)
+            require(operation and clean and code == {15: 12, 18: 3}.get(op, 0)
                     and not (phase or offset or tx or rx or effect), "refusal performed unsafe traffic")
         else:
             required = {"unowned": 17, "protected": 12, "busy": 16}.get(stage, 17)
@@ -329,15 +333,16 @@ def option_transcript(p, t, tag, data, lines):
     if op in (3, 4):
         # The independent programmer remains the authority for the full image.
         commands = data["commands"]
-        if commands == [1, 2, 1]:
+        if stage == "write-once":
+            repeats = verify_read_repeats(commands)
             i = 4 * data["word"]
             old = int.from_bytes(bytes.fromhex(data["original_hex"][i:i+4]), "little")
             new = int.from_bytes(bytes.fromhex(data["readback_hex"][i:i+4]), "little")
-            expected = [f"word {data['word']} {old} {new} 2"]
+            expected = [f"word {data['word']} {old} {new} 2 {repeats}"]
         elif commands == [4]:
-            expected = ["word 0 0 0 2", "generation 1"]
+            expected = ["word 0 0 0 2 0", "generation 1"]
         else:
-            expected = [f"word {data['word']} 0 0 0"]
+            expected = [f"word {data['word']} 0 0 0 0"]
     if op == 5:
         expected = ["stimulus"]
         if data["state"] != 3:

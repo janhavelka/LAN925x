@@ -1,10 +1,12 @@
 """Exercise the operator steps with scripted decisions and independent fake captures."""
 
 from contextlib import redirect_stderr, redirect_stdout
+from functools import partial
 from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -46,9 +48,10 @@ class OperatorTests(unittest.TestCase):
         cls.cases = cb.recipe_plan()
         fixture_transport.Transport.setUpClass()
 
-    def initial(self, directory, *, observe_only=False):
+    def initial(self, directory, *, observe_only=False, board=None):
         data = declaration(directory, "digital-9254" if observe_only else "compat-9254-40")
         if observe_only:
+            data["board"]["board"] = board or directory.name
             data["planned_actions"] = ["observe"]
             data["board"]["equipment"] = ["reader", "scope"]
         data["board"]["firmware"] = 86
@@ -240,6 +243,255 @@ class OperatorTests(unittest.TestCase):
             review.write_text(c.encode(dict(c.read(review), reviewer="substitute")), encoding="utf-8")
             self.assertEqual(work.status()["state"], "stopped")
 
+    def reviewed_session(self, root, board=None):
+        work, clock = self.initial(root, observe_only=True, board=board)
+        work.run("admit")
+        work.run("run", terminal=Decision(clock))
+        self.collect(work, "admission")
+        work.run("review", reviewer="independent")
+        return work
+
+    def finish(self, work, *others):
+        root = work.directory
+        manifest = dict(seal=work.auth["bundle"])
+        sessions = {w.directory: (w.bundle, w.auth) for w in (work, *others)}
+        with (patch.object(cb, "session_paths", return_value=(root, manifest, self.cases)),
+              patch.object(cb, "binding", side_effect=lambda path, *_: sessions[path]),
+              patch.object(cb, "issue_request", side_effect=AssertionError("redispatch")),
+              patch.object(op, "serial_trial", side_effect=AssertionError("serial access")),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO())):
+            op.command(root, root, manifest["seal"], "finish")
+
+    def test_finish_resumes_at_every_publication_boundary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work = self.reviewed_session(root)
+            claim, owner = cb.fixture_claim(root, work.bundle, work.auth)
+            aggregate = root / "campaign-review"
+            scoped = [root / name for name in ("case-65.json", "case-84.json", "campaign-summary.json")]
+            reports = [aggregate / f"case-{n}.json" for n in range(65, 86)]
+            reports.append(aggregate / "campaign-summary.json")
+            review = root / "review.json"
+
+            def evidence():
+                return {path.name: path.read_bytes() for pattern in ("request-*.json", "permit-*.json", "private.jsonl")
+                        for path in root.glob(pattern)}
+
+            original = evidence()
+            replace, mkdir, unlink = Path.replace, Path.mkdir, Path.unlink
+
+            def interrupt_rename(path, target):
+                sync.assert_called_once()
+                sync.reset_mock()
+                if target == boundary:
+                    self.assertEqual(path.parent, target.parent)
+                    self.assertFalse(target.exists())
+                    c.read(path)  # The complete report is visible only under its temporary name.
+                    path.write_bytes(b"{")
+                    raise OSError("interrupted publication")
+                return replace(path, target)
+
+            def interrupt_mkdir(path, *args, **kwargs):
+                if path == boundary:
+                    raise OSError("interrupted publication")
+                return mkdir(path, *args, **kwargs)
+
+            def interrupt_release(path, *args, **kwargs):
+                if path == boundary:
+                    raise OSError("interrupted publication")
+                return unlink(path, *args, **kwargs)
+
+            for boundary in (*scoped, aggregate, *reports, review, claim):
+                with (patch.object(c.os, "fsync", wraps=c.os.fsync) as sync,
+                      patch.object(Path, "replace", interrupt_rename), patch.object(Path, "mkdir", interrupt_mkdir),
+                      patch.object(Path, "unlink", interrupt_release)):
+                    with self.assertRaisesRegex(OSError, "interrupted publication"):
+                        self.finish(work)
+                    self.assertEqual(c.read(claim), owner)
+                    self.assertEqual(review.exists(), boundary == claim)
+                    self.assertEqual(work.status()["next_action"], "finish the reviewed session")
+                    self.assertEqual(evidence(), original)
+
+            self.finish(work)
+            self.assertFalse(claim.exists())
+            self.assertEqual(work.status()["state"], "closed")
+            self.assertEqual(evidence(), original)
+            for path in (*scoped, *reports, review):
+                self.assertTrue(c.read(path))
+
+    def hold_claim(self, work, *others):
+        """Stop finish between the durable marker and the claim release."""
+        claim, _ = cb.fixture_claim(work.directory, work.bundle, work.auth)
+        unlink = Path.unlink
+
+        def interrupt(path, *args, **kwargs):
+            if path == claim:
+                raise OSError("claim retained")
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", interrupt), self.assertRaisesRegex(OSError, "claim retained"):
+            self.finish(work, *others)
+        return claim
+
+    def test_finish_rebuilds_damaged_aggregate_before_release(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work = self.reviewed_session(root)
+            claim = self.hold_claim(work)
+            aggregate = root / "campaign-review"
+
+            def reports():
+                return {path.name: path.read_bytes() for path in aggregate.iterdir()}
+
+            original, marker = reports(), (root / "review.json").read_bytes()
+            self.assertEqual(len(original), 22)
+            damages = {"folder deleted": lambda: shutil.rmtree(aggregate)}
+            for name in ("case-65.json", "campaign-summary.json"):
+                path = aggregate / name
+                changed = c.encode(dict(c.read(path), complete=True)).encode()
+                damages[name + " deleted"] = path.unlink
+                damages[name + " cut"] = partial(path.write_bytes, original[name][:20])
+                damages[name + " changed"] = partial(path.write_bytes, changed)
+            for release in (False, True):
+                for name, damage in damages.items():
+                    with self.subTest(damage=name, release=release):
+                        damage()
+                        if release:
+                            owner = claim.read_bytes()
+                            self.finish(work)
+                            self.assertFalse(claim.exists())
+                            claim.write_bytes(owner)
+                        else:
+                            self.hold_claim(work)
+                        self.assertEqual(reports(), original)
+                        self.assertEqual((root / "review.json").read_bytes(), marker)
+
+    def test_status_shows_stop_request_until_release(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work = self.reviewed_session(root)
+            claim = self.hold_claim(work)
+            stop = root / "serial-stop"
+            stop.touch()
+            for status in (work.status(), self.command_status(work)):
+                self.assertEqual((status["state"], status["next_action"], status["recovery"]["reason"]),
+                                 ("stopped", "isolate and retain records for independent recovery", "stop requested"))
+            with self.assertRaisesRegex(ValueError, "operator stop requested"):
+                self.finish(work)
+            self.assertTrue(claim.is_file())
+            stop.unlink()
+            for status in (work.status(), self.command_status(work)):
+                self.assertEqual((status["state"], status["next_action"], status["first_failure"]),
+                                 ("complete", "finish the reviewed session", None))
+            self.finish(work)
+            stop.touch()  # Nothing is left to stop after the release.
+            for status in (work.status(), self.command_status(work)):
+                self.assertEqual((status["state"], status["recovery"]), ("closed", None))
+
+    def test_finish_rechecks_marker_and_claim_before_release(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work = self.reviewed_session(root)
+            claim = self.hold_claim(work)
+            owner = c.read(claim)
+            review = root / "review.json"
+            original = review.read_bytes()
+            self.assertEqual(work.status()["next_action"], "finish the reviewed session")
+            review.write_text(c.encode(dict(c.read(review), evidence="0"*64)), encoding="utf-8")
+            self.assertEqual(work.status()["state"], "stopped")
+            with self.assertRaises(ValueError):
+                self.finish(work)
+            self.assertEqual(c.read(claim), owner)
+            review.write_bytes(original)
+            other = dict(owner, session="other")
+            claim.write_text(c.encode(other), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                self.finish(work)
+            self.assertEqual(c.read(claim), other)
+
+    def test_finish_rejects_changed_or_truncated_reports(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "session"
+            work = self.reviewed_session(root)
+            claim, owner = cb.fixture_claim(root, work.bundle, work.auth)
+            with patch.object(cb, "publish_attended", side_effect=OSError), self.assertRaises(OSError):
+                self.finish(work)
+            for name in ("case-65.json", "campaign-summary.json"):
+                path = root / name
+                original = path.read_bytes()
+                for bad in (b"{}", original[:20]):
+                    with self.subTest(report=name, bad=bad):
+                        path.write_bytes(bad)
+                        with self.assertRaisesRegex(ValueError, name):
+                            self.finish(work)
+                        self.assertEqual(path.read_bytes(), bad)
+                        self.assertEqual(c.read(claim), owner)
+                        self.assertFalse((root / "review.json").exists())
+                path.write_bytes(original)
+            self.finish(work)
+            self.assertFalse(claim.exists())
+
+    def test_finish_rebuilds_unclosed_aggregate_after_another_session(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "first"
+            work = self.reviewed_session(root)
+            aggregate = root / "campaign-review" / "case-65.json"
+            publish = cb.publish_attended
+
+            def interrupt(*args):
+                publish(*args)
+                raise OSError("before review")
+
+            with patch.object(cb, "publish_attended", side_effect=interrupt), self.assertRaises(OSError):
+                self.finish(work)
+            self.assertEqual(len(c.read(aggregate)["profiles"]), 1)
+            other = self.reviewed_session(root.parent / "second")
+            self.finish(other)
+            self.finish(work, other)
+            self.assertEqual({row["seal"] for row in c.read(aggregate)["profiles"]},
+                             {work.bundle["seal"], other.bundle["seal"]})
+            self.assertEqual(work.status()["state"], "closed")
+
+    def command_status(self, work):
+        root = work.directory
+        out = StringIO()
+        with (patch.object(cb, "session_paths", return_value=(root, dict(seal=work.auth["bundle"]), self.cases)),
+              patch.object(cb, "binding", return_value=(work.bundle, work.auth)),
+              patch.object(cb, "check_prerequisites", return_value={}), redirect_stdout(out)):
+            op.command(root, root, work.auth["bundle"], "status")
+        return json.loads(out.getvalue())
+
+    def test_closed_session_ignores_later_fixture_claims(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "first"
+            work = self.reviewed_session(root)
+            self.finish(work)
+            other = self.reviewed_session(root.parent / "second", board=root.name)
+            claim, owner = cb.fixture_claim(other.directory, other.bundle, other.auth)
+            self.assertEqual(c.read(claim), owner)
+            self.assertEqual(other.auth["fixture_ref"], work.auth["fixture_ref"])
+            for status in (work.status(), self.command_status(work)):
+                self.assertEqual((status["state"], status["next_action"], status["blockers"]),
+                                 ("closed", "review retained report", []))
+            self.assertEqual(other.status()["state"], "complete")
+
+            # A damaged claim or one in this session's own name proves no release.
+            for bad in ("{", "[]", c.encode(dict(owner, session=1)), c.encode(dict(owner, session=root.name))):
+                claim.write_text(bad, encoding="utf-8")
+                for status in (work.status(), self.command_status(work)):
+                    with self.subTest(bad=bad):
+                        self.assertEqual(status["state"], "blocked")
+                        self.assertEqual(len(status["blockers"]), 1)
+
+            # An open session never becomes closed by losing its claim.
+            claim.write_text(c.encode(dict(owner, session="third")), encoding="utf-8")
+            for lost in (True, False):
+                for status in (other.status(), self.command_status(other)):
+                    with self.subTest(claim=lost):
+                        self.assertEqual(status["state"], "stopped")
+                        self.assertEqual(status["next_action"], "isolate and retain records for independent recovery")
+                claim.unlink(missing_ok=True)
+
     def test_external_peer_observation_and_file_decision_integrity(self):
         for edit in (False, True):
             with self.subTest(edit=edit), tempfile.TemporaryDirectory() as temp:
@@ -379,6 +631,43 @@ class OperatorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "guided"):
                 cb.issue_request(root, work.bundle, work.auth, claim, owner, req, prefix)
             self.assertFalse((root / "request-2.json").exists())
+
+    def test_manual_serial_rechecks_persisted_admission_before_confirmation(self):
+        wire = fixture_transport.wire
+        for change in (False, True):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temp:
+                root, bundle, auth, peer, _ = fixture_transport.Transport().fixture(Path(temp).resolve())
+                serial = wire.serial_trial
+                claim, owner = cb.fixture_claim(root, bundle, auth)
+                claim.parent.mkdir()
+                c.write(claim, owner)
+                issue = cb.issue_request
+
+                def alter(*args):
+                    issue(*args)
+                    if change:
+                        path = root / "private.jsonl"
+                        records = list(cb.checked_records(path))
+                        records[-1]["setup"]["rail_mv"] += 1
+                        path.write_text("".join(c.encode(r)+"\n" for r in records), encoding="utf-8")
+
+                args = ["--campaign", "attend", "--workspace", str(root), "--bundle", "synthetic-bundle",
+                        "--bundle-digest", "a" * 64, "--live", "--port", "fake-endpoint"]
+                with (patch.object(cb, "session_paths", return_value=(root, {}, self.cases)),
+                      patch.object(cb, "binding", return_value=(bundle, auth)),
+                      patch.object(cb, "issue_request", side_effect=alter),
+                      patch.object(wire, "serial_trial", side_effect=lambda *a, **kw: serial(
+                          *a, **kw, factory=lambda _: peer, clock=peer.clock, sleep=peer.clock.sleep)),
+                      redirect_stdout(StringIO()), redirect_stderr(StringIO())):
+                    self.assertEqual(main(args), int(change))
+                    self.assertEqual(main(args), 1)
+                self.assertEqual(peer.tx, [wire.SELECTOR] if change else [wire.SELECTOR, fixture_transport.CONFIRMATION])
+                self.assertEqual((peer.opened, peer.closed), (1, 1))
+                self.assertTrue((root / "request-2.json").is_file())
+                self.assertEqual(c.read(claim), owner)
+                last = list(c.import_records(root / "transport-2.jsonl"))[-1]
+                self.assertEqual(last["event"], "stopped" if change else "captured")
+                self.assertIs(last["possible_effect"], not change)
 
     def test_change_during_durable_issuance_never_confirms(self):
         for change in ("decision", "history", "pause"):

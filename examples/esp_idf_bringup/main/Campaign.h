@@ -51,6 +51,65 @@ Result finish(Work& work, Result r) {
     return r;
 }
 
+// Refusal controls run on this port. Even an unexpected acceptance can only
+// reach these failing callbacks, never the physical bus.
+struct SilentPort {
+    unsigned calls{};
+    static SpiObservation observe(void* p) {
+        ++static_cast<SilentPort*>(p)->calls;
+        return {};
+    }
+    SpiPort spi(const Board& board) {
+        SpiPort port{this,capacity,observe,
+            [](void* p, const std::uint8_t*, std::uint8_t*, std::size_t, std::int64_t) {
+                ++static_cast<SilentPort*>(p)->calls;
+                return SpiTransfer{0,0,-1,0,ClockActivity::NotStarted};
+            }};
+#if LAN925X_ENABLE_BECKHOFF_SPI
+        port.beckhoff = board.beckhoff;
+#else
+        (void)board;
+#endif
+        return port;
+    }
+#if LAN925X_ENABLE_BECKHOFF_SPI
+    OperationResult wrongInterface(const Board& board) {
+        auto profile = board.profile;
+        profile.pdi = SpiPdi::Compatibility;
+        profile.mode = 0;
+        return probeHost(profile,spi(board),60000,4).detail;
+    }
+#endif
+#if LAN925X_ENABLE_EEPROM_EMULATION
+    EmulationPortSwitch change() {
+        return {this,[](void* p, bool, std::int64_t) {
+            ++static_cast<SilentPort*>(p)->calls;
+            return OperationResult{Code::TransferError};
+        }};
+    }
+#if LAN925X_ENABLE_PARALLEL_BUS
+    ParallelPort parallel() {
+        const auto fail = [](void* p, const ParallelProfile&, const ParallelCycle&, std::int64_t) {
+            ++static_cast<SilentPort*>(p)->calls;
+            return OperationResult{Code::TransferError};
+        };
+        return {this,fail,
+            [](void* p, const ParallelProfile&, const ParallelCycle&, std::uint16_t&, std::int64_t) {
+                ++static_cast<SilentPort*>(p)->calls;
+                return OperationResult{Code::TransferError};
+            },fail,fail,observe,200};
+    }
+#endif
+#endif
+};
+
+// The mask and bits both name GPIO1, so with output pair 0 enabled and no MII
+// only the missing connection of GPIO1 can refuse the request.
+inline OperationResult secondGpo(Controller& chip, GpioRouting route, std::int64_t until) {
+    Controller::PinFunctions pins(chip);
+    return finish(pins,pins.startGpo(route,2,2,until,4)).detail;
+}
+
 inline void bytes(const Byte* data, unsigned length) {
     std::printf("data ");
     for (unsigned i = 0; i < length; ++i) std::printf("%02x", unsigned(data[i]));
@@ -373,16 +432,23 @@ OperationResult execute(SpiPort port, const Fixture& fixture, const Settings& se
         return chip.configureIrq(fixture.drive,false,0,false,end);
     }
     case Action::Pin: {
+        const GpioRouting gpio{settings.package,1,settings.outputs,settings.drains};
+        if (t.a == 2) {
+            // If the driver missed the exclusion, this closed controller would
+            // return NotReady and the pad would stay untouched.
+            SilentPort none;
+            Controller isolated(none.spi(fixture.board),profile,board);
+            return secondGpo(isolated,gpio,until);
+        }
         Controller::PinFunctions pins(chip);
         const LedRouting led{settings.package,8};
-        const GpioRouting gpio{settings.package,1,settings.outputs,settings.drains};
         const auto change = [&](bool on) {
             if (!t.a) return pins.startOverride(led,Indicator::Run,on ? std::optional<unsigned>{15} :
                                                 std::nullopt,until,4);
-            return pins.startGpo(gpio,t.a == 1 ? 1u : 2u,on ? 1u : 0u,until,4);
+            return pins.startGpo(gpio,1,on ? 1u : 0u,until,4);
         };
         auto r = finish(pins,change(true));
-        if (r.detail.code != Code::Success || t.a == 2) return r.detail;
+        if (r.detail.code != Code::Success) return r.detail;
         wait(10000);
         return finish(pins,change(false)).detail;
     }

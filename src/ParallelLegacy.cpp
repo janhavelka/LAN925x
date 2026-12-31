@@ -112,7 +112,10 @@ OperationCode SpiSystem::admitParallel(std::size_t cycles, unsigned followingSys
     const auto time = pending * port.cycleUs + reservedHoldUs_;
     if (deadline_ - previous_.nowUs <= time ||
         deadline_ - start_ <= time + std::int64_t{wireBytes_} * port.cycleUs + elapsedHoldUs_ ||
-        static_cast<std::uint64_t>(pending) * 3 > UINT32_MAX - d.attempts) return Code::Deadline;
+        static_cast<std::uint64_t>(pending) * 3 > UINT32_MAX - d.attempts) {
+        shortOfTime_ = true;
+        return Code::Deadline;
+    }
     return Code::Success;
 }
 

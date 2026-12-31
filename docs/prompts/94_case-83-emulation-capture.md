@@ -26,6 +26,13 @@ answer, an error answer, a reset during load and recovery. Measure the
 interval after the final data write. Check the refusal with external EEPROM
 straps.
 
+For `emulation-external-straps` on S3, keep the SPI or HBI emulation ports
+and selector, declare an external EEPROM with one address byte and call
+`EepromEmulation::poll`. Require `op=93 phase=0 code=0` (InvalidRequest)
+with every other field zero. Verify no selects or strobes independently.
+This tests the declaration guard before SDK initialization. The separate
+`host-stopped` observation records network behavior without a host request.
+
 ## Review and checkpoint
 
 Account for every command on the capture. Record whether the network can

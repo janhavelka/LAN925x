@@ -251,7 +251,8 @@ def checked_samples(samples, fields, markers, observation):
 
 
 def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observation, *, measurement):
-    source, timing, markers, valid = supervisor
+    source, timing, markers, calibration = supervisor
+    valid, error = calibration["valid_ps"], calibration["uncertainty_ps"]
     limits, actions = plan["limits_ps"], plan["actions"]
     c.keys(timing, ("setup_ps", "abort_ps", "restored_ps", "stop_available", "stimuli",
                     "isolated", "retired", "owner_released", "before", "after"), "missing supervisor lifecycle")
@@ -259,9 +260,9 @@ def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observ
     armed, start, end = (markers[k] for k in ("armed", "start", "end"))
     c.require(stamp(setup) and 0 <= start - setup <= limits["setup"] and setup <= armed
               and 0 < end - start <= limits["capture"] and timing["stop_available"] is True
-              and valid[0] <= setup, "equipment setup, capture or stop budget")
+              and valid[0] + error <= setup, "equipment setup, capture or stop budget")
     if not measurement or restored is not None:
-        c.require(stamp(restored) and 0 <= restored - end <= limits["restore"] and restored <= valid[1],
+        c.require(stamp(restored) and 0 <= restored - end <= limits["restore"] and restored + error <= valid[1],
                   "equipment restoration budget")
     if measurement:
         c.require(timing["before"] == admission["saved"]
@@ -317,6 +318,9 @@ def lifecycle(path, read, supervisor, plan, p, trial, admission, request, observ
         seen.add(key)
         previous = item["at_ps"]
     c.require(set(plan["required_stimuli"]) <= {action for action, _ in seen}, "missing equipment stimulus")
+    if trial["expected"].get("stage") == "sleep-access":
+        drives = sum(action == "external-host" for action, _ in seen)
+        c.require(drives == observation["frames"] == 1, "sleep access requires one external-host drive")
     return {key: timing[key] for key in ("isolated", "retired", "owner_released", "before", "after")}
 
 
@@ -365,7 +369,7 @@ def evidence(directory, bundle, trial, admission, request, *, duration_us=0, mea
         clocks.append((markers, row["uncertainty_ps"]))
         checked_samples(row["samples"], schema["fields"], row["markers_ps"], observation)
         if role == "supervisor":
-            supervisor = (row["origin"], row["lifecycle"], markers, declared["valid_ps"])
+            supervisor = (row["origin"], row["lifecycle"], markers, declared)
             if request.get("workflow") == "operator":
                 # Only previously unknown restoration fields can be filled
                 # after measurement. Never replace a recorded failure.

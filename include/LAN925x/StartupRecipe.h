@@ -64,7 +64,8 @@ struct StartupResult {
 };
 
 /// One transcript, no port, no access grant. The caller must separately match ID_REV.
-/// At most 10 (52) or 11 (53/54) fixed reads plus two per allowed status poll.
+/// At most 10 (52) or 11 (53/54) fixed reads on SPI and 12 on parallel HBI,
+/// plus two per allowed status poll.
 class StartupRecipe {
 public:
     StartupRecipe(const SpiProfile& profile, StartupBoard board, std::uint16_t pollLimit) noexcept;

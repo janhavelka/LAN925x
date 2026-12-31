@@ -716,7 +716,30 @@ void eepromRights(Map map) {
     command(2,Error::None);
     check(chip.core[0x503] == 64 && !chip.eepromWrites && !(chip.core[0x502] & 1),
           "PDI cannot grant itself write enable");
-    chip.core[0x503] = 0;
+    command(0,Error::None);
+    check(chip.core[0x503] == 0,"000 clears the command errors");
+    chip.eeprom.resize(128);
+    chip.core[0x502] |= 1;
+    chip.storeUs = 5000;
+    write(8,2,17,Error::None);
+    command(2,Error::None);
+    chip.finishEeprom();
+    write(8,2,0,Error::None);
+    command(1,Error::None);
+    chip.finishEeprom();
+    check(chip.core[0x503] == 32 && !chip.core[0x508],"no read data while storing");
+    command(2,Error::None);
+    check(chip.eepromWrites == 1,"pending acknowledge error blocks a new command");
+    command(0,Error::None);
+    command(2,Error::None);
+    chip.finishEeprom();
+    check(chip.core[0x503] == 32 && chip.eepromWrites == 2,"no write while storing");
+    chip.bus.advance(5000);
+    command(0,Error::None);
+    command(1,Error::None);
+    chip.finishEeprom();
+    check(!chip.core[0x503] && chip.core[0x508] == 17,"only the first word was stored");
+    chip.core[0x508] = 0;
     chip.core[0x500] = 0;
     write(1,1,0);
     // Either owner bit grants address access in the silicon notes.

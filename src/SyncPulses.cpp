@@ -24,7 +24,7 @@ struct Plan {
     Field fields[7];
 };
 
-Plan plan(Op op, unsigned channel) noexcept {
+Plan plan(Op op, unsigned channel, bool split) noexcept {
     switch (op) {
     case Op::SyncRead:
         return {7, {{E::SyncLatchConfiguration,1}, {E::DcCyclicControl,1}, {E::DcActivation,1},
@@ -32,7 +32,7 @@ Plan plan(Op op, unsigned channel) noexcept {
                     {E::DcCycleTime,4,1}}};
     case Op::SyncNext: {
         const Field time{channel ? E::DcNextSync1 : E::DcStartTime,8};
-        return {3, {time,time,time}};
+        return {split ? 4u : 3u, {time,time,time,time}};
     }
     case Op::SyncAcknowledge:
         return {3, {{E::SyncLatchConfiguration,1}, {E::DcPulseLength,2}, {E::DcSyncStatus,1,channel}}};
@@ -143,7 +143,11 @@ SyncResult Controller::SyncPulses::start(Op op, std::optional<Channel> channel, 
     if (!polls || (op == Op::SyncActivationWrite && value > 255) ||
         (channel && *channel != Channel::Sync0 && *channel != Channel::Sync1))
         return refused(op, Code::InvalidRequest);
-    const auto seq = plan(op, channel == Channel::Sync1);
+    split_ = false;
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+    if (const auto* bus = owner_.parallelBinding()) split_ = bus->direct();
+#endif
+    const auto seq = plan(op, channel == Channel::Sync1, split_);
     for (unsigned i = 0; i < seq.count; ++i)
         if (!allowed(p, seq.fields[i]) || (seq.fields[i].width == 1 && !owner_.supportsCoreBytes()))
             return refused(op, Code::InvalidRequest);
@@ -196,9 +200,13 @@ void Controller::SyncPulses::observe(E reg, unsigned index, std::uint32_t word) 
     case E::DcSyncStatus: result_.wasAsserted = (word & 1) != 0; break;
     case E::DcStartTime:
     case E::DcNextSync1:
+        // A direct host bus splits each DWORD into native cycles. Take the
+        // lower one twice there, since a pulse can advance between them.
         if (!step_) high_ = word;
         else if (step_ == 1) value_ = word;
-        else if (word != high_) d.code = Code::Invalidated;
+        else if (split_ && step_ == 2) {
+            if (word != value_) d.code = Code::Invalidated;
+        } else if (word != high_) d.code = Code::Invalidated;
         else result_.next = SystemTime<std::uint64_t>{(std::uint64_t{word} << 32) | value_};
         break;
     default: break;
@@ -211,7 +219,7 @@ SyncResult Controller::SyncPulses::check() noexcept {
     if (running_) return refused(op, Code::Busy);
     if (!session_) return refused(op, Code::InvalidRequest);
     running_ = true;
-    const auto seq = plan(op, result_.channel == Channel::Sync1);
+    const auto seq = plan(op, result_.channel == Channel::Sync1, split_);
     if (readPower_) {
         readPower_ = false;
         d = session_->readPadPower(op, seq.count, 0, pme_);
@@ -219,7 +227,7 @@ SyncResult Controller::SyncPulses::check() noexcept {
         const auto f = seq.fields[step_];
         const auto& p = owner_.profile_;
         const auto info = detail::fieldRule(p.device, p.pdi, f.reg, f.index).field;
-        const auto offset = f.width == 8 && step_ != 1 ? 4u : 0u;
+        const auto offset = f.width == 8 && (!step_ || step_ + 1 == seq.count) ? 4u : 0u;
         result_.address = static_cast<std::uint16_t>(info.address + offset);
         detail::CoreRequest request{result_.address, f.width == 8 ? 4u : f.width};
         if (f.write) request.data = value_;

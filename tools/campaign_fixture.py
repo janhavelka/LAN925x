@@ -37,7 +37,8 @@ def fixed_pads(name, profile):
         return dict(zip(("io0", "io1", "io2", "io3", "outvalid"), digital_pads(part)))
     if profile["adapter"] == "equipment":
         return {"reset": 11, "signal-detect-a": 9, "signal-detect-b": 10,
-                "mii-rxclk": 49 if wide else 36}
+                **({"mii-rxclk": 49 if wide else 36, "refclk": 32 if wide else 25}
+                   if "mii-rxclk" in profile["directions"] else {})}
     if profile["adapter"].endswith("-hbi"):
         data = ((21, 15, 14, 48, 62, 63, 49, 52, 53, 26, 30, 29, 28, 20, 19, 41) if wide else
                 (17, 13, 12, 35, 49, 50, 36, 39, 40, 19, 23, 22, 21, 16, 15, 33))

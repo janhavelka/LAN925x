@@ -288,15 +288,30 @@ void invalid(Part p) {
         check(result.detail.code == code && !result.data && !m.miWrites && !m.cables[2].starts &&
               (i >= 4 || (!m.miReads && !m.core[0x517])),"device refusal, no PHY write");
     }
-    for (auto phy : {P::A,P::B}) for (unsigned mode : {5u,6u}) {
+    for (bool held : {false,true}) for (auto phy : {P::A,P::B}) for (unsigned mode : {5u,6u}) {
         Rig r(p,3);
         const unsigned target = phy == P::A ? 2u : 1u;
         r.m.phys[target][18] = std::uint16_t((mode << 5) | target);
+        r.m.ignoreMiRelease = held;
+        const auto staged = r.m.core[0x512] | r.m.core[0x513] << 8;
         const auto result = run(r,down(A::TdrTx,phy));
         check(result.detail.code == (mode == 5 ? C::ConfigurationMismatch : C::NotReady) &&
-              !result.data && result.restored && flags(result.detail.open) &&
+              !result.data && result.restored && flags(result.detail.open,held) &&
               r.m.miReads == 1 && !r.m.miWrites && !r.m.cables[target].starts,
               "reserved or powered-down MODE blocks a normal-looking Basic Control");
+        check(result.maintenance && result.release == Effect::Completed && result.pdiAccess == Byte(held) &&
+              (result.maintenance->releaseFailure == C::CleanupError) == held &&
+              result.maintenance->releaseFailure.has_value() == held &&
+              (r.m.core[0x512] | r.m.core[0x513] << 8) == staged,
+              "failed release stays separate from the refusal");
+    }
+    {
+        Rig r(p,3);
+        r.m.ignoreMiRelease = true;
+        const auto result = run(r,down(A::Restart));
+        check(result.detail.code == C::CleanupError && result.maintenance &&
+              result.maintenance->releaseFailure == C::CleanupError && !result.data &&
+              flags(result.detail.open,true),"failed release after a completed action");
     }
     Rig independent(p,3);
     independent.m.core[0x141] |= 16;

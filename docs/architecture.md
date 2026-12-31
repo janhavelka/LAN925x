@@ -421,6 +421,8 @@ ALELO is strobed for every byte or word. A 16-DWORD burst takes at
 most 64 cycles.
 
 The exchange counts in the shared operations refer to mapped accesses.
+[Startup](#compatibility-startup) reads both configuration fields on all
+three parts, so F is 12 in its bound for compatible HBI.
 For a mapped DWORD with U native units (4 or 2), allow U cycles on the
 multiplexed and separate buses or 2U on the indexed bus. Indexed
 BYTE_TEST polling adds U/2 + 1 reads of the local registers per poll.
@@ -457,9 +459,10 @@ read a system DWORD or an aligned word. This includes manager and
 FMMU snapshots, the watchdog counters and the EEPROM and MI claims.
 
 Startup uses fixed waits until it verifies the loaded PDI, electrical
-configuration and extended timing at 0140h, 0150h and 0152h. Also
-use fixed timing for chip, digital and core reset recovery and for
-the ignored wake write and return to D0. Allow 9 ns after CS goes
+configuration and extended timing at 0140h, 0150h and 0152h. For host
+limit H and EEPROM limit E it takes at most `2H + 1 + 12 + 2E` register
+reads. Also use fixed timing for chip, digital and core reset recovery
+and for the ignored wake write and return to D0. Allow 9 ns after CS goes
 inactive for a potentially driven WAIT_ACK output to turn off. After
 startup, the declared WAIT_ACK drive, polarity and removal delay
 select the sampling rule. A handshaked read or non-posted write
@@ -550,7 +553,7 @@ the minimum wire time still needed for a match at the declared clock.
 Each extra poll consumes more time even when the clock stops.
 
 For host limit H, EEPROM pair limit E and per-command limit C, the
-maximum exchange count is `2H + 1 + (F + 2E) * (C + 3)`. F is 10 on
+maximum exchange count is `2H + 1 + (F + 2E) * (C + 3)`. On SPI F is 10 on
 LAN9252 and 11 on LAN9253/54. A 32-bit cumulative byte count that
 cannot accommodate the minimum remaining frames ends with `Deadline`
 before the next CS. Choose limits for the actual board and scheduler.
@@ -723,7 +726,9 @@ before relating port numbers to connectors.
 `control` on success. A [stack read](#stack-access) requires
 `spanEffect::alControl`. A single aligned read retrieves both bytes.
 With Device Emulation off, reading either byte releases the mailbox and
-acknowledges AL event bit 0. Another request can arrive before DATA
+acknowledges AL event bit 0. An 8-bit direct host bus therefore reads
+the low byte alone and reports the reserved bits 15:8 as zero. A second
+cycle could release the next request unseen. Another request can arrive before DATA
 reaches the caller. Recheck `AlEventRequest` separately. A successful
 read alone cannot establish that a request was pending. No reply or
 state change follows automatically.
@@ -1301,11 +1306,12 @@ Check only while pending. Each step takes at most three exchanges.
 The blocking forms use the same absolute deadline and poll limit N.
 Allow N + 3 exchanges per CSR, including a live guard before AL Status
 or SYNC writes. A mask update uses two CSRs, GPO three. Processing and
-next-pulse reads use three each. SYNC acknowledgement uses three and
-LATCH uses up to six, with one extra power read on LAN9253/54 for
-acknowledgement and LATCH. Mapped transfers use the
-[FIFO bound](#compatibility-fifo-control) of 3 + W + (W + 1) × N
-for W padded DWORDs. Budget any extra stack event refresh separately.
+next-pulse reads use three each, a next-pulse read on a direct host
+bus four. SYNC acknowledgement uses three and LATCH uses up to six,
+with one extra power read on LAN9253/54 for acknowledgement and LATCH.
+Mapped transfers use the [FIFO bound](#compatibility-fifo-control) of
+3 + W + (W + 1) × N for W padded DWORDs. Budget any extra stack event
+refresh separately.
 
 Inspect `detail` for the first failure, physical progress and open
 conditions. `completed` counts the returned prefix or confirmed target
@@ -1578,7 +1584,7 @@ the old pass even in the same reset generation.
 
 | Cause | Explicit operation | Evidence |
 | --- | --- | --- |
-| Bit 0 | `pass.consumeControl()` uses the [AL Control read](#link-and-al-registers) of both bytes at 0120. | `pass.control()` retains the word and read effect separately. A later write belongs to another pass. |
+| Bit 0 | `pass.consumeControl()` uses the [AL Control read](#link-and-al-registers) at 0120, both bytes or the low byte alone on an 8-bit direct host bus. | `pass.control()` retains the word and read effect separately. A later write belongs to another pass. |
 | Bit 4 | `pass.consumeActivations(previous)` reads +6 once per implemented manager in ascending order through [Mappings](#syncmanagers-and-fmmus). Supply the last known raw bytes in `ActivationBytes`. | `pass.activations()` reports manager bitmaps. `possible` marks uncertain commands, `consumed` marks completed reads and `captured` identifies usable entries in `raw`. `changed` compares captured bits 7, 6, 1 and 0 with the baseline. |
 | Bit 8 + n | After checking manager status, the stack may authorize one buffered PDI read with `pass.readImage(token, expected, storage, permitted)`. | `pass.image()` retains the [buffer result](#buffer-handoff), including possible first-byte consumption at launch. Check `imageValid()` before considering the data. |
 
@@ -1807,10 +1813,13 @@ reading PMT_CTRL. Reserved PME selections 5–7 return
 `ConfigurationMismatch` before any CSR command.
 
 Neither passive operation reads status at 098E/F. Each next time uses
-high, low, high reads. Different upper words give `Invalidated` without
-a sample. Matching words cannot exclude replacement and return. The two
-channels can advance independently between observations. A pending
-first pulse at 0984 gives no evidence that the pad has already switched.
+high, low, high reads. A direct host bus splits each word into native
+cycles and a pulse can advance between them. There the lower word is
+read twice, four core reads in total. Different upper or lower words
+give `Invalidated` without a sample. Matching words cannot exclude
+replacement and return. The two channels can advance independently
+between observations. A pending first pulse at 0984 gives no evidence
+that the pad has already switched.
 
 Check the [pin routes](hardware.md#clock-and-capture) and board wiring.
 The EEPROM selects the shared pad and driver via 0151. A SYNC output
@@ -1978,7 +1987,13 @@ quiet gap after the final launch and then switches. It checks BYTE_TEST in
 the new framing before acknowledging. A same-map CSR handoff can confirm the tail
 with the CSR completion read after switching. Case 83 must verify the
 declared tail bound and the data-to-configuration transition on the chip.
-After a new reset generation the service selects boot before any exchange.
+After a completed reload request the chip keeps its loaded settings. If the
+generation then advances once, the next poll stays on the loaded endpoint
+and confirms it with BYTE_TEST. After any other new generation the service
+selects boot before any exchange. Advance the generation separately for a
+reset that follows the reload, or report it with `notify`. If one advance
+covers both and the framing differs, the poll ends with `ByteOrder` after
+one read and the next poll selects boot.
 An HBI fault that requires external reset blocks switching and bus cycles
 until the owner reports that reset and advances the generation.
 For 16-bit HBI a step makes at most twelve bus cycles, including indexed
@@ -2072,7 +2087,7 @@ permission, coordination with the master and restoration belong to the caller.
   write enable at entry and checks it through the last status read before
   WRITE. It reads the requested word, compares the full 16 bits, checks
   the address and staged payload, issues one WRITE, then reads the word
-  again. The two READs use the nearest complete window starting at or
+  again. All READs use the nearest complete window starting at or
   below the requested word. Only the DWORD containing that word crosses
   the SPI port. WRITE always uses the exact word address and two bytes at
   `0508`. A successful write leaves the loaded configuration alone.
@@ -2091,11 +2106,12 @@ permission, coordination with the master and restoration belong to the caller.
 While the result is `Pending`, call only the same workspace's `check()`.
 Start uses at most two exchanges and check at most three. For E EEPROM
 polls per command (at least two) and C CSR polls per field (at least one),
-the write bound is `(47 + 3E) * (3 + C)` exchanges and the reload bound
-is `(13 + E) * (3 + C)`. The driver rejects bounds that could overflow
+the write bound is `(47 + 3E + 15 * (9 + E)) * (3 + C)` exchanges and
+the reload bound is `(13 + E) * (3 + C)`. The driver rejects bounds that could overflow
 wire counts at nine bytes per exchange. One absolute deadline includes
-verification and release. A matching busy sample followed by clean idle
-is mandatory for each command. A missed busy interval, ignored command,
+verification, waits and checked release. A matching busy sample
+followed by clean idle is mandatory for each successful command.
+A missed busy interval, ignored command,
 missing enable or acknowledgement error can return `NotReady`. A word
 mismatch returns `ConfigurationMismatch`. When a refusal requires
 checked release, `refusal` records it while `detail.code` is still
@@ -2103,6 +2119,37 @@ checked release, `refusal` records it while `detail.code` is still
 `releaseFailure` reports a separate failure checking ownership,
 releasing the claim or verifying release. The last attempt, native
 and cleanup errors, cumulative counts and open flags remain in `detail`.
+
+The memory can still be storing data after the ESC completes WRITE.
+Only a verification READ after this workspace's completed WRITE can
+repeat. It must end idle with only `0502[13]` set among the errors,
+even if Busy was too short to observe. This bit also covers an invalid
+command. Recheck ownership, assignment and the pending error, then
+write command `000` to clear it. Wait at least `verifyReadIntervalUs`
+(1,000 µs) from the completed clear. During this wait `check()` samples
+time and generation and returns `Pending` without bus activity. Verify
+ownership, assignment, clean idle and the same address before issuing
+another READ. These nine fields and up to E status polls account for
+each repeat. The initial READ, WRITE and RELOAD each have a single attempt.
+
+`verifyReadRepeats` counts additional READ launches, including possible
+delivery. `verifyRead` describes the last attempt. If the last permitted
+repeat (`maxVerifyReadRepeats` = 15) also ends in an acknowledge error,
+the driver checks release and returns `NotReady` with
+`writePossiblyCommitted`. A deadline too short for another readback ends
+the same way. So does a clock that shows the same time in 65,535
+consecutive checks (`maxStalledChecks`) of the wait before that READ.
+On SPI 82h only a running clock can confirm the write hold of the
+release. With the clock still stopped there, the result stays `NotReady`
+with `releaseFailure` and `eepromClaimUnresolved` set.
+Before each repeated READ the driver reserves the remaining
+minimum traffic including release and one more `verifyReadIntervalUs`
+for the EEPROM and the caller. If the release itself no longer fits, the
+result is `Deadline` with `eepromClaimUnresolved`. Never repeat after
+an uncertain transfer. This is a bounded recovery policy, with no
+guarantee for the fitted EEPROM. See DS00003421B pp. 332–334 notes 23
+and 25, DS00003422B pp. 354–356, DS00001909A pp. 261–263 and Beckhoff
+ESC data sheet Section I v2.5 pp. I-90–I-92 and I-98.
 
 `before` and `after` retain observed words. Check `detail.code` for success
 including release readback. The `preRead`, `change` and `verifyRead` launch
@@ -2447,9 +2494,11 @@ If the completed sample shows a changed filter bit, the driver still
 restores 0 and 27. It returns `CleanupError` with `restoreRequired` set
 and withholds the result. It never writes 25 again to repair the filter.
 `settingsRestored` confirms PHY readback. `result.restored` independently
-confirms ESC staging. Keep the saved fields and individual write effects
-on failure. A timeout, conflicting state or interrupted command can
-leave `restoreRequired` set. Follow [recovery](#recovery).
+confirms ESC staging. If the final staging restore or release of the MI
+claim fails, `releaseFailure` holds that code. An earlier refusal stays in
+`detail.code`. Keep the saved fields and individual write effects on
+failure. A timeout, conflicting state or interrupted command can leave
+`restoreRequired` set. Follow [recovery](#recovery).
 
 Start takes at most two exchanges and check at most three. For PHY polls
 P ≥ 1, MI polls M ≥ 2 and CSR polls C ≥ 1, budget at most
@@ -2869,11 +2918,13 @@ CMD launch. Only the first two get matching completion polls. Microchip
 SPI `0x82` uses three separate four-byte frames with a posted write wait
 after each. It uses `31F8` for RESET_CTL in the other scopes.
 After the third launch use `checkAfterUs` to schedule the first recovery
-read at least 80 ms later. Calling early takes no CS and the Nth early call ends with
-`NotReady`. On SPI the first BYTE_TEST transaction supplies a CS rise. A live
-signature on that very first read could mean the last command stalled,
-so the SPI operation ends with `Invalidated`. HBI can return a live
-signature immediately after initialization. In that case proceed to READY.
+read at least 80 ms after the CS edge of the last key. It includes one
+extra microsecond because the observed time can lag that edge. Calling
+early takes no CS and the Nth early call ends with `NotReady`. On SPI
+the first BYTE_TEST transaction supplies a CS rise. A live signature on
+that very first read could mean the last command stalled, so the SPI
+operation ends with `Invalidated`. HBI can return a live signature
+immediately after initialization. In that case proceed to READY.
 Otherwise poll BYTE_TEST then READY. Both compatible transports report
 the outstanding CSR command on failed chip recovery. This test needs
 [bench verification](prompts/94_case-73-load-recovery.md). Successful recovery
@@ -2997,7 +3048,7 @@ Set a finite deadline for that work and each new startup. Stop on failure.
 | `csrCommandOutstanding` after ordinary access or MCU reboot | Discard the old operation. With known framing and no possible reset sequence, allow one bounded startup. Its first idle check must see BUSY clear before any new CMD. Discard old DATA. Preserve any possible write or read effect. | If still busy, ownership is unknown, or idle cannot be established, reset externally before another startup. |
 | `eepromCommandOutstanding`, `eepromClaimUnresolved` or possible EEPROM controller write | Discard all window bytes. Resolve CS and CSR first. Coordinate with the master to verify command idle and ownership before reuse. Startup alone cannot prove release. A failed stage may affect only CSR DATA. Never replay a claim, command or release to test delivery. | If command completion or ownership cannot be established, isolate and reset externally, advance generation and revalidate startup. Require fresh assignment before another read. |
 | Outstanding emulated EEPROM request or uncertain response | Discard the failed response and reconcile any write with caller-owned storage. If only a request was observed, poll again with a fresh deadline and verify the current command. If a data write, acknowledgement or CSR launch is uncertain, restore bus ownership and establish a new reset generation before polling. | After reset, service the new load and observe an idle sample before startup. Discard old FIFO abort permission and never replay an acknowledgement. |
-| Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE. After possible RELOAD advance generation when the operation ends and verify routing before startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
+| Possible EEPROM WRITE or RELOAD | Resolve bus, CSR and EEPROM obligations above. Keep affected outputs isolated. Verify the fitted word and image independently after any possible WRITE, including exhausted verification READs with checked release. After possible RELOAD advance generation when the operation ends and verify routing before startup. Never repeat a change to determine delivery. | Use external recovery if the PDI, image or ownership is uncertain. A reset cannot undo a write. Cold cycle for first-load settings. |
 | Possible or completed port status clear | Preserve `beforeClear` and account for potential loss across the entire bank. Restore CS, resolve CSR and confirm MI ownership with the master. After startup take a new passive snapshot. Never repeat the clear to test delivery. | Isolate and reset externally if bus or claim state is unknown. A reset cannot recover lost evidence. |
 | Interrupted signal quality operation | Isolate both ports. Resolve bus, CSR and MII ownership and inspect the touched mask. Never resume a test write or replay a possible capture. It may have restarted the worst-value interval. Discard failed reads. Bus loss alone preserves the test masks. | A successful selected PHY reset or verified PHY soft reset clears that PHY's test bits. Chip reset or notification of external reset or power loss clears both. Reset externally if ownership is uncertain. Advance generation and revalidate before a fresh start. Test exit remains bench-unverified. |
 | Interrupted PHY maintenance | Keep the port isolated. Resolve bus, CSR and MII ownership. Check each possible command, including restoration and HW_CFG. Confirm test idle, generation, current settings and partner state before a new owner-directed change. Never resume a test or replay a trigger. | Reset externally if ownership, mode or test completion cannot be established. Advance generation and revalidate. A PHY soft reset leaves NASR settings in place. |

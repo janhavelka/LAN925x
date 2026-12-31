@@ -209,6 +209,14 @@ public:
         reservedWireBytes_ = wireBytes;
     }
 
+    // A refused reservation caused no traffic. Permit a shorter plan within
+    // the same deadline. Every other failure remains final.
+    bool retryShorter() noexcept {
+        if (!shortOfTime_) return false;
+        shortOfTime_ = failed_ = false;
+        return true;
+    }
+
 private:
     OperationCode checkpoint(AttemptResult& attempt, SpiObservation now) noexcept;
     SystemReply transfer(SystemRegister reg, std::size_t index,
@@ -258,6 +266,7 @@ private:
     OperationResult progress_{};
     bool sample_;
     bool failed_{};
+    bool shortOfTime_{}; // The last admission could not reserve its plan.
     bool anchored_{};
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
     bool verifyBeckhoffPdi_{};

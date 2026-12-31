@@ -113,6 +113,17 @@ cannot pass a line through. Test downstream behavior on reset and power loss.
 See 52 pp. 51, 296, 53 pp. 28–32, 368, 54 pp. 28–32, 390–391 and
 [Microchip's three-port guidance](https://support.microchip.com/s/article/LAN925x-3-Ports-Connection-with-External-PHY-EtherCAT).
 
+For a three-port external PHY, route the ESC's 25 MHz `MII_CLK25`
+output to the PHY reference and the PHY receive clock to the ESC's
+`MII_RXCLK` input. Leave the PHY `TX_CLK` unconnected. Check the
+connector map and the selected package separately.
+
+| ESC | MII_CLK25 output | MII_RXCLK input | External PHY connection and pin tables |
+| --- | --- | --- | --- |
+| LAN9252 | 25 | 36 | DS00001909A section 12.9.1.1 p. 203, figure 12-5, tables 3-1, 3-2 and 3-6 |
+| LAN9253 | 25 | 36 | DS00003421B section 11.11.1.1 p. 270, figure 11-5, tables 3-1 and 3-5 |
+| LAN9254 | 32 | 49 | DS00003422B section 11.11.1.1 p. 291, figure 11-5, tables 3-1 and 3-5 |
+
 On a LAN9252 fiber board record FXLOSEN and each port's FXSDEN strap
 and signal-detect or loss-of-signal wiring. Verify the selected input
 against the transceiver. Disable MI link detection for any 100BASE-FX

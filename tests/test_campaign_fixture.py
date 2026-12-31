@@ -79,6 +79,42 @@ class FixturePreparation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the checkout"):
             fixture.workspace(c.ROOT / "build" / "example")
 
+    def test_external_phy_clocks(self):
+        for part, rx, ref in ((9252, 36, 25), (9253, 36, 25), (9254, 49, 32)):
+            with self.subTest(part=part):
+                name = f"board-{part}-mii"
+                directory = self.work / name
+                data = declaration(directory, name)
+                wiring = data["wiring"]
+                self.assertNotIn("mii-txclk", wiring)
+                self.assertEqual(wiring["mii-rxclk"]["direction"], "in")
+                self.assertEqual(wiring["refclk"]["direction"], "out")
+                wiring["mii-rxclk"]["esc_pad"] = rx
+                wiring["refclk"]["esc_pad"] = ref
+                self.replace_declaration(directory, data)
+                fixture.declared_profile(directory)
+                for role in ("mii-rxclk", "refclk"):
+                    for field, wrong in (("esc_pad", 6), ("direction", "in" if role == "refclk" else "out")):
+                        original = wiring[role][field]
+                        wiring[role][field] = wrong
+                        self.replace_declaration(directory, data)
+                        with self.assertRaisesRegex(ValueError, role):
+                            fixture.declared_profile(directory)
+                        wiring[role][field] = original
+                wiring["mii-txclk"] = dict(esc_pad=6, direction="in", adapter_channel=6,
+                                           connector=dict(reference="J1", contact="6"))
+                self.replace_declaration(directory, data)
+                with self.assertRaisesRegex(ValueError, "unexpected fields at wiring"):
+                    fixture.declared_profile(directory)
+        for medium in ("copper", "fiber"):
+            name = "board-9252-" + medium
+            directory = self.work / name
+            data = declaration(directory, name)
+            for pad in (2, 25):
+                data["wiring"]["refclk"]["esc_pad"] = pad
+                self.replace_declaration(directory, data)
+                fixture.declared_profile(directory)
+
     def test_blank_and_refusals(self):
         directory = self.work / "private-placeholder"
         directory.mkdir()

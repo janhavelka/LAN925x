@@ -14,6 +14,7 @@ CHUNK = 512
 LINE = 1024
 RESPONSE = 262144
 POLL = .01
+FINAL_REPLY_MS = 50
 OPEN = 2
 GREETING = 2
 CONFIRM = 8  # Host budget starts before selector TX. Firmware allows ten seconds.
@@ -216,9 +217,10 @@ def check_capture(directory, request, lines, wait_ms):
     confirmation, count = sent(request["commands"][1], True)
     c.require(last - selector < CONFIRM * 1_000_000_000, "late serial confirmation")
     received(lines[1:], RESPONSE)
-    c.require(last - confirmation < wait_ms * 1_000_000, "late serial reply")
+    reply_limit = confirmation + (wait_ms + FINAL_REPLY_MS) * 1_000_000
+    c.require(last < reply_limit, "late serial reply")
     take("closed")
-    c.require(last - confirmation < (wait_ms + CLOSE * 1000) * 1_000_000, "late serial close")
+    c.require(last < reply_limit + CLOSE * 1_000_000_000, "late serial close")
     take("captured", possible_effect=True, known_write_bytes=count, error=None)
     end = object()
     c.require(next(records, end) is end, "unexpected trailing serial events")
@@ -280,9 +282,12 @@ class Exchange:
         raw = bytearray()
         lines = []
         size = 0
-        # Leave one poll interval for the last worker reply.
-        while self.clock() < until - POLL:
-            data = self.read(until)
+        # Sample the queue once at the boundary. Worker latency never
+        # extends the polling window or restarts the reply budget.
+        reply_limit = until + FINAL_REPLY_MS / 1000
+        while True:
+            final = self.clock() >= until
+            data = self.read(reply_limit)
             size += len(data)
             c.require(size <= RESPONSE, "oversized serial response")
             raw.extend(data)
@@ -291,17 +296,22 @@ class Exchange:
                 lines.append(bytes(raw[:end]).removesuffix(b"\r").decode("ascii"))
                 del raw[:end + 1]
             c.require(len(raw) <= LINE, "oversized serial line")
+            if final:
+                break
             if not data:
-                self.pause(until - POLL)
-        self.check(until)
+                self.pause(until)
+        self.check(reply_limit)
         c.require(not raw, "partial serial response")
         request = f"request {trial['request']}"
         c.require(lines.count(request) == 1, "missing or repeated serial dispatch")
         # Approved cuts deliberately end at dispatch. Recovery evidence is
         # still required by the existing transcript comparator.
         terminal = lines[-1] == request if trial["action"] in ("Cut", "Fault") else OPTION_RESULT.fullmatch(lines[-1])
-        c.require(terminal,
-                  "missing or incomplete serial response")
+        c.require(terminal, "missing or incomplete serial response")
+        # Only reset reports an intermediate result before generation and startup.
+        earlier = [i for i, line in enumerate(lines[:-1]) if OPTION_RESULT.fullmatch(line)]
+        c.require(not earlier or (trial["action"] == "Reset" and earlier == [len(lines) - 3]
+                                  and re.fullmatch(r"generation \d+", lines[-2])), "repeated serial result")
         return lines
 
 
@@ -435,16 +445,16 @@ def serial_trial(directory, bundle, auth, cases, claim, owner, endpoint, *,
             c.require(journal.is_file() and c.encode(c.read(issued)) == c.encode(request),
                       "missing or changed serial issuance")
             approval = cb.check_permit(directory, auth, bundle, number, request, prefix)
+            # The durable write and its journal append are separate. Recheck
+            # the entire approved history for both manual and guided issuance.
+            history.update((c.encode(request) + "\n").encode())
+            current_history = cb.sha256()
+            for row in cb.checked_records(directory / "private.jsonl"):
+                current_history.update((c.encode(row) + "\n").encode())
+            c.require(current_history.digest() == history.digest(), "private journal changed during issuance")
             if decision:
-                # The durable write and its journal append are separate. A
-                # changed admission or decision here must still prevent TX.
-                history.update((c.encode(request) + "\n").encode())
-                current_history = cb.sha256()
-                for row in cb.checked_records(directory / "private.jsonl"):
-                    current_history.update((c.encode(row) + "\n").encode())
                 validate(draft, settings, prior)
-                c.require(approval == decision["decision"] and current_history.digest() == history.digest(),
-                          "operator decision or private journal changed during issuance")
+                c.require(approval == decision["decision"], "operator decision changed during issuance")
             response_deadline = clock() + p["limits"]["wait_ms"] / 1000
             exchange.send(line, min(handshake, response_deadline), confirmation=True)
             lines = [greeting, *exchange.response(response_deadline, trial)]

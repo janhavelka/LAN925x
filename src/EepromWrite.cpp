@@ -2,6 +2,7 @@
 #include "ControllerSession.h"
 #include "EepromAccess.h"
 
+#include <algorithm>
 #include <iterator>
 #include <new>
 
@@ -13,12 +14,12 @@ using W = WriteEffect;
 using Result = EepromMaintenanceResult;
 
 // DS00001909A pp.260-263, DS00003421B pp.331-334, DS00003422B pp.353-356.
-// One claim for the entire comparison, change and verification. Only a
-// status poll can repeat. Idle refusal skips directly to checked release.
+// One claim for the entire comparison, change and verification.
 enum Action {
     Link, Initial, Free, Assigned, Claim, Held, Idle, ReadAddress, CheckReadAddress,
     PreRead, PollBefore, Before, WriteAddress, CheckWriteAddress, Stage, CheckStage,
-    Write, PollWrite, VerifyRead, PollAfter, After, Reload, PollReload, Release, Released
+    Write, PollWrite, VerifyRead, PollAfter, After, Reload, PollReload, Release, Released,
+    CheckAck, Clear
 };
 
 constexpr Action writePlan[]{
@@ -37,13 +38,26 @@ constexpr Action reloadPlan[]{
     Held, Assigned, Idle, Reload, PollReload,
     Held, Assigned, Release, Released
 };
-constexpr unsigned releaseSteps = 4; // Held, Assigned, Release, Released in both plans.
+// DS00003421B pp.332-334 notes 23 and 25, same command table on 52/54.
+// Beckhoff ESC Section I v2.5 pp.I-90 to I-92 and I-98: storage can
+// outlast WRITE completion. Clear only a confirmed idle bit 13 with 000,
+// wait, then recheck the claim, clean idle and unchanged READ address.
+constexpr Action repeatPlan[]{
+    Held, Assigned, CheckAck, Clear,
+    Held, Assigned, Idle, CheckReadAddress, VerifyRead, PollAfter, Held, Assigned, After,
+    Held, Assigned, Release, Released
+};
+constexpr unsigned clearSteps = 4;
+constexpr unsigned readStep = 8; // VerifyRead
+constexpr unsigned releaseSteps = 4; // Held, Assigned, Release, Released in every plan.
+static_assert(repeatPlan[clearSteps - 1] == Clear && repeatPlan[readStep] == VerifyRead);
 
 struct Plan {
     const Action* actions;
     unsigned count;
 };
-constexpr Plan plan(Operation op) noexcept {
+constexpr Plan plan(Operation op, bool repeating) noexcept {
+    if (repeating) return {repeatPlan,std::size(repeatPlan)};
     return op == Operation::EepromReload ? Plan{reloadPlan,std::size(reloadPlan)} :
                                            Plan{writePlan,std::size(writePlan)};
 }
@@ -64,7 +78,7 @@ constexpr W effect(Action a) noexcept {
     switch (a) {
     case Claim: case Release: return W::Fields;
     case ReadAddress: case WriteAddress: case Stage: return W::Stage;
-    case PreRead: case Write: case VerifyRead: case Reload: return W::Command;
+    case PreRead: case Write: case VerifyRead: case Reload: case Clear: return W::Command;
     default: return W::Unavailable;
     }
 }
@@ -109,12 +123,19 @@ Result Controller::EepromMaintenance::begin(
     if (!p.externalEepromDefaults || owner_.usesEmulation() || !owner_.supportsCoreBytes() || limit < 2 || !csr ||
         (writing && (!detail::eepromCapacity(size,capacity) || word >= capacity)))
         return refused(op,Code::InvalidRequest);
-    const auto sequence = plan(op);
+    const auto sequence = plan(op,false);
     std::uint32_t commands{};
     for (unsigned i = 0; i < sequence.count; ++i) {
         const auto a = sequence.actions[i];
         if (!detail::eepromField(p,field(a),effect(a),window)) return refused(op,Code::InvalidRequest);
         commands += poll(a) ? limit : 1u;
+    }
+    if (writing) {
+        // The final sample and release are already in the original plan.
+        for (auto a : repeatPlan) {
+            commands += maxVerifyReadRepeats * (poll(a) ? std::uint32_t{limit} : 1u);
+            if (a == PollAfter) break;
+        }
     }
     if (commands > owner_.maxPollFrames() / (std::uint32_t{csr} + 3u))
         return refused(op,Code::InvalidRequest);
@@ -133,6 +154,8 @@ Result Controller::EepromMaintenance::begin(
     limit_ = limit;
     csrPolls_ = csr;
     step_ = 0;
+    repeating_ = releasing_ = false;
+    waitStart_ = -1;
     return check();
 }
 
@@ -140,7 +163,7 @@ void Controller::EepromMaintenance::observe(std::uint32_t value) noexcept {
     auto& r = result_;
     auto& d = r.detail;
     auto& code = d.code;
-    const auto sequence = plan(d.operation);
+    const auto sequence = plan(d.operation,repeating_);
     const auto a = sequence.actions[step_];
     const auto stopIdle = [&](Code reason) {
         if (a == Initial) code = reason;
@@ -202,7 +225,17 @@ void Controller::EepromMaintenance::observe(std::uint32_t value) noexcept {
             }
         } else {
             d.open.eepromCommandOutstanding = false;
-            if ((value & 0x6000) || (poll(a) && !cmd.sawBusy)) stopIdle(Code::NotReady);
+            const bool ackOnly = (value & 0x6000) == 0x2000;
+            if (a == CheckAck) {
+                if (!ackOnly) stopIdle(Code::NotReady);
+            } else if (a == PollAfter && ackOnly && r.change.launch == CoreEffect::Completed &&
+                       r.verifyReadRepeats < maxVerifyReadRepeats) {
+                // A short NACK can miss Busy. A successful READ still has
+                // to show its own Busy interval before we trust DATA.
+                repeating_ = true;
+                step_ = 0;
+                code = Code::Pending;
+            } else if ((value & 0x6000) || (poll(a) && !cmd.sawBusy)) stopIdle(Code::NotReady);
             // ECAT alone sets enable. It can expire at the next SOF.
             else if (d.operation == Operation::EepromWrite && r.change.launch == CoreEffect::None &&
                      !(value & 1)) stopIdle(Code::NotReady);
@@ -212,14 +245,34 @@ void Controller::EepromMaintenance::observe(std::uint32_t value) noexcept {
     }
 }
 
-Result Controller::EepromMaintenance::check() noexcept {
-    const auto op = result_.detail.operation;
-    if (running_) return refused(op,Code::Busy);
-    if (!session_) return refused(op,Code::InvalidRequest);
-    running_ = true;
+void Controller::EepromMaintenance::advance() noexcept {
     auto& r = result_;
     auto& d = r.detail;
-    const auto sequence = plan(op);
+    const auto op = d.operation;
+    auto& system = session_->system_;
+    if (waitStart_ >= 0) {
+        const auto prior = system.last().nowUs;
+        d.attempt = {};
+        d.code = system.checkpoint(d.attempt);
+        if (d.code != Code::Success) return;
+        const auto now = system.last().nowUs;
+        const auto waited = now - waitStart_;
+        if (waited < verifyReadIntervalUs) {
+            stalled_ = now == prior ? static_cast<std::uint16_t>(stalled_ + 1u) : std::uint16_t{};
+            if (stalled_ < maxStalledChecks) {
+                d.code = Code::Pending;
+                return;
+            }
+            // Neither the interval nor the deadline can end this wait
+            // without a running clock. Return the EEPROM instead.
+            r.refusal = Code::NotReady;
+            step_ = plan(op,repeating_).count - releaseSteps;
+        }
+        system.finishHold(static_cast<std::uint32_t>((std::min)(waited,std::int64_t{verifyReadIntervalUs})));
+        waitStart_ = -1;
+    }
+    const auto sequence = plan(op,repeating_);
+    const auto releaseAt = sequence.count - releaseSteps;
     const auto a = sequence.actions[step_];
     const auto& p = owner_.profile_;
     const auto info = detail::fieldRule(p.device,p.pdi,field(a),0).field;
@@ -233,6 +286,7 @@ Result Controller::EepromMaintenance::check() noexcept {
         break;
     case WriteAddress: request.data = r.wordAddress; write = &r.change.addressWrite; break;
     case Stage: request.width = 2; request.data = replacement_; write = &r.dataWrite; break;
+    case Clear: request.data = 0; break; // No EEPROM command launched.
     case CheckStage: request.width = 4; break;
     case Before: case After:
         request.width = 4;
@@ -252,8 +306,13 @@ Result Controller::EepromMaintenance::check() noexcept {
         if (effect(later) != W::Unavailable) ++writes;
         else reads += poll(later) ? 2u : 1u;
     }
-    const auto reply = session_->advanceGroup(request,csrPolls_,reads,writes,r.lastCommand);
+    // Up to the repeated READ keep one more interval for the EEPROM and the
+    // caller. They are not in the wire budget and could cost the release.
+    const auto hold = !repeating_ || releasing_ || step_ > readStep ? 0u :
+                      step_ < clearSteps ? 2 * verifyReadIntervalUs : verifyReadIntervalUs;
+    const auto reply = session_->advanceGroup(request,csrPolls_,reads,writes,r.lastCommand,0,0,hold);
     const auto prior = d.open;
+    const auto lastCommand = r.lastCommand;
     d = reply.detail;
     d.operation = op;
     d.open.eepromClaimUnresolved = prior.eepromClaimUnresolved;
@@ -261,20 +320,61 @@ Result Controller::EepromMaintenance::check() noexcept {
     r.lastCommand = reply.lastCommand;
     if (write) {
         if (detail::coreIssued(d)) {
+            if (a == VerifyRead && repeating_) {
+                ++r.verifyReadRepeats;
+                r.verifyRead = {};
+                session_->reserveGroup(reads,writes);
+            }
             *write = CoreEffect::Possible;
             if (a == Claim) d.open.eepromClaimUnresolved = true;
-            if (effect(a) == W::Command) d.open.eepromCommandOutstanding = true;
+            if (effect(a) == W::Command && a != Clear) d.open.eepromCommandOutstanding = true;
             // Survives a lost reply and destruction of a pending workspace.
             if (a == Reload) owner_.revokedGeneration_ = r.generation;
         }
         if (d.code == Code::Success) *write = CoreEffect::Completed;
     }
     if (reply.value) observe(*reply.value);
+    if (d.code == Code::Deadline && repeating_ && !releasing_ && step_ < releaseAt &&
+        !d.open.eepromCommandOutstanding && system.retryShorter()) {
+        // Too late for this readback. Finish a CSR command in flight, then
+        // spend the remaining time on the checked release alone.
+        releasing_ = true;
+        d.code = Code::Pending;
+        if (!r.lastCommand) r.lastCommand = lastCommand;
+        if (d.open.csrCommandOutstanding) {
+            session_->step_ = Session::Step::Pending;
+            session_->reserveGroup(releaseSteps - 1,1);
+            return;
+        }
+        d.code = Code::Success; // Nothing more to do for this step.
+    }
+    if (d.code == Code::Success && releasing_ && step_ < releaseAt) {
+        r.refusal = Code::NotReady;
+        step_ = releaseAt;
+        d.code = Code::Pending;
+        return;
+    }
+    if (a == Clear && d.code == Code::Success) {
+        waitStart_ = system.last().nowUs;
+        stalled_ = 0;
+    }
     if (d.code == Code::Success && ++step_ < sequence.count) d.code = Code::Pending;
-    if (d.code != Code::Pending && step_ >= sequence.count - releaseSteps) {
+    if (d.code != Code::Pending && step_ >= releaseAt) {
         if (d.code != Code::Success) r.releaseFailure = d.code;
+        // Without time for the release itself the deadline is the answer.
+        if (releasing_ && d.code == Code::Deadline) r.refusal.reset();
         if (r.refusal) d.code = *r.refusal;
     }
+}
+
+Result Controller::EepromMaintenance::check() noexcept {
+    const auto op = result_.detail.operation;
+    if (running_) return refused(op,Code::Busy);
+    if (!session_) return refused(op,Code::InvalidRequest);
+    running_ = true;
+    advance();
+    auto& r = result_;
+    auto& d = r.detail;
     // Even completed register writes can leave the actual change uncertain.
     if (r.change.launch != CoreEffect::None && d.code != Code::Success)
         d.open.writePossiblyCommitted = true;

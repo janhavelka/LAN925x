@@ -571,12 +571,68 @@ void fifoFailure() {
 }
 } // namespace
 
+// The published bounds of one transcript, for storage and schedule sizes.
+unsigned transcript(StartupRecipe recipe, unsigned busyPolls) {
+    unsigned reads{};
+    while (const auto read = recipe.next()) {
+        Word value = read->expected;
+        if (read->address == 0x110) value |= 1;
+        if (read->address == 0x502 && busyPolls) {
+            value |= 0x8000;
+            --busyPolls;
+        }
+        ++reads;
+        (void)recipe.observe(read->path, read->address, read->widthBytes, value);
+    }
+    return recipe.result().status == StartupStatus::Matched ? reads : 0;
+}
+
+void transcriptBounds(Device device, Map map) {
+    const bool first = map.part == 0x9252;
+    const StartupBoard board{0x5678,0,1};
+    auto serial = board;
+    if (!first) serial.spiConfiguration = 0;
+    std::vector<unsigned> modes;
+    for (unsigned pdi = 0x88; pdi <= (map.part == 0x9254 ? 0x8Fu : 0x8Du); ++pdi) modes.push_back(pdi);
+    if (!first) for (unsigned pdi = 0x90; pdi <= (map.part == 0x9254 ? 0x97u : 0x95u); ++pdi) modes.push_back(pdi);
+    for (std::uint16_t polls : {std::uint16_t{1},std::uint16_t{2},std::uint16_t{5}}) {
+        for (auto pdi : modes) {
+            const auto profile = declaration(device, static_cast<Byte>(pdi), 0x48, false);
+            const StartupRecipe recipe(profile, 0x1234, board, polls);
+            check(recipe.minimumReads() == 14 && transcript(recipe, polls - 1u) == 12u + 2u * polls &&
+                  !transcript(recipe, polls), "HBI transcript bound");
+        }
+        const StartupRecipe recipe(testSpi(device, map, 40'000'000), serial, polls);
+        check(recipe.minimumReads() == (first ? 12 : 13) &&
+              transcript(recipe, polls - 1u) == (first ? 10u : 11u) + 2u * polls &&
+              !transcript(recipe, polls), "SPI transcript bound");
+    }
+
+    // 2H + 1 + (12 + 2E)(C + 3) mapped DWORDs with every limit one.
+    ParallelModel model(map, 0x88, 0xEC);
+    auto port = model.port();
+    port.releaseBus = [](void* context, const ParallelProfile&, const ParallelCycle&, std::int64_t) {
+        auto& m = *static_cast<ParallelModel*>(context);
+        m.chip.bus.advance(1);
+        m.isolate();
+        Session completion{};
+        m.chip.advanceCsr(completion); // Idle at the first poll.
+        return ParallelModel::outcome(C::Success, ClockActivity::Possible);
+    };
+    ParallelBinding bus(port, declaration(device, 0x88, 0xEC, false));
+    Controller owner(bus, 0x1234, board);
+    const auto r = owner.startup(deadline, {1,1,1});
+    check(r.detail.code == C::Success && model.edges.size() == 59 * 4 && r.detail.attempts == 59 * 4 * 3,
+          "59 mapped accesses, four native cycles each");
+}
+
 int main() {
     portFailures();
     resetEvidence();
     pollBudget();
     for (auto map : {compat52, compat53, compat54}) {
         const auto device = static_cast<Device>(map.part - 0x9251);
+        transcriptBounds(device, map);
         IrqModel spi(map);
         Controller controller(spi.port(), testSpi(device, map, 40'000'000),
             map.part == 0x9252 ? StartupBoard{0x5678,0,1} : StartupBoard{0x5678,0,1,0});

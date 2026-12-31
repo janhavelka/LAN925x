@@ -28,9 +28,12 @@ SystemReply SpiSystem::transferParallelCore(std::size_t address, std::size_t wid
         !supportsParallelCore(address, width)) return fail(OperationCode::InvalidRequest);
     d.space = RegisterPath::EscDirect;
     d.offset = static_cast<std::uint16_t>(address);
+    const auto& p = static_cast<const ParallelBinding*>(port_.context)->profile_;
+    // Either byte of AL Control releases its mailbox, 53/54 pp. 308/329. A
+    // second cycle could take the next request. The high byte is reserved.
+    if (address == 0x120 && p.dataBits == 8 && !data) width = 1;
     const auto code = admitParallel(parallelCoreCycles(address, width));
     if (code != OperationCode::Success) return fail(code);
-    const auto& p = static_cast<const ParallelBinding*>(port_.context)->profile_;
     std::uint32_t result{};
     for (unsigned offset = 0; offset < width;) {
         const auto location = address + offset;

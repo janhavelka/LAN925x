@@ -88,7 +88,7 @@ def pin_roles(case, selection, pdi):
                     "outvalid": "out"}
         return {"reset": "in", "refclk": "out",
                 **({"signal-detect-a": "in", "signal-detect-b": "in"} if selection == "fiber" else {}),
-                **({"mii-rx": "in", "mii-tx": "out", "mii-rxclk": "in", "mii-txclk": "in"}
+                **({"mii-rx": "in", "mii-tx": "out", "mii-rxclk": "in"}
                    if selection == "mii" else {})}
     if adapter.endswith("hbi"):
         width = 16 if pdi & 1 else 8
@@ -346,12 +346,16 @@ def option_trials(p):
                      restore=(("eeprom_image", len(p["image"])//2), ("assignment", 2)))
         for name, operation in (("unowned", 3), ("protected", 3), ("busy", 3), ("write-once", 3),
                                 ("reload-once", 4), ("cold-restore", 1)):
+            readback = (" Decode one READ, one WRITE and 1 to 16 verification READs. Record 000 clears "
+                        "separately. Match the final word-line count to the additional READs only."
+                        if name == "write-once" else "")
             yield add("eeprom-" + name,
                       f"Use only the separately approved sacrificial image and word {opt['word']}. "
                       f"Execute {name}. Acquire full independent original/readback/restored dumps. "
                       "For reload, capture completion and the first fresh validation; for cold-restore "
                       "verify the backup byte for byte before removing and restoring power. "
-                      "Hold the operation at its before-state for refusal controls. A lost reply prohibits repetition.",
+                      "Hold the operation at its before-state for refusal controls. A lost reply prohibits repetition."
+                      + readback,
                       dict(stage=name, word=opt["word"], word_count=len(p["image"])//4),
                       operation=operation, a=int(operation == 3 and name != "write-once"), **scope)
     elif case == 77:
@@ -506,7 +510,8 @@ def option_trials(p):
             scan = stage.startswith("scan")
             yield add("board-" + stage, f"Compare {selection} topology connector and package labels. "
                       f"Capture {stage}, the reference clock, direction and every companion link. "
-                      "Identify each ECAT port by its routed PHY, including both MII clock inputs. "
+                      "Identify each ECAT port by its routed PHY. On MII verify the MII_RXCLK input, "
+                      "the MII_CLK25 output and the unconnected PHY TX_CLK. "
                       "On fiber capture both signal-detect channels, FXLOSEN and FXSDEN with MI link "
                       "detection disabled. Use separately permitted JTAG only for scan and disconnect "
                       "before normal boot. Never drive device outputs or reserved pins. "
@@ -922,6 +927,51 @@ MEASUREMENTS = {
 }
 
 
+def fixed_vector(t, sample):
+    return {k: v for k, v in sample.items() if k not in MEASUREMENTS
+            and not (k == "commands" and t["name"] == "eeprom-write-once")}
+
+
+def verify_read_repeats(commands):
+    require(type(commands) is list and 3 <= len(commands) <= 18 and all(type(cmd) is int for cmd in commands)
+            and commands[:2] == [1, 2] and all(cmd == 1 for cmd in commands[2:]),
+            "expected one pre-read, one WRITE and 1 to 16 verification READs")
+    return len(commands) - 3
+
+
+def continuous_bounds(p, clocks):
+    """First and last whole ps a capture may show for this many SCK clocks without a stop.
+
+    Admission and the comparison share these bounds. An empty range has first > last.
+    """
+    limits = p["limits"]
+    fastest = min(p["ceiling_hz"] * 10**6, p["hz"] * (10**6 + limits["clock_error_ppm"]))  # uHz
+    slowest = p["hz"] * (10**6 - limits["clock_error_ppm"])
+    # Section 9.3.2.3 requires 610 ns.
+    first = max(610000, -(-clocks * 10**18 // fastest))
+    error = 2 * limits["uncertainty_ps"]
+    return first + error, clocks * 10**18 // slowest - error
+
+
+def continuous_intervals(t):
+    """Clocks in each FASTREAD interval that this request captures without a clock stop."""
+    if t["case"] not in (78, 79) or t["args"][0] != 8 or t["expected"].get("option") in ("pause", "waitack"):
+        return {}
+    return {"first sample": 9, **({"following DWORD": 32} if ram_bytes(t) > 4 else {})}
+
+
+def check_intervals(p):
+    """Refuse a declared uncertainty that no capture of a continuous interval could pass."""
+    uncertainty = p["limits"]["uncertainty_ps"]
+    for t in option_trials(p):
+        for name, clocks in continuous_intervals(t).items():
+            first, last = continuous_bounds(p, clocks)
+            largest = uncertainty + (last - first) // 4
+            require(first <= last, f"{t['name']}: no {name} interval ({clocks} clocks at {p['hz']} Hz, "
+                    f"{p['limits']['clock_error_ppm']} ppm) can pass with uncertainty_ps {uncertainty}; " +
+                    (f"the largest that works is {largest}" if largest > 0 else "no uncertainty works"))
+
+
 def check_direct_frame(p, t, data, selection, ns):
     # Use ps for the measured nine-clock interval. At 12 MHz the entire
     # allowed range above 750 ns at 1000 ppm is less than one ns wide.
@@ -955,16 +1005,18 @@ def check_direct_frame(p, t, data, selection, ns):
     minimum += sample - 9 * shortest
     following = data["following_wait_ps"]
     require(len(following) == ram_bytes(t) // 4 - 1, "missing DWORD interval")
-    longest = 10**9 / (p["hz"] * (1 - tolerance))
+    continuous = continuous_intervals(t)
     for interval in following:
         duration = interval / 1000
-        require(duration - ns >= max(610, 32 * shortest), "early following DWORD")
-        if selection in ("pause", "waitack"):
-            require(duration - ns >= 32 * shortest + 1000, "missing following clock stop")
+        if continuous:
+            first, last = continuous_bounds(p, continuous["following DWORD"])
+            require(first <= interval, "early following DWORD")
+            require(interval <= last, "unexpected clock stop")
         else:
-            require(duration + ns <= 32 * longest, "unexpected clock stop")
+            require(duration - ns >= max(610, 32 * shortest), "early following DWORD")
+            require(duration - ns >= 32 * shortest + 1000, "missing following clock stop")
         minimum += duration - 32 * shortest
-    if selection in ("pause", "waitack"):
+    if not continuous:
         # Two observed microsecond ticks guarantee at least one full tick.
         # The WAIT_ACK adapter also waits one microsecond before sampling GPIO.
         require(sample - ns >= 9 * shortest + 1000, "missing first clock stop")
@@ -976,15 +1028,15 @@ def check_direct_frame(p, t, data, selection, ns):
             if data["wait_ack_ns"] - ns < 8 * shortest + 1000:
                 require(sample - ns >= 9 * shortest + 2000, "missing timed guard after missed WAIT")
     else:
-        require(sample - ns >= 9 * shortest and sample + ns <= 9 * longest,
-                "first sample inconsistent with continuous SCK")
+        first, last = continuous_bounds(p, continuous["first sample"])
+        require(first <= data["internal_wait_ps"] <= last, "first sample inconsistent with continuous SCK")
     require(active - ns >= minimum, "missing direct frame or held-CS time")
 
 
 def compare_option(p, t, data):
     sample = option_sample(p, t)
     shape(data, sample)
-    require(all(data[k] == v for k, v in sample.items() if k not in MEASUREMENTS),
+    require(all(data[k] == v for k, v in fixed_vector(t, sample).items()),
             "optional vector, operation effect, cleanup or refusal mismatch")
     case, _, pdi, selection = definition(p)
     limits = p["option"]["limits"]
@@ -1046,6 +1098,8 @@ def compare_option(p, t, data):
                 0 <= data["tdr_raw"] <= 0xffff and (data["tdr_raw"] & 0x8700) == (sample["tdr_raw"] & 0x8700) and
                 (sample["tdr_raw"] != 0 or data["tdr_raw"] == 0), "PHY raw diagnostics or companion errors")
     if case == 76:
+        if stage == "write-once":
+            verify_read_repeats(data["commands"])
         require(0 < data["validation_begins_us"] < data["elapsed_us"]
                 if stage in ("reload-once", "cold-restore") else data["validation_begins_us"] == 0,
                 "wrong startup window")

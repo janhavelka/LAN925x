@@ -70,6 +70,9 @@ bool Controller::notify(OwnerEvent event) noexcept {
 #endif
     }
 #endif
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+    emulationReloaded_ = false;
+#endif
     if (state_ == AccessState::Ready) revokedGeneration_ = last_.generation;
 #if defined(LAN925X_ENABLE_POWER) && LAN925X_ENABLE_POWER
     if (powerHold_ != PowerHold::None && event != OwnerEvent::BusLoss) {
@@ -134,6 +137,8 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
         system_.verifyBeckhoffPdi();
     }
 #endif
+    // A later sample must be compared with the first one, never replace it.
+    [[maybe_unused]] bool sampled = false;
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     if (auto* bus = owner.parallelBinding()) {
         system_.bootstrapParallel();
@@ -148,8 +153,10 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
             auto generation = *bus->faultGeneration_;
             if (bus->externalReset_) {
                 owner.busy_ = true;
-                generation = port.observe(port.context).generation;
+                system_.resume(port.observe(port.context));
                 owner.busy_ = false;
+                generation = system_.last().generation;
+                sampled = true;
             }
             if (generation == *bus->faultGeneration_) {
                 result_.status = ProbeStatus::Invalidated;
@@ -174,7 +181,7 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
     if (owner.revokedGeneration_ || checkMode) {
         // Use the same observation to clear revocation, select the
         // command width and anchor every admission before CS.
-        const auto now = owner.port_.observe(owner.port_.context);
+        const auto now = sampled ? system_.last() : owner.port_.observe(owner.port_.context);
 #if defined(LAN925X_ENABLE_MULTI_LANE) && LAN925X_ENABLE_MULTI_LANE
         if (checkMode && now.generation != owner.sqiGeneration_) {
             owner.restoreSpi();
@@ -202,14 +209,19 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
         owner.revokedGeneration_.reset();
         owner.abortable_.reset();
         system_.resume(now);
+        sampled = true;
     }
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
     if (owner.directPending_) {
         // The owner restores CS first. Its rising edge can flush another
         // partial write, so measure a fresh interval before even BYTE_TEST.
-        if (!checkMode) system_.resume(owner.port_.observe(owner.port_.context));
         auto& d = result_.detail;
-        d.code = system_.waitDirect(d.attempt);
+        d.code = OperationCode::Success;
+        // The generation that served the emulated load is already the anchor.
+        // Only its time is too old for the interval.
+        if (owner.usesEmulation()) d.code = system_.checkpoint(d.attempt);
+        else if (!sampled) system_.resume(owner.port_.observe(owner.port_.context));
+        if (d.code == OperationCode::Success) d.code = system_.waitDirect(d.attempt);
         if (d.code != OperationCode::Success) {
             result_.status = detail::probeFailure(d);
             owner.state_ = prior_;
@@ -217,13 +229,14 @@ Controller::Session::Session(Controller& owner, std::int64_t deadlineUs, Startup
             return;
         }
         owner.directPending_ = false;
+        sampled = true;
     }
 #if defined(LAN925X_ENABLE_DIRECT_RATES) && LAN925X_ENABLE_DIRECT_RATES
     if (owner.configGeneration_) {
         // Anchor discovery before choosing the layout, even on a closed
         // binding. A reset between this sample and CS must stop admission.
-        // Preserve the mode anchor (including any intervening hold checks).
-        const auto now = checkMode ? system_.last() : owner.port_.observe(owner.port_.context);
+        // Preserve an earlier anchor (including any intervening hold checks).
+        const auto now = sampled ? system_.last() : owner.port_.observe(owner.port_.context);
         if (now.generation != *owner.configGeneration_) {
             owner.configGeneration_.reset();
             owner.configConfirmed_ = false;
@@ -317,6 +330,9 @@ void Controller::Session::releaseDiscovery(const OperationResult& d) noexcept {
                 bus->timingGeneration_ = system_.last().generation;
 #endif
             ++owner_.startupEpoch_;
+#if defined(LAN925X_ENABLE_EEPROM_EMULATION) && LAN925X_ENABLE_EEPROM_EMULATION
+            owner_.emulationReloaded_ = false;
+#endif
 #if defined(LAN925X_ENABLE_SIGNAL_QUALITY) && LAN925X_ENABLE_SIGNAL_QUALITY
             owner_.signal_.prepared = false;
             owner_.signal_.captured = 0;

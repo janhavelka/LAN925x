@@ -213,6 +213,7 @@ public:
     Byte readError{}; // High status byte at completion.
     bool ignoreClaim{}, ignoreRead{}, ignoreRelease{};
     unsigned writeDelay{1}, reloadDelay{1}, eepromWrites{}, eepromReloads{};
+    unsigned storeUs{}, eepromClears{};
     Byte writeError{}, reloadError{};
     bool ignoreWrite{}, ignoreReload{}, writeProtected{};
 
@@ -224,7 +225,7 @@ public:
         const auto cmd = eepromCommand;
         eepromCommand = 0;
         auto& status = core[0x503];
-        status = cmd == 1 ? readError : cmd == 2 ? writeError : reloadError;
+        status = storageNack ? 32 : cmd == 1 ? readError : cmd == 2 ? writeError : reloadError;
         if (status) return;
         if (cmd == 4) {
             std::array<Byte,16> image{};
@@ -237,8 +238,10 @@ public:
         if (eepromOffset > eeprom.size() || n > eeprom.size() - eepromOffset) status = 32;
         else if (cmd == 1)
             std::copy_n(eeprom.begin() + eepromOffset, n, core.begin() + 0x508);
-        else if (!writeProtected)
+        else if (!writeProtected) {
             std::copy_n(eepromWord.begin(), n, eeprom.begin() + eepromOffset);
+            storeStarted = bus.nowUs;
+        }
     }
     // MDIO address, then register number. External PHY presence is
     // independent of the host's declaration (a back-to-back link has none).
@@ -1379,6 +1382,8 @@ private:
     // Simulate the assignment notes, including the PDI take/release
     // interpretation on 52. Force and assignment still gate 0501 writes.
     Byte eepromCommand{};
+    std::optional<std::int64_t> storeStarted{};
+    bool storageNack{};
     std::array<Byte,2> eepromWord{};
     unsigned busySamples{};
     Word eepromOffset{};
@@ -1399,6 +1404,9 @@ private:
                 } else if (a == 0x508 && n == 2) {
                     core[a] = Byte(value);
                     core[a+1] = Byte(value >> 8);
+                } else if (a == 0x502 && n == 2 && !value) {
+                    core[0x503] &= 0x9F;
+                    ++eepromClears;
                 } else if (a == 0x502 && n == 2 &&
                            (value == 0x100 || value == 0x200 || value == 0x400)) {
                     const Byte cmd = Byte(value >> 8);
@@ -1414,6 +1422,7 @@ private:
                         eepromOffset = 2 * (address & (core[0x502] & 128 ? 0x3FFFFu : 0x3FFu));
                         eepromWord = {core[0x508], core[0x509]};
                         eepromCommand = cmd;
+                        storageNack = cmd != 4 && held(storeStarted,storeUs);
                         core[0x503] = Byte((cmd == 4 ? 0x90 : 0x80) | cmd);
                         busySamples = cmd == 1 ? readDelay : cmd == 2 ? writeDelay : reloadDelay;
                         if (cmd == 1) ++eepromReads;

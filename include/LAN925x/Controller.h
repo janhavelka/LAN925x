@@ -307,6 +307,7 @@ struct PhyMaintenanceProgress {
     bool testActive{}; ///< Verified loopback. Next check starts restoration.
     bool restoreRequired{}, settingsRestored{};
     std::optional<std::uint8_t> faultType{}, distance{}, matchedLength{}; ///< Raw codes on success.
+    std::optional<OperationCode> releaseFailure{}; ///< Independent failure of the final MI cleanup.
 };
 namespace detail { enum class PhyStep : std::uint8_t; }
 #endif
@@ -777,7 +778,7 @@ struct ResetResult {
     std::uint8_t key{}; ///< Current PDI command byte, or zero outside the sequence.
     std::optional<std::uint32_t> lastCommand{}; ///< Last reliable CSR sample.
     std::optional<std::uint32_t> sample{}; ///< Current recovery register, if valid.
-    std::optional<std::int64_t> checkAfterUs{}; ///< Earliest chip recovery read.
+    std::optional<std::int64_t> checkAfterUs{}; ///< Earliest chip recovery read. 80 ms plus 1 us for clock rounding.
 };
 
 struct FifoAbortResult {
@@ -996,7 +997,8 @@ public:
     class AlDl;
     /// Five passive reads. Each command takes at most polls + 3 exchanges.
     [[nodiscard]] AlDlResult readLink(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
-    /// One word read can release AL Control even if the reply is lost.
+    /// One read can release AL Control even if the reply is lost. An 8-bit direct
+    /// host bus reads the low byte alone and reports the reserved bits 15:8 as zero.
     [[nodiscard]] AlDlResult consumeAlControl(std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     /// One word write. The network owns alias enable.
     [[nodiscard]] AlDlResult writeStationAlias(std::uint32_t alias, std::int64_t deadlineUs,
@@ -1095,6 +1097,7 @@ private:
     bool emulationBound_{};
     bool emulationLoaded_{};
     bool emulationPortUncertain_{};
+    bool emulationReloaded_{}; // The loaded endpoint served a reload not yet counted.
     std::uint32_t emulationPortGeneration_{};
     std::optional<std::uint32_t> emulationGeneration_{};
 #endif
@@ -1423,6 +1426,7 @@ private:
 /// Keep exclusive access and stable assignment through the final check.
 /// One deadline, at most three exchanges per call, polls + 3 per CSR.
 /// Snapshot takes seven CSRs, next and acknowledge three, writes two.
+/// On a direct host bus next takes four core reads.
 /// Snapshot and acknowledge add one PMT_CTRL read on LAN9253/54.
 class Controller::SyncPulses final {
 public:
@@ -1451,7 +1455,7 @@ private:
     std::uint32_t value_{}, high_{};
     std::uint16_t polls_{};
     unsigned step_{}, pme_{};
-    bool running_{}, readPower_{};
+    bool running_{}, readPower_{}, split_{};
     SyncResult start(Operation op, std::optional<SyncChannel> channel, std::uint32_t value,
                      std::int64_t deadlineUs, std::uint16_t polls) noexcept;
     void observe(EscRegister reg, unsigned index, std::uint32_t word) noexcept;
@@ -1840,6 +1844,8 @@ struct EepromEmulationResult {
 
 /// Exclusive, stepped service of one pending command. The caller owns EEPROM content.
 /// An empty successful poll leaves the binding idle. Release or finish a reported request.
+/// With EmulationPorts, one generation advance after a finished RELOAD keeps the loaded
+/// endpoint. Advance again or call notify for a reset, which returns to boot.
 class Controller::EepromEmulation final {
 public:
     explicit EepromEmulation(Controller& owner) noexcept : owner_(owner) {}
@@ -1877,6 +1883,7 @@ private:
     unsigned holdUs_{};
     std::uint8_t remaining_{};
     bool configuration_{};
+    bool reloading_{}; // A configuration request on the loaded endpoint.
     bool running_{};
     bool mayHaveWritten_{};
 };
@@ -1929,13 +1936,25 @@ struct EepromMaintenanceResult {
     std::optional<std::uint16_t> before{}, after{}; ///< Observations, even on comparison failure.
     std::optional<OperationCode> refusal{}; ///< First failure requiring checked release.
     std::optional<OperationCode> releaseFailure{}; ///< Independent failure during checked release.
+    std::uint8_t verifyReadRepeats{}; ///< Additional READ launches, including possible delivery. verifyRead is the last.
 };
 
 /// Bench-unverified external EEPROM commands. Hold assignment and exclude
 /// other writers throughout. Use one exclusive deadline, at least two
-/// polls per EEPROM command and at least one poll per CSR. No retries.
+/// polls per EEPROM command (E) and at least one poll per CSR (C).
+/// At most (47 + 3E + 15(9 + E)) * (3 + C) exchanges for a write,
+/// (13 + E) * (3 + C) for reload. Never repeat a WRITE or RELOAD.
+/// Too little time for another verification READ ends in the checked
+/// release and NotReady, too little for the release in Deadline. A clock
+/// that stands still for maxStalledChecks checks before that READ also
+/// ends in the checked release and NotReady. On SPI 82h a stopped clock
+/// cannot confirm that release: releaseFailure and eepromClaimUnresolved
+/// are set.
 class Controller::EepromMaintenance final {
 public:
+    static constexpr unsigned maxVerifyReadRepeats = 15; ///< Only after an idle verification acknowledge error.
+    static constexpr unsigned verifyReadIntervalUs = 1000; ///< Minimum wait after clearing the error.
+    static constexpr std::uint16_t maxStalledChecks = 65535; ///< Consecutive checks of this wait at one clock value.
     explicit EepromMaintenance(Controller& owner) noexcept : owner_(owner) {}
     ~EepromMaintenance();
     EepromMaintenance(const EepromMaintenance&) = delete;
@@ -1960,6 +1979,11 @@ private:
     std::uint16_t expected_{}, replacement_{}, limit_{}, csrPolls_{};
     unsigned step_{};
     bool running_{};
+    bool repeating_{};
+    bool releasing_{}; // Too little time for the readback in progress.
+    std::uint16_t stalled_{};
+    std::int64_t waitStart_{-1};
+    void advance() noexcept;
     EepromMaintenanceResult begin(Operation op, std::uint32_t word, std::uint32_t capacity,
                                    std::uint16_t expected, std::uint16_t replacement,
                                    std::int64_t deadline, std::uint16_t limit, std::uint16_t csr) noexcept;

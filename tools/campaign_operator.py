@@ -241,8 +241,14 @@ class Workflow:
                    "review-restoration": "obtain independent review of the restored boundary",
                    "paused": "verify the saved boundary before resuming", "complete": "finish the reviewed session",
                    "stopped": "isolate and retain records for independent recovery", "closed": "review retained report"}
-        if closed and state == "complete":
-            state = "closed"
+        if closed:
+            try:
+                if cb.fixture_released(self.directory, self.bundle, self.auth):
+                    state = "closed" if state == "complete" else state
+                elif self.stopping():
+                    state, failure = "stopped", failure or compared[-1]
+            except (OSError, ValueError) as error:
+                blockers = [*blockers, str(error)]
         detail = {}
         if "fixture_declaration_sha256" in p:
             try:
@@ -390,7 +396,7 @@ class Workflow:
         return c.digest(row)
 
     def run(self, step, *, endpoint=None, reviewer=None, terminal=None, factory=None):
-        c.require(not (self.directory / "review.json").exists(), "attended profile closed")
+        c.require(step == "finish" or not (self.directory / "review.json").exists(), "attended profile closed")
         state, trial, records, compared, _, _ = self.state()
         claim, owner = cb.fixture_claim(self.directory, self.bundle, self.auth)
         if compared or state == "restoration" or state == "measurement":
@@ -512,7 +518,8 @@ def command(directory, path, seal, step, *, endpoint=None, reviewer=None):
             bundle, auth = cb.binding(directory, manifest, cases)
             c.require("fixture_declaration_sha256" in bundle["profile"], "verified fixture declaration required")
             cb.check_prerequisites(directory, bundle, auth, manifest, cases)
-            cb.fixture_claim(directory, bundle, auth)
+            if not (directory / "review.json").exists():
+                cb.fixture_claim(directory, bundle, auth)
         except (OSError, ValueError, KeyError, TypeError) as error:
             blockers.append(str(error))
         if auth is None:
@@ -532,7 +539,7 @@ def command(directory, path, seal, step, *, endpoint=None, reviewer=None):
     bundle, auth = cb.binding(directory, manifest, cases)
     c.require("fixture_declaration_sha256" in bundle["profile"], "guided work requires a verified fixture declaration")
     cb.check_prerequisites(directory, bundle, auth, manifest, cases)
-    c.require(not (directory / "review.json").exists(), "attended profile closed")
+    c.require(step == "finish" or not (directory / "review.json").exists(), "attended profile closed")
     workflow = Workflow(directory, bundle, auth, cases)
     try:
         workflow.run(step, endpoint=endpoint, reviewer=reviewer)

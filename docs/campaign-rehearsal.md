@@ -372,15 +372,29 @@ atomically. An existing permit before the greeting is refused.
 The runner rechecks authority and the exact admission, saves
 `request-N.json` and appends the request after the admission in
 `private.jsonl`. It verifies the saved issuance before sending the
-one confirmation. The host allows eight seconds from selector start
-through confirmation. The [guided workflow](#guided-operator-workflow)
-includes the terminal decision in this same window. Keep each guided
-session on that path through independent review and closure.
+one confirmation. Both manual and guided issuance compare the persisted
+history through the appended request with the approved admission and
+expected request. A mismatch stops the attempt before confirmation.
+Keep the claim, request and stopped journal. The host allows eight
+seconds from selector start through confirmation. The [guided workflow](#guided-operator-workflow)
+includes the terminal decision in this window. Keep each guided session
+on that path through independent review and closure.
 
-The response capture is bounded by the profile's wait limit, 256 KiB
-and 1,024 bytes per line. The existing firmware uses an idle console
-after its final line, so capture spans the response window. The
-one-second close budget includes retiring a stalled serial worker.
+The host polls through the profile's `wait_ms` from confirmation start,
+even after a result. It then requests one final nonblocking read of up to
+512 bytes from the PC queue. The worker must reply less than 50 ms
+after the window ends. This allowance covers the reply to that read.
+There is no further poll. The journal timestamps host observations.
+It cannot establish the exact arrival time of bytes at the PC.
+Replay uses the same reply limit. Closing has a separate one-second
+budget including retirement of a stalled serial worker.
+
+Capture is limited to 256 KiB and 1,024 bytes per line. Both campaign
+builds park the main task after flushing output. The terminal result
+must be the last line. Partial bytes, SDK or restart text and another
+result after it invalidate capture, including on the final read.
+A reset trial reports reset, generation and fresh startup in order.
+A planned cut ends at dispatch and requires independent recovery evidence.
 Creating `serial-stop` in the session requests cancellation.
 `transport-N.jsonl` retains original bytes, monotonic timestamps,
 write progress and cleanup outcomes. `serial-transcript-N.json` is
@@ -416,7 +430,23 @@ disputed command.
 Use the attended command with `--finish` to close the run and generate
 the redacted per-case comparison reports. The `campaign-review` directory
 replays the lab's closed sessions and records the overall comparison at
-that point. Those outputs retain status,
-provenance digests, limits, metrics and exclusions. They remain comparison
-records until the independent physical review under 94. The operator
-checks the archived evidence before updating the campaign ledger.
+that point. Those outputs retain status, provenance digests, limits,
+metrics and exclusions.
+
+If publication stops, repeat `--finish` or the guided `--step finish`
+in the same session. This replays evidence without issuing another
+request or opening a port. Retain the original case and summary files.
+A differing or damaged report stops closure and identifies the file.
+The runner flushes and syncs each temporary file beside its destination
+before renaming it. Leftover `.json.tmp` files carry no evidence.
+Each attempt rebuilds the aggregate from the current comparison and all
+other closed sessions, also after `review.json` exists. A deleted, cut or
+changed file in `campaign-review` is replaced before the claim is
+released. The marker must match the replay first. Guided status continues
+to prescribe `finish` until the release. A `serial-stop` file blocks the
+guided `finish`, and status shows `stopped` with that request while the
+claim is held. A failed session keeps its claim for independent recovery.
+
+The reports remain comparison records until the independent physical
+review under 94. The operator checks the archived evidence before
+updating the campaign ledger.

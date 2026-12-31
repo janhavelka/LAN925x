@@ -439,6 +439,10 @@ struct LoadRig {
     bool selected{}, resetAtTail{}, failSwitch{}, shortBudget{}, backwardsSwitch{};
     unsigned finalBudgetUs{};
     unsigned csrTailUs{};
+    // What follows a completed runtime reload before the next reset.
+    enum class After { Restart, Unserved, Reported, SameGeneration, Unreported };
+    After after{};
+    bool foreignFrame{};
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
     ParallelModel* hbi{};
     Byte bootConfig{};
@@ -619,6 +623,54 @@ struct LoadRig {
                   owner.state() == AccessState::Closed,
                   "configuration READ and RELOAD use the loaded endpoint and close normal access");
         }
+        if (after == After::Restart) for (unsigned i = 0; i < 2; ++i) {
+            // The chip keeps its loaded map. Advance once for this reload.
+            if (i) {
+                m.loading = true;
+                m.request(4,4);
+                check(step(service,service.poll(deadline,4)).request.has_value() &&
+                      step(service,service.supplyConfiguration(bytes)).detail.code == Code::Success &&
+                      step(service,service.finish()).detail.code == Code::Success, "another runtime reload");
+                m.loaded();
+                check(step(service,service.poll(deadline,4)).detail.code == Code::Success,
+                      "idle in the generation of the reload");
+            }
+            m.loaded();
+            ++m.chip.generation;
+            check(step(service,service.poll(deadline,4)).detail.code == Code::Success &&
+                  owner.startup(deadline,{3,3,4}).detail.code == Code::Success &&
+                  owner.state() == AccessState::Ready && selected && switched == 1,
+                  "runtime reload restarts on the loaded endpoint");
+        }
+        if (after == After::Unserved) ++m.chip.generation; // One for the reload, one for the reset below.
+        if (after == After::Reported) check(owner.notify(OwnerEvent::ExternalReset), "report the reset");
+        if (after == After::SameGeneration) {
+            m.loaded();
+            check(step(service,service.poll(deadline,4)).detail.code == Code::Success &&
+                  owner.startup(deadline,{3,3,4}).detail.code == Code::Success, "startup without an advance");
+        }
+        if (after == After::Unreported) {
+            // A single advance for both. The loaded framing finds no signature
+            // on the reset chip and the next poll returns to boot.
+            m.chip.map = bootMap;
+            m.chip.core[0x140] = bootPdi;
+            m.chip.core[0x150] = 0;
+            ++m.chip.generation;
+            m.loading = true;
+            m.request(4,0);
+            const auto count = m.chip.log.size();
+            foreignFrame = true;
+            const auto lost = step(service,service.poll(deadline,4));
+            foreignFrame = false;
+            check(lost.detail.code == Code::ByteOrder && !lost.request && !lost.detail.open.writePossiblyCommitted &&
+                  m.chip.log.size() == count + 1 && selected && switched == 1, "one read on the wrong endpoint");
+            const auto boot = service.poll(deadline,4);
+            check(boot.detail.code == Code::Pending && !selected && switched == 2 &&
+                  m.chip.log.size() == count + 1, "missing signature selects boot");
+            const auto first = step(service,boot);
+            check(first.request && first.request->wordAddress == 0, "boot serves the reset chip");
+            return;
+        }
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
         if (recoverHbi) {
             hbi->releaseFault = true;
@@ -678,7 +730,10 @@ struct SerialEndpoint {
         result.exchange = [](void* context, const Byte* tx, Byte* rx, std::size_t n, std::int64_t end) {
             const auto& endpoint = *static_cast<SerialEndpoint*>(context);
             check(endpoint.loaded == endpoint.rig.selected,"SPI callback uses the physically selected endpoint");
-            return endpoint.port.exchange(endpoint.port.context,tx,rx,n,end);
+            auto reply = endpoint.port.exchange(endpoint.port.context,tx,rx,n,end);
+            // A SPI host cannot detect a frame that the chip does not decode.
+            if (endpoint.rig.foreignFrame) reply.nativeError = 0;
+            return reply;
         };
         return result;
     }
@@ -686,10 +741,56 @@ struct SerialEndpoint {
 #endif
 
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+// Startup belongs to the generation whose load was served, even if an
+// unconfirmed direct write still needs a fresh time sample first.
+void servedGeneration(Device part, Map direct) {
+    for (bool lost : {false,true}) for (unsigned later : {0u,1u,2u}) {
+        Model m(direct);
+        m.loaded();
+        m.chip.core[0xE04] = 4u << 5 | 4;
+        m.chip.core[0x150] = 4;
+        m.chip.hooks.observing = [&] { m.chip.bus.advance(1); };
+        auto spi = profile(part);
+        spi.pdi = SpiPdi::Direct;
+        spi.clockHz = 10'000'000;
+        Controller owner(m.port(),spi,{0x5678,0,std::nullopt,4,4});
+        Work work(owner);
+        const auto idle = [&] {
+            auto r = work.poll(deadline,4);
+            while (r.detail.code == Code::Pending) r = work.check();
+            return r.detail.code == Code::Success;
+        };
+        check(idle() && owner.startup(deadline,{3,3,4}).detail.code == Code::Success, "served static direct endpoint");
+        if (lost) {
+            m.chip.fault(m.chip.log.size() + 1).loseAfter = 0;
+            check(owner.writeUserRam(0,1,42,deadline,3).detail.open.writePossiblyCommitted &&
+                  owner.state() == AccessState::Uncertain, "direct write lost its reply");
+        } else check(owner.invalidate(), "closed binding");
+        ++m.chip.generation;
+        check(idle() && owner.state() == AccessState::Closed, "load of the next generation served");
+        if (later == 1) ++m.chip.generation;
+        if (later == 2) m.chip.bus.advance(-500);
+        const auto frames = m.chip.log.size();
+        const auto r = owner.startup(deadline,{3,3,4});
+        if (!later) {
+            check(r.detail.code == Code::Success && owner.state() == AccessState::Ready, "startup in the served generation");
+            continue;
+        }
+        check(later == 1 ? r.detail.code == Code::Invalidated && r.detail.attempt.generationChanged
+                         : r.detail.code == Code::ClockError && r.detail.attempt.invalidTime,
+              "startup compares with the served generation");
+        check(!r.detail.attempts && m.chip.log.size() == frames && owner.state() != AccessState::Ready,
+              "no traffic in an unserved generation");
+    }
+}
+
 void spiModes(Device part, Map compatible, Map direct) {
-    for (unsigned transition = 0; transition < 3; ++transition) {
+    using After = LoadRig::After;
+    for (unsigned transition = 0; transition < 3; ++transition)
+    for (const auto after : {After::Restart,After::Unserved,After::Reported,After::SameGeneration,After::Unreported}) {
+        if (after == After::Unreported && transition == 2) continue; // Same framing on both endpoints.
         const auto selector = transition == 1 ? 4u : 0u;
-        for (unsigned fault = 0; fault <= (transition == 0 ? 5u : 0u); ++fault) {
+        for (unsigned fault = 0; fault <= (transition == 0 && after == After::Restart ? 5u : 0u); ++fault) {
             const auto start = selector == 0 ? compatible : direct;
             const auto end = transition == 0 ? direct : compatible;
             Model model(start);
@@ -697,6 +798,7 @@ void spiModes(Device part, Map compatible, Map direct) {
             model.chip.core[0xE04] = Byte((selector << 5) | 4);
             model.chip.hooks.observing = [&] { model.chip.bus.advance(1); };
             LoadRig r{model,start,end,start.pdi,end.pdi,4,0};
+            r.after = after;
             r.resetAtTail = fault == 1;
             r.failSwitch = fault == 2;
             r.shortBudget = fault == 3;
@@ -720,12 +822,13 @@ void spiModes(Device part, Map compatible, Map direct) {
 #endif
 
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
-void beckhoffMode(Device part, Map map) {
+void beckhoffMode(Device part, Map map, LoadRig::After after) {
     BeckhoffModel spi(map,0x31);
     Model model(map,&spi.chip);
     model.trackTail = true;
     model.chip.core[0xE04] = 0xAC;
     LoadRig r{model,map,map,5,5,0x12,0};
+    r.after = after;
     auto boot = profile(part);
     boot.mode = 1;
     boot.pdi = SpiPdi::Beckhoff;
@@ -752,7 +855,7 @@ void beckhoffMode(Device part, Map map) {
 #endif
 
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-void parallelModes(Device part, Map direct) {
+void parallelModes(Device part, Map direct, LoadRig::After after) {
     const Byte indexedOrSeparate = part == Device::Lan9253 ? 0x95 : 0x97;
     const Byte modes[]{indexedOrSeparate,0x91,0x93};
     for (unsigned i = 0; i < 3; ++i) {
@@ -765,6 +868,7 @@ void parallelModes(Device part, Map direct) {
         model.trackTail = true;
         model.chip.core[0xE04] = Byte(((i+1) << 5) | (((i+1) & 1u) << 3) | 4 | (i == 1 ? 16 : 0));
         LoadRig r{model,direct,loadedMap,pdi,loadedPdi,8,Byte(i == 1 ? 0 : 2)};
+        r.after = after;
         r.hbi = &hbi;
         r.bootConfig = bootConfig;
         r.recoverHbi = i == 0;
@@ -827,14 +931,19 @@ int main(int argc, char**) {
         for (Byte selector = 0; selector < sizeof(expected); ++selector)
             check(emulationBootPdi(device,selector) == expected[selector], "literal Table 13-3 bootstrap PDI");
 #if defined(LAN925X_ENABLE_DIRECT_SPI) && LAN925X_ENABLE_DIRECT_SPI
+        servedGeneration(device,map.part == 0x9253 ? direct53 : direct54);
         spiModes(device,map,map.part == 0x9253 ? direct53 : direct54);
 #endif
+        using After = LoadRig::After;
+        for (const auto after : {After::Restart,After::Unserved,After::Reported,After::SameGeneration}) {
+            (void)after;
 #if defined(LAN925X_ENABLE_BECKHOFF_SPI) && LAN925X_ENABLE_BECKHOFF_SPI
-        beckhoffMode(device,map.part == 0x9253 ? direct53 : direct54);
+            beckhoffMode(device,map.part == 0x9253 ? direct53 : direct54,after);
 #endif
 #if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
-        parallelModes(device,map.part == 0x9253 ? direct53 : direct54);
+            parallelModes(device,map.part == 0x9253 ? direct53 : direct54,after);
 #endif
+        }
     }
     return failures ? 1 : 0;
 }

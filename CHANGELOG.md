@@ -85,8 +85,9 @@ been qualified.
 
 - Rebuild adapters and consumers together. The layouts of `Controller`,
   operation workspaces, `SpiTransfer`, `ProbeResult`, `AttemptResult`,
-  `FifoResult`, `MiiResult` and `OpenConditions` have changed. Existing
-  positional SPI initializers and probe status values remain supported.
+  `FifoResult`, `MiiResult`, `EepromMaintenanceResult` and `OpenConditions`
+  have changed. Existing positional SPI initializers and probe status
+  values remain supported.
   Use `ClockActivity::NotStarted` only for a proven refusal before CS.
   Check `deadlineAfterReturn` and `handshakePossiblyConsumed` even if no
   payload was delivered.
@@ -109,6 +110,62 @@ been qualified.
 
 ### Fixed
 
+- S3 declaration controls now exercise the host probe and EEPROM
+  emulation guards. Replay rejects placeholder refusals and checks
+  measured clock and load intervals against frozen limits.
+- Campaign admission refuses a direct SPI profile whose clock tolerance
+  and declared uncertainty leave no passing FASTREAD interval. The
+  capture comparison uses the same bounds.
+- The case 72 refusal of GPIO1 sends a well-formed request, so only the
+  missing connection can refuse it on profiles with output pair 0 enabled
+  and no MII. It runs on a port without a bus. The worksheet names the
+  other reason where one applies.
+- External EEPROM maintenance can repeat the verification READ up to
+  15 times after an idle acknowledge error while the memory is storing.
+  WRITE and RELOAD remain single-attempt. Case 76 now requires the
+  repeat count at the end of each `word` line. If the time left is too
+  short for another READ, the write goes to the checked release and ends
+  with `NotReady` and `writePossiblyCommitted`. `Deadline` with the open
+  claim remains when even the release does not fit. A clock that stands
+  still for 65,535 checks of the wait before another READ also ends in
+  the checked release and `NotReady`. On SPI 82h a stopped clock cannot
+  confirm that release, so `releaseFailure` and `eepromClaimUnresolved`
+  are set.
+- Discovery keeps its first sample of time and generation on a revoked
+  direct SPI binding and on a host bus after an external reset. Startup
+  with EEPROM emulation on direct SPI keeps the generation that served
+  the load, even after a direct write without a confirmed end. A reset
+  or a clock that steps back in between now closes access instead of
+  starting traffic.
+- The chip reset recovery waits one more microsecond, so that the time
+  between the last key and the first BYTE_TEST stays at 80 ms or more
+  with a clock that rounds down.
+- The documented startup limit for HBI counts all 12 reads of the
+  validation in addition to two per EEPROM poll.
+- An 8-bit direct host bus reads only the low byte of AL Control, so one
+  consume cannot release two network requests. Bits 15:8 are reserved
+  and read as zero there.
+- Next-pulse reads on a direct host bus sample the lower word twice and
+  return `Invalidated` if a pulse advanced between native cycles.
+- With `EmulationPorts`, one generation advance after a completed RELOAD
+  keeps the loaded endpoint, so polling and startup can continue. Count
+  a later reset separately or report it with `notify`.
+- PHY maintenance keeps the original refusal in `detail.code` if the
+  final MI release fails and reports that failure in `releaseFailure`.
+- The ESP32-S3 console yields for one tick after each input line.
+  Senders must wait for the matching `end` before the next request.
+- Manual serial issuance rechecks the persisted admission before
+  confirmation. Campaign firmware parks after the final flush. Capture
+  checks the PC queue at the response deadline and rejects trailing output.
+- Equipment import requires one external sleep access and includes
+  supervisor uncertainty at setup and restoration. Regenerate external
+  MII declarations with `refclk` on MII_CLK25 and omit `mii-txclk`.
+- Interrupted attended report publication can resume from retained
+  evidence without repeating a request. The aggregate is rebuilt until
+  the claim is released, and status shows a `serial-stop` request until
+  then. A closed session keeps its status after another session claims
+  the fixture. Repeat rehearsal and freeze the changed campaign inputs
+  before attended work.
 - A byte-order mismatch, READY loss or clock regression now revokes
   earlier validation. Callers must advance the generation and repeat
   startup after a chip, digital or core reset or a possible EEPROM reload.

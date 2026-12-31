@@ -6,6 +6,9 @@ template<class T> struct HasMaintenance<T,std::void_t<typename T::EepromMaintena
 
 #if defined(LAN925X_ENABLE_EEPROM_WRITE) && LAN925X_ENABLE_EEPROM_WRITE
 #include <LAN925x/ConfigArea.h>
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+#include "support/ParallelModel.h"
+#endif
 #include "support/SpiVectors.h"
 
 #include <cstdio>
@@ -341,7 +344,7 @@ void limits(Part p, bool reload) {
         CHECK(rig.m.log.size() == (extra ? (reload ? 60u : 212u) : 0u));
     }
     Rig rig(p);
-    const std::uint16_t last = reload ? 7277 : 2423;
+    const std::uint16_t last = reload ? 7277 : 401;
     CHECK(rig.start(reload,65535,std::uint16_t(last+1)).detail.code == C::InvalidRequest);
     CHECK(rig.m.log.empty());
     CHECK(rig.advance(rig.start(reload,65535,last)).detail.code == C::Success);
@@ -416,6 +419,298 @@ void failedRelease(Part p) {
         CHECK(r.detail.open.eepromClaimUnresolved && !r.detail.open.eepromCommandOutstanding);
         CHECK(rig.work.check().detail.code == C::InvalidRequest && m.log.size() == end+i);
         CHECK(rig.owner.state() == A::Uncertain);
+    }
+}
+
+void storageTime(Part p) {
+    for (unsigned ms : {0u,3u,5u,10u,1000u}) {
+        Rig rig(p);
+        auto& m = rig.m;
+        m.storeUs = ms * 1000;
+        m.hooks.observing = [&] { m.bus.advance(1); };
+        auto r = rig.start();
+        unsigned reads{};
+        std::int64_t last{};
+        for (unsigned i = 0; r.detail.code == C::Pending; ++i) {
+            CHECK(i < 20000);
+            const auto prior = r.detail.attempts;
+            r = rig.work.check();
+            CHECK(r.detail.attempts - prior <= 3 && m.eepromWrites <= 1);
+            if (reads != m.eepromReads) {
+                if (reads >= 2) CHECK(m.bus.nowUs - last >= 1000);
+                reads = m.eepromReads;
+                last = m.bus.nowUs;
+            }
+        }
+        CHECK(m.eepromWrites == 1 && !m.eepromReloads && r.before == 0x1234);
+        CHECK(r.verifyReadRepeats == reads - 2 && m.eepromClears == reads - 2);
+        CHECK(r.release == Effect::Completed && r.access == 0 && !r.releaseFailure);
+        if (ms == 1000) {
+            CHECK(r.detail.code == C::NotReady && !r.after && r.refusal == C::NotReady);
+            CHECK(reads == 17 && rig.owner.state() == A::Uncertain);
+            flags(r.detail.open,false,false,false,true);
+        } else {
+            CHECK(r.detail.code == C::Success && r.after == 0xCDBA && !r.refusal);
+            CHECK(r.verifyRead.sawBusy && r.verifyRead.polls == 2 && rig.owner.state() == A::Ready);
+            CHECK(ms ? reads > 2 : reads == 2);
+            flags(r.detail.open);
+        }
+    }
+}
+
+void repeatFaults(Part p) {
+    // At zero model time, the first READ and the WRITE have completed
+    // after 140 frames. The verification NACK can miss Busy entirely.
+    for (unsigned k = 0; k < 9; ++k) {
+        Rig rig(p);
+        auto& m = rig.m;
+        m.storeUs = 1000;
+        auto r = rig.advance(rig.start(),140);
+        m.readDelay = 0;
+        while (r.detail.code == C::Pending && !m.eepromClears) r = rig.work.check();
+        CHECK(r.detail.code == C::Pending && r.verifyRead.polls == 1 && !r.verifyRead.sawBusy);
+        CHECK(!r.verifyReadRepeats && r.lastStatus == (0x2000u | m.core[0x502]));
+        CHECK(m.eepromClears == 1 && !m.core[0x503] && m.eepromReads == 2);
+        const auto frames = m.log.size();
+        m.bus.advance(999);
+        for (int i = 0; i < 4; ++i) {
+            r = rig.work.check();
+            CHECK(r.detail.code == C::Pending && m.log.size() == frames);
+        }
+        m.bus.advance(1);
+        m.readDelay = 1;
+        if (k == 1) m.bus.nowUs = deadline;
+        if (k == 2) ++m.generation;
+        if (k == 3) m.core[0x501] = 0;
+        if (k == 4) m.core[0x500] = 0;
+        if (k == 5) m.core[0x503] = 32; // Error clear did not stick.
+        if (k == 6) m.core[0x504] = 18;
+        if (k == 7) m.fault(frames + 4*4 + 3).loseAfter = 0; // Repeated READ launch.
+        if (k == 8) m.readError = 0x60;
+        r = rig.advance(r);
+        CHECK(m.eepromWrites == 1 && m.eepromClears == 1 && m.eepromReads <= 3);
+        if (k == 0) {
+            CHECK(r.detail.code == C::Success && r.after == 0xCDBA && r.verifyReadRepeats == 1);
+            CHECK(r.verifyRead.sawBusy && r.verifyRead.polls == 2 && !m.core[0x501]);
+            continue;
+        }
+        CHECK(!r.after && r.detail.open.writePossiblyCommitted);
+        if (k == 1 || k == 2) {
+            CHECK(m.log.size() == frames && r.detail.open.eepromClaimUnresolved);
+            CHECK(r.detail.code == (k == 1 ? C::Deadline : C::Invalidated));
+            CHECK(rig.owner.state() == (k == 1 ? A::Uncertain : A::Closed));
+        }
+        if (k < 7) CHECK(!r.verifyReadRepeats && m.eepromReads == 2 && r.detail.code != C::Success);
+        if (k == 7) {
+            CHECK(r.detail.code == C::LengthMismatch && r.verifyReadRepeats == 1);
+            CHECK(r.verifyRead.launch == Effect::Possible && !r.verifyRead.sawBusy && !r.verifyRead.polls);
+            flags(r.detail.open,true,true,true,true);
+        }
+        if (k == 8) CHECK(r.detail.code == C::NotReady && r.verifyReadRepeats == 1 && !m.core[0x501]);
+        CHECK(rig.work.check().detail.code == C::InvalidRequest);
+    }
+
+    Rig before(p);
+    before.m.readError = 32;
+    const auto failed = before.advance(before.start());
+    CHECK(failed.detail.code == C::NotReady && !failed.verifyReadRepeats && !before.m.eepromClears);
+    CHECK(before.m.eepromReads == 1 && !before.m.eepromWrites);
+
+    Rig exhausted(p);
+    exhausted.m.storeUs = 100000;
+    exhausted.m.ignoreRelease = true;
+    exhausted.m.hooks.observing = [&] { exhausted.m.bus.advance(30); };
+    const auto stopped = exhausted.advance(exhausted.start());
+    CHECK(stopped.refusal == C::NotReady && stopped.detail.code == C::NotReady);
+    CHECK(stopped.releaseFailure == C::CleanupError && stopped.verifyReadRepeats == 15);
+    CHECK(exhausted.m.eepromWrites == 1 && exhausted.m.eepromReads == 17);
+    flags(stopped.detail.open,true,false,false,true);
+}
+
+// The time runs out at any point of the verification. Another READ is
+// optional, the checked release is not. Sweep the time left with a memory
+// that acknowledges at once, late or never, without and with caller overhead.
+void timeLeft(Part p) {
+    for (unsigned overhead : {0u,2u}) for (unsigned store : {0u,4000u,1000000u}) {
+        bool released{}, verified{};
+        for (std::int64_t left = 100; left <= 26000; left += left < 2500 ? 10 : 50) {
+            Rig rig(p,64,10000000);
+            auto& m = rig.m;
+            m.storeUs = store;
+            // Stay below the shortest frame, 5.6 us for 80h and 7.2 us for 82h.
+            m.elapsed = p.direct() ? 2 : 5;
+            m.hooks.observing = [&] { m.bus.advance(overhead + p.direct()); };
+            const auto end = m.bus.nowUs + left;
+            auto r = rig.work.startWrite(16,64,0x1234,0xCDBA,end,2,1);
+            for (unsigned i = 0; r.detail.code == C::Pending; ++i) {
+                CHECK(i < 40000);
+                const auto frames = m.log.size();
+                r = rig.work.check();
+                if (m.log.size() == frames) m.bus.advance(1); // Let the wait pass.
+                CHECK(m.eepromWrites <= 1 && !m.eepromReloads);
+            }
+            const auto& o = r.detail.open;
+            if (!overhead) CHECK(!r.detail.attempt.deadlineReached && m.bus.nowUs < end);
+            CHECK(o.eepromClaimUnresolved || !m.core[0x501]);
+            CHECK(m.eepromReads <= 17 && r.verifyReadRepeats <= Work::maxVerifyReadRepeats);
+            if (r.detail.code == C::Deadline) {
+                CHECK(!released && !r.verifyReadRepeats);
+                CHECK(o.writePossiblyCommitted || r.change.launch == Effect::None);
+                continue;
+            }
+            released = true;
+            CHECK(r.change.launch == Effect::Completed && m.eepromWrites == 1);
+            CHECK(r.release == Effect::Completed && r.access == 0 && !m.core[0x501] && !r.releaseFailure);
+            if (r.detail.code == C::Success) {
+                verified = true;
+                CHECK(r.after == 0xCDBA && !r.refusal && rig.owner.state() == A::Ready);
+                flags(o);
+            } else {
+                CHECK(!verified && store && r.detail.code == C::NotReady && r.refusal == C::NotReady);
+                CHECK(!r.after && rig.owner.state() == A::Uncertain);
+                flags(o,false,false,false,true);
+            }
+        }
+        CHECK(released && verified == (store != 1000000));
+    }
+
+    // One late call at each step before the repeated READ. The release
+    // takes at most 26 frames. The declared interval alone needs more than 600 us.
+    for (std::int64_t left : {600,3}) for (unsigned late = 0; ; ++late) {
+        Rig rig(p,64,10000000);
+        auto& m = rig.m;
+        m.storeUs = 1000000;
+        auto r = rig.start();
+        while (r.detail.code == C::Pending && !(r.verifyRead.polls && (*r.lastStatus & 0x2000)))
+            r = rig.work.check();
+        for (unsigned i = 0; i < late; ++i) {
+            m.bus.advance(500);
+            r = rig.work.check();
+        }
+        CHECK(r.detail.code == C::Pending);
+        if (r.verifyReadRepeats) {
+            CHECK(late >= 10);
+            break;
+        }
+        const auto frames = m.log.size();
+        const auto reads = m.eepromReads;
+        m.bus.nowUs = deadline - left;
+        r = rig.advance(r);
+        CHECK(m.eepromWrites == 1 && m.eepromReads == reads && !r.after);
+        flags(r.detail.open,left == 3,false,r.detail.open.csrCommandOutstanding,true);
+        if (left == 600) {
+            CHECK(r.detail.code == C::NotReady && r.refusal == C::NotReady && !r.releaseFailure);
+            CHECK(r.release == Effect::Completed && !m.core[0x501] && !r.detail.open.csrCommandOutstanding);
+        } else {
+            CHECK(r.detail.code == C::Deadline && !r.refusal && r.release == Effect::None);
+            CHECK(m.log.size() == frames && m.core[0x501] == 1);
+        }
+    }
+}
+
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+// Indexed 16-bit host bus with CSR access.
+struct HbiRig {
+    struct Model : ParallelModel {
+        using ParallelModel::ParallelModel;
+        ParallelPort port() {
+            auto result = ParallelModel::port();
+            result.observe = [](void* context) {
+                auto& chip = static_cast<ParallelModel*>(context)->chip;
+                if (chip.hooks.observing) chip.hooks.observing();
+                return SpiObservation{chip.bus.nowUs,chip.generation};
+            };
+            result.cycleUs = 8; // Every observation can take one more microsecond.
+            return result;
+        }
+    } bus;
+    ChipModel& m{bus.chip};
+    ParallelBinding binding;
+    Controller owner;
+    Work work{owner};
+    static ParallelProfile declaration(Device device) {
+        ParallelProfile result;
+        result.device = device;
+        result.pdi = 0x8D;
+        result.dataBits = 16;
+        result.addressing = ParallelAddressing::Indexed;
+        return result;
+    }
+    explicit HbiRig(Part p) : bus(p.map,0x8D), binding(bus.port(),declaration(p.device)),
+                              owner(binding,0x1234,{0x5678,0,1}) {
+        CHECK(owner.startup(deadline,{4,4,4}).detail.code == C::Success);
+        m.core[0x500] = 1;
+        m.core[0x502] |= 1;
+        m.eeprom.resize(128,0xA6);
+        m.eeprom[32] = 0x34;
+        m.eeprom[33] = 0x12;
+    }
+};
+#endif
+
+// The wait before a repeated READ causes no traffic. Bound it by its checks
+// if the clock stops there, but let a clock with coarse steps finish it.
+template<class R>
+void stoppedClock(bool writeHold, Part p) {
+    constexpr unsigned last = Work::maxStalledChecks;
+    static_assert(last == 65535);
+    for (unsigned k = 0; k < (writeHold ? 2u : 3u); ++k) {
+        R rig(p);
+        auto& m = rig.m;
+        m.storeUs = 3000;
+        const auto begin = m.bus.nowUs;
+        std::optional<std::int64_t> stopped;
+        unsigned samples{};
+        m.hooks.observing = [&] {
+            if (k == 2) m.bus.nowUs = begin + samples++ / 60000 * 10000;
+            else if (stopped) m.bus.nowUs = *stopped;
+            else m.bus.advance(1);
+        };
+        auto r = rig.work.startWrite(16,64,0x1234,0xCDBA,deadline,2,4);
+        auto prior = r.detail.attempts;
+        const auto idle = [&](unsigned checks) {
+            unsigned n{};
+            while (n < checks && r.detail.code == C::Pending && r.detail.attempts == prior) {
+                r = rig.work.check();
+                ++n;
+            }
+            return n;
+        };
+        while (r.detail.code == C::Pending && !(m.eepromClears && r.detail.attempts == prior)) {
+            prior = r.detail.attempts;
+            r = rig.work.check();
+        }
+        CHECK(r.detail.code == C::Pending && r.change.launch == Effect::Completed && m.eepromWrites == 1);
+        if (k < 2) {
+            stopped = m.bus.nowUs;
+            CHECK(idle(last - 1) == last - 1 && r.detail.attempts == prior && !r.refusal);
+            if (k == 1) {
+                // One microsecond of progress starts the count again.
+                ++*stopped;
+                CHECK(idle(last) == last && r.detail.attempts == prior && !r.refusal);
+                stopped.reset();
+            } else {
+                CHECK(idle(2) == 1 && r.detail.code == C::Pending && r.refusal == C::NotReady);
+            }
+        }
+        for (unsigned i = 0; r.detail.code == C::Pending; ++i) {
+            CHECK(i < 200000);
+            r = rig.work.check();
+        }
+        CHECK(m.eepromWrites == 1 && !m.eepromReloads && m.eepromClears == m.eepromReads - 1 - unsigned(k != 0));
+        CHECK(r.change.launch == Effect::Completed && !m.core[0x501]);
+        if (k) {
+            CHECK(r.detail.code == C::Success && r.after == 0xCDBA && r.verifyReadRepeats == m.eepromReads - 2);
+            CHECK(!r.refusal && (k == 1 || r.verifyReadRepeats == 1) && rig.owner.state() == A::Ready);
+            flags(r.detail.open);
+            continue;
+        }
+        CHECK(r.detail.code == C::NotReady && r.refusal == C::NotReady && !r.after && !r.verifyReadRepeats);
+        CHECK(m.eepromReads == 2 && rig.owner.state() == A::Uncertain);
+        // On 82h only a running clock can confirm the hold after the last write.
+        CHECK(r.release == (writeHold ? Effect::Possible : Effect::Completed));
+        CHECK(r.releaseFailure.has_value() == writeHold);
+        flags(r.detail.open,writeHold,false,false,true);
     }
 }
 
@@ -495,6 +790,9 @@ int main() {
             for (auto capacity : {64u,1024u,2048u,262144u})
                 for (auto delta : {1u,2u,3u,4u,5u}) success(p,hz,false,capacity,capacity-delta);
         }
+        storageTime(p);
+        timeLeft(p);
+        stoppedClock<Rig>(true,p);
         refusals(p);
         reloadGeneration(p);
         faults(p,false);
@@ -507,8 +805,15 @@ int main() {
             for (auto capacity : {64u,1024u,2048u,262144u})
                 for (auto delta : {1u,2u,3u,4u,5u}) success(p,hz,false,capacity,capacity-delta);
         }
+        storageTime(p);
+        timeLeft(p);
+        stoppedClock<Rig>(false,p);
+#if defined(LAN925X_ENABLE_PARALLEL_BUS) && LAN925X_ENABLE_PARALLEL_BUS
+        stoppedClock<HbiRig>(false,p);
+#endif
         refusals(p);
         limits(p,false);
+        repeatFaults(p);
         limits(p,true);
         reloadGeneration(p);
         failedRelease(p);

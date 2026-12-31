@@ -77,6 +77,7 @@ Controller::Controller(const EmulationPorts& ports, StartupBoard board) noexcept
 
 void Controller::selectEmulationPort(bool loaded) noexcept {
     emulationLoaded_ = loaded;
+    emulationReloaded_ = false;
     if (!emulationPorts_) return;
     if (const auto* spi = std::get_if<EmulationSpiPorts>(emulationPorts_)) {
         port_ = loaded ? spi->loaded : spi->boot;
@@ -293,8 +294,11 @@ EepromEmulationResult Controller::EepromEmulation::poll(std::int64_t deadlineUs,
         result.detail.attempt.deadlineReached = true;
         return result;
     }
+    // One advance for a completed runtime reload leaves the chip and the
+    // endpoint as they are. A reset counts on its own and selects boot.
+    const bool reloaded = owner_.emulationReloaded_ && now.generation == owner_.emulationPortGeneration_ + 1u;
     const bool restoring = owner_.emulationPorts_ && (owner_.emulationPortUncertain_ ||
-        (owner_.emulationLoaded_ && now.generation != owner_.emulationPortGeneration_));
+        (owner_.emulationLoaded_ && now.generation != owner_.emulationPortGeneration_ && !reloaded));
     if (restoring) {
         auto result = outcome(op, Code::Pending);
         owner_.busy_ = true;
@@ -326,7 +330,7 @@ EepromEmulationResult Controller::EepromEmulation::poll(std::int64_t deadlineUs,
     polls_ = csrPolls;
     deadline_ = deadlineUs;
     mayHaveWritten_ = false;
-    configuration_ = false;
+    configuration_ = reloading_ = false;
     if (restoring) return result_; // Defer all bus traffic to a later call.
     return check();
 }
@@ -478,7 +482,16 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
         d.open.csrCommandOutstanding = csr;
         if (d.code == Code::Success) {
             system.publish(d);
-            if (d.code == Code::Success) d.code = detail::checkHostSample(owner_.profile_, Reg::ByteTest, *reply.value);
+            if (d.code == Code::Success) {
+                d.code = detail::checkHostSample(owner_.profile_, Reg::ByteTest, *reply.value);
+                // The signature confirms the endpoint after a reload. Without
+                // it the next poll selects boot for the new generation.
+                const auto generation = system.last().generation;
+                if (owner_.emulationReloaded_ && generation != owner_.emulationPortGeneration_) {
+                    owner_.emulationReloaded_ = false;
+                    if (d.code == Code::Success) owner_.emulationPortGeneration_ = generation;
+                }
+            }
         }
         if (d.code == Code::Success) {
             if (!switching) {
@@ -592,7 +605,11 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
         }
         result_.request = EepromEmulatedRequest{command};
         configuration_ = command == Cmd::Reload || (command == Cmd::Read && bool(status & loading));
-        if (configuration_) owner_.state_ = AccessState::Closed;
+        reloading_ = configuration_ && owner_.emulationLoaded_;
+        if (configuration_) {
+            owner_.state_ = AccessState::Closed;
+            owner_.emulationReloaded_ = false;
+        }
         step_ = Step::Address;
         break;
     }
@@ -634,6 +651,7 @@ EepromEmulationResult Controller::EepromEmulation::advance() noexcept {
         return result_;
     case Step::Finish:
         d.open.eepromCommandOutstanding = false;
+        owner_.emulationReloaded_ |= reloading_ && !error_ && result_.request->wordAddress == 4;
         release();
         return result_;
     default: break;

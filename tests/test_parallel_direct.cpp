@@ -4,7 +4,9 @@
 #include "support/ParallelModel.h"
 #include "support/SpiVectors.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <functional>
 
 namespace {
 using namespace fixture;
@@ -494,6 +496,208 @@ void dieErrors(Device part, Map map, Byte pdi) {
     check(model.chip.core[0x30D] == 4, "four violations increment the PDI error counter");
 }
 
+// The network and the pulse unit can act between two native bus cycles.
+struct PeerModel : ParallelModel {
+    using ParallelModel::ParallelModel;
+    std::function<void(const Edge&)> between;
+    std::function<void()> observing;
+    decltype(ParallelPort::releaseBus) release{};
+
+    ParallelPort port() {
+        auto result = ParallelModel::port();
+        release = result.releaseBus;
+        result.releaseBus = [](void* context, const ParallelProfile& p, const ParallelCycle& c, std::int64_t end) {
+            auto& model = *static_cast<PeerModel*>(static_cast<ParallelModel*>(context));
+            const auto reply = model.release(context,p,c,end);
+            const auto edge = model.edges.back();
+            if (model.between && edge.read && !edge.local) model.between(edge);
+            return reply;
+        };
+        result.observe = [](void* context) {
+            auto& model = *static_cast<PeerModel*>(static_cast<ParallelModel*>(context));
+            if (model.observing) model.observing();
+            return SpiObservation{model.chip.bus.nowUs,model.chip.generation};
+        };
+        return result;
+    }
+};
+
+struct PeerRig {
+    PeerModel model;
+    ParallelBinding binding;
+    Controller owner;
+    PeerRig(Device part, Map map, Byte pdi, bool emulation = false)
+        : model(map,pdi,(pdi & 6u) < 4 ? 0x40 : 0),
+          binding(model.port(),declaration(part,pdi,false,ParallelWait::Fixed,0)),
+          owner(binding,0x1234,board) {
+        mode = pdi;
+        model.chip.core[0x141] |= Byte(emulation);
+        check(owner.startup(deadline,limits).detail.code == Code::Success, "peer fixture");
+    }
+};
+
+// The sample that ends the quarantine also anchors the new startup.
+void externalReset(Device part, Map map, Byte pdi) {
+    for (bool revoked : {false,true}) for (unsigned later : {0u,1u,2u}) {
+        PeerRig rig(part,map,pdi);
+        auto& m = rig.model;
+        OperationResult lost{};
+        if (revoked) {
+            m.cut = ParallelModel::Cut{0x3064,0,true,true};
+            Controller::Reset reset(rig.owner);
+            lost = finish(reset,reset.start(ResetScope::Digital,deadline,4)).detail;
+        } else {
+            m.cut = ParallelModel::Cut{0x309C,0,true,true};
+            lost = rig.owner.readFreeRun(deadline).detail;
+        }
+        check(lost.open.parallelResetRequired && rig.owner.state() == AccessState::Uncertain, "lost cycle");
+        m.reset();
+        ++m.chip.generation;
+        check(rig.owner.notify(OwnerEvent::ExternalReset), "external reset");
+        const auto edges = m.edges.size();
+        unsigned samples{};
+        m.observing = [&] {
+            if (++samples != 2) return;
+            if (later == 1) ++m.chip.generation;
+            if (later == 2) m.chip.bus.advance(-20);
+        };
+        const auto r = rig.owner.startup(deadline,limits);
+        if (!later) {
+            check(r.detail.code == Code::Success && rig.owner.state() == AccessState::Ready, "startup after the reset");
+            continue;
+        }
+        check(later == 1 ? r.detail.code == Code::Invalidated && r.detail.attempt.generationChanged
+                         : r.detail.code == Code::ClockError && r.detail.attempt.invalidTime,
+              "compare with the sample that ended the quarantine");
+        check(!r.detail.attempts && m.edges.size() == edges && rig.owner.state() == AccessState::Closed,
+              "no cycle after a broken preflight");
+    }
+}
+
+void mailbox(Device part, Map map, Byte pdi) {
+    for (unsigned way = 0; way < 4; ++way) for (bool emulation : {false,true}) {
+        PeerRig rig(part,map,pdi,emulation);
+        auto& m = rig.model;
+        auto& chip = m.chip;
+        chip.core[0x220] = 0x40;
+        check(chip.requestAl(2) && chip.requestAl(2) == emulation, "one pending request");
+        unsigned reads{};
+        bool accepted{};
+        m.between = [&](const ParallelModel::Edge& e) {
+            if (e.internal != 0x120 && e.internal != 0x121) return;
+            if (!reads++) accepted = chip.requestAl(4);
+        };
+        const auto consume = [&]() -> std::optional<Word> {
+            if (way == 0) {
+                const auto r = rig.owner.consumeAlControl(deadline,4);
+                check(r.controlRead == CoreEffect::Completed, "one completed effect");
+                if (r.detail.code == Code::Success && r.control) return *r.control;
+            } else if (way == 1) {
+                Controller::AlDl work(rig.owner);
+                const auto r = finish(work,work.startConsume(deadline,4));
+                if (r.detail.code == Code::Success && r.control) return *r.control;
+            } else if (way == 2) {
+                Controller::EventPass pass(rig.owner);
+                auto d = pass.poll(deadline,4);
+                while (d.code == Code::Pending) d = pass.check();
+                if (emulation) {
+                    check(pass.initial() && !(pass.initial()->request & 1) &&
+                          pass.consumeControl().code == Code::InvalidRequest, "no event with emulation");
+                    reads = 1;
+                    return chip.core[0x120];
+                }
+                d = pass.consumeControl();
+                while (d.code == Code::Pending) d = pass.check();
+                check(d.code == Code::Success, "event consume");
+                const auto control = pass.control().control;
+                d = pass.recheck();
+                while (d.code == Code::Pending) d = pass.check();
+                check(d.code == Code::Success && pass.residual() &&
+                      pass.residual()->request == (reads == 1 && accepted ? 0x41u : 0x40u),
+                      "recheck reports the next request");
+                if (control) return *control;
+            } else {
+                Byte bytes[2]{0xEE,0xEE};
+                const auto r = rig.owner.readSpan({0x120,2,{bytes,nullptr,2}},deadline,4,{spanEffect::alControl});
+                check(r.detail.code == Code::Success && r.completed == 2 && r.completedEffects == spanEffect::alControl,
+                      "both bytes under one effect");
+                return Word(bytes[0]) | Word(bytes[1]) << 8;
+            }
+            return std::nullopt;
+        };
+        const auto first = consume();
+        if (emulation) {
+            check(first && (*first == 2 || *first == 4) && chip.core[0x220] == 0x40, "mirrored request");
+            continue;
+        }
+        check(accepted && reads == 1 && first == 2u && chip.core[0x220] == 0x41 && chip.core[0x120] == 4,
+              "one native read takes one request");
+        check(!chip.requestAl(8), "mailbox holds the second request");
+        const auto before = reads;
+        check(consume() == 4u && reads == before + 1 && chip.core[0x220] == 0x40,
+              "a separate consume takes the second request");
+        check(!m.errors, "mailbox cycles");
+    }
+}
+
+void nextPulses(Device part, Map map, Byte pdi) {
+    for (unsigned channel : {0u,1u}) for (bool span : {false,true}) for (std::uint64_t high : {0u,0x12345678u}) {
+        const auto base = 0x990u + 8 * channel;
+        const auto old = (high << 32) | 65520u, next = (high << 32) | 165520u;
+        PeerRig rig(part,map,pdi);
+        auto& m = rig.model;
+        const auto width = m.width();
+        // Advance after this many bytes of the low DWORD. Zero leaves it stable.
+        for (unsigned after = 0; after <= 8; after += width) {
+            m.chip.nextPulse(channel,old);
+            unsigned low{}, all{};
+            m.between = [&](const ParallelModel::Edge& e) {
+                if (e.internal < base || e.internal >= base + 8) return;
+                all += width;
+                if (e.internal < base + 4 && (low += width) == after) m.chip.nextPulse(channel,next);
+            };
+            const auto until = m.chip.bus.nowUs + deadline;
+            std::optional<std::uint64_t> value;
+            Code code{};
+            if (span) {
+                Byte bytes[8];
+                std::fill_n(bytes,8,Byte(0xEE));
+                const auto r = rig.owner.readSpan({base,8,{bytes,nullptr,8}},until,4);
+                code = r.detail.code;
+                if (code == Code::Success) {
+                    value = 0;
+                    for (unsigned i = 0; i < 8; ++i) *value |= std::uint64_t(bytes[i]) << (8*i);
+                } else check(std::all_of(bytes,bytes+8,[](Byte b) { return b == 0xEE; }),"destination untouched");
+            } else {
+                Controller::SyncPulses work(rig.owner);
+                const auto r = finish(work,work.startNext(channel ? SyncChannel::Sync1 : SyncChannel::Sync0,until,4));
+                code = r.detail.code;
+                if (r.next) value = r.next->ns;
+            }
+            check(all <= 16 && (value ? code == Code::Success && (value == old || value == next) :
+                                        after && code == Code::Invalidated),
+                  "coherent next pulse or no sample");
+            check(rig.owner.state() == AccessState::Ready || rig.owner.startup(until,limits).detail.code == Code::Success,
+                  "access after a torn sample");
+        }
+        m.chip.nextPulse(channel,0xFFFFFFF0);
+        m.between = [&](const ParallelModel::Edge& e) {
+            if (e.internal == base + 4 - width) m.chip.nextPulse(channel,0x100000010ULL);
+        };
+        Controller::SyncPulses work(rig.owner);
+        const auto id = channel ? SyncChannel::Sync1 : SyncChannel::Sync0;
+        const auto rollover = finish(work,work.startNext(id,m.chip.bus.nowUs + deadline,4));
+        check(rollover.detail.code == Code::Invalidated && !rollover.next, "upper rollover");
+        m.between = {};
+        check(rig.owner.state() == AccessState::Ready ||
+              rig.owner.startup(m.chip.bus.nowUs + deadline,limits).detail.code == Code::Success, "ready again");
+        const auto count = m.edges.size();
+        check(work.startNext(id,m.chip.bus.nowUs + 2,4).detail.code == Code::Deadline && m.edges.size() == count,
+              "no cycle without time for the whole sample");
+        check(!m.errors, "pulse cycles");
+    }
+}
+
 void declarations() {
     for (auto part : {Device::Lan9252, Device::Lan9253}) {
         for (Byte pdi = part == Device::Lan9252 ? 0x90 : 0x96; pdi <= 0x97; ++pdi) {
@@ -554,6 +758,11 @@ int main() {
                 for (auto wait : {ParallelWait::Fixed, ParallelWait::OpenDrain, ParallelWait::PushPull})
                     for (bool nonPosted : {false,true}) matrix(part,map,pdi,big,wait,nonPosted,expected);
         dieErrors(part,map,0x91);
+        for (Byte pdi = 0x90; pdi <= (map.part == 0x9253 ? 0x95 : 0x97); ++pdi) {
+            externalReset(part,map,pdi);
+            mailbox(part,map,pdi);
+            nextPulses(part,map,pdi);
+        }
     }
     return failures ? 1 : 0;
 }

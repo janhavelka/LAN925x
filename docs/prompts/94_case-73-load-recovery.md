@@ -21,6 +21,13 @@ command, core, digital and PHY reset, reset of the host processor alone while
 the chip runs, and a reset that affects both through a shared line. Stop the
 bus owner during a transfer to see how the SDK port retires it.
 
+For periodic and fault trials, measure both occupations independently.
+Allow up to 1 µs below each requested integer delay for timer resolution.
+Above the request, include both timestamp errors within `timer_error_us`.
+Both durations must be positive. The competing bus interval fits inside
+CPU occupation and the periodic CPU interval must fit between the scheduled
+time and the actual start.
+
 ## Acceptance tests
 
 Measure start jitter, latency, busy time, throughput and time to a newly

@@ -131,7 +131,10 @@ workspace and the ordinal from its frozen request table. The plan lists
 each required source, its worksheet fields and units, the time budgets,
 the restore channels and the actions requiring separate authority.
 The `required_stimuli` list names the drives that must appear in the
-supervisor log. A recovery permission alone does not imply a drive.
+supervisor log. For a case 77 `sleep-access` trial record exactly one
+`external-host` drive for the single observed frame. A second drive at
+a different time also invalidates the capture. A recovery permission
+alone does not imply a drive.
 The scope or logic analyzer owns the remaining trace fields after the
 dedicated supervisor, peer, reader, programmer and external-host
 fields are assigned. Each instrument supplies its own trigger record.
@@ -184,13 +187,18 @@ They stay in the private exports alongside the replay worksheet.
 Use the same observed synchronization events across sources. Add each
 declared offset to its local timestamps. All sources must intersect at
 each marker within their calibrated uncertainty. Include the full
-uncertainty interval in the calibration validity period. Use distinct
-source identifiers. Each sample timestamp must fall inside its local
-capture window. For the probe worksheet, use reset exit as zero on the
-shared ps scale. Include the interval from power application through
-the final CS release in the capture. Verify clock alignment independently
-before declaring the offsets. The importer checks setup, operation,
-abort and restoration budgets against the supervisor timeline.
+uncertainty interval in the calibration validity period. For the supervisor,
+`setup_ps` must be at least `uncertainty_ps` after the start of validity.
+A recorded `restored_ps` must be at least that far before the end.
+Both are already on the common timebase. Apply no further offset.
+Restoration may remain open during measurement and must be present
+at collection. Use distinct source identifiers. Each sample timestamp
+must fall inside its local capture window. For the probe worksheet, use
+reset exit as zero on the shared ps scale. Include the interval from
+power application through the final CS release in the capture.
+Verify clock alignment independently before declaring the offsets.
+The importer checks setup, operation, abort and restoration budgets
+against the supervisor timeline.
 For a planned abort, round the worksheet's `fault_us` down from the
 common trigger. Preserve the precise timestamp in `abort_ps` and the
 matching fault stimulus. End stimulus at the abort. For wake trials
@@ -219,6 +227,16 @@ python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/ex
 ```
 
 ## Capture sequence and independent references
+
+For the optional S3 declaration controls, use the admitted profile with
+inert callbacks before SDK initialization. In [82](prompts/94_case-82-beckhoff-capture.md)
+request a mode-0 Microchip compatibility probe against the Beckhoff settings
+and require `op=1 phase=0 code=3`. In [83](prompts/94_case-83-emulation-capture.md)
+poll the emulation service with the external EEPROM declaration and require
+`op=93 phase=0 code=0`. All remaining fields must be zero. Verify absence of
+bus activity separately. These lines prove software rejection only. An
+`op=0` result gives no refusal evidence. Keep the stopped-host observation
+separate, without host traffic.
 
 1. **65 and 66.** With the fixture admitted, use a separate run for
    each cold, reset and loaded capture and the deliberately over-ceiling
@@ -306,11 +324,18 @@ python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/ex
 6. **71.** Trigger port receive captures with two peer writes to 0900.
    Bracket the low-word wrap. Compare local elapsed ns to trigger
    spacing and system elapsed ns to its own timebase. Apply both signs
-   of the 092C stimulus. Use only the routed channel per image and
+   of the 100 ns 092C stimulus. Record filter depth and hold each sign
+   until consecutive peer readings are steady before the request.
+   Keep the raw firmware word exact. Check direction separately from
+   magnitude as in [case 71](prompts/94_case-71-clock-capture.md).
+   Use only the routed channel per image and
    repeat with the reciprocal image. Set the latch to PDI-owned single
    event, stimulate the selected edge and for pending add a second
    rising edge 100 ns later. Record the original time without another
-   consume. For SYNC use five 1 ms references, missing index 2 or loss
+   consume. For both routes allow `jitter_ns` per 1 ms reference
+   interval and at most `min(50, jitter_ns)` ns deviation for both the
+   second edge interval and 092C magnitude. Include both timestamp errors.
+   For SYNC use five 1 ms references, missing index 2 or loss
    after index 1 where directed. Use the pulse length from image bytes
    4–5 in units of 10 ns. Normalize active-low pulses to asserted high
    for analysis. Capture each assertion in `edges_ns` and its return
@@ -330,7 +355,12 @@ python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/ex
    timer and IRQ configuration. On benign loads compare RUN and GPO0
    at inactive, active and inactive levels in mV and verify the GPIO1
    refusal. RUN uses steady code 15 for 10 ms. Apply the declared
-   polarity. Restore automatic LED mode and output levels.
+   polarity. Restore automatic LED mode and output levels. The refusal
+   sends a well-formed GPIO1 request on a closed controller whose port
+   has no bus, so a driver without the check cannot drive the pad. It
+   proves the connection check only if output pair 0 is enabled and no
+   MII is selected (CHIP_MODE below 2). Otherwise MII ownership or the
+   disabled pair also refuses it, as the worksheet states.
    Unplug and replug A then B in separate five-second
    windows. Capture three link samples, both partner and companion state,
    PHY status 31 and receive counters before and after. Compare
@@ -346,7 +376,10 @@ python tools/lan925x_hil.py --campaign equipment-import --workspace "$samples/ex
    both before restoration. Inject CPU occupation including a competing
    bus reservation with CS inactive before each operation. Record each
    scheduled, start and finish timestamp, every CS pair and independently
-   measured CPU and competing slot durations in us. For each data sample
+   measured CPU and competing slot durations in us. For periodic and fault
+   trials apply the [case 73 bounds](prompts/94_case-73-load-recovery.md)
+   to both durations and keep the bus slot inside the CPU interval.
+   For each data sample
    log `sessions_us` from idle check to completion, excluding the separate
    snapshot. Enter `fifo_polls_words` as one [poll count, DWORD count]
    pair per burst and a final [poll count, 0]. Count the successful poll

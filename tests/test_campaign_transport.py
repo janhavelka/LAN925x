@@ -19,8 +19,10 @@ from campaign_fixture import DECLARATION, prepare
 from test_campaign_fixture import declaration
 
 
+CAMPAIGN_APP = sys.argv.pop() if len(sys.argv) > 2 and Path(sys.argv[-2]).is_file() else None
 EXERCISER = sys.argv.pop() if len(sys.argv) > 1 and Path(sys.argv[-1]).is_file() else None
 CONFIRMATION = b"86 53 2 CONFIRM\n"
+SDK_RETURN = b"I (0) main_task: Returned from app_main()\r\n"
 RESULT = ("op=1 phase=3 code=1 offset=80 tx=27 rx=27 native=0 cleanup=0 late=0 effect=1 "
           "generationChanged=0 invalidTime=0 deadlineReached=0 open=0000000000")
 FIXTURE_RESPONSE = f"SPI2 init=0 actual=40000 kHz\r\nrequest 2\r\n{RESULT}\r\n".encode()
@@ -42,6 +44,7 @@ class Peer:
     def __init__(self, greeting, clock, directory, faults):
         self.greeting, self.clock, self.directory = greeting, clock, directory
         self.faults = faults
+        self.response = None
         self.tx = []
         self.rx = bytearray()
         self.opened = self.closed = 0
@@ -78,7 +81,9 @@ class Peer:
             if "short" in self.faults:
                 return len(data) - 1
             response = FIXTURE_RESPONSE
-            if EXERCISER:
+            if self.response is not None:
+                response = self.response
+            elif EXERCISER:
                 reply = subprocess.check_output(
                     [EXERCISER, "--campaign-select", *(line[:-1].decode() for line in self.tx)], timeout=5)
                 response = reply.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
@@ -195,6 +200,137 @@ class Transport(unittest.TestCase):
 
         clock.wake = approve
         return directory, bundle, auth, peer, invoke
+
+    @unittest.skipUnless(CAMPAIGN_APP, "requires the host campaign application")
+    def test_campaign_main_task_stays_parked(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory, bundle, auth, peer, invoke = self.fixture(Path(work))
+
+            def boot(command):
+                raw = subprocess.check_output([CAMPAIGN_APP, bundle["seal"]], input=wire.SELECTOR + command, timeout=5)
+                return raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+            for refused in (b"86 54 2 CONFIRM\n", b""):
+                with self.subTest(command=refused):
+                    self.assertEqual(boot(refused), peer.greeting)
+            greeting, peer.response = boot(CONFIRMATION).split(b"\n", 1)
+            self.assertEqual(greeting + b"\n", peer.greeting)
+            invoke()
+            self.assertEqual(peer.response, FIXTURE_RESPONSE)
+            trial = bundle["requests"][1]
+            tag = c.read(directory / "request-2.json")["tag"]
+            lines = c.read(directory / "serial-transcript-2.json")
+            saved = c.saved_state(bundle["profile"], trial)
+            wire.append_private(directory, dict(event="result", tag=tag, elapsed_ms=10, transcript=lines,
+                                                observation=c.observation(bundle["profile"], trial)))
+            wire.append_private(directory, dict(event="restore", tag=tag, isolated=True,
+                                                before=saved, after=saved, retired=True, owner_released=True))
+            report, _ = cb.attended_result(directory, bundle, auth, self.cases)
+            self.assertEqual(report["rows"][1]["status"], "compared")
+
+    def test_trailing_output_after_result_is_refused(self):
+        for suffix in (SDK_RETURN, b"rst:0x1 (POWERON_RESET)\n", RESULT.encode() + b"\n", b"unknown\n"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as work:
+                directory, _, _, peer, invoke = self.fixture(Path(work))
+                peer.response = FIXTURE_RESPONSE + suffix
+                with self.assertRaises(ValueError):
+                    invoke()
+                self.assertFalse((directory / "serial-transcript-2.json").exists())
+                self.assertEqual(list(c.import_records(directory / "transport-2.jsonl"))[-1]["event"], "stopped")
+
+    def test_reset_result_precedes_generation_and_startup(self):
+        reset = RESULT.replace("op=1", "op=8")
+        startup = RESULT.replace("op=1", "op=3")
+        for middle in (["generation 1"], [], ["restart"]):
+            with self.subTest(middle=middle):
+                clock = Clock()
+                lines = ["request 2", reset, *middle, startup]
+                peer = Peer(b"", clock, None, set())
+                peer.rx.extend(("\n".join(lines)+"\n").encode())
+                exchange = wire.Exchange(peer, clock, clock.sleep, lambda: False, lambda *a, **kw: None)
+                trial = dict(action="Reset", request=2)
+                if middle == ["generation 1"]:
+                    self.assertEqual(exchange.response(.1, trial), lines)
+                else:
+                    with self.assertRaises(ValueError):
+                        exchange.response(.1, trial)
+
+    def test_last_read_covers_the_response_window(self):
+        for arrival in (14.980, 14.986, 14.989, 14.990, 14.999):
+            for tail in (b"\n", b"?", b"rst:0x1 (POWERON_RESET)\n"):
+                with self.subTest(arrival=arrival, tail=tail), tempfile.TemporaryDirectory() as work:
+                    directory, _, _, peer, invoke = self.fixture(Path(work))
+                    peer.response = FIXTURE_RESPONSE[:-1] if tail == b"\n" else FIXTURE_RESPONSE
+                    call = peer.call
+                    start = last_read = None
+
+                    def timed(action, data, until, cancel):
+                        nonlocal start, last_read
+                        if data == CONFIRMATION:
+                            start = peer.clock()
+                            peer.clock.now += .005
+                        if action == "read" and start is not None:
+                            previous = last_read
+                            last_read = round(peer.clock() - start, 6)
+                            if previous is not None and previous < arrival <= last_read:
+                                if last_read == 15.:
+                                    peer.clock.now += .049
+                                return tail
+                        return call(action, data, until, cancel)
+
+                    peer.call = timed
+                    if tail == b"\n":
+                        invoke()
+                        request = c.read(directory / "request-2.json")
+                        lines = c.read(directory / "serial-transcript-2.json")
+                        wire.check_capture(directory, request, lines, 15000)
+                        if arrival == 14.999:
+                            journal = directory / "transport-2.jsonl"
+                            events = list(c.import_records(journal))
+                            self.assertEqual(events[-3]["data"], "0a")
+                            for event in events[-3:]:
+                                event["monotonic_ns"] += 1_000_000
+                            journal.write_text("".join(c.encode(r)+"\n" for r in events), encoding="utf-8")
+                            with self.assertRaisesRegex(ValueError, "late serial reply"):
+                                wire.check_capture(directory, request, lines, 15000)
+                    else:
+                        with self.assertRaises(ValueError):
+                            invoke()
+                        self.assertFalse((directory / "serial-transcript-2.json").exists())
+                    self.assertEqual(last_read, 15.)
+                    self.assertEqual(peer.closed, 1)
+
+    def test_last_worker_reply_and_close_are_bounded(self):
+        for stalled in (False, True):
+            with self.subTest(stalled=stalled), tempfile.TemporaryDirectory() as work:
+                directory, _, _, peer, invoke = self.fixture(Path(work))
+                peer.response = FIXTURE_RESPONSE
+                call = peer.call
+                start = None
+
+                def timed(action, data, until, cancel):
+                    nonlocal start
+                    if data == CONFIRMATION:
+                        start = peer.clock()
+                        peer.clock.now += .005
+                    if action == "read" and start is not None and round(peer.clock() - start, 6) >= 15:
+                        self.assertAlmostEqual(until - start, 15.050)
+                        if stalled:
+                            peer.clock.now = until
+                            raise TimeoutError("serial worker deadline")
+                        peer.clock.now = until - .001
+                    return call(action, data, until, cancel)
+
+                peer.call = timed
+                if stalled:
+                    with self.assertRaises(ValueError):
+                        invoke()
+                else:
+                    invoke()
+                    wire.check_capture(directory, c.read(directory / "request-2.json"),
+                                       c.read(directory / "serial-transcript-2.json"), 15000)
+                self.assertEqual(peer.closed, 1)
+                self.assertAlmostEqual(peer.clock() - start, 15.060 if stalled else 15.059)
 
     def test_fragmented_exchange_matches_parser_and_replay(self):
         with tempfile.TemporaryDirectory() as work:

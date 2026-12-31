@@ -561,12 +561,48 @@ void campaignReplay() {
     }
 }
 
+// Two chips that differ only in the declared connection of GPIO1.
+void pinExclusion(Part part, bool fast) {
+    const PinPackage package = part.device == Device::Lan9254 ? PinPackage::Tqfp80 : PinPackage::Qfn64;
+    const GpioRouting excluded{package,1,1,0}, connected{package,3,1,0};
+    const auto request = [&](GpioRouting route, bool driven) {
+        Rig r(part,fast,false);
+        r.m.core[0x152] = 1;
+        r.m.core[0xF10] = 1;
+        Controller chip(r.owner.port(),r.config.board.profile,r.config.startup);
+        check(chip.startup(r.m.bus.nowUs + 2000,{2,1,1}).detail.code == OperationCode::Success, "pin startup");
+        r.m.log.clear();
+        const auto result = campaign::secondGpo(chip,route,r.m.bus.nowUs + 32000);
+        check(result.operation == Operation::GpoWrite && r.m.log.empty() == !driven &&
+              r.m.core[0xF10] == (driven ? 3 : 1), "GPO request effect");
+        return result.code;
+    };
+    check(request(excluded,false) == OperationCode::InvalidRequest, "excluded GPIO1 refused without traffic");
+    check(request(connected,true) == OperationCode::Success, "connected GPIO1 accepted and driven");
+
+    // The campaign sends its refusal on a closed controller without a bus. A
+    // driver that ignored the exclusion would stop there with another code.
+    campaign::SilentPort none;
+    Rig r(part,fast,false);
+    Controller isolated(none.spi(r.config.board),r.config.board.profile,r.config.startup);
+    check(campaign::secondGpo(isolated,excluded,32000).code == OperationCode::InvalidRequest &&
+          campaign::secondGpo(isolated,connected,32000).code == OperationCode::NotReady && !none.calls,
+          "neither request reaches the silent port");
+    r.m.core[0x152] = 1;
+    r.m.core[0xF10] = 1;
+    const auto outcome = campaign::execute(r.owner.port(),r.config,{package,1,0,3,2000,1500,400,1000},
+        {Action::Pin,2},[](unsigned) {},[](unsigned,unsigned) { return false; });
+    check(outcome.operation == Operation::GpoWrite && outcome.code == OperationCode::InvalidRequest &&
+          r.m.core[0xF10] == 1, "campaign refuses GPIO1 and leaves the outputs");
+}
+
 void campaignPaths() {
     constexpr Trial table[]{{}, {Action::Probe}, {Action::Startup,1}};
     check(selectTrial("17 52 2 CONFIRM",17,52,table) == 2 && !selectTrial("17 52 1 CONFIRM",17,52,table) &&
           !selectTrial("17 52 2",17,52,table) && !selectTrial("18 52 2 CONFIRM",17,52,table) &&
           !selectTrial("17 51 2 CONFIRM",17,52,table), "frozen trial request and boot");
     for (auto part : parts) for (bool fast : {false,true}) {
+        pinExclusion(part,fast);
         Rig r(part,fast,false);
         const Settings settings{PinPackage::Qfn64,1,0,3,2000,1500,400,1000};
         unsigned slots{};
@@ -735,6 +771,10 @@ void optionalControls([[maybe_unused]] bool replay = false) {
             m.core[0x500] = 1;
             m.core[0x502] |= 1;
             if (test == 0) m.core[0x500] = 0;
+            if (test == 2) {
+                m.storeUs = 3000;
+                m.hooks.observing = [&] { m.bus.advance(1); };
+            }
             if (test == 6) m.core[0x502] &= 0xfe; // Write disabled.
             if (test == 7) m.core[0x501] = 1;    // Claim already held.
             auto outcome = run({Action::Option,test == 3 ? 4u : 3u,unsigned(test < 2 || test >= 6),0});
@@ -743,6 +783,7 @@ void optionalControls([[maybe_unused]] bool replay = false) {
             check(m.eepromWrites == unsigned(test == 2) && m.eepromReloads == unsigned(test == 3) &&
                   outcome.code == codes[test],
                   "refusal control cannot become an EEPROM change");
+            if (test == 2) check(m.eepromReads == 5, "three paced verification repeats");
             if (test == 3) {
                 ++m.generation;
                 if (replay) std::puts("generation 1");
@@ -768,6 +809,44 @@ void optionalControls([[maybe_unused]] bool replay = false) {
         }
 #endif
     }
+#endif
+}
+
+void refusalReplay() {
+#if LAN925X_ENABLE_BECKHOFF_SPI
+    options::SilentPort probe;
+    Board board{{Device::Lan9253,SpiPdi::Beckhoff,0x1234,1,5000000,5000000,true},12,11,13,10};
+    board.beckhoff = BeckhoffPortSettings{1,false,true,1000};
+    const auto result = probe.wrongInterface(board);
+    check(result.operation == Operation::HostProbe && result.code == OperationCode::InvalidPort &&
+          !probe.calls, "Microchip declaration rejected before any observation or CS");
+    report(result);
+    board.beckhoff.reset();
+    check(probe.wrongInterface(board).code == OperationCode::TransferError && probe.calls,
+          "same compatibility declaration reaches the inert matching port");
+#endif
+#if LAN925X_ENABLE_EEPROM_EMULATION
+    const auto exercise = [](options::SilentPort& port, const EmulationPorts& endpoints, StartupBoard board) {
+        const auto rejected = options::externalStraps(endpoints,board);
+        check(rejected.operation == Operation::EmulationPoll && rejected.code == OperationCode::InvalidRequest &&
+              !port.calls, "external EEPROM rejected before sampling or transfer");
+        report(rejected);
+        Controller valid(endpoints,board);
+        Controller::EepromEmulation work(valid);
+        check(work.poll(60000,4).detail.code != OperationCode::InvalidRequest && port.calls,
+              "matching emulation declaration reaches the inert port");
+    };
+    options::SilentPort serial;
+    const Board pins{{Device::Lan9254,SpiPdi::Compatibility,0x1234,0,20000000,20000000,false},12,11,13,10};
+    const auto spi = serial.spi(pins);
+    exercise(serial,EmulationSpiPorts{spi,spi,pins.profile,pins.profile,serial.change(),2},
+             {0x5678,0,std::nullopt,0,0});
+#if LAN925X_ENABLE_PARALLEL_BUS
+    options::SilentPort parallel;
+    ParallelBinding bus(parallel.parallel(),{Device::Lan9254,0x93,0,16,ParallelAddressing::DualLatch});
+    exercise(parallel,EmulationParallelPorts{&bus,&bus,0x1234,parallel.change()},
+             {0x5678,0,std::nullopt,std::nullopt,3});
+#endif
 #endif
 }
 
@@ -850,6 +929,10 @@ int main(int argc, char** argv) {
         return !failures && result.code == OperationCode::Success && r.m.log.size() == 3 ? 0 : 1;
     }
     if (argc == 1) optionalControls();
+    if (argc == 2 && std::string_view(argv[1]) == "--refusal-replay") {
+        refusalReplay();
+        return failures ? 1 : 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--word-replay") {
 #if LAN925X_ENABLE_EEPROM_WRITE
         optionalControls(true);

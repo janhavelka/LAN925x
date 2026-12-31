@@ -20,12 +20,22 @@ Check assignment, ownership, write protection and busy. Issue
 one write, then one reload. If the chip refuses the write from the PDI, record
 that as the result for this part and revision.
 
+Record the fitted memory's maximum programming time. On the write trial
+decode one pre-read and one WRITE followed by 1 to 16 verification READs.
+An idle bit-13-only verification error can occur during storage. Record
+the `000` clear separately, then check at least 1 ms before the next READ,
+with ownership, assignment, clean idle and address confirmed again.
+See [maintenance bounds](../architecture.md#external-eeprom-maintenance).
+Match the final count in `word address before after launch repeats` to
+the verification READs after the first. Require zero repeats on the other
+`word` lines. Reject a second WRITE, a second RELOAD or uncertain delivery.
+
 ## Acceptance tests
 
 Show refusal without ownership. Read back with external equipment and compare
 every other byte. Confirm a full startup after the reload and after a cold
-cycle. Restore the backup. Stop on uncertainty and never repeat a command to
-find out whether it worked.
+cycle. Restore the backup. Stop on uncertainty. Even after checked release,
+an exhausted readback requires independent verification and recovery.
 
 ## Review and checkpoint
 

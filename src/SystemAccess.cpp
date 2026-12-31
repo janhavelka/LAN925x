@@ -282,8 +282,10 @@ SystemReply SpiSystem::runFrame(RegisterPath space, std::uint16_t address, const
     constexpr auto maxBytes = (std::numeric_limits<std::uint32_t>::max)();
     if (total > maxBytes || pending > maxBytes - d.sent ||
         deadline_ - previous_.nowUs <= wireUs(pending) + reservedHoldUs_ + pauses ||
-        deadline_ - start_ <= wireUs(total) + reservedHoldUs_ + pauses + elapsedHoldUs_)
+        deadline_ - start_ <= wireUs(total) + reservedHoldUs_ + pauses + elapsedHoldUs_) {
+        shortOfTime_ = true;
         return fail(OperationCode::Deadline);
+    }
 
     const auto admittedUs = previous_.nowUs;
     ++d.attempts;

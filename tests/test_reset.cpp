@@ -143,13 +143,14 @@ void frames(Part p, Word hz, S scope) {
         const auto before = chip.log.size();
         if (r.checkAfterUs) {
             check(whole && !waited && before == afterKeys && chip.drivingReset() &&
-                  *r.checkAfterUs == chip.bus.nowUs + 80'000, "chip hold from last key");
+                  *r.checkAfterUs == chip.bus.nowUs + 80'001, "chip hold from last key");
             chip.hooks.observing = {};
             chip.bus.advance(79'999);
+            check(p.direct() || chip.drivingReset(), "RST# low for 80 ms");
+            chip.bus.advance(1);
             r = rig.op.check();
             check(r.detail.phase == P::ResetHold && r.detail.code == C::Pending &&
-                  flags(r.detail.open,!p.direct(),true) && chip.log.size() == before &&
-                  (p.direct() || chip.drivingReset()), "no CS while held");
+                  flags(r.detail.open,!p.direct(),true) && chip.log.size() == before, "no CS while held");
             chip.bus.advance(1);
             waited = true;
         }
@@ -285,7 +286,7 @@ void refusalsAndBounds(Part p) {
         const auto size = p.direct() ? 7 : p.map.part == 0x9252 ? 8 : 9;
         const bool phy = scope == S::PhyA || scope == S::PhyB;
         const auto bytes = scope == S::Chip ? (p.direct() ? 47 : 42 + 10 * size) : 7 + 4 * size;
-        const auto hold = scope == S::Chip ? 80'000 : phy ? 102 : 0;
+        const auto hold = scope == S::Chip ? 80'001 : phy ? 102 : 0;
         const auto at = chip.bus.nowUs + hold + (p.direct() ?
             (bytes*2+2)/3 + (scope == S::Chip ? 6 : 0) : (bytes + 4) / 5);
         check(rig.op.start(scope,at,2).detail.code == C::Deadline &&
@@ -443,7 +444,7 @@ void admission(Part p) {
     Rig rig(p);
     const auto size = p.direct() ? 7 : p.map.part == 0x9252 ? 8 : 9;
     const auto bytes = 42 + 11 * size;
-    const auto until = rig.chip.bus.nowUs + 80'000 + (bytes + 4) / 5;
+    const auto until = rig.chip.bus.nowUs + 80'001 + (bytes + 4) / 5;
     auto r = rig.op.start(S::Chip,until,2);
     for (int i = 0; i < 16 && r.detail.code == C::Pending; ++i) {
         if (r.checkAfterUs) {
@@ -579,6 +580,60 @@ void recovery(Part p) {
     check(a.state() == A::Uncertain && a.startup(deadline,{2,1,1}).detail.code == C::Invalidated &&
           b.state() == A::Ready, "abandonment revokes only its binding");
 }
+// The driver sees whole microseconds and the CS edges fall in between.
+struct FineClock {
+    ChipModel& chip;
+    SpiPort inner;
+    std::int64_t ns{};
+    std::vector<std::int64_t> falls, rises;
+    std::int64_t wireNs{}, sampleNs{};
+
+    static SpiObservation observe(void* p) {
+        auto& self = *static_cast<FineClock*>(p);
+        self.ns += self.sampleNs;
+        self.chip.bus.nowUs = self.ns / 1000;
+        return self.inner.observe(self.inner.context);
+    }
+    static SpiTransfer exchange(void* p, const Byte* tx, Byte* rx, std::size_t n, std::int64_t until) {
+        auto& self = *static_cast<FineClock*>(p);
+        self.falls.push_back(self.ns);
+        const auto result = self.inner.exchange(self.inner.context,tx,rx,n,until);
+        self.ns += self.wireNs * static_cast<std::int64_t>(n);
+        self.rises.push_back(self.ns);
+        self.ns += 60; // 50 ns minimum between CS sessions.
+        return result;
+    }
+    SpiPort port() { return {this,inner.maxBytes,observe,exchange}; }
+};
+
+void physicalHold(Part p) {
+    for (std::int64_t phase = 0; phase < 1000; phase += 10) {
+        ChipModel chip(p.map);
+        chip.elapsed = 0;
+        const auto profile = p.profile();
+        // Direct writes wait two microsecond ticks within a few samples.
+        const std::int64_t sample = p.direct() ? 700 : 30;
+        FineClock clock{chip,chip.port(),1'000'000+phase,{},{},8'000'000'000LL / profile.clockHz,sample};
+        Controller owner(clock.port(),profile,p.board());
+        check(owner.startup(deadline,{1,1,1}).detail.code == C::Success, "fine clock startup");
+        Controller::Reset op(owner);
+        auto r = op.start(S::Chip,deadline,3);
+        while (r.detail.code == C::Pending && !r.checkAfterUs) r = op.check();
+        check(r.checkAfterUs && chip.drivingReset(), "fine clock hold");
+        if (!r.checkAfterUs) return;
+        const auto due = *r.checkAfterUs * 1000;
+        const auto frames = clock.falls.size();
+        clock.ns = due - sample - 1;
+        r = op.check();
+        check(r.detail.code == C::Pending && clock.falls.size() == frames, "early by one nanosecond");
+        clock.ns = due - sample;
+        r = op.check();
+        check(clock.falls.size() == frames + 1 &&
+              clock.falls[frames] - clock.rises[frames-1] >= 80'000'000, "80 ms between the CS edges");
+        while (r.detail.code == C::Pending) r = op.check();
+        check(r.detail.code == C::Success, "recovery after the hold");
+    }
+}
 } // namespace
 
 int main() {
@@ -592,6 +647,7 @@ int main() {
             faults(p,scope);
         }
         refusalsAndBounds(p);
+        physicalHold(p);
         phyAdmission(p);
     }
 #endif
@@ -603,6 +659,7 @@ int main() {
             faults(p,scope);
         }
         refusalsAndBounds(p);
+        physicalHold(p);
         phyAdmission(p);
         admission(p);
         publicationAndRecovery(p);

@@ -996,6 +996,11 @@ MiiResult Controller::Mii::check() noexcept {
 #endif
 #if defined(LAN925X_ENABLE_PHY_MAINTENANCE) && LAN925X_ENABLE_PHY_MAINTENANCE
     if (r.maintenance && d.code == Code::Success) publishMaintenance();
+    if (r.maintenance && d.code != Code::Pending && step_ >= plan.cleanupStart() && step_ < plan.size()) {
+        // Keep the refusal that started this cleanup as the first failure.
+        r.maintenance->releaseFailure = d.code;
+        if (outcome_ != Code::Success) d.code = outcome_;
+    }
 #endif
     if (r.write == CoreEffect::Possible) d.open.writePossiblyCommitted = true;
     if (d.code != Code::Pending) {

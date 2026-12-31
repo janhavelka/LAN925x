@@ -12,7 +12,9 @@ using Scope = ResetScope;
 using Reg = SystemRegister;
 
 // DS00001909A pp. 38-42, 235 and DS00003421B/3422B pp. 46-50, 304/325.
-constexpr std::uint32_t chipHoldUs = 80'000;
+// 80 ms between the CS edges. The observed time is a whole microsecond and
+// can be almost one behind the final key, so wait for one more.
+constexpr std::uint32_t chipHoldUs = 80'001;
 constexpr std::uint32_t phyHoldUs = 102;
 constexpr std::uint8_t keys[]{0x52, 0x45, 0x53};
 

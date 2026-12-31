@@ -485,6 +485,14 @@ class BundleTests(unittest.TestCase):
             self.assertEqual(c.read(session / "case-65.json")["status"], "compared")
             self.assertEqual(c.read(session / "case-66.json")["status"], "blocked")
             self.assertFalse(c.read(session / "campaign-review/campaign-summary.json")["complete"])
+            # The stopped profile keeps its claim, so finish still repairs the aggregate.
+            closed = (session / "review.json").read_bytes()
+            aggregate = session / "campaign-review/campaign-summary.json"
+            published = aggregate.read_bytes()
+            aggregate.write_bytes(published[:20])
+            invoke(cmd + ["--live", "--finish"], 1)
+            self.assertEqual(aggregate.read_bytes(), published)
+            self.assertEqual((session / "review.json").read_bytes(), closed)
             new_cmd = self.authorize(manifest, seal, other, other_image)
             cb.records_to(other / "private.jsonl", [
                 dict(setup, tag=dict(c.identity(b2, b2["requests"][0]), boot=54, generation=0))])

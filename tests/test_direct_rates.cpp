@@ -577,6 +577,82 @@ void rediscovery(Map map) {
     check(r.detail.code == Code::Success && r.detail.sent == 59, "exact digital reset reservation");
 }
 
+// One preflight anchors every later check. A second sample must be
+// compared with the first one instead of replacing it.
+void revokedRediscovery(Map map) {
+    for (bool held : {false,true}) for (unsigned form : {0u,1u,2u}) for (unsigned fault : {0u,1u,2u}) {
+        ChipModel chip(map);
+        Controller owner(chip.port(),configured(map),board);
+        check(owner.startup(deadline,once).detail.code == Code::Success, "revocation setup");
+        if (held) {
+            // A failed digital reset leaves both a revoked generation and
+            // the hold after its unconfirmed write.
+            Controller::Reset op(owner);
+            auto r = op.start(ResetScope::Digital,deadline,1);
+            for (unsigned i = 0; i < 100 && r.detail.code == Code::Pending; ++i) r = op.check();
+            check(r.detail.code != Code::Success && r.detail.open.writePossiblyCommitted &&
+                  owner.state() == AccessState::Uncertain, "digital reset without recovery");
+        } else check(owner.notify(OwnerEvent::ExternalReset), "revoke the configured binding");
+        const auto state = owner.state();
+        const auto configurations = chip.configurations;
+        chip.reset();
+        chip.log.clear();
+        unsigned samples{};
+        chip.hooks.observing = [&] {
+            ++samples;
+            if (!fault) ++chip.bus.nowUs;
+            if (fault == 1) chip.bus.nowUs = samples == 1 ? deadline : samples == 2 ? deadline - 1000 : chip.bus.nowUs;
+            if (fault == 2 && samples == 2) chip.reset();
+        };
+        const StartupLimits limits{2,1,1};
+        ProbeResult probe{};
+        CompatibilityResult start{};
+        if (!form) probe = owner.probeHost(deadline,2);
+        else if (form == 1) start = owner.startup(deadline,limits);
+        else {
+            Controller::Startup op(owner);
+            start = op.start(deadline,limits);
+            for (unsigned i = 0; i < 100 && start.detail.code == Code::Pending; ++i) start = op.check();
+        }
+        const auto& d = form ? start.detail : probe.detail;
+        if (!fault) {
+            check(form ? d.code == Code::Success && chip.configurations == configurations + 1 &&
+                             owner.state() == AccessState::Ready
+                       : probe.matched() && chip.configurations == configurations,
+                  "stable generation after revocation");
+            continue;
+        }
+        check(chip.log.empty() && !d.attempts && !probe.value && chip.configurations == configurations &&
+              owner.state() == state, "no traffic across a broken preflight");
+        check(fault == 1 ? d.code == Code::ClockError && d.attempt.invalidTime && d.attempt.deadlineReached
+                         : d.code == Code::Invalidated && d.attempt.generationChanged,
+              "keep the first preflight sample");
+    }
+
+    // The wait after an unconfirmed direct write also anchors discovery.
+    // Move the clock back at each sample before the first CS.
+    unsigned preflight{};
+    for (unsigned back = 0; back <= preflight; ++back) {
+        ChipModel chip(map);
+        Controller owner(chip.port(),configured(map),board);
+        check(owner.startup(deadline,once).detail.code == Code::Success, "unconfirmed write setup");
+        check(owner.writeStationAlias(0x1234,deadline,1).detail.open.writePossiblyCommitted &&
+              owner.state() == AccessState::Uncertain, "clock stopped during the write hold");
+        chip.log.clear();
+        unsigned samples{};
+        chip.hooks.observing = [&] {
+            if (chip.log.empty()) ++samples;
+            chip.bus.nowUs += back && samples == back + 1 && chip.log.empty() ? -1 : 1;
+        };
+        const auto r = owner.probeHost(deadline,1);
+        if (!back) {
+            preflight = samples - 1;
+            check(r.matched() && preflight >= 4, "discovery after the write hold");
+        } else check(r.detail.code == Code::ClockError && r.detail.attempt.invalidTime && chip.log.empty(),
+                     "clock regression before the first CS");
+    }
+}
+
 void isolation() {
     Bus bus;
     ChipModel a(direct53,bus), b(direct54,bus);
@@ -689,6 +765,7 @@ int main() {
         }
         abandon(map);
         rediscovery(map);
+        revokedRediscovery(map);
         for (auto scope : {ResetScope::Chip,ResetScope::Digital,ResetScope::EtherCatCore})
             recovery(map,scope);
         pacedRam(map,128,0,false);

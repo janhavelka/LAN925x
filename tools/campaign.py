@@ -8,8 +8,8 @@ import sys
 from campaign_trials import trials, synthetic, compare, probe_vector, startup_vector, digest, encode
 from campaign_capture import blank, transcript
 from campaign_options import (OPTIONS_APPROVALS, OPTIONS_EQUIPMENT, VARIANTS, admission_sample,
-                              check_admission, check_profile, compare_option, definition,
-                              MEASUREMENTS, needs_fresh_boot, option_sample, option_trials,
+                              check_admission, check_intervals, check_profile, compare_option, definition,
+                              MEASUREMENTS, fixed_vector, needs_fresh_boot, option_sample, option_trials,
                               sample_option)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -227,6 +227,8 @@ def admit(p):
             and 7000 <= limits["wait_ms"] <= 60000
             and limits["samples"] * limits["period_us"] < limits["wait_ms"] * 1000,
             "inconsistent limits")
+    if optional:
+        check_intervals(p)
 
 
 def freeze(p, cases=None):
@@ -271,7 +273,7 @@ def freeze(p, cases=None):
         if not trial.get("blocked"):
             trial["send"] = commands(p, trial)
     vectors = dict(probe_mosi=probe_vector(p), startup=startup_vector(p)) if not optional else {
-        t["name"]: {key: value for key, value in option_sample(p, t).items() if key not in MEASUREMENTS}
+        t["name"]: fixed_vector(t, option_sample(p, t))
         for t in requests[1:] if not t.get("blocked")}
     body = dict(profile=p, cases=groups, requests=requests, vectors=vectors,
                 outside=[c["id"] for c in cases if c["id"] not in selected_ids])

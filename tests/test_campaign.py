@@ -159,6 +159,89 @@ class Baseline(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(c.model_records(c.freeze(dict(self.profile, source="serial"))))
 
+    def test_reference_and_pending_intervals(self):
+        # Two 100 ps timestamp errors put 200 ns and 50 ns just outside.
+        for name in ("ch0-pulse", "ch1-pending"):
+            t = self.trials[name]
+            for drift in (1, -199, 199, -200, 200, -1000000):
+                data = c.synthetic(self.profile,t)
+                keys = ("reference_ns", "edges_ns", "falling_ns") if name == "ch0-pulse" else ("reference_ns",)
+                for key in keys:
+                    data[key] = [value + i * drift for i, value in enumerate(data[key])]
+                with self.subTest(name=name, drift=drift):
+                    if abs(drift) < 200:
+                        c.compare(self.profile,t,data)
+                    else:
+                        with self.assertRaises(ValueError):
+                            c.compare(self.profile,t,data)
+            for key in ("reference_ns", "edges_ns"):
+                data = c.synthetic(self.profile,t)
+                data[key].pop()
+                with self.assertRaises(ValueError):
+                    c.compare(self.profile,t,data)
+        t = self.trials["ch1-pending"]
+        for interval in (51, 101, 149, 50, 150, -100, 0):
+            data = c.synthetic(self.profile,t)
+            data["edges_ns"][1] = data["edges_ns"][0] + interval
+            with self.subTest(interval=interval):
+                if 50 < interval < 150:
+                    c.compare(self.profile,t,data)
+                else:
+                    with self.assertRaises(ValueError):
+                        c.compare(self.profile,t,data)
+        t = self.trials["clock-09a0"]
+        with self.assertRaises(ValueError):
+            c.compare(self.profile,t,dict(c.synthetic(self.profile,t),written=1000001))
+
+    def test_filtered_difference(self):
+        for part in (9252,9253,9254):
+            p = c.sample_profile(part)
+            for t in c.freeze(p)["requests"]:
+                if t["action"] != "Difference":
+                    continue
+                ahead = t["name"] == "difference-ahead"
+                sign = 0x80000000 if ahead == (part != 9252) else 0
+                data = c.synthetic(p,t)
+                for mag in (51, 101, 149):
+                    with self.subTest(part=part, ahead=ahead, magnitude=mag):
+                        c.compare(p,t,dict(data,raw=sign | mag))
+                for bad in (0, sign, sign | 50, sign | 150, sign ^ 0x80000064, -100, 2**32 + 100):
+                    with self.assertRaises(ValueError):
+                        c.compare(p,t,dict(data,raw=bad))
+                for stimulus in (0, -data["peer_ns"], 101):
+                    with self.assertRaises(ValueError):
+                        c.compare(p,t,dict(data,peer_ns=stimulus))
+
+    def test_measured_competition(self):
+        for name in ("load-read-64", "fault-chip", "fault-host"):
+            t = self.trials[name]
+            for key, nominal in (("cpu_us", 1000), ("competing_bus_us", 400)):
+                for deviation in (-1, 1, 5, 6, 119, -2, 120, -nominal, -2 * nominal):
+                    data = c.synthetic(self.profile,t)
+                    actual = nominal + deviation
+                    periodic = t["action"] == "Load"
+                    if periodic:
+                        data[key][-1] = actual
+                    else:
+                        data[key] = actual
+                    with self.subTest(name=name, key=key, deviation=deviation):
+                        if -1 <= deviation < 120 and (not periodic or actual <= 1005):
+                            c.compare(self.profile,t,data)
+                        else:
+                            with self.assertRaises(ValueError):
+                                c.compare(self.profile,t,data)
+        p = dict(self.profile,limits=dict(c.LIMITS,bus_load_pct=50))
+        for t in c.freeze(p)["requests"]:
+            if t["action"] not in ("Load", "Reset", "Fault"):
+                continue
+            data = c.synthetic(p,t)
+            if t["action"] == "Load":
+                data["competing_bus_us"][0] += 1
+            else:
+                data["competing_bus_us"] += 1
+            with self.subTest(name=t["name"]), self.assertRaises(ValueError):
+                c.compare(p,t,data)
+
     def test_issue_only_after_admission(self):
         request = c.evaluate(self.bundle, self.records[:5], issue=True)
         self.assertEqual(request["commands"], ["campaign", "86 10002 2 CONFIRM"])
@@ -255,9 +338,9 @@ class Baseline(unittest.TestCase):
                      "stepped-warm": result(3,7,768,469), "launch-only": result(3,7,768,469),
                      "lost-edge": result(55,20,140,7), "fault-digital": result(3,7,768,469),
                      "lower-read-1001-64": result(17,18,780,128), "eeprom-2": result(41,7,768,808),
-                     "mailbox-out-partial": result(18,18,788,48)}
+                     "mailbox-out-partial": result(18,18,788,48), "difference-ahead": result(32,7,768,34)}
         for name in ("probe-reset", "blocking-mismatch", "stepped-warm", "launch-only", "lost-edge",
-                     "fault-digital", "lower-read-1001-64", "eeprom-2", "mailbox-out-partial"):
+                     "fault-digital", "lower-read-1001-64", "eeprom-2", "mailbox-out-partial", "difference-ahead"):
             t = self.trials[name]
             tag = dict(c.identity(b,t), generation=0, boot=21)
             data = c.synthetic(p,t)
@@ -270,6 +353,12 @@ class Baseline(unittest.TestCase):
                 lines.append("bench 1 0 0")
             elif name == "lost-edge":
                 lines.extend(["irq -1 120 125 -1 0 1 1", "sources 524288 0 0 0 1 0 250"])
+            elif name == "difference-ahead":
+                data["raw"] = 0x80000065
+                c.compare(p,t,data)
+                lines.append(f"difference {data['raw']}")
+                with self.assertRaises(ValueError):
+                    c.transcript(p,t,tag,dict(data,raw=0x80000064),lines + [terminals[name]])
             elif name == "fault-digital":
                 lines.extend([result(8,2,116,52), "generation 1"])
             elif name == "eeprom-2":
@@ -380,6 +469,28 @@ class Baseline(unittest.TestCase):
         p["service_pads"]["run_active_high"] = False
         led = next(t for t in c.trials(p) if t["name"] == "led")
         self.assertEqual(led["expected"]["levels"], [1,0,1])
+
+    def test_forbidden_pin_reason(self):
+        # The row claims the connection check only where nothing else refuses GPIO1.
+        for mode, outputs, reason in ((0, 1, "Only the missing connection of GPIO1 can refuse it."),
+                                      (2, 1, "MII owns the GPIO bank"), (3, 1, "MII owns the GPIO bank"),
+                                      (0, 2, "output pair 0 disabled")):
+            p = c.sample_profile()
+            p["chip_mode"] = mode
+            p["straps"] |= mode
+            image = bytearray.fromhex(p["image"])
+            image[6] = outputs
+            image[14] = c.image_crc(image)
+            p["image"] = image.hex()
+            rows = {t["name"]: t for t in c.freeze(p)["requests"] if t["action"] == "Pin"}
+            step = " ".join(rows["forbidden-pin"]["instructions"])
+            with self.subTest(mode=mode, outputs=outputs):
+                self.assertIn(reason, step)
+                self.assertEqual("Only the missing connection" in step, "stays unproven here" not in step)
+                self.assertNotIn("blocked", rows["forbidden-pin"])
+                self.assertEqual("blocked" in rows["gpo"], mode >= 2 or outputs != 1)
+                for name in ("led", "gpo"):
+                    self.assertNotIn("GPIO1", " ".join(rows[name]["instructions"]))
 
     def test_discovery_and_injected_mismatch(self):
         trial = self.trials["probe-cold"]

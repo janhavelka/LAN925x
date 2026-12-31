@@ -150,11 +150,11 @@ def reports_for(summaries, cases, outcome, reviewed_dependencies=()):
     return {**{f"case-{n}.json": value for n, value in events.items()}, "campaign-summary.json": summary}
 
 
-def publish(directory, summaries, cases, outcome, reviewed_dependencies=()):
+def publish(directory, summaries, cases, outcome, reviewed_dependencies=(), *, writer=c.write):
     reports = reports_for(summaries, cases, outcome, reviewed_dependencies)
     if directory is not None:
         for name, value in reports.items():
-            c.write(directory / name, value)
+            writer(directory / name, value)
     return reports["campaign-summary.json"]
 
 
@@ -672,6 +672,28 @@ def check_prerequisites(directory, bundle, auth, manifest, cases):
     return required
 
 
+def atomic_report(path, value):
+    temporary = path.with_suffix(".json.tmp")
+    temporary.unlink(missing_ok=True)
+    c.write(temporary, value, durable=True)
+    temporary.replace(path)
+
+
+def verify_report(path, value):
+    try:
+        matches = c.encode(c.read(path)) == c.encode(value)
+    except (OSError, ValueError, RecursionError) as error:
+        raise ValueError(f"unreadable report {path.name}") from error
+    c.require(matches, f"changed report {path.name}")
+
+
+def retain_report(path, value):
+    if path.exists():
+        verify_report(path, value)
+    else:
+        atomic_report(path, value)
+
+
 def publish_attended(directory, summary, manifest, cases):
     reports = [summary]
     sessions = sorted(directory.parent.iterdir())
@@ -687,8 +709,10 @@ def publish_attended(directory, summary, manifest, cases):
                   "changed reviewed records")
         reports.append(report)
     review = directory / "campaign-review"
-    review.mkdir()
-    publish(review, reports, cases, "compared")
+    # Until the claim is released, the aggregate is a draft. It may be
+    # damaged or miss a session closed since the last attempt.
+    review.mkdir(exist_ok=True)
+    publish(review, reports, cases, "compared", writer=atomic_report)
 
 
 def guided_session(directory):
@@ -744,11 +768,28 @@ def fixture_claim(directory, bundle, auth):
     return claim, owner
 
 
+def fixture_released(directory, bundle, auth):
+    """Closed sessions only. review.json precedes the release, so a claim of
+    another session can exist only after it."""
+    claim = directory.parent / ".fixture-claims" / (auth["fixture_ref"] + ".json")
+    if not claim.exists():
+        return True
+    held = c.read(claim)
+    c.require(type(held) is dict and held.keys() == {"bundle", "session", "profile_seal"} and
+              all(type(value) is str for value in held.values()), "invalid fixture claim")
+    if held["session"] != directory.name:
+        return True
+    fixture_claim(directory, bundle, auth)
+    return False
+
+
 def attend(directory, manifest_path, expected, finish=False, inspect=False, *, endpoint=None, equipment=False):
     directory, manifest, cases = session_paths(directory, manifest_path, expected)
     bundle, auth = binding(directory, manifest, cases)
     dependencies = check_prerequisites(directory, bundle, auth, manifest, cases)
-    c.require(not (directory / "review.json").exists(), "attended profile closed")
+    review = directory / "review.json"
+    closed = review.exists()
+    c.require(not closed or (finish and endpoint is None), "attended profile closed")
     claim, owner = fixture_claim(directory, bundle, auth)
     if guided_session(directory):
         c.require(finish, "continue through the guided operator workflow")
@@ -765,12 +806,15 @@ def attend(directory, manifest_path, expected, finish=False, inspect=False, *, e
         summary, _ = attended_result(directory, bundle, auth, cases)
         # A partial report remains available for review and cannot satisfy prerequisites.
         publish(directory, [summary], [case for case in cases if case["id"] in bundle["cases"]],
-                "compared", dependencies)
+                "compared", dependencies, writer=verify_report if closed else retain_report)
+        marker = dict(bundle=manifest["seal"], evidence=c.digest(summary))
+        if closed:
+            verify_report(review, marker)
         publish_attended(directory, summary, manifest, cases)
-        c.write(directory / "review.json", dict(bundle=manifest["seal"], evidence=c.digest(summary)))
+        retain_report(review, marker)
         c.require(summary["first_failure"] is None, "profile stopped; retain records for independent recovery")
-        if claim.exists():
-            claim.unlink()
+        c.require(c.read(claim) == owner, "fixture claim changed before release")
+        claim.unlink()
         print("Profile compared; physical review required")
         return
     expected_request, prefix = attended_result(directory, bundle, auth, cases, issue=True)

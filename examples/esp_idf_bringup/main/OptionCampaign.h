@@ -6,7 +6,21 @@ namespace bringup::options {
 
 using namespace lan925x;
 using campaign::finish;
+using campaign::SilentPort;
 using Code = OperationCode;
+
+#if LAN925X_ENABLE_EEPROM_EMULATION
+inline OperationResult externalStraps(EmulationPorts endpoints, StartupBoard board) {
+    board.addressBytes = 1;
+    if (auto* spi = std::get_if<EmulationSpiPorts>(&endpoints)) {
+        spi->bootProfile.externalEepromDefaults = true;
+        spi->loadedProfile.externalEepromDefaults = true;
+    }
+    Controller chip(endpoints,board);
+    Controller::EepromEmulation work(chip);
+    return work.poll(60000,4).detail;
+}
+#endif
 
 struct Settings {
     std::uint32_t firmware;
@@ -145,7 +159,7 @@ OperationResult serveEeprom(Controller& chip, const Settings& s, unsigned stage,
 template<class Observe, class Delay>
 OperationResult emulation(Controller& chip, const Settings& s, unsigned stage, std::int64_t end,
                           Observe observe, Delay wait) {
-    if (stage >= 8) return {}; // External straps and the stopped owner are silent.
+    if (stage >= 8) return {}; // Never run silent controls through the live port.
     if (stage >= 1 && stage <= 5) {
         const auto initial = serveEeprom(chip,s,0,end,observe,wait);
         if (initial.code != Code::Success) return initial;
@@ -201,8 +215,8 @@ OperationResult execute(Controller& chip, const Settings& s, Trial t, Observe ob
             if (t.b && r.configuration) return OperationResult{Code::Invalidated};
             r = work.check();
         }
-        std::printf("word %lu %u %u %u\n",static_cast<unsigned long>(r.wordAddress),
-                    r.before.value_or(0),r.after.value_or(0),unsigned(r.change.launch));
+        std::printf("word %lu %u %u %u %u\n",static_cast<unsigned long>(r.wordAddress),
+                    r.before.value_or(0),r.after.value_or(0),unsigned(r.change.launch),unsigned(r.verifyReadRepeats));
         return r.detail;
     }
 #endif

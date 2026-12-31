@@ -26,6 +26,12 @@ between accesses, because Microchip gives neither. Provoke a missing final
 `FF` on a harmless register and read `0x030D` and `0x030E`. Confirm that a
 Microchip SPI declaration is refused on this board.
 
+For `beckhoff-wrong-interface` on S3, keep the declared Beckhoff port
+settings and call `probeHost` with the same part in Microchip compatibility
+mode 0. Require `op=1 phase=0 code=3` (InvalidPort) with every other field
+zero and independently verify idle pins. This proves a declaration check
+before SDK initialization. It cannot identify the physical interface.
+
 ## Review and checkpoint
 
 List each ET1100 value that the measurement confirmed for the Microchip part

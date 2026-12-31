@@ -217,6 +217,7 @@ Mode request() {
         if (!prior && c == '\n') scratch = reservedScratch();
 #endif
         cli.feed(static_cast<char>(c), scratch);
+        if (c == '\n') vTaskDelay(1);
         if (!bus.stopped && sdk.generation != prior && !owner.afterReset(sdk.generation)) return;
     }
 }
@@ -387,11 +388,7 @@ void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
     const auto trial = campaignTrials[number-1];
     std::printf("request %u\n", number);
     if (std::fflush(stdout) || std::ferror(stdout)) return;
-    if (trial.action == Action::Monitor) {
-        irqTrial(owner,trial);
-        std::fflush(stdout);
-        for (;;) vTaskDelay(portMAX_DELAY);
-    }
+    if (trial.action == Action::Monitor) return irqTrial(owner,trial);
 #if LAN925X_BENCH_FRAME
     if (trial.action == Action::Launch || trial.action == Action::Extension) {
         Monitor<S3> monitor(owner, fixtureConfig);
@@ -409,9 +406,7 @@ void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
         if (xTaskCreatePinnedToCore([](void*) {
                 esp_rom_delay_us(5000);
                 vTaskDelete(nullptr);
-            }, "capture", 2048, nullptr, 2, nullptr, 1) != pdPASS) {
-            for (;;) vTaskDelay(portMAX_DELAY);
-        }
+            }, "capture", 2048, nullptr, 2, nullptr, 1) != pdPASS) return;
     }
     const auto outcome = campaign::execute(owner.port(),fixtureConfig,campaignSettings,trial,
         [](unsigned us) {
@@ -427,9 +422,7 @@ void campaignTrial(S3& sdk, Port<S3>& owner, unsigned number) {
         });
     if (loaded) {
         const auto pin = static_cast<gpio_num_t>(fixtureConfig.sync.pin);
-        if (gpio_intr_disable(pin) || gpio_isr_handler_remove(pin)) {
-            for (;;) vTaskDelay(portMAX_DELAY);
-        }
+        if (gpio_intr_disable(pin) || gpio_isr_handler_remove(pin)) return;
         portENTER_CRITICAL(&signals.lock);
         const auto batch = signals.pending.take();
         portEXIT_CRITICAL(&signals.lock);
@@ -450,10 +443,26 @@ void optionalTrial(unsigned number) {
     using namespace lan925x;
     const auto t = campaignTrials[number-1];
     if (t.a == 18 || (t.a == 19 && (t.b == 8 || t.b == 9))) {
-        // These controls must leave the GPIO and transport untouched.
         std::printf("request %u\n",number);
-        report(OperationResult{});
-        return;
+#if LAN925X_ENABLE_BECKHOFF_SPI && !LAN925X_OPTION_HBI && !LAN925X_OPTION_LANES
+        if (t.a == 18) return report(options::SilentPort{}.wrongInterface(optionBoard));
+#endif
+#if LAN925X_OPTION_EMULATION
+        if (t.a == 19 && t.b == 8) {
+            options::SilentPort control;
+#if LAN925X_OPTION_HBI
+            ParallelBinding binding(control.parallel(),optionBoard.profile);
+            const EmulationPorts endpoints = EmulationParallelPorts{&binding,&binding,optionBoard.designRevision,
+                                                                    control.change()};
+#else
+            const auto port = control.spi(optionBoard);
+            const EmulationPorts endpoints = EmulationSpiPorts{port,port,optionBoard.profile,optionBoard.profile,
+                                                               control.change(),2};
+#endif
+            return report(options::externalStraps(endpoints,optionStartup));
+        }
+#endif
+        return report(OperationResult{}); // Stopped host.
     }
     const auto run = [&](Controller& chip, auto advanceGeneration) {
         std::printf("request %u\n",number);
@@ -553,7 +562,6 @@ void exercise() {
     esp_fill_random(&boot,sizeof boot);
     if (const auto number = campaignRequest(optionSettings.firmware,boot)) {
         optionalTrial(number);
-        std::fflush(stdout);
     }
 #else
     if (!admitted(&fixtureConfig)) return;
@@ -574,7 +582,6 @@ void exercise() {
     if (error) return;
 #if LAN925X_CAMPAIGN
     campaignTrial(sdk,owner,number);
-    std::fflush(stdout);
 #else
     if (mode == Mode::Console) return console(sdk, owner);
 
@@ -674,7 +681,14 @@ bool requested() {
 
 extern "C" void app_main() {
 #ifdef LAN925X_EXERCISER
-    return exercise();
+    exercise();
+#if LAN925X_CAMPAIGN
+    // ESP-IDF logs a return from app_main on the same one-shot console.
+    std::fflush(stdout);
+    for (;;) vTaskDelay(portMAX_DELAY);
+#else
+    return;
+#endif
 #elif defined(LAN925X_BOARD_DECLARED)
     if (bringup::valid(board) && requested()) {
         runProbe(board);

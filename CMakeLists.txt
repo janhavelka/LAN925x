@@ -182,16 +182,25 @@ if(LAN925X_BUILD_TESTS)
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_bundle.py")
     add_test(NAME campaign_fixture COMMAND "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_fixture.py")
+    if(NOT lan925x_features AND NOT LAN925X_CLI_MAINTENANCE)
+        add_executable(lan925x_campaign_app tests/test_campaign_startup.cpp examples/esp_idf_bringup/main/main.cpp)
+        target_include_directories(lan925x_campaign_app PRIVATE tests/support/idf tests/boards/campaign)
+        target_link_libraries(lan925x_campaign_app PRIVATE lan925x_cli_common)
+        target_compile_definitions(lan925x_campaign_app PRIVATE
+            LAN925X_BOARD_DECLARED=1 LAN925X_EXERCISER=1 LAN925X_CAMPAIGN=1)
+        set(campaign_app $<TARGET_FILE:lan925x_campaign_app>)
+    endif()
     add_test(NAME campaign_transport COMMAND "${Python3_EXECUTABLE}"
-             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_transport.py" $<TARGET_FILE:lan925x_exerciser_tests>)
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_transport.py"
+             $<TARGET_FILE:lan925x_exerciser_tests> ${campaign_app})
     add_test(NAME campaign_equipment COMMAND "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_equipment.py")
     add_test(NAME campaign_operator COMMAND "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_campaign_operator.py" $<TARGET_FILE:lan925x_exerciser_tests>)
     set_tests_properties(campaign_baseline campaign_options PROPERTIES TIMEOUT 90)
     set_tests_properties(campaign_rehearsal PROPERTIES TIMEOUT 120)
-    set_tests_properties(campaign_fixture campaign_transport PROPERTIES TIMEOUT 30)
-    set_tests_properties(campaign_equipment campaign_operator PROPERTIES TIMEOUT 60)
+    set_tests_properties(campaign_fixture PROPERTIES TIMEOUT 30)
+    set_tests_properties(campaign_equipment campaign_transport campaign_operator PROPERTIES TIMEOUT 60)
     add_executable(lan925x_dc_tests tests/test_dc.cpp)
     target_link_libraries(lan925x_dc_tests PRIVATE LAN925x::LAN925x)
     add_test(NAME dc_snapshots COMMAND lan925x_dc_tests)

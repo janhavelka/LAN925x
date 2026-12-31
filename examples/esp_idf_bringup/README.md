@@ -43,7 +43,10 @@ the ESC perspective for board and digital I/O. Match `sync` to the output
 channel in EEPROM word 1. Word 2 is a 16-bit pulse width. Zero selects
 acknowledgement. Review the [mux](../../docs/hardware.md#connections-to-reserve)
 and continuity against the schematic and package tables. Board-level clock
-and MII groups need a separate pin map review.
+and MII groups need a separate pin map review. On an external MII
+profile use `refclk` for the ESC's MII_CLK25 output and `mii-rxclk`
+for its receive clock input. Leave PHY TX_CLK unconnected and omit
+`mii-txclk`. Verify the [package pads](../../docs/hardware.md#port-and-strap-review).
 
 Enter references as strings, including each interlock, the fitted options
 and the recovery equipment. Use lists for `board.occupied`, `board.equipment`
@@ -118,7 +121,10 @@ is in microseconds. The raw `field` lines carry decimal ESC byte offset,
 width and little-endian value. An injected mismatch stops at Product ID.
 No console command can supply a raw frame, change a capability or select
 an omitted trial. The two fixed launch sequences require the additional
-bench build switch. Ordinary exerciser and undeclared builds remain separate.
+bench build switch. After the last flush both campaign builds park the
+main task, including on refusal or expiry. This keeps the ESP-IDF
+task-return log off the capture console. The supervisor owns recovery
+and the next boot. Ordinary exerciser and undeclared builds remain separate.
 
 ## Optional campaign builds
 
@@ -156,14 +162,24 @@ frequency in Hz, pin setup and hold in ns, current in µA and operation
 duration in µs. A silent control requires zero
 host activity. The independent scope still records the rail and idle levels.
 Keep the WAIT pull resistance and polarity from admission. For direct
-reads measure the first sample and each following DWORD interval. For HBI
+reads measure the first sample and each following DWORD interval.
+Admission refuses a direct SPI profile whose declared `uncertainty_ps`
+leaves no value of these intervals that could pass. It names the interval
+and the largest uncertainty that works. With 1000 ppm and a board ceiling
+equal to the clock that is 225 ps at 10 MHz, 187 ps at 12 MHz and 168 ps
+at 13.333333 MHz. This applies to every such profile, even if missing
+equipment or approvals block its RAM request. Requests with a declared
+clock stop have no upper limit and are exempt. For HBI
 record both release times and the fixed discovery strobe before WAIT is
 available. Decode indexed enables from the index word.
 
 Before any sacrificial write, confirm the exact word, backup, power-cycle
 approval and restore procedure. Verify the programmer's readback against
-the complete original image with only the approved word changed. Restore
-and verify the backup before the independent reload and cold-start trials.
+the complete original image with only the approved word changed. Record
+`commands` as `[1, 2]` then 1 to 16 READs (`1`). Keep `000` error clears
+separate. Match the last value in `word address before after launch repeats`
+to the additional verification READs (0–15). Reject a second WRITE.
+Restore and verify the backup before the independent reload and cold-start trials.
 For emulation, record both bootstrap answers before the `peer ready` marker
 and keep the peer request separate from that initial load. For digital I/O
 repeat both walks after reset and link loss with the host disconnected.
@@ -345,6 +361,7 @@ Select `console`. After initialization, use the [shared commands](../01_bringup_
 at 115200 baud. Send `1 version` to identify the boot. Match the private
 firmware and board declarations independently. Reserve subsequent request
 numbers under this same boot for the [host runner](../01_bringup_cli/README.md#serial-configuration).
+The serial receive buffer holds 128 bytes, so send the next request only after the matching `end` record.
 The initial reset generation is zero. Keep boot output and the initialization
 line out of the runner stream and ensure opening a port cannot reset the board.
 The 64-bit random boot ID is a correlation aid with no uniqueness guarantee.
