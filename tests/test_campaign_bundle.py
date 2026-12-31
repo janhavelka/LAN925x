@@ -223,18 +223,22 @@ class BundleTests(unittest.TestCase):
         return out.getvalue()
 
     def fixture(self, path, name, cases, variant=None):
+        import campaign_fixture as fixture
+        from test_campaign_fixture import declaration
+
         session = path / "sessions" / name
-        session.mkdir(parents=True)
-        p = c.optional_profile(variant) if variant else c.sample_profile()
-        p.update(source="serial", order=f"LAN{p['part']}-TEST", errata="test-A",
-                 partner="test peer", run=name)
-        for key in ("board", "assembly", "schematic", "build", "profile", "marking", "calibration", "recovery"):
-            p[key] = "test-fixture-" + key
-        if variant:
-            p["option"].update(pin_map_ref="test-map", medium_ref="test-medium")
-        c.write(session / "profile.json", p)
-        c.campaign("prepare", session, cases=cases)
-        return session, c.read(session / "frozen.json")
+        session.parent.mkdir(exist_ok=True)
+        data = declaration(session, variant or "compat-9254-40")
+        data["board"]["firmware"] = 86
+        (session / fixture.DECLARATION).write_text(c.encode(data), encoding="utf-8")
+        fixture.prepare(session)
+        return session, cb.prepared(session, cases)
+
+    def approved_setup(self, bundle):
+        setup = c.observation(bundle["profile"], bundle["requests"][0])
+        self.assertFalse(setup["safety"]["permission"])
+        setup["safety"]["permission"] = True
+        return setup
 
     def authorize(self, manifest, seal, session, image, prerequisites=None):
         firmware = session / "firmware.bin"
@@ -247,6 +251,8 @@ class BundleTests(unittest.TestCase):
                 "--bundle-digest", seal]
 
     def manifest(self, path, cases, fixtures):
+        import campaign_fixture as fixture
+
         body = deepcopy(self.frozen)
         del body["seal"]
         for name in cb.REPORTS:
@@ -257,7 +263,22 @@ class BundleTests(unittest.TestCase):
             flags = (session / "build-flags.txt").read_text().splitlines()
             body["fixtures"][key] = dict(sha256=cb.sha256(fixtures[key]).hexdigest(), flags=flags,
                                          elf_sha256=cb.sha256(b"\x7fELFtest").hexdigest())
-            body["fixture_receipts"][key] = "a" * 64
+            compiled = dict(image=body["fixtures"][key])
+            body["fixture_receipts"][key] = c.digest(compiled)
+            control = None if bundle["profile"]["adapter"].startswith("s3-") else str(session)
+            c.write(session / "fixture-build.json", dict(format=1, profile_seal=key, control=control,
+                                                         compile=c.digest(compiled)))
+            c.write(session / "compile-receipt.json", compiled)
+            (session / "firmware.elf").write_bytes(b"\x7fELFtest")
+        # Substitute the SDK build only. Exercise declaration, receipt, image
+        # and ELF verification on every manual issuance and prerequisite.
+        def compile_stub(directory, *args):
+            return c.read(directory / "compile-receipt.json")
+
+        for stub in (patch.object(fixture, "verified_compile", side_effect=compile_stub),
+                     patch.object(fixture, "check_catalogue_sdk")):
+            stub.start()
+            self.addCleanup(stub.stop)
         seal = c.digest(body)
         manifest = path / "campaign-bundle.json"
         c.write(manifest, dict(body, seal=seal))
@@ -344,7 +365,17 @@ class BundleTests(unittest.TestCase):
         cases = cb.recipe_plan()
         with tempfile.TemporaryDirectory() as work:
             path = Path(work)
-            session, bundle = self.fixture(path, "old-session", cases, "direct-9254-12")
+            session = path / "sessions" / "old-session"
+            session.mkdir(parents=True)
+            p = c.optional_profile("direct-9254-12")
+            p.update(source="serial", order="LAN9254-TEST", errata="test-A",
+                     partner="test peer", run=session.name)
+            for key in ("board", "assembly", "schematic", "build", "profile", "marking", "calibration", "recovery"):
+                p[key] = "test-fixture-" + key
+            p["option"].update(pin_map_ref="test-map", medium_ref="test-medium")
+            c.write(session / "profile.json", p)
+            c.campaign("prepare", session, cases=cases)
+            bundle = cb.prepared(session, cases)
             catalog = c.read(self.full / "test-catalogue.json")
             catalog["images"] = {name: dict(catalog["images"][name], path=str(self.full / name))
                                  for name in cb.CONTROLS}
@@ -356,6 +387,20 @@ class BundleTests(unittest.TestCase):
             c.write(path / "test.json", catalog)
             with self.assertRaisesRegex(ValueError, "invalid fixture declaration"):
                 cb.firmware_inputs(path / "test.json", {}, cases)
+            # A hand-assembled manifest with a placeholder receipt must not
+            # make the legacy worksheet eligible for manual file issuance.
+            body = deepcopy(self.frozen)
+            del body["seal"]
+            for name in cb.REPORTS:
+                shutil.copyfile(self.full / name, path / name)
+            body["fixtures"][bundle["seal"]] = body["images"]["driver-absent"]
+            body["fixture_receipts"][bundle["seal"]] = "a" * 64
+            seal = c.digest(body)
+            manifest = path / "campaign-bundle.json"
+            c.write(manifest, dict(body, seal=seal))
+            args = self.authorize(manifest, seal, session, stub_image(INERT))
+            self.invoke(args + ["--live", "--inspect"], 1, "missing private fixture declaration")
+            self.assertFalse((session / "request-1.json").exists())
 
     def test_attended_gate_and_restart(self):
         with tempfile.TemporaryDirectory() as work:
@@ -371,7 +416,7 @@ class BundleTests(unittest.TestCase):
             t = b["requests"][0]
             tag = dict(c.identity(b, t), boot=52, generation=0)
             request = c.request_for(t, tag)
-            setup = dict(event="admit", tag=tag, setup=c.observation(p,t), saved=c.saved_state(p,t),
+            setup = dict(event="admit", tag=tag, setup=self.approved_setup(b), saved=c.saved_state(p,t),
                          preflight=t["preflight"], greeting="")
             raw = session / "private.jsonl"
             cb.records_to(raw, [setup])
@@ -468,7 +513,7 @@ class BundleTests(unittest.TestCase):
                 number = t["request"]
                 tag = dict(c.identity(b, t), boot=10000 + number, generation=0)
                 saved = c.saved_state(p, t)
-                admit = dict(event="admit", tag=tag, setup=c.observation(p, b["requests"][0]),
+                admit = dict(event="admit", tag=tag, setup=self.approved_setup(b),
                              preflight=t["preflight"], greeting="", saved=saved)
                 if c.needs_fresh_boot(t):
                     admit.update(previous_boot=tag["boot"] - 1, reset_us=1200)
@@ -483,8 +528,8 @@ class BundleTests(unittest.TestCase):
                     # The prior session is a replay input. Its evidence and
                     # every ledger entry are checked when the profile closes.
                     c.write(prior / f"request-{number}.json", request)
-                rows.extend([request, dict(event="result", tag=tag, elapsed_ms=7000,
-                                          transcript=[], observation=c.observation(p, t)),
+                rows.extend([request, dict(event="result", tag=tag, elapsed_ms=7000, transcript=[],
+                                          observation=admit["setup"] if number == 1 else c.observation(p, t)),
                              dict(event="restore", tag=tag, isolated=True, before=saved, after=saved,
                                   retired=True, owner_released=True)])
             raw.write_text("".join(c.encode(row) + "\n" for row in rows), encoding="utf-8")
@@ -496,7 +541,7 @@ class BundleTests(unittest.TestCase):
             new_profile = next_bundle["profile"]
             cb.records_to(dependent / "private.jsonl", [dict(
                 event="admit", tag=dict(c.identity(next_bundle, new_trial), boot=47, generation=0),
-                setup=c.observation(new_profile, new_trial), preflight=new_trial["preflight"],
+                setup=self.approved_setup(next_bundle), preflight=new_trial["preflight"],
                 greeting="", saved=c.saved_state(new_profile, new_trial))])
             self.invoke(next_cmd + ["--inspect"], 1)
             review = c.read(prior / "review.json")

@@ -24,7 +24,7 @@ The [`campaign-bundle` evidence](../reports/prompt_88.md) covers the 21-case
 offline rehearsal and format 3 freeze. All 243 profiles were checked,
 with 4,987 simulated comparisons and 397 exclusions. The rehearsal
 manifest has no authorized fixtures. The [integrated freeze](../reports/prompt_93.md)
-supersedes these manifests and preserves the rehearsal evidence.
+supersedes that manifest and preserves the rehearsal evidence.
 
 The [`fixture-build` review](../reports/prompt_89.md) verified three
 synthetic fixture entries and the default, driver-absent and diagnostic
@@ -50,10 +50,13 @@ prevented another issue. The last accepted confirmation returned
 7.918 seconds after selector start on a fake clock. Real operator
 timing and physical recovery remain unverified.
 
-The [`integrated-bundle` review](../reports/prompt_93.md) verified the
-rehearsal-only seal and the synthetic fixture seal. An omitted case
-kept the aggregate incomplete. Actual private fixture declarations,
-builds and a verified new bundle remain prerequisites for physical entry.
+The [`integrated-bundle` review](../reports/prompt_93.md) independently
+verified the rehearsal-only seal and three synthetic fixture bindings under
+a separate seal. All 21 cases retained the same 4,987 simulated comparisons
+and 397 exclusions. Omitting one case prevented completion. Manual and
+guided admission both require a declaration and a verified compile receipt.
+Neither seal authorizes physical work. Actual private declarations, builds,
+authority and a newly reviewed freeze remain prerequisites for entry.
 
 ## HIL cases under 94
 

@@ -536,16 +536,18 @@ def session_authorization(directory, manifest, bundle):
 
 
 def binding(directory, manifest, cases):
+    from campaign_fixture import verified_fixture_inputs
+
     bundle = prepared(directory, cases)
     auth = session_authorization(directory, manifest, bundle)
     p = bundle["profile"]
     image = manifest["fixtures"].get(bundle["seal"])
     c.require(image is not None, "fixture image is outside the reviewed bundle")
-    if "fixture_declaration_sha256" in p:
-        from campaign_fixture import verified_fixture_inputs
-        verified, receipt = verified_fixture_inputs(directory, bundle, manifest["toolchains"])
-        c.require(verified == image, "unverified fixture image")
-        c.require(receipt == manifest["fixture_receipts"][bundle["seal"]], "changed frozen fixture receipt")
+    # Legacy worksheets are replay inputs only. Every attended path, including
+    # manual file issuance and prerequisite review, needs the compile receipt.
+    verified, receipt = verified_fixture_inputs(directory, bundle, manifest["toolchains"])
+    c.require(verified == image, "unverified fixture image")
+    c.require(receipt == manifest["fixture_receipts"][bundle["seal"]], "changed frozen fixture receipt")
     flags = option_flags(p) if "option" in p else baseline_flags(bundle)
     if p["adapter"].startswith("s3-"):
         c.require(image["flags"] == flags, "fixture feature mismatch")

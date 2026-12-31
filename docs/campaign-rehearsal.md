@@ -83,6 +83,28 @@ python tools/campaign_fixture.py build --workspace $session --idf-path C:/esp/v6
 python tools/campaign_fixture.py verify --workspace $session
 ```
 
+Build the three controls once in fresh private directories. For an
+equipment-only session, prepare its own declaration as above with its
+selected profile, then bind the driver-absent control to that session.
+
+```powershell
+python tools/campaign_fixture.py control --profile default --workspace C:/esp/build/controls/default
+python tools/campaign_fixture.py control --profile diagnostic --workspace C:/esp/build/controls/diagnostic
+$control = 'C:/esp/build/controls/driver-absent'
+python tools/campaign_fixture.py control --profile driver-absent --workspace $control
+$equipment = 'C:/esp/build/campaign-run/sessions/EQUIPMENT_RUN'
+python tools/campaign_fixture.py build --workspace $equipment --driver-absent $control
+python tools/campaign_fixture.py verify --workspace $equipment
+```
+
+Copy each verified `catalogue-entry.json` into `fixtures`. Resolve its
+`workspace` and image `path` relative to the session's parent and adjust
+both for the catalogue location. For the controls, use the `image` object
+from each `compile-receipt.json` with `path` set to the corresponding
+`app/lan925x_bringup` stem. Keep declarations, receipts and both image
+files available for manual issuance and prerequisite review as well as
+guided use. A legacy worksheet can only be replayed offline.
+
 The toolchain record names `source_revision`, `esp_idf`, `compiler`,
 `linker`, `python`, `cmake`, `ninja`, `platformio`, `sdk_python` and
 the SHA-256 values `sdk_config_sha256`, `sdk_dependencies_sha256` and
@@ -147,8 +169,10 @@ measured 1.430 to 7.956 simulated seconds from run start through
 confirmation. In the near-expiry run the selector window took 7.918
 seconds, including 7.735 seconds for the decision. Capture and close took
 14.997 more simulated seconds. Keep setup and review outside these
-approval windows. Plan separate time for acquire, restore and independent
-review based on the actual equipment. A late decision must expire.
+approval windows. The [integrated run](reports/prompt_93.md) took 18.480
+simulated seconds from the start of the serial step through close with a
+3.350-second decision delay. Budget separately for acquisition, restoration
+and independent review on the actual equipment. A late decision must expire.
 
 ## Attended use
 
@@ -175,6 +199,9 @@ python tools/lan925x_hil.py @handoff --step status
 Prepare the fixture and authorization first. Arrange the equipment,
 confirm reset-line isolation, arm the independent stop and assemble the
 admission, saved state and preflight checks before starting the selector.
+Preparation leaves `safety.permission` false. Record the independently
+confirmed permission in the admission's `setup.safety.permission` for
+the authorized session. Leave the frozen profile unchanged.
 Keep the prerequisite sessions, their closed reports and their independent
 case signoffs available. Admission pins the signoff digests together with
 the current fixture, operator, reviewed boundary and draft.
