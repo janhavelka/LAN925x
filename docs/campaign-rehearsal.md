@@ -16,7 +16,13 @@ equipment, isolation and recovery.
 
 ## Rehearse and freeze
 
+Start from the reviewed checkout with its declared line endings. The
+source map hashes exact bytes. Keep that checkout and the SDK build
+directories at their original paths for verification. A separate copy
+of the same source can have different line endings or build paths.
+
 ```powershell
+python tools/lan925x_hil.py --campaign-plan
 python tools/lan925x_hil.py --campaign rehearse --workspace C:/esp/build/campaign-run
 ```
 
@@ -36,7 +42,11 @@ trial cannot count as a documented exclusion.
 
 Compile the headers and settings for the reviewed profiles using the
 [pinned SDK build](../examples/esp_idf_bringup/README.md#optional-campaign-builds).
-The private freeze catalogue contains `toolchains`, `images` and `fixtures`.
+The private freeze catalogue contains `toolchains`, `images`, `provenance`
+and `fixtures`. With an empty fixture list, omit `fixture_scope`. With a
+nonempty list, set `fixture_scope` to `synthetic` for test declarations.
+Reserve `attended` for separately reviewed actual fixtures. Never mix
+the two in a catalogue or promote a simulated session to attended work.
 Use an image row for every rehearsal profile plus `default`,
 `driver-absent` and `diagnostic`. Each row supplies the local artifact
 stem `path`, application binary and ELF hashes `sha256` and
@@ -58,6 +68,21 @@ for every fixture. Older serial worksheets remain available for replay.
 Keep the build directories in place. The equipment entry must match both
 hashes of the catalogue's `driver-absent` control.
 
+For example, prepare a compatibility session in the fresh rehearsal
+directory. Use the pinned ESP-IDF 6.1.1 shell and its console Python for
+the build. Stop after creating the template until the independent inputs
+and EEPROM image have been supplied and reviewed.
+
+```powershell
+$session = 'C:/esp/build/campaign-run/sessions/RUN'
+python tools/campaign_fixture.py template --workspace $session --profile compat-9254-40
+# Fill the private declaration and place its EEPROM image in the session.
+python tools/campaign_fixture.py check --workspace $session
+python tools/campaign_fixture.py prepare --workspace $session
+python tools/campaign_fixture.py build --workspace $session --idf-path C:/esp/v6.1.1/esp-idf
+python tools/campaign_fixture.py verify --workspace $session
+```
+
 The toolchain record names `source_revision`, `esp_idf`, `compiler`,
 `linker`, `python`, `cmake`, `ninja`, `platformio`, `sdk_python` and
 the SHA-256 values `sdk_config_sha256`, `sdk_dependencies_sha256` and
@@ -73,12 +98,24 @@ python tools/lan925x_hil.py --campaign freeze --workspace C:/esp/build/campaign-
 python tools/lan925x_hil.py --campaign verify --workspace C:/esp/build/campaign-run --artifacts C:/esp/build/artifacts.json --bundle-digest REVIEWED_SEAL
 ```
 
-For fake fixture entries, append `--synthetic` to the freeze command.
-That manifest permits offline verification and refuses both attended
-interfaces. A separate rehearsal-only catalogue uses `"fixtures": []`.
+For a synthetic catalogue use the following freeze and verification
+commands in place of the pair above. Use a fresh rehearsal workspace
+for every freeze. The catalogue scope and command must agree.
+
+```powershell
+python tools/lan925x_hil.py --campaign freeze --synthetic --workspace C:/esp/build/campaign-run --artifacts C:/esp/build/synthetic.json
+python tools/lan925x_hil.py --campaign verify --workspace C:/esp/build/campaign-run --artifacts C:/esp/build/synthetic.json --bundle-digest REVIEWED_SYNTHETIC_SEAL
+```
+
+The synthetic manifest permits offline verification and refuses both
+attended interfaces. A separate rehearsal-only catalogue uses `"fixtures": []`.
 Keep both seals with their catalogues. The verifier replays the profile
 records, recomputes the cases and workload, and checks the private build
-receipts, binary and ELF pairs, and the original seal.
+receipts, binary and ELF pairs, and the original seal. The
+`fixture_receipts` map pins the compile receipt digest for each fixture,
+including the dependency and tool fingerprints. The verifier requires
+all three provenance files. Retain older format 3 bundles without these
+bindings as historical evidence only.
 
 Record the printed format 3 seal independently of `campaign-bundle.json`.
 Keep the 21 case reports, campaign summary, trial inventory and
@@ -100,6 +137,10 @@ admissions, decisions, permits, raw transcripts and original instrument
 exports alongside the review and restoration records. Check free space
 for the retained SDK outputs and export size before setup. Record the
 seal outside the workspace and review redacted reports before sharing.
+The [integrated run](reports/prompt_93.md) used about 80 MB for a full
+rehearsal before adding builds. Budget separately for the matrix and
+the original exports. The importer bounds each export at 8 MB and
+the exports for one acquisition at 32 MB.
 
 The [scripted timing evidence](reports/prompt_92.md#local-verification)
 measured 1.430 to 7.956 simulated seconds from run start through
@@ -113,12 +154,20 @@ review based on the actual equipment. A late decision must expire.
 
 ### Guided operator workflow
 
+Only the separately authorized attended phase may use these commands
+with real equipment. First verify the new private freeze and complete
+the [fixture authorization](#file-issuance) including prerequisite signoffs.
+Use the reviewed seal held separately from the manifest.
+
 The [operator CLI](../tools/campaign_operator.py) displays the frozen
 scope, connections, limits, equipment, exclusions, prerequisite reviews
 and current recovery state. Its output describes evidence and pending
 actions. The approval prompt is a separate step for the current request.
 
 ```powershell
+$session = 'C:/esp/build/campaign-run/sessions/RUN'
+$bundle = 'C:/esp/build/campaign-run/campaign-bundle.json'
+$seal = 'REVIEWED_SEAL'
 $handoff = @('--campaign','operator','--workspace',$session,'--bundle',$bundle,'--bundle-digest',$seal)
 python tools/lan925x_hil.py @handoff --step status
 ```
@@ -136,8 +185,10 @@ The preview validates the draft and binds it to the current evidence.
 
 ```powershell
 python tools/lan925x_hil.py @handoff --step admit
+# File-only request
 python tools/lan925x_hil.py @handoff --step run --live
-# For a firmware trial, use --step run --live --port ENDPOINT.
+# For a firmware request use this command instead
+# python tools/lan925x_hil.py @handoff --step run --live --port ENDPOINT
 ```
 
 The file path presents the current trial and boot before authorizing its
@@ -172,6 +223,8 @@ python tools/lan925x_hil.py @handoff --step collect
 python tools/lan925x_hil.py @handoff --step review --reviewer REVIEWER
 python tools/lan925x_hil.py @handoff --step pause
 python tools/lan925x_hil.py @handoff --step resume
+# At the final reviewed boundary
+python tools/lan925x_hil.py @handoff --step finish
 ```
 
 Pause is available only after independent review of a restored request

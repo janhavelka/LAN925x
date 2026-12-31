@@ -377,7 +377,8 @@ def check_catalogue_sdk(receipt, tools):
                   "catalogue SDK tool mismatch")
 
 
-def verified_fixture(directory, bundle, tools=None):
+def verified_fixture_inputs(directory, bundle, tools=None):
+    """Return the image and receipt digest from the same verification."""
     directory = workspace(directory)
     c.require("fixture_declaration_sha256" in bundle["profile"], "missing private fixture declaration")
     binding = c.read(directory / "fixture-build.json")
@@ -396,6 +397,11 @@ def verified_fixture(directory, bundle, tools=None):
     _, image = cb.image_pair(directory / "firmware", receipt["image"]["flags"])
     c.require(binding["compile"] == c.digest(receipt) and receipt["image"] == image,
               "fixture image or ELF changed")
+    return image, binding["compile"]
+
+
+def verified_fixture(directory, bundle, tools=None):
+    image, _ = verified_fixture_inputs(directory, bundle, tools)
     return image
 
 

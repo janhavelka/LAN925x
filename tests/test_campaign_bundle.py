@@ -51,8 +51,13 @@ class BundleTests(unittest.TestCase):
         # actual pinned SDK binaries and link maps.
         tools = dict.fromkeys(("compiler", "linker", "python", "cmake", "ninja", "platformio",
                                "sdk_python"), "test only")
-        tools.update(source_revision="0"*40, esp_idf="051e4c4eb20346e043cdd47bc388fde75ff8af63",
-                     sdk_config_sha256="1"*64, sdk_dependencies_sha256="2"*64, component_sha256="3"*64)
+        tools.update(source_revision="0"*40, esp_idf="051e4c4eb20346e043cdd47bc388fde75ff8af63")
+        provenance = {}
+        for field in ("sdk_config_sha256", "sdk_dependencies_sha256", "component_sha256"):
+            source = path / field
+            source.write_bytes(field.encode())
+            provenance[field] = str(source)
+            tools[field] = cb.sha256(field.encode()).hexdigest()
         images = {}
         for name in [*cb.BASELINES, *c.VARIANTS, *cb.CONTROLS]:
             if name in cb.CONTROLS:
@@ -70,7 +75,7 @@ class BundleTests(unittest.TestCase):
             images[name] = dict(path=name, flags=flags, sha256=cb.sha256(binary).hexdigest(),
                                 elf_sha256=cb.sha256(elf).hexdigest())
         catalogue = path / "test-catalogue.json"
-        c.write(catalogue, dict(images=images, toolchains=tools, fixtures=[]))
+        c.write(catalogue, dict(images=images, toolchains=tools, fixtures=[], provenance=provenance))
         with redirect_stdout(StringIO()):
             if main(["--campaign", "freeze", "--workspace", str(path), "--artifacts", str(catalogue)]):
                 raise ValueError("test freeze failed")
@@ -80,12 +85,21 @@ class BundleTests(unittest.TestCase):
         body = {key: value for key, value in deepcopy(self.frozen).items() if key != "seal"}
         cases = cb.recipe_plan()
         catalogue = self.full / "test-catalogue.json"
+        # Exercise the actual CLI and complete input reconstruction before
+        # isolating the synthetic gate with a file-format stub.
+        verify = ["--campaign", "verify", "--workspace", str(self.full), "--artifacts", str(catalogue),
+                  "--bundle-digest", self.frozen["seal"]]
+        self.assertEqual(self.invoke(verify, 0).strip(), self.frozen["seal"])
+        self.invoke(verify + ["--live"], 2)
+        self.invoke(verify + ["--port", "unused"], 2)
+        self.invoke(verify + ["--synthetic"], 2)
         with tempfile.TemporaryDirectory() as work:
             path = Path(work)
             for name in cb.REPORTS:
                 shutil.copyfile(self.full / name, path / name)
             body["synthetic"] = True
             body["fixtures"]["1" * 64] = body["images"]["default"]
+            body["fixture_receipts"]["1" * 64] = "2" * 64
             seal = c.digest(body)
             manifest = path / "campaign-bundle.json"
             c.write(manifest, dict(body, seal=seal))
@@ -101,7 +115,101 @@ class BundleTests(unittest.TestCase):
                 inputs.return_value = body
                 self.invoke(args, 1)
 
-    def invoke(self, args, status):
+    def test_catalogue_requires_provenance_and_explicit_fixture_scope(self):
+        catalog = c.read(self.full / "test-catalogue.json")
+        catalog["images"] = {name: dict(catalog["images"][name], path=str(self.full / name))
+                             for name in cb.CONTROLS}
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "catalogue.json"
+
+            def inputs(**options):
+                path.write_text(c.encode(catalog), encoding="utf-8")
+                return cb.firmware_inputs(path, {}, [], **options)
+
+            provenance = catalog.pop("provenance")
+            with self.assertRaisesRegex(ValueError, "firmware catalogue"):
+                inputs()
+            catalog["provenance"] = dict(provenance, component_sha256=provenance["sdk_config_sha256"])
+            with self.assertRaisesRegex(ValueError, "changed firmware provenance"):
+                inputs()
+            catalog["provenance"] = provenance
+            with self.assertRaisesRegex(ValueError, "requires a verified fixture"):
+                inputs(synthetic=True)
+            catalog["fixtures"] = [{}]
+            with self.assertRaisesRegex(ValueError, "firmware catalogue"):
+                inputs()
+            catalog["fixture_scope"] = "synthetic"
+            with self.assertRaisesRegex(ValueError, "fixture scope"):
+                inputs()
+            catalog["fixture_scope"] = "attended"
+            with self.assertRaisesRegex(ValueError, "fixture scope"):
+                inputs(synthetic=True)
+
+    def test_operator_cli_checks_frozen_receipt_before_admission(self):
+        import campaign_fixture as fixture
+        import campaign_operator as op
+        import test_campaign_operator as scripted
+
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work).resolve()
+            (path / "sessions").mkdir()
+            session = path / "sessions" / "test"
+            scenario = scripted.OperatorTests()
+            scenario.cases = cb.recipe_plan()
+            flow, clock = scenario.initial(session, observe_only=True)
+            body = deepcopy(self.frozen)
+            del body["seal"]
+            for name in cb.REPORTS:
+                shutil.copyfile(self.full / name, path / name)
+            control = body["images"]["driver-absent"]
+            key = flow.bundle["seal"]
+            compiled = dict(image=control, sdk=dict(dependencies="a" * 64))
+            body["fixtures"][key] = control
+            body["fixture_receipts"][key] = c.digest(compiled)
+            seal = c.digest(body)
+            manifest = path / "campaign-bundle.json"
+            c.write(manifest, dict(body, seal=seal))
+            for suffix in (".bin", ".elf"):
+                shutil.copyfile(self.full / ("driver-absent" + suffix), session / ("firmware" + suffix))
+            flow.auth.update(bundle=seal, firmware_sha256=control["sha256"])
+            (session / "authorization.json").write_text(c.encode(flow.auth), encoding="utf-8")
+
+            def bind_receipt():
+                binding = dict(format=1, profile_seal=key, control=str(path), compile=c.digest(compiled))
+                (session / "fixture-build.json").write_text(c.encode(binding), encoding="utf-8")
+
+            args = ["--campaign", "operator", "--workspace", str(session), "--bundle", str(manifest),
+                    "--bundle-digest", seal, "--step"]
+            workflow = op.Workflow
+
+            def timed(*inputs):
+                return workflow(*inputs, clock=clock, sleep=clock.sleep)
+
+            # Stub only the SDK artifact check and operator peripherals. Keep
+            # the real manifest, receipt, authorization and session gates.
+            with (patch.object(fixture, "verified_compile", return_value=compiled),
+                  patch.object(fixture, "check_catalogue_sdk"),
+                  patch.object(op, "Workflow", side_effect=timed),
+                  patch.object(op, "Terminal", return_value=scripted.Decision(clock)),
+                  patch.object(op, "serial_trial", side_effect=AssertionError("unexpected console"))):
+                compiled["sdk"]["dependencies"] = "b" * 64
+                bind_receipt()
+                self.invoke(args + ["admit"], 1, "changed frozen fixture receipt")
+                self.assertFalse((session / "operator-admission-1.json").exists())
+                compiled["sdk"]["dependencies"] = "a" * 64
+                bind_receipt()
+                self.invoke(args + ["admit"], 0)
+                self.invoke(args + ["run", "--live"], 0)
+                with patch.object(flow, "run", side_effect=lambda step: self.invoke(args + [step], 0)):
+                    scenario.collect(flow, "admission")
+                self.invoke(args + ["review", "--reviewer", "independent"], 0)
+                self.invoke(args + ["finish"], 0)
+                self.assertEqual(c.decode(self.invoke(args + ["status"], 0))["state"], "closed")
+                summary = c.read(session / "campaign-review/campaign-summary.json")
+                self.assertFalse(summary["complete"])
+                self.assertFalse(summary["physical_credit"])
+
+    def invoke(self, args, status, message=None):
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             if status == 2:
@@ -110,6 +218,8 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
             else:
                 self.assertEqual(main(args), status, err.getvalue())
+        if message:
+            self.assertIn(message, err.getvalue())
         return out.getvalue()
 
     def fixture(self, path, name, cases, variant=None):
@@ -147,6 +257,7 @@ class BundleTests(unittest.TestCase):
             flags = (session / "build-flags.txt").read_text().splitlines()
             body["fixtures"][key] = dict(sha256=cb.sha256(fixtures[key]).hexdigest(), flags=flags,
                                          elf_sha256=cb.sha256(b"\x7fELFtest").hexdigest())
+            body["fixture_receipts"][key] = "a" * 64
         seal = c.digest(body)
         manifest = path / "campaign-bundle.json"
         c.write(manifest, dict(body, seal=seal))
@@ -188,7 +299,7 @@ class BundleTests(unittest.TestCase):
     def test_incomplete_or_stopped_evidence(self):
         cases = cb.recipe_plan()
         cb.verify_manifest(self.full / "campaign-bundle.json", self.frozen["seal"], cases)
-        for key in ("images", "reports", "recipes", "toolchains"):
+        for key in ("images", "reports", "recipes", "toolchains", "provenance"):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as work:
                 body = dict(self.frozen, **{key: {}})
                 del body["seal"]
@@ -240,6 +351,7 @@ class BundleTests(unittest.TestCase):
             control = catalog["images"]["driver-absent"]
             (session / "firmware.bin").write_bytes(stub_image(INERT))
             self.assertEqual(bundle["profile"]["source"], "serial")
+            catalog["fixture_scope"] = "attended"
             catalog["fixtures"].append(dict(workspace=str(session), image=control))
             c.write(path / "test.json", catalog)
             with self.assertRaisesRegex(ValueError, "invalid fixture declaration"):

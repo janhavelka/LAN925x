@@ -101,9 +101,11 @@ been qualified.
   documented bits under mask `0x8080` on LAN9252 and `0xC0C0` on
   LAN9253/54. LED routing still checks the full reply.
 - Consolidated the physical procedures into one attended campaign with
-  separate evidence per case. The optional profiles and full rehearsal
-  remain in development. Historical development checkpoints are available
-  in Git.
+  separate evidence per case. Keep earlier format 3 bundles for replay.
+  To [freeze a new bundle](docs/campaign-rehearsal.md#rehearse-and-freeze),
+  supply all three provenance files and set `fixture_scope` for a nonempty
+  catalogue. Use `--synthetic` for test fixtures. Verify the new seal and
+  its build receipts offline with `--campaign verify`.
 
 ### Fixed
 

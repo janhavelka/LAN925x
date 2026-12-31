@@ -20,6 +20,7 @@ CONTROL_FLAGS = {"default": [], "driver-absent": ["LAN925X_NO_DRIVER=ON"],
 CONTROLS = tuple(CONTROL_FLAGS)
 MAX_FILE = 64_000_000
 MAX_RECORDS = 4096
+PROVENANCE = ("sdk_config_sha256", "sdk_dependencies_sha256", "component_sha256")
 REPORTS = {"campaign-summary.json", "trial-inventory.json", "rehearsal.json",
            *(f"case-{n}.json" for n in CASES)}
 
@@ -58,7 +59,8 @@ def source_inputs():
     roots = ("src", "include", "cmake", "tools", "scripts", "tests", "examples")
     extensions = {".cpp", ".h", ".py", ".cmake", ".txt", ".json", ".ini", ".cmd", ".md",
                   ".defaults", ".yml"}
-    explicit = ("CMakeLists.txt", "library.json", "idf_component.yml", "AGENTS.md", "README.md",
+    explicit = (".gitattributes", "START_HERE.md", "docs/README.md",
+                "CMakeLists.txt", "library.json", "idf_component.yml", "AGENTS.md", "README.md",
                 "CHANGELOG.md", "LICENSE", "CONTRIBUTING.md", "docs/architecture.md",
                 "docs/decisions.md", "docs/campaign-baseline.md", "docs/campaign-rehearsal.md",
                 "docs/hardware.md", "docs/spi.md", "docs/prompts/README.md", "docs/verification.md",
@@ -301,8 +303,7 @@ def check_tools(tools):
     c.require(all(type(v) is str and v.strip() for v in tools.values()) and
               tools["esp_idf"] == "051e4c4eb20346e043cdd47bc388fde75ff8af63" and
               re.fullmatch(r"[0-9a-f]{40}", tools["source_revision"]) and
-              all(HEX.fullmatch(tools[k]) for k in ("sdk_config_sha256", "sdk_dependencies_sha256",
-                                                    "component_sha256")), "unverified toolchain")
+              all(HEX.fullmatch(tools[k]) for k in PROVENANCE), "unverified toolchain")
 
 
 def image_pair(base, flags, expected=None):
@@ -319,21 +320,27 @@ def image_pair(base, flags, expected=None):
     return data, record
 
 
-def firmware_inputs(catalog_path, bundles, cases):
+def firmware_inputs(catalog_path, bundles, cases, *, synthetic=False):
     catalog = c.read(catalog_path)
-    fields = ("toolchains", "images", "fixtures")
-    if "provenance" in catalog:
-        fields += ("provenance",)
+    fields = ("toolchains", "images", "fixtures", "provenance")
+    if isinstance(catalog, dict) and catalog.get("fixtures"):
+        fields += ("fixture_scope",)
     c.keys(catalog, fields, "firmware catalogue")
+    c.require(type(catalog["fixtures"]) is list and len(catalog["fixtures"]) <= MAX_RECORDS,
+              "invalid fixture catalogue")
+    if catalog["fixtures"]:
+        # Omitting a command-line switch must never turn a synthetic catalogue
+        # into authority for attended admission.
+        c.require(catalog["fixture_scope"] == ("synthetic" if synthetic else "attended"),
+                  "fixture scope conflicts with freeze mode")
+    else:
+        c.require(not synthetic, "synthetic freeze requires a verified fixture")
     tools = catalog["toolchains"]
     check_tools(tools)
-    provenance = {}
-    if "provenance" in catalog:
-        paths = catalog["provenance"]
-        keys = ("sdk_config_sha256", "sdk_dependencies_sha256", "component_sha256")
-        c.keys(paths, keys, "firmware provenance catalogue")
-        provenance = {key: file_hash(catalog_path.parent / paths[key]) for key in keys}
-        c.require(all(digest == tools[key] for key, digest in provenance.items()), "changed firmware provenance")
+    paths = catalog["provenance"]
+    c.keys(paths, PROVENANCE, "firmware provenance catalogue")
+    provenance = {key: file_hash(catalog_path.parent / paths[key]) for key in PROVENANCE}
+    c.require(all(digest == tools[key] for key, digest in provenance.items()), "changed firmware provenance")
     c.keys(catalog["images"], set(bundles) | set(CONTROLS), "missing or unknown firmware configuration")
 
     def checked_image(row):
@@ -359,11 +366,9 @@ def firmware_inputs(catalog_path, bundles, cases):
             c.require(b"CONFIRM" in data and b"selftest" in data, "missing diagnostic console")
         elif not s3:
             c.require(b"Offline. No host probe." in data and b"CONFIRM" not in data, "expected inert firmware")
-    c.require(type(catalog["fixtures"]) is list and len(catalog["fixtures"]) <= MAX_RECORDS,
-              "invalid fixture catalogue")
-    fixtures = {}
+    fixtures, receipts = {}, {}
     for row in catalog["fixtures"]:
-        from campaign_fixture import verified_fixture
+        from campaign_fixture import verified_fixture_inputs
         c.keys(row, ("workspace", "image"), "fixture entry")
         workspace = (catalog_path.parent / row["workspace"]).resolve()
         bundle = prepared(workspace, cases)
@@ -373,7 +378,8 @@ def firmware_inputs(catalog_path, bundles, cases):
         c.require(p["source"] == "serial" and "fixture_declaration_sha256" in p
                   and bundle["seal"] not in fixtures, "invalid fixture declaration")
         binary, image = checked_image(row["image"])
-        c.require(verified_fixture(workspace, bundle, tools) == image, "unverified fixture catalogue entry")
+        verified, receipt = verified_fixture_inputs(workspace, bundle, tools)
+        c.require(verified == image, "unverified fixture catalogue entry")
         if p["adapter"].startswith("s3-"):
             flags = option_flags(p) if "option" in p else baseline_flags(bundle)
             c.require(image["flags"] == flags and b"campaign %s %lu" in binary
@@ -381,7 +387,8 @@ def firmware_inputs(catalog_path, bundles, cases):
         else:
             c.require(image == result["driver-absent"], "equipment profile requires the driver-absent image")
         fixtures[bundle["seal"]] = image
-    return tools, result, fixtures, provenance
+        receipts[bundle["seal"]] = receipt
+    return tools, result, fixtures, provenance, receipts
 
 
 def baseline_flags(bundle):
@@ -430,14 +437,11 @@ def bundle_inputs(directory, catalogue, *, synthetic=False):
     outputs["trial-inventory.json"] = inventory
     outputs["rehearsal.json"] = rehearsal_record(cases, len(reports))
     fingerprints = check_reports(directory, outputs)
-    tools, images, fixtures, provenance = firmware_inputs(catalogue, bundles, cases)
+    tools, images, fixtures, provenance, receipts = firmware_inputs(catalogue, bundles, cases, synthetic=synthetic)
     body = dict(format=3, sources=source_inputs(), plan=c.digest(cases), recipes=recipes, reports=fingerprints,
-                toolchains=tools, images=images, fixtures=fixtures)
+                toolchains=tools, images=images, fixtures=fixtures, provenance=provenance, fixture_receipts=receipts)
     if synthetic:
-        c.require(fixtures, "synthetic freeze requires a verified fixture")
         body["synthetic"] = True
-    if provenance:
-        body["provenance"] = provenance
     return body
 
 
@@ -450,12 +454,11 @@ def freeze_campaign(directory, catalogue, *, synthetic=False):
 
 def verify_manifest(path, expected, cases):
     m = c.read(path)
-    fields = ("format", "sources", "plan", "recipes", "reports", "toolchains", "images", "fixtures", "seal")
+    fields = ("format", "sources", "plan", "recipes", "reports", "toolchains", "images", "fixtures", "seal",
+              "provenance", "fixture_receipts")
     if isinstance(m, dict) and "synthetic" in m:
         fields += ("synthetic",)
         c.require(m["synthetic"] is True, "invalid synthetic bundle marker")
-    if isinstance(m, dict) and "provenance" in m:
-        fields += ("provenance",)
     c.keys(m, fields, "bundle fields")
     c.require(HEX.fullmatch(expected) and m["format"] == 3 and
               m["seal"] == expected == c.digest({k: v for k, v in m.items() if k != "seal"}),
@@ -465,17 +468,17 @@ def verify_manifest(path, expected, cases):
     c.keys(m["recipes"], names, "incomplete rehearsal recipes")
     c.keys(m["images"], names | set(CONTROLS), "incomplete firmware matrix")
     check_tools(m["toolchains"])
-    if "provenance" in m:
-        keys = ("sdk_config_sha256", "sdk_dependencies_sha256", "component_sha256")
-        c.keys(m["provenance"], keys, "incomplete firmware provenance")
-        c.require(all(m["provenance"][key] == m["toolchains"][key] for key in keys),
-                  "changed firmware provenance")
+    c.keys(m["provenance"], PROVENANCE, "incomplete firmware provenance")
+    c.require(all(m["provenance"][key] == m["toolchains"][key] for key in PROVENANCE),
+              "changed firmware provenance")
     for row in m["recipes"].values():
         c.keys(row, ("seal", "procedure_sha256", "worksheet_sha256", "evidence_sha256", "summary_sha256"),
                "incomplete recipe")
         c.require(all(HEX.fullmatch(v) for v in row.values()), "invalid recipe fingerprint")
     c.require(type(m["fixtures"]) is dict and all(HEX.fullmatch(k) for k in m["fixtures"]),
               "invalid fixture catalogue")
+    c.keys(m["fixture_receipts"], m["fixtures"], "missing fixture receipt")
+    c.require(all(HEX.fullmatch(value) for value in m["fixture_receipts"].values()), "invalid fixture receipt")
     for image in (*m["images"].values(), *m["fixtures"].values()):
         c.keys(image, ("flags", "sha256", "elf_sha256"), "incomplete image binding")
         c.require(HEX.fullmatch(image["sha256"]) and HEX.fullmatch(image["elf_sha256"])
@@ -539,8 +542,10 @@ def binding(directory, manifest, cases):
     image = manifest["fixtures"].get(bundle["seal"])
     c.require(image is not None, "fixture image is outside the reviewed bundle")
     if "fixture_declaration_sha256" in p:
-        from campaign_fixture import verified_fixture
-        c.require(verified_fixture(directory, bundle, manifest["toolchains"]) == image, "unverified fixture image")
+        from campaign_fixture import verified_fixture_inputs
+        verified, receipt = verified_fixture_inputs(directory, bundle, manifest["toolchains"])
+        c.require(verified == image, "unverified fixture image")
+        c.require(receipt == manifest["fixture_receipts"][bundle["seal"]], "changed frozen fixture receipt")
     flags = option_flags(p) if "option" in p else baseline_flags(bundle)
     if p["adapter"].startswith("s3-"):
         c.require(image["flags"] == flags, "fixture feature mismatch")
